@@ -22,9 +22,12 @@ export default function DesktopLayout({
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(initialRight);
   const [rightTab, setRightTab] = useState<"briefing" | "trending">("briefing");
+  // 没有传入左侧导航时不能声明 left-open：否则栅格会留出 220px 空轨，
+  // 主内容被 auto-placement 塞进第一列，桌面端整页被压成一条窄栏。
+  const leftVisible = Boolean(leftNav) && leftOpen;
 
   return (
-    <div className={`desktop-layout ${className} ${leftOpen ? "left-open" : "left-closed"} ${rightOpen ? "right-open" : "right-closed"}`}>
+    <div className={`desktop-layout ${className} ${leftVisible ? "left-open" : "left-closed"} ${rightOpen ? "right-open" : "right-closed"}`}>
       {/* 左侧导航栏 */}
       {leftNav && (
         <>

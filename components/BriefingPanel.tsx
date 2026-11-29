@@ -62,7 +62,19 @@ export default function BriefingPanel({ className = "" }: { className?: string }
     );
   }
 
-  if (!data?.enabled || !data.sections?.length) return null;
+  if (!data?.enabled || !data.sections?.length) {
+    // 桌面右栏是固定 300px 的一列，直接 return null 会留下一条空白竖栏，
+    // 看起来像布局坏掉；这里给一句轻量占位说明，保持列内不空。
+    return (
+      <aside className={`briefing-panel ${className}`}>
+        <div className="briefing-header">
+          <Sparkles size={16} />
+          <span>今日简报</span>
+        </div>
+        <div className="briefing-empty">简报正在整理，稍后回来看看。</div>
+      </aside>
+    );
+  }
 
   return (
     <aside className={`briefing-panel ${className}`}>

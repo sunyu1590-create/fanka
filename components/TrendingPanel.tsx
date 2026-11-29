@@ -47,7 +47,18 @@ export default function TrendingPanel({ className = "", limit = 10 }: { classNam
     );
   }
 
-  if (!data?.items?.length) return null;
+  if (!data?.items?.length) {
+    // 同 BriefingPanel：右栏是固定宽度的一列，空态也要给占位说明，避免整列空白。
+    return (
+      <aside className={`trending-panel ${className}`}>
+        <div className="trending-header">
+          <Flame size={16} className="trending-fire" />
+          <span>正在流行</span>
+        </div>
+        <div className="briefing-empty">还没有积累足够的热度数据。</div>
+      </aside>
+    );
+  }
 
   const items = data.items.slice(0, limit);
 
