@@ -27,6 +27,8 @@ const DESCRIPTIONS: Record<string, string> = {
   "topic-events": "共创活动管理",
   "official-notices": "公告编辑与发送",
   "exploration-ad": "探索页顶部广告位",
+  "ads": "广告主、计划、素材、绑定与审核队列",
+  "ads-billing": "结算单生成、锁定与 CSV 导出",
   "ai-space": "资源审核与分类目录",
   "ai-resource-center": "批量审核与摘要任务",
   "ai-usage": "Token、费用与响应时间",

@@ -55,7 +55,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
   business: [
     { title: "用户", items: ["users", "membership", "community-access"] },
     { title: "社区治理", items: ["reports", "messages", "appeals", "comments"] },
-    { title: "运营", items: ["distribution", "home-banners", "cover-templates", "topic-events", "official-notices", "exploration-ad", "cost"] },
+    { title: "运营", items: ["distribution", "home-banners", "cover-templates", "topic-events", "official-notices", "exploration-ad", "ads", "ads-billing", "cost"] },
     { title: "版本", items: ["app-download"] },
   ],
   logs: [
@@ -119,6 +119,8 @@ export const ADMIN_TITLES: Record<string, string> = {
   distribution: "内容分发",
   "home-banners": "首页推荐位",
   "cover-templates": "合集封面",
+  "ads": "广告投放",
+  "ads-billing": "广告结算",
 };
 
 export const ADMIN_HUB_DESC: Record<Exclude<AdminTab, "overview">, string> = {
