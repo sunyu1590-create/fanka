@@ -63,6 +63,15 @@
   padding: 0;
 }
 
+/* 修复 design-system.css 中 .app 的全局宽度/margin 规则（基准 max-width:560px
+   与 @media(min-width:1024px) 的 width/margin-left 侧栏布局值）与 Phase2 Grid
+   列冲突：Grid 主区内的 .app 应占满整列，不再沿用旧侧栏布局的宽度与偏移 */
+.desktop-main .app {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
 .desktop-right {
   grid-column: 3;
   border-left: 1px solid var(--border-subtle, #23252e);

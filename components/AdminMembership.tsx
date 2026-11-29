@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Check, Clipboard, Download, KeyRound, RefreshCw, Search, ShieldCheck, UserRoundCog } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
+import { QUICK_EXPIRY_DAYS, defaultBatchExpiryInputValue, isFutureExpiry, localInputToISO, quickExpiryInputValue } from "@/lib/membership-batch-expiry";
 
 type Batch = { id: string; label: string; tier: string; duration_days: number; quantity: number; active: boolean; expires_at: string | null; unused: number; redeemed: number; disabled: number; codes: { id: string; status: string }[] };
 type Order = { id: string; provider_order_id: string; user_id: string; tier: string; duration_days: number; amount_cents: number; currency: string; status: string; verified_at: string | null; failure_reason: string | null; created_at: string };
@@ -57,7 +58,7 @@ function AttachmentAllowanceEditor({ plan, onSaved }: { plan: AdminPlan; onSaved
 
 export default function AdminMembership() {
   const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
-  const [tier, setTier] = useState("plus"); const [days, setDays] = useState("30"); const [quantity, setQuantity] = useState("10"); const [label, setLabel] = useState(""); const [expiresAt, setExpiresAt] = useState("");
+  const [tier, setTier] = useState("plus"); const [days, setDays] = useState("30"); const [quantity, setQuantity] = useState("10"); const [label, setLabel] = useState(""); const [expiresAt, setExpiresAt] = useState(() => defaultBatchExpiryInputValue(new Date()));
   const [generated, setGenerated] = useState<{ batchId: string; codes: string[] } | null>(null);
   const [codeToDisable, setCodeToDisable] = useState("");
   const [userQuery, setUserQuery] = useState(""); const [users, setUsers] = useState<UserRow[]>([]); const [searchBusy, setSearchBusy] = useState(false);
@@ -75,7 +76,7 @@ export default function AdminMembership() {
   }, [data, orderTier]);
   const refreshUsers = async () => { if (userQuery.trim().length < 2) return; setSearchBusy(true); setError(""); try { const result = await cloudRequest(`/api/v1/admin/membership/users?q=${encodeURIComponent(userQuery)}`) as { users: UserRow[] } | null; setUsers(result?.users || []); } catch (cause) { setError(cause instanceof Error ? cause.message : "账号查询失败"); } finally { setSearchBusy(false); } };
   const searchUsers = async (event: FormEvent) => { event.preventDefault(); await refreshUsers(); };
-  const createBatch = async (event: FormEvent) => { event.preventDefault(); if (busy) return; setBusy(true); setError(""); setGenerated(null); setNotice(""); try { const result = await cloudRequest("/api/v1/admin/membership/batches", { tier, days: Number(days), quantity: Number(quantity), label, ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}) }) as { batchId: string; codes: string[] } | null; if (!result?.codes?.length) throw new Error("卡密批次已保存，但明文列表没有返回；请检查管理记录后重新生成批次。"); setGenerated(result); setNotice("卡密已生成。数据库只保留哈希，请立即复制或下载这份明文列表。"); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "卡密批次创建失败"); } finally { setBusy(false); } };
+  const createBatch = async (event: FormEvent) => { event.preventDefault(); if (busy) return; setBusy(true); setError(""); setGenerated(null); setNotice(""); try { const expiryIso = expiresAt.trim() ? localInputToISO(expiresAt) : null; if (expiresAt.trim() && !expiryIso) { setError("兑换截止时间格式无效，请重新选择或留空表示永久有效"); setBusy(false); return; } if (expiresAt.trim() && !isFutureExpiry(expiresAt, new Date())) { setError("兑换截止时间必须晚于当前时间，或留空表示永久有效"); setBusy(false); return; } const result = await cloudRequest("/api/v1/admin/membership/batches", { tier, days: Number(days), quantity: Number(quantity), label, ...(expiryIso ? { expiresAt: expiryIso } : {}) }) as { batchId: string; codes: string[] } | null; if (!result?.codes?.length) throw new Error("卡密批次已保存，但明文列表没有返回；请检查管理记录后重新生成批次。"); setGenerated(result); setNotice("卡密已生成。数据库只保留哈希，请立即复制或下载这份明文列表。"); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "卡密批次创建失败"); } finally { setBusy(false); } };
   const setBatchActive = async (batch: Batch) => { try { await cloudRequest(`/api/v1/admin/membership/batches/${batch.id}`, { active: !batch.active }, "PATCH"); setNotice(batch.active ? "卡密批次已停用" : "卡密批次已恢复"); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "批次状态更新失败"); } };
   const disableCode = async (codeId: string) => { try { await cloudRequest(`/api/v1/admin/membership/codes/${codeId}`, undefined, "DELETE"); setNotice("未兑换卡密已停用"); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "卡密停用失败"); } };
   const disableEnteredCode = async (event: FormEvent) => { event.preventDefault(); setBusy(true); setError(""); try { await cloudRequest("/api/v1/admin/membership/codes", { code: codeToDisable }, "POST"); setCodeToDisable(""); setNotice("未兑换卡密已停用；只发送了哈希匹配请求，服务端不会回显卡密。"); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "卡密停用失败"); } finally { setBusy(false); } };
@@ -99,6 +100,10 @@ export default function AdminMembership() {
         <label>生成数量<input type="number" min="1" max="500" required value={quantity} onChange={(event) => setQuantity(event.target.value)}/></label>
         <label>批次名称<input required maxLength={100} value={label} onChange={(event) => setLabel(event.target.value)} placeholder="例如：爱发电 2026-11"/></label>
         <label>兑换截止时间（可选）<input type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)}/></label>
+        <div className="membership-admin-expiry-tools">
+          <div className="membership-admin-expiry-quick">{QUICK_EXPIRY_DAYS.map((d) => <button key={d} type="button" className="soft-button" onClick={() => setExpiresAt(quickExpiryInputValue(new Date(), d))}>{d} 天</button>)}<button type="button" className="soft-button" onClick={() => setExpiresAt("")}>永久有效</button></div>
+          {expiresAt.trim() ? (() => { const iso = localInputToISO(expiresAt); return iso ? <small className="membership-admin-muted">该批次将于 {new Date(Date.parse(iso)).toLocaleString("zh-CN", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}（{Intl.DateTimeFormat().resolvedOptions().timeZone || "本地时区"}）停止兑换</small> : null; })() : <small className="membership-admin-muted">留空表示永久有效；建议选择一个截止时间，避免卡密长期流通。</small>}
+        </div>
         <button type="submit" disabled={busy}>{busy ? "正在安全生成…" : "生成卡密"}</button>
       </form>
       {generated && <div className="membership-admin-code-export"><strong>批次 {generated.batchId}</strong><small>明文只在创建时返回一次；离开此页面后无法从数据库恢复。</small><textarea readOnly value={generated.codes.join("\n")} aria-label="一次性显示的激活码"/><div><button type="button" onClick={() => void copyCodes()}><Clipboard size={14}/>复制</button><button type="button" onClick={downloadCodes}><Download size={14}/>下载 .txt</button></div></div>}

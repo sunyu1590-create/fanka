@@ -1,0 +1,66 @@
+import { NextRequest } from "next/server";
+import { context, dbError, respond } from "@/lib/server/api";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+type AfdianRow = {
+  id: string; provider_order_id: string; tier: string; duration_days: number;
+  amount_cents: number; currency: string; status: string; failure_reason: string | null; created_at: string;
+};
+type RedemptionRow = {
+  tier: string; duration_days: number; activation_state: string;
+  starts_at: string | null; expires_at: string | null; created_at: string;
+};
+
+const afdianStatusLabel: Record<string, string> = {
+  pending: "待核验", verified: "已核验", invalid: "无效", refunded: "已退款",
+};
+
+export async function GET(req: NextRequest) {
+  return respond(async () => {
+    const { db, user } = await context(req);
+    const [orders, redemptions] = await Promise.all([
+      db.from("afdian_orders")
+        .select("id,provider_order_id,tier,duration_days,amount_cents,currency,status,failure_reason,created_at")
+        .eq("user_id", user!.id).order("created_at", { ascending: false }).limit(50),
+      db.from("membership_redemptions")
+        .select("tier,duration_days,activation_state,starts_at,expires_at,created_at")
+        .eq("user_id", user!.id).order("created_at", { ascending: false }).limit(50),
+    ]);
+    dbError(orders.error);
+    dbError(redemptions.error);
+    const fromOrders = ((orders.data || []) as AfdianRow[]).map((row) => ({
+      source: "afdian" as const,
+      id: row.id,
+      reference: row.provider_order_id,
+      tier: row.tier,
+      durationDays: row.duration_days,
+      amountCents: row.amount_cents,
+      currency: row.currency,
+      status: row.status,
+      statusLabel: afdianStatusLabel[row.status] || row.status,
+      detail: row.failure_reason,
+      startsAt: null as string | null,
+      expiresAt: null as string | null,
+      createdAt: row.created_at,
+    }));
+    const fromRedemptions = ((redemptions.data || []) as RedemptionRow[]).map((row, index) => ({
+      source: "code" as const,
+      id: `redemption-${row.created_at}-${index}`,
+      reference: null,
+      tier: row.tier,
+      durationDays: row.duration_days,
+      amountCents: null,
+      currency: null,
+      status: row.activation_state,
+      statusLabel: row.activation_state === "queued" ? "到期后生效" : "已生效",
+      detail: null,
+      startsAt: row.starts_at,
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
+    }));
+    const items = [...fromOrders, ...fromRedemptions]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return { items };
+  });
+}
