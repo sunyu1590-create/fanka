@@ -1,0 +1,61 @@
+/* 本文件由 scripts/gen-tokens.mjs 自动生成，请勿手改；改 design/tokens.json 后重跑脚本 */
+
+:root {
+  --color-bg: #0B0C0F;
+  --color-surface: #14161B;
+  --color-ink: #F2F3F5;
+  --color-ink2: #A8ADB8;
+  --color-ink3: #6B7280;
+  --color-gold: #C9A227;
+  --color-jade: #3FBFA0;
+  --color-danger: #E5484D;
+  --color-success: #1F9D6B;
+  --color-line: rgba(255,255,255,0.08);
+  --color-gold-bg: #FBF4E2;
+  --color-jade-bg: #EAF6F1;
+  --font-size-11: 11px;
+  --font-size-12: 12px;
+  --font-size-13: 13px;
+  --font-size-15: 15px;
+  --font-size-17: 17px;
+  --font-size-21: 21px;
+  --font-size-28: 28px;
+  --font-size-36: 36px;
+  --font-weight-400: 400;
+  --font-weight-500: 500;
+  --font-weight-600: 600;
+  --line-height-body: 1.75;
+  --line-height-heading: 1.35;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --radius-4: 4px;
+  --radius-8: 8px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+  --radius-999: 999px;
+  --radius-flip: 15px;
+  --shadow-card: 0 8px 24px rgba(0,0,0,.35);
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-easing: cubic-bezier(0.2,0,0,1);
+}
+
+[data-theme="light"] {
+  --color-bg: #F7F8FA;
+  --color-surface: #FFFFFF;
+  --color-ink: #1A1D23;
+  --color-ink2: #4B5563;
+  --color-ink3: #9CA3AF;
+  --color-gold: #C9A227;
+  --color-jade: #3FBFA0;
+  --color-danger: #E5484D;
+  --color-success: #1F9D6B;
+  --color-line: rgba(0,0,0,0.08);
+  --color-gold-bg: #FBF4E2;
+  --color-jade-bg: #EAF6F1;
+}

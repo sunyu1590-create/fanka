@@ -4,6 +4,7 @@ import ServiceWorkerRegistration from '../components/ServiceWorkerRegistration';
 import InAppDialogHost from '../components/InAppDialogHost';
 import NativeSessionBridge from '../components/NativeSessionBridge';
 import LiteRuntimeBridge from '../components/LiteRuntimeBridge';
+import './tokens.css';
 import './style.css';
 import './design-system.css';
 import './chat2.css';

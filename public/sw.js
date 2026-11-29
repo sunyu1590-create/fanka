@@ -1,4 +1,4 @@
-const VERSION = '2.74.2';
+const VERSION = '2.74.3';
 const SHELL_CACHE = `heika-shell-${VERSION}`;
 const STATIC_CACHE = `heika-static-${VERSION}`;
 
