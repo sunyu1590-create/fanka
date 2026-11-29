@@ -151,7 +151,7 @@ alter table public.ad_reviews enable row level security;
 alter table public.ad_invoices enable row level security;
 
 -- service_role 全权（与现有表风格一致）
-drop policy if exists ad_advertisers_service_all on public.ad_advertisers;
+drop policy if exists ad_advertisers_service_role on public.ad_advertisers;
 create policy ad_advertisers_service_role on public.ad_advertisers to service_role using (true) with check (true);
 drop policy if exists ad_slots_service_role on public.ad_slots;
 create policy ad_slots_service_role on public.ad_slots to service_role using (true) with check (true);
