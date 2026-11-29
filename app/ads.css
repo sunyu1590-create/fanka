@@ -1,0 +1,117 @@
+/* 广告位（P5）：全部使用 P2 令牌变量，不新增字面量颜色/字号/间距 */
+.ad-slot {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-12);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity var(--motion-fast) var(--motion-easing), transform var(--motion-base) var(--motion-easing);
+}
+.ad-slot.is-loading {
+  background: var(--color-surface);
+}
+.ad-slot__body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  padding: var(--space-12) var(--space-16);
+  background: none;
+  border: none;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.ad-slot__body:hover {
+  background: var(--color-line);
+}
+.ad-slot__body img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: var(--radius-8);
+  flex: none;
+}
+.ad-slot__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.ad-slot__copy strong {
+  font-size: var(--font-size-13);
+  font-weight: var(--font-weight-600);
+  line-height: var(--line-height-heading);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.ad-slot__desc {
+  font-size: var(--font-size-12);
+  color: var(--color-ink2);
+  line-height: var(--line-height-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+/* 「广告/推荐」标识：字号 ≥ 正文 80%（正文 13px 时标识 11px ≈ 85%），颜色与背景对比清晰 */
+.ad-slot__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--font-size-11);
+  font-weight: var(--font-weight-500);
+  color: var(--color-ink3);
+  letter-spacing: 0.02em;
+}
+.ad-slot__close {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-999);
+  background: var(--color-line);
+  color: var(--color-ink2);
+  cursor: pointer;
+  transition: opacity var(--motion-fast) var(--motion-easing);
+}
+.ad-slot__close:hover {
+  color: var(--color-ink);
+}
+
+/* 变体：原生卡与信息流卡片同宽同圆角，仅多一个角标 */
+.ad-slot--native-card {
+  border-radius: var(--radius-12);
+}
+.ad-slot--banner .ad-slot__body {
+  min-height: 72px;
+}
+.ad-slot--badge,
+.ad-slot--line {
+  border-radius: var(--radius-8);
+}
+.ad-slot--badge .ad-slot__body,
+.ad-slot--line .ad-slot__body {
+  padding: var(--space-4) var(--space-12);
+  gap: var(--space-8);
+}
+.ad-slot--badge .ad-slot__copy strong,
+.ad-slot--line .ad-slot__copy strong {
+  font-size: var(--font-size-12);
+  font-weight: var(--font-weight-500);
+  -webkit-line-clamp: 1;
+}

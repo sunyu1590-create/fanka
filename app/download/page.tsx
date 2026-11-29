@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { readFile } from 'node:fs/promises';
 import { headers } from 'next/headers';
 import { AlertTriangle, Clock3, Download, Info, ShieldCheck, Smartphone } from 'lucide-react';
+import AdSlot from '@/components/AdSlot';
 import styles from './download.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -169,6 +170,7 @@ export default async function DownloadPage() {
           <li><b>轻量版</b>：安装包很小，适合低性能手机、旧设备与平板；与原生版共用同一账号，可同时安装。</li>
           <li><b>兼容版</b>：早期设备的备用安装包，已停止更新。</li>
         </ul>
+        <AdSlot slot="AD-07" surface="web" variant="banner" />
         <div className={styles.sectionTitle}><ShieldCheck size={13} />安装说明</div>
         <ol className={styles.steps}>
           <li>点击下载后，浏览器会提示「<b>下载文件</b>」，确认保存。</li>

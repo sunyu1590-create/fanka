@@ -27,6 +27,7 @@ import './series-cover.css';
 import './reader.css';
 import './lite.css';
 import './phase2.css';
+import './ads.css';
 
 export const metadata: Metadata = {
   applicationName: 'HEIKA',

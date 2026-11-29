@@ -1,7 +1,8 @@
 "use client";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import AppLoginGate from "./AppLoginGate";
 import HomeBannerCarousel from "./HomeBannerCarousel";
+import AdSlot from "./AdSlot";
 import { flushSync } from "react-dom";
 import {
   Home,
@@ -197,7 +198,6 @@ const FLIP_RAIN_STAGGER_WINDOW_MS = 900;
 const FLIP_RAIN_JITTER_MS = 90;
 const FLIP_RAIN_CLEANUP_MS = FLIP_RAIN_LEAD_MS + FLIP_RAIN_STAGGER_WINDOW_MS + FLIP_RAIN_JITTER_MS + FLIP_RAIN_DURATION_MIN_MS + FLIP_RAIN_DURATION_SPREAD_MS + 180;
 const RATING_COLORS = ["#ff5d78", "#ff9452", "#edbd36", "#65b95e", "#34aeb5"];
-type PublicExplorationAd = { enabled: boolean; kind: "text" | "image"; title: string; body: string; image_url: string | null; post_id: string; post_client_id: number | null };
 function discoverCoverRatio(postId: number) {
   const shape = Math.abs(postId) % 8;
   if (shape === 0) return "1 / 1.45";
@@ -646,7 +646,6 @@ export default function Community({
   const [seriesCover, setSeriesCover] = useState("");
   const [selectedSeriesId, setSelectedSeriesId] = useState("");
   const [topicEvents, setTopicEvents] = useState<TopicEvent[]>([]);
-  const [explorationAd, setExplorationAd] = useState<PublicExplorationAd | null>(null);
   const [appDownloadUrl, setAppDownloadUrl] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<{ title: string; body: string; version: number } | null>(null);
   useEffect(() => {
@@ -671,7 +670,6 @@ export default function Community({
     }
     setAnnouncement(null);
   };
-  const explorationAdLoadedAt = useRef(0);
   const [settingsPersonalOpen, setSettingsPersonalOpen] = useState(false);
   const [recentPreview, setRecentPreview] = useState<{ post: Post; source: "today" | "discover" } | null>(null);
   const [creatorCenterLoading, setCreatorCenterLoading] = useState(false);
@@ -1621,20 +1619,6 @@ export default function Community({
     return () => { active = false; };
   }, [tab, discoverChannel]);
   useEffect(() => {
-    if (tab !== "discover" || discoverChannel !== "community" || Date.now() - explorationAdLoadedAt.current < 30_000) return;
-    let active = true;
-    explorationAdLoadedAt.current = Date.now();
-    void fetch("/api/v1/exploration-ad", { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : null)
-      .then((result) => {
-        if (!active) return;
-        const ad = result?.data as PublicExplorationAd | null | undefined;
-        setExplorationAd(ad?.enabled && ad.post_client_id ? ad : null);
-      })
-      .catch(() => { if (active) setExplorationAd(null); });
-    return () => { active = false; };
-  }, [tab, discoverChannel]);
-  useEffect(() => {
     if (typeof window === "undefined" || "HeikaNative" in window) return;
     let active = true;
     void fetch("/api/v1/app-download", { cache: "no-store" })
@@ -2186,18 +2170,6 @@ export default function Community({
       ...s,
       viewed: [id, ...s.viewed.filter((x) => x !== id)].slice(0, 50),
     }));
-  };
-  const openExplorationAdPost = async (sourceElement: Element) => {
-    if (!explorationAd?.post_client_id) return;
-    const existing = all.find((post) => post.id === explorationAd.post_client_id);
-    if (existing) { openPost(existing.id, "discover", sourceElement); return; }
-    try {
-      const response = await fetch(`/api/v1/posts/${encodeURIComponent(explorationAd.post_id)}`, { cache: "no-store" });
-      const result = await response.json();
-      const post = result?.data as Post | undefined;
-      if (!response.ok || !post || post.id !== explorationAd.post_client_id || post.status !== "published") throw new Error("作品暂不可用");
-      openPost(post.id, "discover", sourceElement, post);
-    } catch { toast("这篇作品暂时无法打开，请稍后重试"); }
   };
   const cancelFlipRain = (id?: number) => {
     if (id !== undefined && flipRainId !== id) return;
@@ -4812,7 +4784,12 @@ export default function Community({
       {items.length ? (
         <div className={`stable-editorial-feed${state.discoverLayout === "single" ? " single-column" : ""}`} style={{ "--masonry-columns": state.discoverLayout === "single" ? 1 : discoverColumnCount } as CSSProperties}>
           {discoverColumns.map((column, index) => <div className="stable-editorial-column" key={`discover-column-${index}`}>
-            {column.map((item, itemIndex) => postCard(item, "discover", false, true, itemIndex === 0))}
+            {column.map((item, itemIndex) => (
+              <Fragment key={item.id}>
+                {itemIndex === 5 ? <AdSlot slot="AD-03" surface="web" variant="native-card" /> : null}
+                {postCard(item, "discover", false, true, itemIndex === 0)}
+              </Fragment>
+            ))}
           </div>)}
         </div>
       ) : feedLoading || (tab === "discover" && feedLoadedTag !== category && !feedError) ? (
@@ -5782,11 +5759,7 @@ export default function Community({
           </form>}
           <div className={`discover-channel-content${discoverChannelPhase ? ` is-${discoverChannelPhase}` : ""}`}>
           <div className={`discover-community-channel discover-channel-panel${discoverChannel === "community" ? " is-active" : ""}${outgoingDiscoverChannel === "community" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "community" && outgoingDiscoverChannel !== "community"}>
-          {explorationAd?.enabled && explorationAd.post_client_id && <button type="button" className={`exploration-ad-card${explorationAd.kind === "image" && explorationAd.image_url ? " has-image" : ""}`} aria-label={`${explorationAd.title}，打开相关作品`} onClick={(event) => void openExplorationAdPost(event.currentTarget)}>
-            {explorationAd.kind === "image" && explorationAd.image_url && <img src={explorationAd.image_url} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.remove(); event.currentTarget.closest(".exploration-ad-card")?.classList.remove("has-image"); }}/>}
-                <span className="exploration-ad-card-copy"><small><Megaphone size={12}/> 黑卡 · 推荐</small><strong>{explorationAd.title}</strong>{explorationAd.body && <span>{explorationAd.body}</span>}</span>
-            <ArrowRight size={17} aria-hidden="true"/>
-          </button>}
+          <AdSlot slot="AD-01" surface="web" variant="banner" />
           <div className="discover-secondary-bar">
 <div className={`discover-category-nav${categoryOverflowOpen ? " is-expanded" : ""}`} role="tablist" aria-label="发现内容分类">
             {["全部", ...visibleDiscoverCategories].map((t) => (
@@ -6086,7 +6059,7 @@ export default function Community({
             avatar={state.avatar}
             coverUrl={state.cover}
             coverMeta={state.coverMeta}
-            badges={<ProfileBadgeList badges={ownBadges} compact/>}
+            badges={<><ProfileBadgeList badges={ownBadges} compact/><AdSlot slot="AD-06" surface="web" variant="badge" /></>}
             level={<button className="mine-level-tag" type="button" aria-label={`探索等级 LV.${currentExperience.current.level}，查看经验详情`} onClick={() => openSettingsDetail("progression", "mine")}>LV.{currentExperience.current.level}</button>}
             bio={state.bio}
             accountLine={accountId ? `黑卡编号 · ${accountId.slice(0, 8).toUpperCase()}` : undefined}
@@ -6738,6 +6711,7 @@ export default function Community({
                     {post.channel === "ai" && post.cloudId && <Suspense fallback={<div className="detail-article-loading" aria-live="polite">正在加载 AI 资源详情…</div>}><AIResourceDetails postId={post.cloudId} contentType={post.contentType || "knowledge_article"} resourceData={post.resourceData || {}} accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} action={aiDetailAction} onActionClose={closeAiDetailAction} onVersionsAvailability={setAiVersionsAvailable}/></Suspense>}
                     {post.channel !== "ai" && <Suspense fallback={null}><PostAttachmentsPanel resourceData={post.resourceData || {}} onNotice={toast}/></Suspense>}
                     {post.cloudId && <PostPoll postId={post.cloudId} accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} />}
+                    <AdSlot slot="AD-04" surface="web" variant="native-card" />
                     <section className={`detail-rating${ratingPulse?.postId === post.id ? " rating-pulse" : ""}`} aria-label="内容评分">
                       <div className="detail-rating-main"><span>内容评分</span>
                       <div className="detail-rating-stars" role="radiogroup" aria-label="选择内容星级">{[1, 2, 3, 4, 5].map((n) => (
@@ -6767,6 +6741,7 @@ export default function Community({
                         <span><strong>参与讨论{commentTotal > 0 ? ` · ${commentTotal} 条` : ""}</strong><span>在评论面板里查看与回复</span></span>
                       </button>
                     </section>
+                    <AdSlot slot="AD-05" surface="web" variant="banner" />
                     {post.seriesId && post.cloudId && <SeriesChapterNav
                       slot="foot"
                       seriesId={post.seriesId}
