@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { context, dbError } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
 
 // GET /api/v1/ads/serve?slot=AD-03&surface=web
 // 逻辑顺序不可颠倒：槽位启用 → 会员过滤 → 有效 placement → 频控 → 稳定排序 → 返回 1 条。
@@ -47,9 +48,11 @@ export async function GET(req: NextRequest) {
     const surface = req.nextUrl.searchParams.get("surface") || "web";
     if (!/^AD-[0-9]{2}$/.test(slot) || (surface !== "web" && surface !== "app")) return empty();
     const { db, user } = await context(req, false);
+    // 广告配置表对 anon 不开放（RLS），读取统一走 service role；只 select 必要字段，不返回广告主敏感信息
+    const svc = adminClient();
 
     // 1. 槽位检查（code 匹配且 enabled）
-    const slotRes = await db.from("ad_slots").select("id,code,surface,member_policy,freq_window_hours,freq_cap").eq("code", slot).eq("enabled", true).maybeSingle();
+    const slotRes = await svc.from("ad_slots").select("id,code,surface,member_policy,freq_window_hours,freq_cap").eq("code", slot).eq("enabled", true).maybeSingle();
     if (slotRes.error) dbError(slotRes.error);
     const slotRow = slotRes.data as SlotRow | null;
     if (!slotRow) return empty();
@@ -73,7 +76,7 @@ export async function GET(req: NextRequest) {
 
     // 3. 有效 placement：启用 + 时间窗内 + 计划 running + 素材 approved
     const now = new Date().toISOString();
-    const plRes = await db.from("ad_placements")
+    const plRes = await svc.from("ad_placements")
       .select("id,weight,priority,creative:ad_creatives!inner(id,kind,title,body,image_path,landing_url,review_status),campaign:ad_campaigns!inner(id,status)")
       .eq("slot_id", slotRow.id).eq("enabled", true)
       .lte("starts_at", now).gte("ends_at", now)
@@ -85,13 +88,13 @@ export async function GET(req: NextRequest) {
     // 4. 频控：同一用户同槽位在时间窗内次数达上限 → 返回空
     if (user && slotRow.freq_window_hours && slotRow.freq_cap && placements.length) {
       const since = new Date(Date.now() - slotRow.freq_window_hours * 3600_000).toISOString();
-      const cnt = await db.from("ad_events").select("id", { count: "exact", head: true })
+      const cnt = await svc.from("ad_events").select("id", { count: "exact", head: true })
         .eq("user_id", user.id).eq("slot_code", slot).gte("occurred_at", since);
       if ((cnt.count || 0) >= slotRow.freq_cap) placements = [];
     }
 
     if (!placements.length) {
-      if (slot === "AD-01") return NextResponse.json({ data: await announcement(db) }, noStore);
+      if (slot === "AD-01") return NextResponse.json({ data: await announcement(svc) }, noStore);
       return empty();
     }
 
