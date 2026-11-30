@@ -9,9 +9,9 @@
   --metal: #455660;
   --ink: #F2F2F3;
   --muted: #A0A2AA;
-  --action: #C5A665;
+  --action: var(--color-gold, #C5A665);
   --line: rgba(190, 205, 215, .18);
-  --accent: #C5A665;
+  --accent: var(--color-gold, #C5A665);
   --ink-weakest: #777A84;
   --blur-glass: 18px;
   --blur-panel: 12px;
@@ -29,7 +29,7 @@
   --radius-page: 12px;
   --radius-control: 10px;
   --radius-group: 13px;
-  --radius-modal: 15px;
+  --radius-modal: var(--radius-16, 16px);
   --radius-tag: 8px;
   --radius-pill: 999px;
   --ease: cubic-bezier(.22, .72, .18, 1);
@@ -352,7 +352,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .bottom-nav { z-index: 200; isolation: isolate; }
 .bottom-nav .compose { z-index: 1; }
 
-:root[data-theme="light"]{color-scheme:light;--bg:#F6F5F1;--surface:#FFFFFF;--card:#F0EEE9;--metal:#B8B2A6;--ink:#222326;--muted:#777A84;--action:#8A6D2F;--line:rgba(52,49,40,.14);--accent:#8A6D2F;--ink-weakest:#9A9C9F;--blur-glass:16px;--blur-panel:10px}
+:root[data-theme="light"]{color-scheme:light;--bg:#F6F5F1;--surface:#FFFFFF;--card:#F0EEE9;--metal:#B8B2A6;--ink:#222326;--muted:#777A84;--action:var(--color-gold-deep,#8A6D2F);--line:rgba(52,49,40,.14);--accent:var(--color-gold-deep,#8A6D2F);--ink-weakest:#9A9C9F;--blur-glass:16px;--blur-panel:10px}
 :root[data-theme="dark"]{color-scheme:dark}
 html,body,.app,.topline,.bottom-nav,.bottom-nav button,.overlay,.modal,.detail,.detail-body{transition:background-color .24s ease,color .24s ease,border-color .24s ease}
 :root[data-theme="light"] body,:root[data-theme="light"] .app,:root[data-theme="light"] .overlay,:root[data-theme="light"] .detail{background:var(--bg);color:var(--ink)}
@@ -1299,7 +1299,7 @@ html, body, .app, .page, .detail, .modal, .topic-detail-page, .moderation-page,
   --radius-control: 6px;
   --radius-card: 8px;
   --radius-panel: 12px;
-  --radius-dialog: 16px;
+  --radius-dialog: var(--radius-16, 16px);
 }
 .compose {
   position: relative;
@@ -3033,7 +3033,7 @@ html, body, .app, .page, .detail, .modal, .topic-detail-page, .moderation-page,
   --radius-control: 8px;
   --radius-card: 10px;
   --radius-panel: 12px;
-  --radius-dialog: 18px;
+  --radius-dialog: var(--radius-16, 16px);
   --ease: cubic-bezier(.2,.7,.2,1);
   --motion-fast: 160ms;
   --motion-base: 280ms;
@@ -3199,7 +3199,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   --radius-control: 6px;
   --radius-card: 8px;
   --radius-panel: 10px;
-  --radius-dialog: 14px;
+  --radius-dialog: var(--radius-16, 16px);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

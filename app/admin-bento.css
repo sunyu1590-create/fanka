@@ -12,7 +12,7 @@
   --ab-ink-3: #8E8E93;
   --ab-line: #E5E5EA;
   --ab-line-strong: #D8D8DE;
-  --ab-gold: #92743B;
+  --ab-gold: var(--color-gold-deep, #8A6D2F);
   --ab-gold-ink: #FFFFFF;
   --ab-violet: #7C5CD6;
   --ab-blue: #2E6FD9;
@@ -58,7 +58,7 @@
   --ab-ink-3: #8E8E93;
   --ab-line: #303032;
   --ab-line-strong: #3A3A3D;
-  --ab-gold: #CDB077;
+  --ab-gold: var(--color-gold-bright, #CDB077);
   --ab-gold-ink: #211A0C;
   --ab-violet: #B9A0FF;
   --ab-blue: #7DB2FF;
