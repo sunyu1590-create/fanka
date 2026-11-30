@@ -41,10 +41,10 @@
 ## P1 · 管理端 UI 统一（DESIGN_SYSTEM D1–D5）
 | # | 事项 | 详情 | 状态 |
 |---|---|---|---|
-| U1 | 强调色双语义 | 品牌金 #C5A665 与青灰 #A9BBC3/#607680 混用：金=选中/主操作、青灰=中性强调，落到 tokens | ⬜ |
-| U2 | 圆角多值收敛 | radius 6/8、card 8/10、dialog 15/16/18 按端分档收敛 | ⬜ |
-| U3 | 管理端色彩对齐 | admin-bento.css 与 design-system.css 主题变量对齐 | ⬜ |
-| U4 | design-system.css.bak 残留 | app/design-system.css.bak.1794837039 应删除或归档 | ⬜ |
+| U1 | 强调色双语义 | tokens.json gold 对齐实际视觉 #C5A665 并新增 goldDeep/goldBright 三档；design-system.css 与 admin-bento.css 金色桥接到真源（视觉零回归，含 Android TokenTheme.kt 同步生成） | ✅ |
+| U2 | 圆角多值收敛 | 三处互相覆盖的 --radius-dialog（16/18/14px）统一桥接到真源 --radius-16，--radius-modal 15px 同步收敛；弹窗圆角单一档位 | ✅ |
+| U3 | 管理端色彩对齐 | admin-bento.css 亮/暗 --ab-gold 分别桥接到 gold-deep/gold-bright，纳入真源管理 | ✅ |
+| U4 | design-system.css.bak 残留 | 已删除（9b1fc02） | ✅ |
 | U5 | 225 处 CSS 硬编码时长 | 渐进治理（P3 登记），本轮抽样核心页面 | ⬜ |
 
 ## P2 · 接口与文档收尾
@@ -65,3 +65,4 @@
 ## 进度日志
 - 2026-11-30 08:12 清单建立（基线提交 a985dfa 已推送；磁盘清理完成 83%→61%）。
 - 2026-11-30 08:24 N 组 Nexus 优化闭环：N1-N4/N7 五项代码修改完成并提交（9e4a9fc），tsc 编译通过；N5 澄清为终端脱敏掩码导致的误报，N6/N8 核实无需改。U4/D2 已提交（9b1fc02）。
+- 2026-11-30 08:33 U 组设计系统收敛闭环（859f2bb）：U1 金色三档语义真源对齐（gold #C9A227→#C5A665 + 新增 goldDeep/goldBright）、U3 管理端桥接、U2 弹窗圆角收敛到 --radius-16；tsc 通过，5 文件 27 增 15 删。青灰系为装饰主题独立色板非混用（登记说明不改），225 处硬编码时长保持 P3 渐进治理。
