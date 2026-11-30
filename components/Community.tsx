@@ -38,7 +38,6 @@ import {
   ShieldCheck,
   Settings,
   GitBranch,
-  CalendarDays,
   History,
   ExternalLink,
   ImagePlus,
@@ -253,14 +252,6 @@ type TopicEvent = { id: string; title: string; description: string; topic: strin
 type CreatorMission = { key: "explore_days" | "publish_post" | "curate_posts"; title: string; description: string; progress: number; target: number; claimed: boolean; points: number };
 type CreatorCenter = { insights: { posts: number; views: number; likes: number; saves: number; comments: number; topPosts: { id: number; title: string; views: number; likes: number; saves: number; comments: number }[] }; weekStart: string; missions: CreatorMission[] };
 type SearchPerson = { id: string; nickname: string; bio: string | null; avatar_url: string | null };
-function relativeTime(timestamp: number) {
-  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-  if (seconds < 45) return "刚刚";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟前`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} 小时前`;
-  if (seconds < 2592000) return `${Math.floor(seconds / 86400)} 天前`;
-  return new Date(timestamp).toLocaleDateString("zh-CN", { year: "numeric", month: "numeric", day: "numeric" });
-}
 type State = {
   avatar?: string;
   liked?: number[];
@@ -722,7 +713,7 @@ export default function Community({
     [mineSection, setMineSection] = useState<"works" | "favorites" | "liked" | "collections">("works"),
     [settingsDetail, setSettingsDetailState] = useState<SettingsDetail | "feedbackAdmin" | null>(null),
     [settingsReturnTab, setSettingsReturnTab] = useState<"settings" | "mine">("settings"),
-    [debugReturnTab, setDebugReturnTab] = useState<"settings" | "mine">("settings"),
+    [debugReturnTab, _setDebugReturnTab] = useState<"settings" | "mine">("settings"),
     [selectedCalendarDate, setSelectedCalendarDate] = useState(""),
     [readingTransition, setReadingTransition] = useState<"out" | "in" | null>(
       null,
@@ -772,16 +763,13 @@ export default function Community({
     [discoverChannelPhase, setDiscoverChannelPhase] = useState<"primed" | "running" | null>(null),
     [searchDraft, setSearchDraft] = useState(""),
     [searchTerm, setSearchTerm] = useState(""),
-    [searchKind, setSearchKind] = useState<"content" | "people" | "collections">("content"),
-    [searchCollections, setSearchCollections] = useState<Array<{ id: string; title: string; description: string; cover_url: string | null; kind: string; channel: string; updated_at: string }>>([]),
-    [searchPeople, setSearchPeople] = useState<SearchPerson[]>([]),
+    [, setSearchPeople] = useState<SearchPerson[]>([]),
     [searchPosts, setSearchPosts] = useState<Post[]>([]),
-    [searchTotal, setSearchTotal] = useState(0),
-    [searchHasMore, setSearchHasMore] = useState(false),
-    [searchPage, setSearchPage] = useState(1),
-    [searchLoading, setSearchLoading] = useState(false),
-    [searchError, setSearchError] = useState(""),
-    [searchRetry, setSearchRetry] = useState(0),
+    [, setSearchTotal] = useState(0),
+    [, setSearchHasMore] = useState(false),
+    [, setSearchPage] = useState(1),
+    [, setSearchError] = useState(""),
+    [, setSearchRetry] = useState(0),
     [searchRecent, setSearchRecent] = useState<string[]>([]),
     [searchReturnTab, setSearchReturnTab] = useState("discover"),
     [desktopSearch, setDesktopSearch] = useState(""),
@@ -806,8 +794,8 @@ export default function Community({
     [composerMediaId, setComposerMediaId] = useState<string | null>(null),
     [draftSyncError, setDraftSyncError] = useState(""),
     [composerMediaLoadFailed,setComposerMediaLoadFailed] = useState(false),
-    [draftRetry, setDraftRetry] = useState(0),
-    [draftCloudSynced, setDraftCloudSynced] = useState(false),
+    [, setDraftRetry] = useState(0),
+    [, setDraftCloudSynced] = useState(false),
     [title, setTitle] = useState(""),
     [body, setBody] = useState(""),
     [pollQuestion, setPollQuestion] = useState(""),
@@ -834,13 +822,13 @@ export default function Community({
     [aiCategories, setAiCategories] = useState<{id:number;name:string;description?:string;kind?:string;moderation_status?:string}[]>([]),
     [writeChannel, setWriteChannel] = useState<"community" | "ai">("community"),
     [writeContentType, setWriteContentType] = useState<AiContentType>("knowledge_article"),
-    [composerRoute, setComposerRoute] = useState<ComposerRoute | null>(null),
+    [, setComposerRoute] = useState<ComposerRoute | null>(null),
     [composerRouteLocked, setComposerRouteLocked] = useState(false),
     [composerSuggestion, setComposerSuggestion] = useState<{ key: string; route: ComposerRoute | null; topics: string[]; degraded: boolean; checking: boolean } | null>(null),
     // 发布状态：编辑阶段永远不调用模型，点发布后才进入 checking。
     [composerCheckPhase, setComposerCheckPhase] = useState<"idle" | "checking" | "failed">("idle"),
-    [composerTagTouched, setComposerTagTouchedState] = useState(false),
-    [composerRouteReason, setComposerRouteReason] = useState(""),
+    [, setComposerTagTouchedState] = useState(false),
+    [, setComposerRouteReason] = useState(""),
     [aiResourceFields, setAiResourceFields] = useState<Record<string, string>>({}),
     [writeTopics, setWriteTopics] = useState<string[]>([]),
     [writeSeriesId, setWriteSeriesId] = useState(""),
@@ -852,19 +840,19 @@ export default function Community({
     [imageUploadProgress, setImageUploadProgress] = useState<{ percent: number; done: number; total: number; phase: "uploading" | "processing" | "done" } | null>(null),
     [composerAttachments, setComposerAttachments] = useState<PostAttachment[]>([]),
     [attachmentQuota, setAttachmentQuota] = useState<{ used: number; limit: number; remaining: number } | null>(null),
-    [attachmentBusy, setAttachmentBusy] = useState(false),
-    [attachmentProgress, setAttachmentProgress] = useState<number | null>(null),
+    [attachmentBusy, _setAttachmentBusy] = useState(false),
+    [attachmentProgress, _setAttachmentProgress] = useState<number | null>(null),
     [attachmentRetryFiles, setAttachmentRetryFiles] = useState<File[]>([]),
     [attachmentError, setAttachmentError] = useState(""),
     [composerValidation, setComposerValidation] = useState<"" | "title" | "body">(""),
     [uploadingImages, setUploadingImages] = useState(false),
     [coverIndex, setCoverIndex] = useState(0),
-    [draftSaved, setDraftSaved] = useState(false),
+    [, setDraftSaved] = useState(false),
     [composerEditingPublished, setComposerEditingPublished] = useState(false),
     [composerRevisionMode, setComposerRevisionMode] = useState(false),
     [draftSaving, setDraftSaving] = useState(false),
     [draftLocalState, setDraftLocalState] = useState<"idle" | "saving" | "saved" | "error">("idle"),
-    [localDraftId, setLocalDraftId] = useState<string | null>(null),
+    [, setLocalDraftId] = useState<string | null>(null),
     [localDraftCount, setLocalDraftCount] = useState(0),
     [draftBoxOpen, setDraftBoxOpen] = useState(false),
     [missionsOpen, setMissionsOpen] = useState(false),
@@ -1104,7 +1092,6 @@ export default function Community({
   const [commentHasMore, setCommentHasMore] = useState(false);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentsError, setCommentsError] = useState(false);
-  const [expandedComments, setExpandedComments] = useState<Record<number, boolean>>({});
   const commentLikeBusy = useRef(new Set<number>());
   const [likeBusy, setLikeBusy] = useState(false);
   const [discoveryLikeBusy, setDiscoveryLikeBusy] = useState<Record<number, boolean>>({});
@@ -1119,7 +1106,7 @@ export default function Community({
   const imageSwitchSequence = useRef(0);
   const imageTouchStart = useRef<{ x: number; y: number } | null>(null);
   const imageSwipeTriggered = useRef(false);
-  const [expandedReplies, setExpandedReplies] = useState<Record<number, boolean>>({});
+  const [, setExpandedReplies] = useState<Record<number, boolean>>({});
   const [replyTargetName, setReplyTargetName] = useState<string | undefined>();
   const [detailMoreOpen, setDetailMoreOpen] = useState(false);
   // 阅读字号是设备级偏好：标题与正文独立无极调节，进度条默认关闭。
@@ -1171,11 +1158,9 @@ export default function Community({
   const editorSessionRef = useRef<EditorSession | null>(null);
   const localDraftIdRef = useRef<string | null>(null);
   const pendingAttachmentFiles = useRef(new Map<string, File>());
-  const composerRouteSeq = useRef(0);
   const composerSuggestionRef = useRef<{ key: string; route: ComposerRoute | null; topics: string[]; degraded: boolean; checking: boolean } | null>(null);
   const composerTagTouchedRef = useRef(false);
   const markComposerTagTouched = () => { composerTagTouchedRef.current = true; setComposerTagTouchedState(true); };
-  const draftRevision = useRef(0);
   const composerDraftRef = useRef<Post | null>(null);
   const composerCloudDrafts = useRef(new Map<string, Post>());
   const flushComposerDraft = useRef<() => Promise<void>>(async () => {});
@@ -1183,7 +1168,6 @@ export default function Community({
   const publishInFlight = useRef(false);
   /** 图片 id → 预上传 Promise（staging，先落对象存储，发布时只做挂接）。 */
   const preuploadRef = useRef(new Map<string, Promise<string | null>>());
-  const attachmentUploadIds = useRef(new WeakMap<File, string>());
   const draftMediaBusy = useRef(new Set<string>());
   const zone = accountTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = dayKey(new Date(), zone);
@@ -2838,15 +2822,6 @@ export default function Community({
       notifications: { ...s.notifications, [key]: !s.notifications[key] },
     }));
     toast("已保存至此设备");
-  };
-  const clearTodayFlips = async () => {
-    if (!opened.length) return toast("今天还没有翻开的卡片");
-    if (!await confirmInApp("清除今天的翻卡记录？这些卡片会重新锁定。", {title:"清除翻卡记录",confirmLabel:"清除记录",danger:true})) return;
-    update((current) => ({
-      ...current,
-      opened: { ...current.opened, [today]: [] },
-    }));
-    toast("今日翻卡次数已清除");
   };
   const addComment = async () => {
     const value = draft.trim();

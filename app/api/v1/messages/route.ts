@@ -30,9 +30,6 @@ async function membership(db: ReturnType<typeof adminClient>, conversationId: st
   return conversation as Conversation;
 }
 
-function arg(body: Record<string, unknown>, key: string): unknown {
-  return body[key];
-}
 
 /**
  * GET /api/v1/messages

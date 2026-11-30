@@ -53,7 +53,7 @@ export default function ProgressiveImage({
   const [highReady, setHighReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
-  const [waiting, setWaiting] = useState(false);
+  const [, setWaiting] = useState(false);
   const retryTimer = useRef<number | null>(null);
   const alive = useRef(true);
 

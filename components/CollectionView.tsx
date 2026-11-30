@@ -29,7 +29,6 @@ type Props = {
 };
 
 const KIND_LABEL: Record<string, string> = { serial: "连载", tutorial: "教程", resource: "资源" };
-const STATUS_LABEL: Record<string, string> = { ongoing: "连载中", completed: "已完结" };
 
 export default function CollectionView({ id, accountId, ownPosts = [], onBack, onOpenChapter, onLogin, onNotice, onChanged }: Props) {
   const [series, setSeries] = useState<Series | null>(null);
@@ -60,12 +59,6 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
   useEffect(() => { void load(); }, [load]);
 
   const chapters = useMemo(() => series?.chapters || [], [series]);
-  const continueChapter = useMemo(() => {
-    if (!series) return null;
-    const current = chapters.find((chapter) => chapter.id === series.progressPostId);
-    if (current && current.status === "published") return current;
-    return chapters.find((chapter) => chapter.status === "published") || null;
-  }, [chapters, series]);
 
   const toggleFollow = async () => {
     if (!accountId) { onLogin(); return; }

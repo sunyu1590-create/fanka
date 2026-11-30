@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, lazy, useState, useCallback } from "react";
+import { Suspense, lazy, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 
 const BriefingPanel = lazy(() => import("./BriefingPanel"));

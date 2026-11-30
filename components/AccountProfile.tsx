@@ -26,7 +26,6 @@ const emptyDetails: ProfileDetails = {
 };
 const mbtiOptions = ["INTJ", "INTP", "ENTJ", "ENTP", "INFJ", "INFP", "ENFJ", "ENFP", "ISTJ", "ISFJ", "ESTJ", "ESFJ", "ISTP", "ISFP", "ESTP", "ESFP"];
 const detailLabels: Record<keyof ProfileDetails["visibility"], string> = { gender: "性别", mbti: "MBTI", birthday: "生日", hobbies: "爱好" };
-const genderLabels: Record<string, string> = { female: "女", male: "男", nonbinary: "非二元", undisclosed: "不愿透露" };
 
 function Avatar({ src, label, className = "" }: { src?: string; label: string; className?: string }) {
   return <span className={`account-avatar-preview ${className}`}>

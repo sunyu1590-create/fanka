@@ -8,7 +8,7 @@
  * 3. 性能模式落到 <html data-lite-mode> 与 data-lite-* 细化开关，由 CSS 消费；
  *    组件层只读 liteRuntime.mode，不直接改 DOM。
  */
-import { getNativeEnvironment, hasNativeBridge, syncNativeTheme, type NativePerformanceMode } from "./native-bridge";
+import { getNativeEnvironment, hasNativeBridge, type NativePerformanceMode } from "./native-bridge";
 
 /** 三档正式运行模式，auto 只作为用户偏好存在，生效值永远解析为具体档位。 */
 export type LiteMode = "ultra-light" | "balanced" | "full";

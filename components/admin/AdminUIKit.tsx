@@ -166,7 +166,7 @@ function useNarrowViewport() {
 /** 顶部标题栏 + 桌面侧栏 + 移动底栏。所有二级页面共用同一导航来源。 */
 export function AdminShell({
   section,
-  role,
+  role: _role,
   counts,
   onNavigate,
   onBack,

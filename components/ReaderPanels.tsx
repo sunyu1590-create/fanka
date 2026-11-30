@@ -443,7 +443,7 @@ export function CommentPanel({
   onCopy,
   onEdit,
   onPin,
-  onNotice,
+  onNotice: _onNotice,
   focusToken,
 }: {
   open: boolean;

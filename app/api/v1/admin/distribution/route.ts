@@ -16,7 +16,7 @@ const dayOf = (iso: string) => iso.slice(0, 10);
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
-    const { db, user } = await requireAdmin(req);
+    const { db } = await requireAdmin(req);
     const { config, version, updatedAt } = await loadConfig(db);
     const admin = adminClient();
 

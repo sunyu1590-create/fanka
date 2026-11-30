@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Sparkles, Wand2, Clock, TrendingUp, ChevronRight, Loader2 } from "lucide-react";
+import { Sparkles, Wand2, Clock, TrendingUp, Loader2 } from "lucide-react";
 import ProgressiveImage from "./ProgressiveImage";
 
 interface BriefingItem {

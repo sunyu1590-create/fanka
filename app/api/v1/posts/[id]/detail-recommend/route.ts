@@ -45,7 +45,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const config = (await loadConfig(db)).config;
     const slots = config.recommend.detailSlots;
     const sessionKey = req.nextUrl.searchParams.get("session") || user?.id || `anon-${Date.now()}`;
-    const excludeIds = new Set<string>([id]);
 
     const { data: postRow } = await db.from("posts")
       .select("id,title,tag_id,series_id,author_id,channel,kind,cover,created_at")

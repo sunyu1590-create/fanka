@@ -7,7 +7,6 @@ import { dayKey } from "@/lib/server/realtime";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const TZ = "Asia/Shanghai";
 
 function addDays(day: string, delta: number) {
   const [y, m, d] = day.split("-").map(Number);

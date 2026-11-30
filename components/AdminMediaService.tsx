@@ -121,7 +121,6 @@ export default function AdminMediaService({ refreshKey = 0 }: { refreshKey?: num
   const uploadSpeed = Object.values(speeds).reduce((sum, value) => sum + value, 0);
   const downloadView = traffic ? convert(traffic.download.bytes, unit) : null;
   const uploadView = traffic ? convert(traffic.upload.fileBytes, unit) : null;
-  const maxTraffic = Math.max(1, traffic ? Math.max(...traffic.upload.series.map((row) => row.bytes), ...traffic.download.series.map((row) => row.bytes)) : 1);
 
   if (traceKey) {
     return <TraceView taskKey={traceKey} onBack={() => setTraceKey(null)} />;
@@ -394,8 +393,6 @@ function TraceView({ taskKey, onBack }: { taskKey: string; onBack: () => void })
   const stages = useMemo(() => {
     if (!trace) return [];
     const task = trace.task;
-    const chain = trace.chain || [];
-    const find = (keyword: string) => chain.find((stage) => stage.stage.includes(keyword));
     const started = task.created_at;
     const verified = task.verify_result === "ok";
     return [

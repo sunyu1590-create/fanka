@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { context } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
-import { createHash } from "node:crypto";
 
 // POST /api/v1/ads/events  { events: [{ placementId, creativeId, slot, kind, surface }] }
 // 最多 20 条；slot_code 以 placement 反查（不接受客户端自定义）；失败静默，绝不 500 阻塞前端。
@@ -27,13 +26,6 @@ export async function POST(req: NextRequest) {
       const tier = (prof.data?.membership_tier as string) || "free";
       isMember = tier === "plus" || tier === "pro";
     }
-    // 未登录用户：IP+UA 的 sha256 前 16 位，前缀 anon-
-    const anonKey = user
-      ? null
-      : `anon-${createHash("sha256")
-          .update(`${req.headers.get("x-forwarded-for") || ""}|${req.headers.get("user-agent") || ""}`)
-          .digest("hex")
-          .slice(0, 16)}`;
 
     // 以 placement 反查 slot_code 与 creative_id，不信任客户端上报
     const placementIds = [...new Set(list.map((e) => String(e.placementId || "")).filter((s) => /^[0-9a-f-]{36}$/i.test(s)))];

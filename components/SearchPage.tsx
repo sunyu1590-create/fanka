@@ -86,7 +86,7 @@ const relative = (iso: string) => {
 
 const HISTORY_KEY = "heika-search-recent";
 
-export default function SearchPage({ query, accountId, onBack, onSearch, onOpenPost, onOpenSeries, onOpenPerson, onOpenTopic }: Props) {
+export default function SearchPage({ query, accountId: _accountId, onBack, onSearch, onOpenPost, onOpenSeries, onOpenPerson, onOpenTopic }: Props) {
   const [draft, setDraft] = useState(query);
   const [history, setHistory] = useState<string[]>([]);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("all");

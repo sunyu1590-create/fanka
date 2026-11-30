@@ -454,7 +454,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
 function DetailView({
   detail,
   onBack,
-  onChanged,
+  onChanged: _onChanged,
 }: {
   detail: { item: Item; refs: Array<{ kind: string; post_id: string | null; post_title: string | null; post_status: string | null }>; etag: string; upload_tasks: Array<{ task_key: string; status: string; client_type: string | null; created_at: string }> };
   onBack: () => void;

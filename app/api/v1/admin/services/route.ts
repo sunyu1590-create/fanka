@@ -20,7 +20,7 @@ const SERVICES = [
 /** 服务器与服务状态：只读真实数据；重启走受限运维代理，不开放任意命令。 */
 export async function GET(req: NextRequest) {
   return respond(async () => {
-    const { db } = await requirePermission(req, "server.read");
+    await requirePermission(req, "server.read");
     const admin = adminClient();
     const [{ data: processes }, { data: registry }, { data: deployments }, { data: flags }] = await Promise.all([
       admin.from("system_processes").select("service_key,label,scope,status,pid,process_count,cpu_percent,mem_bytes,started_at,captured_at"),

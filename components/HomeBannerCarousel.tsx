@@ -653,8 +653,6 @@ export default function HomeBannerCarousel({
   if (!settings?.enabled || !items.length) return null;
 
   const isLink = Boolean(item?.targetType !== "none" && item?.targetValid);
-  const fit = item?.fitMode || settings.fitMode;
-  const position = focusStyle(item?.focus || settings.focus);
   const showVideo = item?.mediaType === "video" && Boolean(item.videoUrl) && !posterOnly && !failed[item.id];
   const duration = Math.max(1500, item?.displayMs || settings.imageDurationMs);
   const copyVisible = Boolean(settings.showText && item?.showText && (item.title || item.subtitle || item.description));

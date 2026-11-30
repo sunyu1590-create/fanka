@@ -64,7 +64,7 @@ export default function CardCover({
 }: CardCoverProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const [retryAttempt, setRetryAttempt] = useState(0);
-  const [naturalRatio, setNaturalRatio] = useState<number | null>(
+  const [naturalRatio, _setNaturalRatio] = useState<number | null>(
     imageWidth && imageHeight ? imageWidth / imageHeight : null
   );
   const [layoutReady, setLayoutReady] = useState(false);
@@ -81,22 +81,6 @@ export default function CardCover({
   const hasVisual = !!source || !!video;
 
   // 图片加载完成后获取真实宽高比
-  const onImageLoad = useCallback(
-    (event: React.SyntheticEvent<HTMLImageElement>) => {
-      const img = event.currentTarget;
-      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        setNaturalRatio(img.naturalWidth / img.naturalHeight);
-      }
-      setImgFailed(false);
-      setLayoutReady(true);
-    },
-    []
-  );
-
-  const onImageError = useCallback(() => {
-    setImgFailed(true);
-    setLayoutReady(true);
-  }, []);
 
   const onHighReady = useCallback(() => {
     setImgFailed(false);

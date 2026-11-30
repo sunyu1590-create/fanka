@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Flame, TrendingUp, ArrowUpRight, Loader2, Sparkles } from "lucide-react";
+import { Flame, ArrowUpRight, Loader2, Sparkles } from "lucide-react";
 import ProgressiveImage from "./ProgressiveImage";
 
 interface TrendingItem {

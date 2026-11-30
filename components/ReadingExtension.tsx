@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   BookOpen, Hash, User, Flame, Compass, Users, Star,
-  ChevronRight, Sparkles, ArrowRight, Loader2, Megaphone,
+  ChevronRight, Sparkles, ArrowRight, Loader2,
   ListTree, Wand2
 } from "lucide-react";
 import ProgressiveImage from "./ProgressiveImage";
@@ -228,34 +228,6 @@ function ExploreOtherBlock({ items }: { items: RecItem[] }) {
   );
 }
 
-// ── 6. AI 资源模块 (占位，后续对接 AI 资源接口) ──
-function AIResourcesBlock({ items }: { items: RecItem[] }) {
-  if (!items.length) return null;
-  return (
-    <div className="re-ai-block">
-      <div className="re-section-head">
-        <span className="re-section-icon" style={{ color: "#06b6d4" }}><Sparkles size={15} /></span>
-        <h3>相关 AI 资源</h3>
-      </div>
-      <div className="re-ai-list">
-        {items.slice(0, 3).map((item) => (
-          <a key={item.id} className="re-ai-item" href={`/p/${item.id}`}>
-            <span className="re-ai-item-icon" aria-hidden="true"><Sparkles size={14} /></span>
-            <span className="re-ai-item-copy">
-              <strong>{item.title}</strong>
-              {item.kind && <small>{item.kind}</small>}
-            </span>
-          </a>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ── 7. 商业合作推荐 (占位，后续对接广告接口) ──
-function SponsorBlock() {
-  return null; // 无有效广告时不展示
-}
 
 // ════════════════════════════════════════════
 // 主组件
