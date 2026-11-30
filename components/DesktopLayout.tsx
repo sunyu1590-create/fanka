@@ -1,33 +1,45 @@
 "use client";
 import { Suspense, lazy, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
-
+import type { RightRailTab } from "../lib/page-layout";
 const BriefingPanel = lazy(() => import("./BriefingPanel"));
 const TrendingPanel = lazy(() => import("./TrendingPanel"));
-
 interface DesktopLayoutProps {
   leftNav?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
-  /** 右侧面板默认可见 */
+  /** 右侧面板默认展开（仅在 rightRailEnabled 为 true 时生效） */
   rightPanelVisible?: boolean;
+  /**
+   * 右侧「简报 / 流行」面板是否允许挂载。
+   * 由 PageLayoutRegistry 按页面授权，默认 false：未授权页面整个右栏不渲染，
+   * 栅格走 right-closed，主内容同步回收宽度，不留空白占位。
+   */
+  rightRailEnabled?: boolean;
+  /** 右栏可用页签（默认顺序即展示顺序），空数组等同于关闭右栏 */
+  rightRailTabs?: RightRailTab[];
 }
-
 export default function DesktopLayout({
   leftNav,
   children,
   className = "",
   rightPanelVisible: initialRight = true,
+  rightRailEnabled = false,
+  rightRailTabs = [],
 }: DesktopLayoutProps) {
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(initialRight);
-  const [rightTab, setRightTab] = useState<"briefing" | "trending">("briefing");
+  const [rightTab, setRightTab] = useState<RightRailTab>("briefing");
   // 没有传入左侧导航时不能声明 left-open：否则栅格会留出 220px 空轨，
   // 主内容被 auto-placement 塞进第一列，桌面端整页被压成一条窄栏。
   const leftVisible = Boolean(leftNav) && leftOpen;
-
+  // PageLayoutRegistry：默认拒绝附加侧栏，仅注册授权的页面才挂载右栏
+  const railAvailable = rightRailEnabled && rightRailTabs.length > 0;
+  const rightVisible = railAvailable && rightOpen;
+  // 当前页签不在授权列表时回退到第一个可用页签（例如页面切换后配置变化）
+  const activeTab: RightRailTab = railAvailable && rightRailTabs.includes(rightTab) ? rightTab : rightRailTabs[0];
   return (
-    <div className={`desktop-layout ${className} ${leftVisible ? "left-open" : "left-closed"} ${rightOpen ? "right-open" : "right-closed"}`}>
+    <div className={`desktop-layout ${className} ${leftVisible ? "left-open" : "left-closed"} ${rightVisible ? "right-open" : "right-closed"}`}>
       {/* 左侧导航栏 */}
       {leftNav && (
         <>
@@ -43,45 +55,51 @@ export default function DesktopLayout({
           </button>
         </>
       )}
-
       {/* 主内容区 */}
       <main className="desktop-main">
         {children}
       </main>
-
-      {/* 右侧面板：简报 / 趋势 */}
-      <aside className={`desktop-right ${rightOpen ? "" : "collapsed"}`}>
-        {rightOpen && (
-          <>
-            <div className="desktop-right-tabs">
-              <button
-                className={`dr-tab ${rightTab === "briefing" ? "active" : ""}`}
-                onClick={() => setRightTab("briefing")}
-              >
-                简报
-              </button>
-              <button
-                className={`dr-tab ${rightTab === "trending" ? "active" : ""}`}
-                onClick={() => setRightTab("trending")}
-              >
-                流行
-              </button>
-            </div>
-            <div className="desktop-right-content">
-              <Suspense fallback={<div className="p-4 text-xs text-muted">加载中…</div>}>
-                {rightTab === "briefing" ? <BriefingPanel /> : <TrendingPanel limit={15} />}
-              </Suspense>
-            </div>
-          </>
-        )}
-      </aside>
-      <button
-        className="desktop-right-toggle"
-        onClick={() => setRightOpen(!rightOpen)}
-        aria-label={rightOpen ? "收起右侧" : "展开右侧"}
-      >
-        {rightOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
-      </button>
+      {/* 右侧面板：简报 / 趋势（仅注册授权的页面挂载） */}
+      {railAvailable && (
+        <aside className={`desktop-right ${rightVisible ? "" : "collapsed"}`}>
+          {rightVisible && (
+            <>
+              <div className="desktop-right-tabs">
+                {rightRailTabs.includes("briefing") && (
+                  <button
+                    className={`dr-tab ${activeTab === "briefing" ? "active" : ""}`}
+                    onClick={() => setRightTab("briefing")}
+                  >
+                    简报
+                  </button>
+                )}
+                {rightRailTabs.includes("trending") && (
+                  <button
+                    className={`dr-tab ${activeTab === "trending" ? "active" : ""}`}
+                    onClick={() => setRightTab("trending")}
+                  >
+                    流行
+                  </button>
+                )}
+              </div>
+              <div className="desktop-right-content">
+                <Suspense fallback={<div className="p-4 text-xs text-muted">加载中…</div>}>
+                  {activeTab === "briefing" ? <BriefingPanel /> : <TrendingPanel limit={15} />}
+                </Suspense>
+              </div>
+            </>
+          )}
+        </aside>
+      )}
+      {railAvailable && (
+        <button
+          className="desktop-right-toggle"
+          onClick={() => setRightOpen(!rightOpen)}
+          aria-label={rightVisible ? "收起右侧" : "展开右侧"}
+        >
+          {rightVisible ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+        </button>
+      )}
     </div>
   );
 }

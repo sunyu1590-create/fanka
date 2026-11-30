@@ -79,6 +79,7 @@ const AdminModeration = dynamic(() => import("./AdminModeration"), {
 import DiscoveryPostCard from "./DiscoveryPostCard";
 import SharePanel, { type SharePayload } from "./SharePanel";
 const DesktopLayout = dynamic(() => import("./DesktopLayout"));
+import { resolvePageLayout } from "../lib/page-layout";
 const DetailRecommendPanel = dynamic(() => import("./DetailRecommendPanel"));
 const EditorialArticle = dynamic(() => import("./EditorialArticle"));
 import { MarkdownContent, markdownToText } from "./MarkdownContent";
@@ -7309,8 +7310,13 @@ export default function Community({
       </div>}
     </main>
   );
+  // PageLayoutRegistry：页面级布局意图（默认不显示附加侧栏，仅授权一级页面开启简报/流行）
+  const pageLayout = resolvePageLayout({ tab, discoverChannel, detailOpen: detail !== null });
   return desktopLayout && !appEmbed ? (
-    <DesktopLayout>
+    <DesktopLayout
+      rightRailEnabled={pageLayout.rightRailEnabled}
+      rightRailTabs={pageLayout.rightRailTabs}
+    >
       {content}
     </DesktopLayout>
   ) : content;
