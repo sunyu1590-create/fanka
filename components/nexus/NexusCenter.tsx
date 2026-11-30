@@ -98,17 +98,31 @@ function statusLabel(status: string) {
   }
 }
 
+const VIEW_PREFS_KEY = "heika-nexus-view";
+type ViewPrefs = { projection?: ProjectionMode; labelMode?: "all" | "auto" | "none"; autoCruise?: boolean };
+const readViewPrefs = (): ViewPrefs => {
+  try { return JSON.parse(localStorage.getItem(VIEW_PREFS_KEY) || "{}") as ViewPrefs; } catch { return {}; }
+};
+const readProjection = (): ProjectionMode => {
+  const saved = readViewPrefs().projection;
+  return saved === "perspective" || saved === "iso" || saved === "top" ? saved : "perspective";
+};
+const readLabelMode = (): "all" | "auto" | "none" => {
+  const saved = readViewPrefs().labelMode;
+  return saved === "all" || saved === "auto" || saved === "none" ? saved : "auto";
+};
+
 export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () => void; onNavigate: (section: string) => void; role: string }) {
   const [scene, setScene] = useState<NexusSceneKey>("overview");
   const [paused, setPaused] = useState(false);
   const [quality, setQuality] = useState<QualityMode>(() => (localStorage.getItem("heika-nexus-quality") as QualityMode) || "auto");
-  const [projection, setProjection] = useState<ProjectionMode>("perspective");
-  const [labelMode, setLabelMode] = useState<"all" | "auto" | "none">("auto");
+  const [projection, setProjection] = useState<ProjectionMode>(readProjection);
+  const [labelMode, setLabelMode] = useState<"all" | "auto" | "none">(readLabelMode);
   const [force2D, setForce2D] = useState(false);
   const [explode, setExplode] = useState(false);
   const [sheetInset, setSheetInset] = useState(0);
   const [immersive, setImmersive] = useState(false);
-  const [autoCruise, setAutoCruise] = useState(true);
+  const [autoCruise, setAutoCruise] = useState(() => readViewPrefs().autoCruise !== false);
   const [interruptOnAlert, setInterruptOnAlert] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sideCollapsed, setSideCollapsed] = useState(false);
@@ -131,7 +145,6 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
   const [eventSearch, setEventSearch] = useState("");
   const [eventFilter, setEventFilter] = useState<(typeof EVENT_FILTERS)[number]["key"]>("all");
   const [eventPaused, setEventPaused] = useState(false);
-  const [eventCount, setEventCount] = useState(0);
   const [now, setNow] = useState(Date.now());
   const loadedAt = useRef<Partial<Record<NexusSceneKey, number>>>({});
   const alertSignature = useRef("");
@@ -186,14 +199,26 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
   // 只有服务器场景才有分解结构，切换场景时自动收起，避免其他场景误用。
   useEffect(() => { if (scene !== "server") setExplode(false); }, [scene]);
 
+  // 状态时钟：与 stale 判定同口径的 5 秒粒度即可，页面不可见时停止计时避免无效重渲染。
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    const tick = () => setNow(Date.now());
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => { if (timer === null) timer = setInterval(tick, 5000); };
+    const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; } };
+    const onVisible = () => { if (document.visibilityState === "visible") { tick(); start(); } else { stop(); } };
+    onVisible();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { stop(); document.removeEventListener("visibilitychange", onVisible); };
   }, []);
 
   useEffect(() => {
     try { localStorage.setItem("heika-nexus-quality", quality); } catch { /* 偏好写入失败不阻塞 */ }
   }, [quality]);
+
+  // 视图偏好持久化：投影 / 标签 / 巡航习惯与画质一样在刷新后保留。
+  useEffect(() => {
+    try { localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify({ projection, labelMode, autoCruise })); } catch { /* 偏好写入失败不阻塞 */ }
+  }, [projection, labelMode, autoCruise]);
 
   // 跟随站内主题（data-theme 由社区外壳统一维护）。
   useEffect(() => {
@@ -228,8 +253,15 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
       }
     };
     void load(true);
-    const timer = setInterval(() => { void load(); }, scene === "ai" || scene === "security" || scene === "globe" ? 30_000 : 60_000);
-    return () => { alive = false; clearInterval(timer); };
+    const interval = scene === "ai" || scene === "security" || scene === "globe" ? 30_000 : 60_000;
+    // 与 admin-live 规范一致：标签页不可见时暂停轮询，恢复可见时立即补拉一次最新数据。
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => { if (timer === null) timer = setInterval(() => { void load(); }, interval); };
+    const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; } };
+    const onVisible = () => { if (document.visibilityState === "visible") { void load(); start(); } else { stop(); } };
+    onVisible();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { alive = false; stop(); document.removeEventListener("visibilitychange", onVisible); };
   }, [scene]);
 
   // 时空回溯：只查询真实快照；范围上限 7 天由服务端再次校验。
@@ -317,7 +349,7 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
   const enterImmersive = async () => {
     setImmersive(true);
     setAutoCruise(true);
-    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch { /* 全屏被拒绝时仍保留沉浸布局 */ }
+    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch { setToast("浏览器拒绝了全屏请求，已保留沉浸布局"); }
   };
 
   const exitImmersive = () => {
@@ -382,7 +414,7 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
       return `${event.title} ${event.detail} ${event.source} ${event.target}`.toLowerCase().includes(keyword);
     }).slice(0, 60);
   }, [snapshot?.events, snapshot?.eventsInternal, eventFilter, eventSearch]);
-  useEffect(() => { setEventCount(events.length); }, [events.length]);
+
 
   const sceneData = scene === "storage" ? bundle.storage : scene === "ai" ? bundle.ai : scene === "content" ? bundle.content : scene === "security" ? bundle.security : scene === "globe" ? bundle.globe : null;
   const dataKey = `${scene}:${(sceneData as { generatedAt?: string; capturedAt?: string } | null)?.generatedAt || (sceneData as { capturedAt?: string } | null)?.capturedAt || ""}:${bundle.storage?.capturedAt || ""}`;
@@ -562,7 +594,7 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
           ><i /></div>
           <div className="nx-side__tabs" role="tablist">
             <button type="button" role="tab" aria-selected={sideTab === "detail"} className={sideTab === "detail" ? "is-active" : ""} onClick={() => setSideTab("detail")}>节点详情</button>
-            <button type="button" role="tab" aria-selected={sideTab === "events"} className={sideTab === "events" ? "is-active" : ""} onClick={() => setSideTab("events")}>实时事件 <em>{eventCount}</em></button>
+            <button type="button" role="tab" aria-selected={sideTab === "events"} className={sideTab === "events" ? "is-active" : ""} onClick={() => setSideTab("events")}>实时事件 <em>{events.length}</em></button>
             <button type="button" className="nx-side__collapse" onClick={() => setSideCollapsed((value) => !value)} aria-label="折叠详情面板">{sideCollapsed ? <PanelRightOpen size={15} /> : <PanelRightClose size={15} />}</button>
           </div>
 
