@@ -51,9 +51,9 @@
 | # | 事项 | 详情 | 状态 |
 |---|---|---|---|
 | A1 | /series 根路径 404 | EXECUTION_LOG 已知遗留：如需合集广场入口则新建路由，否则从导航移除入口 | ⬜ |
-| A2 | me/bookmarks 废弃文档 | 已被 library-state action=bookmark 取代，docs/api.md 残留文档需清理 | ⬜ |
+| A2 | me/bookmarks 废弃文档 | docs/api.md 残留行已删除 | ✅ |
 | A3 | 47 条 unused-vars 告警 | 逐文件清理（EXECUTION_LOG 已知遗留） | ⬜ |
-| A4 | R2 android-native README | README 自述 2.21.0/81 与 gradle 2.34.0/103 不一致，更新 README | ⬜ |
+| A4 | R2 android-native README | 澄清：README 已更新为 2.35.0/104 与 gradle 一致，清单登记信息过时，无需改 | ✅ 澄清 |
 | A5 | R3 旧目录决策 | android/ 与 mobile/ 旧目录标注或移除 | ⬜ |
 
 ## P3 · 新增功能（前置：以上全部闭环后）
