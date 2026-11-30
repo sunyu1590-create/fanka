@@ -2078,8 +2078,8 @@ html, body, .app, .page, .detail, .modal, .topic-detail-page, .moderation-page,
 @keyframes heika-choice-sheet-in { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes heika-choice-sheet-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(16px); } }
 @media(prefers-reduced-motion: reduce) { .choice-select-backdrop,.choice-select-panel,.choice-select-backdrop.is-closing .choice-select-panel { animation: none !important; } }
-.in-app-dialog-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 20px; background: #070809b5; backdrop-filter: blur(5px); animation: heika-overlay-in 180ms ease both; }
-.in-app-dialog { width: min(420px,100%); border: 1px solid var(--line); border-radius: 12px; padding: 18px; background: var(--surface); color: var(--ink); box-shadow: 0 22px 70px #0006; animation: heika-focus-in 220ms cubic-bezier(.2,.8,.2,1) both; }
+.in-app-dialog-backdrop { position: fixed; inset: 0; z-index: var(--z-dialog, 300); display: grid; place-items: center; padding: 20px; background: #070809b5; backdrop-filter: blur(5px); animation: heika-overlay-in 180ms ease both; }
+.in-app-dialog { width: min(420px,100%); border: 1px solid var(--glass-strong-border, var(--line)); border-radius: var(--radius-16, 16px); padding: 18px; background: var(--glass-strong-bg, var(--surface)); color: var(--ink); box-shadow: var(--glass-strong-shadow, 0 24px 60px rgba(0,0,0,.45)); backdrop-filter: blur(var(--glass-strong-blur, 26px)) saturate(1.1); -webkit-backdrop-filter: blur(var(--glass-strong-blur, 26px)) saturate(1.1); animation: heika-focus-in 220ms cubic-bezier(.2,.8,.2,1) both; }
 .in-app-dialog>header { display: flex; align-items: center; gap: 10px; }
 .in-app-dialog>header>span { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb,var(--action) 14%,var(--surface)); color: var(--action); }
 .in-app-dialog>header>span.is-danger { background: color-mix(in srgb,#bf5548 14%,var(--surface)); color: #c2584b; }
@@ -2091,7 +2091,7 @@ html, body, .app, .page, .detail, .modal, .topic-detail-page, .moderation-page,
 .in-app-dialog-actions button { min-width: 76px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
 .in-app-dialog-actions .in-app-dialog-confirm { border-color: var(--action); background: var(--action); color: var(--bg); }
 .in-app-dialog-actions .in-app-dialog-confirm.is-danger { border-color: #bd5448; background: #bd5448; color: #fff; }
-@media(max-width:640px) { .in-app-dialog-backdrop { align-items: end; padding: 0; } .in-app-dialog { width: 100%; border-radius: 12px 12px 0 0; padding: 20px 18px max(18px,env(safe-area-inset-bottom)); } }
+@media(max-width:640px) { .in-app-dialog-backdrop { align-items: end; padding: 0; } .in-app-dialog { width: 100%; border-radius: var(--radius-16, 16px) var(--radius-16, 16px) 0 0; padding: 20px 18px max(18px,env(safe-area-inset-bottom)); } }
 @media(prefers-reduced-motion:reduce) { .in-app-dialog-backdrop,.in-app-dialog { animation:none !important; } }
 .selection-control,.preference-option,.account-interest-option,.reading-mode-option,.subscription-plan,.composer-topic-options button,.report-reasons label,.extra-flip-options button,.theme-option,.font-option,.discover-layout-options button { transition: transform 220ms cubic-bezier(.2,.8,.2,1),filter 220ms ease,border-color 220ms ease,background-color 220ms ease,box-shadow 220ms ease; }
 .reading-mode-option.selected,.subscription-plan.selected,.composer-topic-options button.selected,.report-reasons label.selected,.extra-flip-options button.selected,.theme-option.selected { animation: heika-choice-select 320ms cubic-bezier(.2,.8,.2,1); }
@@ -3655,7 +3655,7 @@ hr, [class*="divider"], .section-head, .editorial-section-head,
 .followed-topic-open,.followed-topic-remove{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--ink);font-size:13px}.followed-topic-remove{color:var(--muted);font-size:11px}.followed-topics-empty{padding:14px;background:var(--surface);font-size:12px;color:var(--muted);line-height:1.65}
 
 /* Restore the previous compact toast surface while retaining the newer motion. */
-.toast{position:fixed;top:max(12px,calc(env(safe-area-inset-top) + 12px));right:auto;bottom:auto;left:50%;z-index:120;width:max-content;max-width:min(440px,calc(100vw - 32px));min-height:54px;display:grid;grid-template-columns:30px minmax(0,1fr) 26px;align-items:center;gap:10px;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.5;border:1px solid var(--line);border-radius:var(--radius,12px);background:var(--card);color:var(--ink);box-shadow:0 12px 32px rgba(0,0,0,.16);transform:translateX(-50%);translate:0 0;touch-action:pan-x;animation:toast-banner-enter 300ms cubic-bezier(.22,1,.36,1) both}
+.toast{position:fixed;top:max(12px,calc(env(safe-area-inset-top) + 12px));right:auto;bottom:auto;left:50%;z-index:var(--z-toast,400);width:max-content;max-width:min(440px,calc(100vw - 32px));min-height:54px;display:grid;grid-template-columns:30px minmax(0,1fr) 26px;align-items:center;gap:10px;padding:10px 12px;white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.5;border:1px solid var(--line);border-radius:var(--radius,12px);background:var(--card);color:var(--ink);box-shadow:0 12px 32px rgba(0,0,0,.16);transform:translateX(-50%);translate:0 0;touch-action:pan-x;animation:toast-banner-enter 300ms cubic-bezier(.22,1,.36,1) both}
 .toast.is-leaving{animation:toast-banner-exit 220ms cubic-bezier(.4,0,1,1) both}.toast.is-expanded{align-items:start}
 .toast-icon{width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--action) 12%,var(--surface));color:var(--action)}.toast-icon.is-error{background:color-mix(in srgb,#a84444 12%,var(--surface));color:#a84444}.toast-icon.is-success,.toast-icon.is-reward{background:color-mix(in srgb,var(--action) 12%,var(--surface));color:var(--action)}.toast-icon.is-message{color:color-mix(in srgb,var(--action) 78%,#617889)}.toast-icon.is-content{color:color-mix(in srgb,var(--action) 76%,#68775e)}.toast-icon.is-account{color:color-mix(in srgb,var(--action) 76%,#77708b)}
 .toast-icon.is-like{background:color-mix(in srgb,#bd5361 12%,var(--surface));color:#bd5361}.toast-icon.is-comment{color:color-mix(in srgb,var(--action) 76%,#617889)}.toast-icon.is-bookmark,.toast-icon.is-rating{color:color-mix(in srgb,var(--action) 82%,#a98738)}.toast-icon.is-follow{color:color-mix(in srgb,var(--action) 76%,#587b79)}
@@ -9256,4 +9256,72 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   justify-content: space-between;
   gap: 5px;
   padding: 6px 0 0;
+}
+
+/* ==========================================================
+   HEIKA UI System — 固态玻璃组件类（以 tokens.css 令牌为底座）
+   新增统一控件优先使用本组类；旧控件逐步迁移，不破坏既有页面。
+   ========================================================== */
+
+/* 玻璃材质类：heika-glass-lite/standard/strong/solid */
+.heika-glass-lite   { background: var(--glass-lite-bg); border: 1px solid var(--glass-lite-border); box-shadow: var(--glass-lite-shadow); backdrop-filter: blur(var(--glass-lite-blur)) saturate(1.05); -webkit-backdrop-filter: blur(var(--glass-lite-blur)) saturate(1.05); }
+.heika-glass-standard { background: var(--glass-standard-bg); border: 1px solid var(--glass-standard-border); box-shadow: var(--glass-standard-shadow); backdrop-filter: blur(var(--glass-standard-blur)) saturate(1.08); -webkit-backdrop-filter: blur(var(--glass-standard-blur)) saturate(1.08); }
+.heika-glass-strong  { background: var(--glass-strong-bg); border: 1px solid var(--glass-strong-border); box-shadow: var(--glass-strong-shadow); backdrop-filter: blur(var(--glass-strong-blur)) saturate(1.1); -webkit-backdrop-filter: blur(var(--glass-strong-blur)) saturate(1.1); }
+.heika-glass-solid   { background: var(--glass-solid-bg); border: 1px solid var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
+
+/* 按钮基类 + 等级 */
+.heika-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius-12, 12px); font: inherit; font-size: var(--font-size-13, 13px); font-weight: var(--font-weight-500, 500); cursor: pointer; user-select: none; transition: background var(--motion-fast, 120ms) ease, border-color var(--motion-fast, 120ms) ease, color var(--motion-fast, 120ms) ease, transform var(--motion-fast, 120ms) ease, box-shadow var(--motion-fast, 120ms) ease; -webkit-tap-highlight-color: transparent; }
+.heika-btn:active { transform: scale(.97); }
+.heika-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--action, var(--color-gold)) 70%, transparent); outline-offset: 2px; }
+.heika-btn[disabled], .heika-btn.is-disabled { opacity: .45; cursor: default; pointer-events: none; }
+
+.heika-btn-primary   { background: var(--action, var(--color-gold)); border-color: var(--action, var(--color-gold)); color: var(--bg, #101113); }
+.heika-btn-primary:hover:not([disabled]) { filter: brightness(1.06); }
+.heika-btn-secondary { background: var(--glass-lite-bg); border-color: var(--glass-lite-border); color: var(--ink); backdrop-filter: blur(var(--glass-lite-blur)); -webkit-backdrop-filter: blur(var(--glass-lite-blur)); }
+.heika-btn-secondary:hover:not([disabled]) { background: var(--glass-standard-bg); border-color: var(--glass-standard-border); }
+.heika-btn-tertiary  { background: transparent; border-color: var(--line); color: var(--ink); }
+.heika-btn-tertiary:hover:not([disabled]) { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.heika-btn-ghost     { background: transparent; border-color: transparent; color: var(--ink); }
+.heika-btn-ghost:hover:not([disabled]) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.heika-btn-danger    { background: color-mix(in srgb, #a84444 16%, var(--surface)); border-color: color-mix(in srgb, #a84444 40%, transparent); color: #c2584b; }
+.heika-btn-danger:hover:not([disabled]) { background: color-mix(in srgb, #a84444 22%, var(--surface)); }
+
+.heika-btn-icon { width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: var(--radius-12, 12px); }
+.heika-btn-loading { position: relative; pointer-events: none; }
+.heika-btn-loading > svg { animation: heika-ui-spin 1s linear infinite; }
+
+/* 输入框 / 选择器 / 搜索框 */
+.heika-input, .heika-select { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--glass-lite-border); border-radius: var(--radius-12, 12px); background: var(--glass-lite-bg); color: var(--ink); font: inherit; font-size: var(--font-size-13, 13px); backdrop-filter: blur(var(--glass-lite-blur)); -webkit-backdrop-filter: blur(var(--glass-lite-blur)); transition: border-color var(--motion-fast, 120ms) ease, box-shadow var(--motion-fast, 120ms) ease; }
+.heika-input input, .heika-select select { flex: 1; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
+.heika-input:focus-within, .heika-select:focus-within { border-color: color-mix(in srgb, var(--action, var(--color-gold)) 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--action, var(--color-gold)) 14%, transparent); }
+.heika-input::placeholder, .heika-input input::placeholder { color: var(--muted, var(--color-ink3)); }
+.heika-input.is-error { border-color: color-mix(in srgb, #a84444 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, #a84444 12%, transparent); }
+.heika-input[disabled], .heika-input.is-disabled, .heika-select.is-disabled { opacity: .55; pointer-events: none; }
+
+.heika-search { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--glass-standard-border); border-radius: var(--radius-999, 999px); background: var(--glass-standard-bg); color: var(--ink); backdrop-filter: blur(var(--glass-standard-blur)); -webkit-backdrop-filter: blur(var(--glass-standard-blur)); transition: border-color var(--motion-fast, 120ms) ease, box-shadow var(--motion-fast, 120ms) ease; }
+.heika-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--font-size-13, 13px); outline: none; }
+.heika-search input::placeholder { color: var(--muted, var(--color-ink3)); }
+.heika-search:focus-within { border-color: color-mix(in srgb, var(--action, var(--color-gold)) 55%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--action, var(--color-gold)) 14%, transparent); }
+.heika-search > svg { flex-shrink: 0; color: var(--muted, var(--color-ink3)); }
+
+/* 选择器多选/单选 pill */
+.heika-choice { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-999, 999px); background: var(--surface); color: var(--muted); font-size: var(--font-size-12, 12px); cursor: pointer; transition: border-color var(--motion-fast, 120ms) ease, color var(--motion-fast, 120ms) ease, background var(--motion-fast, 120ms) ease; }
+.heika-choice:hover { border-color: color-mix(in srgb, var(--action, var(--color-gold)) 45%, var(--line)); color: var(--ink); }
+.heika-choice.is-selected { border-color: color-mix(in srgb, var(--action, var(--color-gold)) 65%, var(--line)); background: color-mix(in srgb, var(--action, var(--color-gold)) 12%, var(--surface)); color: var(--action, var(--color-gold)); font-weight: var(--font-weight-600, 600); }
+.heika-choice[disabled] { opacity: .5; cursor: default; pointer-events: none; }
+
+/* 弹窗/抽屉/浮层容器类（与 InAppDialogHost 视觉一致） */
+.heika-overlay { position: fixed; inset: 0; z-index: var(--z-overlay, 100); background: rgba(7,8,9,.7); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); }
+.heika-panel { border: 1px solid var(--glass-strong-border); border-radius: var(--radius-16, 16px); background: var(--glass-strong-bg); color: var(--ink); box-shadow: var(--glass-strong-shadow); backdrop-filter: blur(var(--glass-strong-blur)) saturate(1.1); -webkit-backdrop-filter: blur(var(--glass-strong-blur)) saturate(1.1); }
+.heika-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-drawer, 200); border-radius: var(--radius-16, 16px) var(--radius-16, 16px) 0 0; border: 1px solid var(--glass-strong-border); border-bottom: 0; background: var(--glass-strong-bg); color: var(--ink); box-shadow: var(--glass-strong-shadow); backdrop-filter: blur(var(--glass-strong-blur)); -webkit-backdrop-filter: blur(var(--glass-strong-blur)); padding: 18px 18px max(18px, env(safe-area-inset-bottom)); }
+.heika-popover { position: absolute; z-index: var(--z-dropdown, 120); border: 1px solid var(--glass-standard-border); border-radius: var(--radius-12, 12px); background: var(--glass-standard-bg); color: var(--ink); box-shadow: var(--glass-standard-shadow); backdrop-filter: blur(var(--glass-standard-blur)); -webkit-backdrop-filter: blur(var(--glass-standard-blur)); }
+
+@keyframes heika-ui-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .heika-btn, .heika-input, .heika-select, .heika-search, .heika-choice { transition: none; }
+  .heika-btn-loading > svg { animation: none; }
+}
+@media (max-width: 640px) {
+  .heika-btn { min-height: 44px; }
+  .heika-input, .heika-select, .heika-search { min-height: 46px; }
 }
