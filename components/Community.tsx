@@ -6692,7 +6692,8 @@ export default function Community({
                     {post.channel === "ai" && post.cloudId && <Suspense fallback={<div className="detail-article-loading" aria-live="polite">正在加载 AI 资源详情…</div>}><AIResourceDetails postId={post.cloudId} contentType={post.contentType || "knowledge_article"} resourceData={post.resourceData || {}} accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} action={aiDetailAction} onActionClose={closeAiDetailAction} onVersionsAvailability={setAiVersionsAvailable}/></Suspense>}
                     {post.channel !== "ai" && <Suspense fallback={null}><PostAttachmentsPanel resourceData={post.resourceData || {}} onNotice={toast}/></Suspense>}
                     {post.cloudId && <PostPoll postId={post.cloudId} accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} />}
-                    <AdSlot slot="AD-04" surface="web" variant="native-card" />
+                    {/* 正文内广告：短文章不展示，单篇最多一条；由内容层独立插入，不污染原文 */}
+                    {(post.body?.length || 0) >= 600 ? <AdSlot slot="article.inline" surface="web" variant="native-card" /> : null}
                     <section className={`detail-rating${ratingPulse?.postId === post.id ? " rating-pulse" : ""}`} aria-label="内容评分">
                       <div className="detail-rating-main"><span>内容评分</span>
                       <div className="detail-rating-stars" role="radiogroup" aria-label="选择内容星级">{[1, 2, 3, 4, 5].map((n) => (
@@ -6722,7 +6723,7 @@ export default function Community({
                         <span><strong>参与讨论{commentTotal > 0 ? ` · ${commentTotal} 条` : ""}</strong><span>在评论面板里查看与回复</span></span>
                       </button>
                     </section>
-                    <AdSlot slot="AD-05" surface="web" variant="banner" />
+                    <AdSlot slot="article.bottom" surface="web" variant="native-card" />
                     {post.seriesId && post.cloudId && <SeriesChapterNav
                       slot="foot"
                       seriesId={post.seriesId}
