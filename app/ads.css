@@ -1,4 +1,4 @@
-/* 广告位（P5）：全部使用 P2 令牌变量，不新增字面量颜色/字号/间距 */
+/* 广告位（L2）：全部使用设计令牌变量，不新增字面量颜色/字号/间距 */
 .ad-slot {
   position: relative;
   display: block;
@@ -62,8 +62,9 @@
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  margin: 0;
 }
-/* 「广告/推荐」标识：字号 ≥ 正文 80%（正文 13px 时标识 11px ≈ 85%），颜色与背景对比清晰 */
+/* 「广告 / 赞助」标识：字号为正文 85%，与背景对比清晰，不允许通过透明度削弱辨识度 */
 .ad-slot__label {
   display: inline-flex;
   align-items: center;
@@ -93,6 +94,77 @@
   color: var(--color-ink);
 }
 
+/* 三点操作菜单 */
+.ad-slot__actions {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: var(--z-dropdown);
+}
+.ad-slot__more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-999);
+  background: var(--color-line);
+  color: var(--color-ink2);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-easing);
+}
+.ad-slot__more:hover {
+  color: var(--color-ink);
+}
+.ad-slot__menu {
+  position: absolute;
+  top: calc(100% + var(--space-4));
+  right: 0;
+  min-width: 160px;
+  padding: var(--space-4);
+  border-radius: var(--radius-12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: var(--z-dropdown);
+}
+.ad-slot__menu-item {
+  display: block;
+  width: 100%;
+  padding: var(--space-8) var(--space-12);
+  border: none;
+  border-radius: var(--radius-8);
+  background: none;
+  color: var(--color-ink);
+  font-size: var(--font-size-12);
+  text-align: left;
+  cursor: pointer;
+}
+.ad-slot__menu-item:hover:not([disabled]) {
+  background: var(--color-line);
+}
+.ad-slot__menu-item[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.ad-slot__menu-item.is-muted {
+  color: var(--color-ink3);
+}
+.ad-slot__menu-title {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-4) var(--space-12);
+  font-size: var(--font-size-11);
+  color: var(--color-ink3);
+}
+.ad-slot__menu-note {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) var(--space-12);
+  font-size: var(--font-size-11);
+  line-height: var(--line-height-body);
+  color: var(--color-ink3);
+}
+
 /* 变体：原生卡与信息流卡片同宽同圆角，仅多一个角标 */
 .ad-slot--native-card {
   border-radius: var(--radius-12);
@@ -114,4 +186,118 @@
   font-size: var(--font-size-12);
   font-weight: var(--font-weight-500);
   -webkit-line-clamp: 1;
+}
+
+/* 纵向海报（桌面侧边） */
+.ad-slot--sidebar {
+  border-radius: var(--radius-12);
+}
+.ad-slot--sidebar .ad-slot__poster {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.ad-slot--sidebar .ad-slot__poster img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+}
+.ad-slot--sidebar .ad-slot__copy {
+  padding: var(--space-12);
+}
+
+/* 评论区原生广告：与真实评论同一排版节奏，但数据层完全隔离 */
+.ad-slot--native-comment {
+  display: flex;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-12);
+}
+.ad-slot--native-comment .ad-slot__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-999);
+  background: var(--glass-standard-bg, var(--color-line));
+  border: 1px solid var(--color-line);
+  color: var(--color-ink2);
+}
+.ad-slot--native-comment .ad-slot__comment {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.ad-slot--native-comment .ad-slot__comment-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+.ad-slot--native-comment .ad-slot__comment-head strong {
+  font-size: var(--font-size-13);
+  font-weight: var(--font-weight-600);
+}
+.ad-slot--native-comment .ad-slot__comment-image {
+  margin-top: var(--space-4);
+  max-height: 180px;
+  width: 100%;
+  object-fit: cover;
+  border-radius: var(--radius-8);
+}
+
+/* 产品推广卡 */
+.ad-slot--product-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding-right: var(--space-12);
+}
+.ad-slot--product-card .ad-slot__body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 通用行动按钮 */
+.ad-slot__cta {
+  align-self: flex-start;
+  padding: var(--space-4) var(--space-12);
+  border: 1px solid var(--glass-standard-border, var(--color-line));
+  border-radius: var(--radius-999);
+  background: var(--glass-standard-bg, var(--color-surface));
+  color: var(--color-ink);
+  font-size: var(--font-size-12);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--motion-easing);
+}
+.ad-slot__cta:hover {
+  border-color: var(--color-ink3);
+}
+.ad-slot__cta--inline {
+  flex: none;
+  margin-right: var(--space-8);
+}
+
+/* 赞助内容容器：与插入式广告视觉区分 */
+.ad-slot--sponsored {
+  border-radius: var(--radius-16);
+}
+
+/* 移动端：侧边海报形态不展示（由布局层决定不注册，此处兜底） */
+@media (max-width: 900px) {
+  .ad-slot--sidebar {
+    display: none;
+  }
 }

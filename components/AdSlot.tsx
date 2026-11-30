@@ -1,17 +1,34 @@
 "use client";
-
 import { CSSProperties, useEffect, useRef, useState } from "react";
-import { Megaphone, X } from "lucide-react";
-import { adClickUrl, closeAd, isAdClosed, serveAd, trackAdEvent, type ServedAd } from "@/lib/ads-client";
+import { Megaphone, MoreHorizontal, X } from "lucide-react";
+import { adClickUrl, closeAd, hideAd, isAdClosed, reportAd, serveAd, trackAdEvent, type ServedAd } from "@/lib/ads-client";
 
-type Variant = "banner" | "native-card" | "badge" | "line";
+/**
+ * 统一广告位组件（L2）：
+ * - 八种形态：banner / native-card / badge / line / sidebar / native-comment / product-card / sponsored
+ * - 请求带 AbortController，卸载即取消；骨架 min-height 与最终高度一致，无布局跳动
+ * - 无填充（含会员策略过滤、全局总开关关闭、素材失败）一律渲染 null，不占位不留白
+ * - 曝光：50% 可见并持续 1 秒上报一次；点击走服务端中转并记录
+ * - 三点操作菜单（黑卡玻璃材质）：不感兴趣 / 隐藏此广告 / 举报广告（二级选择原因）/ 关于此广告
+ * - 商业广告必须展示「广告」或「赞助」标识，字号不小于正文 80%
+ */
+
+type Variant =
+  | "banner"
+  | "native-card"
+  | "badge"
+  | "line"
+  | "sidebar"
+  | "native-comment"
+  | "product-card"
+  | "sponsored";
 
 type Props = {
   slot: string;
   surface: "web" | "app";
   variant: Variant;
   className?: string;
-  /** 无填充时是否渲染 null（默认 true）；AD-01 例外由服务端 fallback 公告填充 */
+  /** 无填充时是否渲染 null（默认 true） */
   collapseWhenEmpty?: boolean;
 };
 
@@ -20,40 +37,37 @@ const MIN_HEIGHT: Record<Variant, number> = {
   "native-card": 120,
   badge: 32,
   line: 28,
+  sidebar: 260,
+  "native-comment": 96,
+  "product-card": 96,
+  sponsored: 120,
 };
 
-/**
- * 统一广告位组件（P5）：
- * - 请求带 AbortController，组件卸载即取消
- * - 骨架高度与最终高度一致（按 variant 固定 min-height），避免布局跳动
- * - 无填充渲染 null（不占位）
- * - 曝光：IntersectionObserver 达 50% 可见且持续 1 秒才上报，只报一次
- * - 点击：走 /api/v1/ads/click 中转新窗口打开，同时上报 click
- * - 关闭：localStorage ad-closed:<creativeId> 24h 生效
- * - 商业广告必须有「广告」标识，字号 ≥ 正文 80%，不与背景同色
- */
+const REPORT_REASONS = ["虚假宣传", "诱导点击", "低俗内容", "违法违禁", "侵犯隐私", "其他"];
+
 export default function AdSlot({ slot, surface, variant, className, collapseWhenEmpty = true }: Props) {
   const [ad, setAd] = useState<ServedAd | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportSending, setReportSending] = useState(false);
+  const [reportDone, setReportDone] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const impressionSent = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
     void serveAd(slot, surface, controller.signal).then((served) => {
       if (controller.signal.aborted) return;
-      // 关闭状态命中：不展示该素材
-      if (served?.creativeId && isAdClosed(served.creativeId)) {
-        setAd(null);
-      } else {
-        setAd(served);
-      }
+      if (served?.creativeId && isAdClosed(served.creativeId)) setAd(null);
+      else setAd(served);
       setLoaded(true);
     });
     return () => controller.abort();
   }, [slot, surface]);
 
-  // 曝光上报：50% 可见持续 1 秒，只报一次
+  // 曝光：50% 可见且持续 1 秒，只报一次；后台预览与公告回退不计
   useEffect(() => {
     const node = rootRef.current;
     if (!node || !ad || ad.fallback || !ad.placementId || impressionSent.current) return;
@@ -64,7 +78,7 @@ export default function AdSlot({ slot, surface, variant, className, collapseWhen
           if (entry.intersectionRatio >= 0.5) {
             if (!visibleSince) {
               visibleSince = Date.now();
-              setTimeout(() => {
+              window.setTimeout(() => {
                 if (visibleSince && Date.now() - visibleSince >= 1000 && !impressionSent.current) {
                   impressionSent.current = true;
                   void trackAdEvent({ placementId: ad.placementId!, creativeId: ad.creativeId!, slot, kind: "impression", surface });
@@ -82,18 +96,49 @@ export default function AdSlot({ slot, surface, variant, className, collapseWhen
     return () => observer.disconnect();
   }, [ad, slot, surface]);
 
+  // 菜单外点与 Esc 关闭
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+        setReportOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        setReportOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
   if (!loaded) {
-    // 骨架：固定 min-height，加载完成后高度一致，不跳动
-    return <div ref={rootRef} className={`ad-slot ad-slot--${variant} is-loading${className ? ` ${className}` : ""}`} style={{ minHeight: MIN_HEIGHT[variant] } as CSSProperties} aria-hidden="true" />;
+    return (
+      <div
+        ref={rootRef}
+        className={`ad-slot ad-slot--${variant} is-loading${className ? ` ${className}` : ""}`}
+        style={{ minHeight: MIN_HEIGHT[variant] } as CSSProperties}
+        aria-hidden="true"
+      />
+    );
   }
   if (!ad) {
-    return collapseWhenEmpty ? null : <div ref={rootRef} className={`ad-slot ad-slot--${variant}${className ? ` ${className}` : ""}`} style={{ minHeight: 0 }} aria-hidden="true" />;
+    return collapseWhenEmpty
+      ? null
+      : <div ref={rootRef} className={`ad-slot ad-slot--${variant}${className ? ` ${className}` : ""}`} style={{ minHeight: 0 }} aria-hidden="true" />;
   }
 
   const isCommercial = !ad.fallback;
-  const label = isCommercial ? "广告" : "黑卡 · 推荐";
+  const label = !isCommercial ? "黑卡 · 推荐" : variant === "sponsored" ? "赞助" : "广告";
 
-  const handleClick = () => {
+  const openLanding = () => {
     if (isCommercial && ad.placementId) {
       void trackAdEvent({ placementId: ad.placementId, creativeId: ad.creativeId!, slot, kind: "click", surface });
       window.open(adClickUrl(ad.placementId, surface), "_blank", "noopener,noreferrer");
@@ -102,8 +147,7 @@ export default function AdSlot({ slot, surface, variant, className, collapseWhen
     }
   };
 
-  const handleClose = (event: React.MouseEvent) => {
-    event.stopPropagation();
+  const dismiss = () => {
     if (ad.creativeId) {
       closeAd(ad.creativeId);
       if (isCommercial && ad.placementId) {
@@ -111,22 +155,169 @@ export default function AdSlot({ slot, surface, variant, className, collapseWhen
       }
     }
     setAd(null);
+    setMenuOpen(false);
   };
+
+  const notInterested = () => {
+    if (ad.creativeId) void hideAd(ad, "hide");
+    if (isCommercial && ad.placementId) {
+      void trackAdEvent({ placementId: ad.placementId, creativeId: ad.creativeId!, slot, kind: "close", surface });
+    }
+    setAd(null);
+    setMenuOpen(false);
+  };
+
+  const submitReport = async (reason: string) => {
+    setReportSending(true);
+    const ok = await reportAd(ad, reason);
+    setReportSending(false);
+    setReportDone(ok);
+    if (ok) {
+      window.setTimeout(() => {
+        setMenuOpen(false);
+        setReportOpen(false);
+      }, 900);
+    }
+  };
+
+  const thumb =
+    ad.image && variant !== "badge" && variant !== "line" ? (
+      <img src={ad.image} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.remove(); }} />
+    ) : null;
+
+  const labelNode = (
+    <small className="ad-slot__label">
+      <Megaphone size={12} aria-hidden="true" /> {label}
+    </small>
+  );
+
+  const menu = isCommercial ? (
+    <div className="ad-slot__actions" ref={menuRef}>
+      <button
+        type="button"
+        className="ad-slot__more"
+        aria-label="广告操作"
+        aria-expanded={menuOpen}
+        onClick={(event) => {
+          event.stopPropagation();
+          setMenuOpen((v) => !v);
+          setReportOpen(false);
+        }}
+      >
+        <MoreHorizontal size={14} aria-hidden="true" />
+      </button>
+      {menuOpen ? (
+        <div className="ad-slot__menu heika-glass-strong" role="menu" onClick={(event) => event.stopPropagation()}>
+          {reportDone ? (
+            <p className="ad-slot__menu-note">举报已提交，我们会尽快处理。</p>
+          ) : reportOpen ? (
+            <>
+              <p className="ad-slot__menu-title">举报原因</p>
+              {REPORT_REASONS.map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  role="menuitem"
+                  className="ad-slot__menu-item"
+                  disabled={reportSending}
+                  onClick={() => void submitReport(reason)}
+                >
+                  {reason}
+                </button>
+              ))}
+              <button type="button" role="menuitem" className="ad-slot__menu-item is-muted" onClick={() => setReportOpen(false)}>
+                返回
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" role="menuitem" className="ad-slot__menu-item" onClick={notInterested}>不感兴趣</button>
+              <button type="button" role="menuitem" className="ad-slot__menu-item" onClick={dismiss}>隐藏此广告</button>
+              <button type="button" role="menuitem" className="ad-slot__menu-item" onClick={() => setReportOpen(true)}>举报广告</button>
+              <p className="ad-slot__menu-note">广告位 {slot} · 商业推广内容由广告主提供</p>
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
+  if (variant === "sidebar") {
+    return (
+      <div ref={rootRef} className={`ad-slot ad-slot--sidebar${className ? ` ${className}` : ""}`}>
+        <button type="button" className="ad-slot__poster" onClick={openLanding} aria-label={`${label}：${ad.title}`}>
+          {ad.image ? <img src={ad.image} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.remove(); }} /> : null}
+          <span className="ad-slot__copy">
+            {labelNode}
+            <strong>{ad.title}</strong>
+            {ad.body ? <span className="ad-slot__desc">{ad.body}</span> : null}
+          </span>
+        </button>
+        {menu}
+      </div>
+    );
+  }
+
+  if (variant === "native-comment") {
+    return (
+      <div ref={rootRef} className={`ad-slot ad-slot--native-comment${className ? ` ${className}` : ""}`}>
+        <div className="ad-slot__avatar" aria-hidden="true">
+          <Megaphone size={14} />
+        </div>
+        <div className="ad-slot__comment">
+          <div className="ad-slot__comment-head">
+            {labelNode}
+            <strong>{ad.title}</strong>
+          </div>
+          {ad.body ? <p className="ad-slot__desc">{ad.body}</p> : null}
+          {ad.image ? (
+            <img className="ad-slot__comment-image" src={ad.image} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.remove(); }} />
+          ) : null}
+          <button type="button" className="ad-slot__cta" onClick={openLanding}>了解更多</button>
+        </div>
+        {menu}
+      </div>
+    );
+  }
+
+  if (variant === "product-card") {
+    return (
+      <div ref={rootRef} className={`ad-slot ad-slot--product-card${className ? ` ${className}` : ""}`}>
+        <button type="button" className="ad-slot__body" onClick={openLanding} aria-label={`${label}：${ad.title}`}>
+          {thumb}
+          <span className="ad-slot__copy">
+            {labelNode}
+            <strong>{ad.title}</strong>
+            {ad.body ? <span className="ad-slot__desc">{ad.body}</span> : null}
+          </span>
+        </button>
+        <button type="button" className="ad-slot__cta ad-slot__cta--inline" onClick={openLanding}>查看详情</button>
+        {menu}
+      </div>
+    );
+  }
 
   return (
     <div ref={rootRef} className={`ad-slot ad-slot--${variant}${className ? ` ${className}` : ""}`} style={{ minHeight: MIN_HEIGHT[variant] } as CSSProperties}>
-      <button type="button" className="ad-slot__body" onClick={handleClick} aria-label={`${label}：${ad.title}`}>
-        {ad.image && variant !== "badge" && variant !== "line" ? (
-          <img src={ad.image} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.remove(); }} />
-        ) : null}
+      <button type="button" className="ad-slot__body" onClick={openLanding} aria-label={`${label}：${ad.title}`}>
+        {thumb}
         <span className="ad-slot__copy">
-          <small className="ad-slot__label"><Megaphone size={12} aria-hidden="true" /> {label}</small>
+          {labelNode}
           <strong>{ad.title}</strong>
           {ad.body && variant !== "badge" && variant !== "line" ? <span className="ad-slot__desc">{ad.body}</span> : null}
         </span>
       </button>
+      {menu}
       {isCommercial && ad.creativeId ? (
-        <button type="button" className="ad-slot__close" aria-label="关闭此广告，24 小时内不再显示" onClick={handleClose}>
+        <button
+          type="button"
+          className="ad-slot__close"
+          aria-label="关闭此广告，24 小时内不再显示"
+          onClick={(event) => {
+            event.stopPropagation();
+            dismiss();
+          }}
+        >
           <X size={13} aria-hidden="true" />
         </button>
       ) : null}
