@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Heart, ListTree, MessageSquare, MoreHorizontal, X } from "lucide-react";
 import { markdownOutline, type OutlineItem } from "./MarkdownContent";
+import AdSlot from "./AdSlot";
 
 export type ReaderCommentAttachment = { path: string; width?: number; height?: number };
 
@@ -602,14 +603,15 @@ export function CommentPanel({
             </p>
           )}
           {!loading && !error && roots.length === 0 && <p className="comments-empty">还没有评论，来聊聊你的想法。</p>}
-          {roots.map((comment) => {
+          {roots.map((comment, index) => {
             const replies = childrenOf(comment.id);
             const attachments = comment.attachments || [];
             const long = comment.body.length > 280;
             const shown = expandedBodies[comment.id] || !long ? comment.body : `${comment.body.slice(0, 280)}…`;
             const threadOpen = Boolean(expandedThreads[comment.id]);
             return (
-              <article className="comment" key={comment.id}>
+              <Fragment key={comment.id}>
+              <article className="comment">
                 <div className="comment-avatar" aria-hidden="true">
                   <span>{(comment.name || "探").slice(0, 1)}</span>
                   {comment.avatar && <img src={comment.avatar} alt="" loading="lazy" />}
@@ -703,6 +705,12 @@ export function CommentPanel({
                   <span>{comment.likes}</span>
                 </button>
               </article>
+              {index === 7 ? (
+                <div className="comment-ad-slot">
+                  <AdSlot slot="comment.native" surface="web" variant="native-comment" />
+                </div>
+              ) : null}
+              </Fragment>
             );
           })}
           {hasMore && (

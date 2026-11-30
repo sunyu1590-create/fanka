@@ -295,6 +295,11 @@
   border-radius: var(--radius-16);
 }
 
+/* 评论区原生广告容器：与相邻评论保持同一节奏，不撑高抽屉、不遮挡输入框 */
+.comment-ad-slot {
+  margin: var(--space-12) 0;
+}
+
 /* 移动端：侧边海报形态不展示（由布局层决定不注册，此处兜底） */
 @media (max-width: 900px) {
   .ad-slot--sidebar {
