@@ -5661,6 +5661,8 @@ export default function Community({
             onOpenPost={(cloudId) => void openSearchPost(cloudId, null)}
             onOpenSeries={(seriesId) => openCollection(seriesId)}
           />
+          {/* 首页商业横幅：额度下方、卡池上方；未投放或无填充时自动折叠，不消耗翻卡额度 */}
+          <AdSlot slot="home.banner" surface="web" variant="banner" />
           {state.homeMode === "waterfall" ? (
             <>
               <div className="candidate-feed waterfall-card-feed">
@@ -5800,12 +5802,14 @@ export default function Community({
           {feed(list)}
           </div>
           <div className={`discover-ai-channel discover-channel-panel${discoverChannel === "ai" ? " is-active" : ""}${outgoingDiscoverChannel === "ai" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "ai" && outgoingDiscoverChannel !== "ai"}>
+            <AdSlot slot="ai.feed" surface="web" variant="native-card" />
             <AISpace accountId={accountId} onOpen={openAiPost} onLogin={() => setTab("messages")} onNotice={toast}
               onOpenPostById={(cloudId) => void openSearchPost(cloudId, null)}
               onOpenSeries={(seriesId) => openCollection(seriesId)}
               onOpenSeriesChannel={() => switchDiscoverChannel("series")} />
           </div>
           <div className={`discover-series-channel discover-channel-panel${discoverChannel === "series" ? " is-active" : ""}${outgoingDiscoverChannel === "series" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "series" && outgoingDiscoverChannel !== "series"}>
+            <AdSlot slot="collection.feed" surface="web" variant="native-card" />
             <SeriesChannel accountId={accountId} onOpenSeries={(seriesId) => openCollection(seriesId)} onLogin={() => setTab("messages")} />
           </div>
           <div className={`discover-mall-channel discover-channel-panel${discoverChannel === "mall" ? " is-active" : ""}${outgoingDiscoverChannel === "mall" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "mall" && outgoingDiscoverChannel !== "mall"}>
@@ -5815,6 +5819,7 @@ export default function Community({
               <p>限定卡面、实体周边与会员礼盒正在准备中。</p>
               <span className="mall-shell-status">正在开发 · 敬请期待</span>
             </div>
+            <AdSlot slot="shop.banner" surface="web" variant="banner" />
           </div>
           </div>
         </section>
