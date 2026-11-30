@@ -8,7 +8,7 @@ import {
 import { cloudRequest } from "@/lib/cloud";
 import { browserDb } from "@/lib/browser-db";
 import { userMessage } from "@/lib/user-message";
-import { confirmInApp } from "@/lib/in-app-dialog";
+import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import { Collapse, Empty, Group, Segmented, fmtNum, fmtPct } from "./AdminUIKit";
 
 /**
@@ -457,8 +457,9 @@ export default function AdminHomeBanners({ refreshKey = 0 }: { refreshKey?: numb
                     <button key={ratio} type="button" className={`ab-chip-btn${settings.coverRatio === ratio ? " is-active" : ""}`}
                       onClick={() => {
                         if (ratio === "custom") {
-                          const value = window.prompt("输入自定义宽高比（宽:高），例如 2.5:1", settings.coverRatio.includes(":") ? settings.coverRatio : "2.5:1");
-                          if (value) void saveSettings({ coverRatio: value.trim() });
+                          void promptInApp("输入自定义宽高比（宽:高），例如 2.5:1", settings.coverRatio.includes(":") ? settings.coverRatio : "2.5:1", { title: "自定义宽高比", confirmLabel: "应用" }).then((value) => {
+                            if (value) void saveSettings({ coverRatio: value.trim() });
+                          });
                         } else void saveSettings({ coverRatio: ratio });
                       }}>{ratio === "custom" ? "自定义" : ratio}</button>
                   ))}

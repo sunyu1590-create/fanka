@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { cloudRequest } from "@/lib/cloud";
+import { promptInApp } from "@/lib/in-app-dialog";
 
 type Advertiser = { id: string; name: string; entity_type: string; settlement_method: string; status: string; created_at: string };
 type Campaign = { id: string; advertiser_id: string; name: string; status: string; total_budget_cents: number; starts_at: string; ends_at: string; advertiser?: { name: string } | { name: string }[] | null };
@@ -106,7 +107,7 @@ export default function AdminAds() {
   const reviewCreative = async (creativeId: string, decision: "approved" | "rejected") => {
     setError(""); setNotice("");
     try {
-      const reason = decision === "rejected" ? window.prompt("驳回原因（必填）") || "" : "";
+      const reason = decision === "rejected" ? (await promptInApp("驳回原因（必填）", "", { title: "驳回素材", confirmLabel: "确认驳回" })) || "" : "";
       if (decision === "rejected" && !reason.trim()) return;
       await cloudRequest("/api/v1/admin/ads/reviews", { creativeId, decision, ...(reason ? { reason } : {}) });
       setNotice(decision === "approved" ? "素材已通过" : "素材已驳回"); await load();
