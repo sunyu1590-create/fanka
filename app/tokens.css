@@ -42,9 +42,36 @@
   --radius-999: 999px;
   --radius-flip: 15px;
   --shadow-card: 0 8px 24px rgba(0,0,0,.35);
+  --shadow-pop: 0 12px 32px rgba(0,0,0,.28);
+  --shadow-dialog: 0 24px 60px rgba(0,0,0,.45);
   --motion-fast: 120ms;
   --motion-base: 200ms;
   --motion-easing: cubic-bezier(0.2,0,0,1);
+  --glass-lite-bg: rgba(28,29,33,0.72);
+  --glass-lite-blur: 12px;
+  --glass-lite-border: rgba(220,224,230,0.10);
+  --glass-lite-shadow: 0 8px 24px rgba(0,0,0,0.18);
+  --glass-standard-bg: rgba(36,37,40,0.86);
+  --glass-standard-blur: 18px;
+  --glass-standard-border: rgba(220,224,230,0.14);
+  --glass-standard-shadow: 0 12px 32px rgba(0,0,0,0.28);
+  --glass-strong-bg: rgba(44,45,49,0.93);
+  --glass-strong-blur: 26px;
+  --glass-strong-border: rgba(220,224,230,0.18);
+  --glass-strong-shadow: 0 24px 60px rgba(0,0,0,0.45);
+  --glass-solid-bg: #2C2D31;
+  --glass-solid-blur: 0px;
+  --glass-solid-border: rgba(220,224,230,0.14);
+  --glass-solid-shadow: 0 12px 32px rgba(0,0,0,0.28);
+  --z-base: 1;
+  --z-raised: 10;
+  --z-sticky: 40;
+  --z-overlay: 100;
+  --z-dropdown: 120;
+  --z-drawer: 200;
+  --z-dialog: 300;
+  --z-toast: 400;
+  --z-max: 500;
 }
 
 [data-theme="light"] {
@@ -62,4 +89,20 @@
   --color-line: rgba(0,0,0,0.08);
   --color-gold-bg: #FBF4E2;
   --color-jade-bg: #EAF6F1;
+  --glass-lite-bg: rgba(255,255,255,0.70);
+  --glass-lite-blur: 12px;
+  --glass-lite-border: rgba(70,66,55,0.10);
+  --glass-lite-shadow: 0 8px 24px rgba(0,0,0,0.10);
+  --glass-standard-bg: rgba(250,249,246,0.86);
+  --glass-standard-blur: 18px;
+  --glass-standard-border: rgba(70,66,55,0.14);
+  --glass-standard-shadow: 0 12px 32px rgba(0,0,0,0.14);
+  --glass-strong-bg: rgba(250,249,246,0.94);
+  --glass-strong-blur: 26px;
+  --glass-strong-border: rgba(70,66,55,0.18);
+  --glass-strong-shadow: 0 24px 60px rgba(0,0,0,0.22);
+  --glass-solid-bg: #FFFFFF;
+  --glass-solid-blur: 0px;
+  --glass-solid-border: rgba(70,66,55,0.14);
+  --glass-solid-shadow: 0 12px 32px rgba(0,0,0,0.14);
 }

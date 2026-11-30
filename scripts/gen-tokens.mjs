@@ -60,11 +60,25 @@ function collectCssVars(t) {
   dark.push(['motion-fast', `${t.motion.fast}ms`]);
   dark.push(['motion-base', `${t.motion.base}ms`]);
   dark.push(['motion-easing', t.motion.easing]);
+  for (const [name, g] of Object.entries(t.glass.dark)) {
+    dark.push([`glass-${name}-bg`, g.bg]);
+    dark.push([`glass-${name}-blur`, `${g.blur}px`]);
+    dark.push([`glass-${name}-border`, g.border]);
+    dark.push([`glass-${name}-shadow`, g.shadow]);
+  }
+  for (const [k, v] of Object.entries(t.zIndex)) dark.push([`z-${kebab(k)}`, `${v}`]);
   return dark;
 }
 
 function collectLightOverrides(t) {
-  return Object.entries(t.color.light).map(([k, v]) => [`color-${kebab(k)}`, v]);
+  const vars = Object.entries(t.color.light).map(([k, v]) => [`color-${kebab(k)}`, v]);
+  for (const [name, g] of Object.entries(t.glass.light)) {
+    vars.push([`glass-${name}-bg`, g.bg]);
+    vars.push([`glass-${name}-blur`, `${g.blur}px`]);
+    vars.push([`glass-${name}-border`, g.border]);
+    vars.push([`glass-${name}-shadow`, g.shadow]);
+  }
+  return vars;
 }
 
 function renderCss(t) {
@@ -85,6 +99,15 @@ function hexToLong(hex) {
   if (!m) throw new Error(`颜色 ${hex} 不是 #RRGGBB 格式`);
   return `0xFF${m[1].toUpperCase()}`;
 }
+function colorLiteral(str) {
+  const hex = /^#([0-9a-fA-F]{6})$/.exec(str);
+  if (hex) return `Color(0xFF${hex[1].toUpperCase()})`;
+  const m = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(str);
+  if (!m) throw new Error(`颜色 ${str} 无法解析（支持 #RRGGBB 或 rgba(r,g,b,a)）`);
+  const toHex = (n) => n.toString(16).padStart(2, '0').toUpperCase();
+  const a = Math.round(parseFloat(m[4]) * 255);
+  return `Color(0x${toHex(a)}${toHex(parseInt(m[1]))}${toHex(parseInt(m[2]))}${toHex(parseInt(m[3]))})`;
+}
 
 function renderKotlin(t) {
   const header = `// 本文件由 scripts/gen-tokens.mjs 自动生成，请勿手改；改 design/tokens.json 后重跑脚本\npackage com.heika.nativeapp.ui\n\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.unit.dp\nimport androidx.compose.ui.unit.sp\n`;
@@ -92,6 +115,16 @@ function renderKotlin(t) {
     const lines = Object.entries(colors)
       .filter(([, v]) => /^#[0-9a-fA-F]{6}$/.test(v))
       .map(([k, v]) => `    val ${k.charAt(0).toUpperCase() + k.slice(1)} = Color(${hexToLong(v)})`);
+    return `  object ${name} {\n${lines.join('\n')}\n  }`;
+  };
+  const glassObj = (name, glasses) => {
+    const lines = [];
+    for (const [k, g] of Object.entries(glasses)) {
+      const cap = k.charAt(0).toUpperCase() + k.slice(1);
+      lines.push(`    val ${cap}Bg = ${colorLiteral(g.bg)}`);
+      lines.push(`    val ${cap}Blur = ${g.blur}.dp`);
+      lines.push(`    val ${cap}Border = ${colorLiteral(g.border)}`);
+    }
     return `  object ${name} {\n${lines.join('\n')}\n  }`;
   };
   const typeLines = [];
@@ -126,6 +159,14 @@ function renderKotlin(t) {
     `    const val BaseMs = ${t.motion.base}`,
     `    const val Easing = "${t.motion.easing}"`,
     `  }`,
+    '',
+    glassObj('GlassDark', t.glass.dark),
+    '',
+    glassObj('GlassLight', t.glass.light),
+    '',
+    '  object Z {',
+    Object.entries(t.zIndex).map(([k, v]) => `    const val ${k.charAt(0).toUpperCase() + k.slice(1)} = ${v}`).join('\n'),
+    '  }',
     '}',
     '',
   ].join('\n');
