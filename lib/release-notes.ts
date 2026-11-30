@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.75.0",
+    date: "2026.11.30",
+    notes: [
+      { category: "新功能", text: "新增 /series 合集广场：精选、趋势、继续阅读、最近更新与全部合集一屏浏览，支持分类筛选与多种排序分页，复用发现页合集频道的成熟实现，卡片点击直达合集视图。" },
+      { category: "体验优化", text: "Nexus 3D 运维中心多项性能优化：事件计数去掉冗余状态减少整树渲染，时钟改为 5 秒粒度并在页面不可见时暂停，场景轮询适配标签页可见性，视图偏好（投影/标签/巡航）刷新后自动保留，全屏被拒时给出明确提示。" },
+      { category: "体验优化", text: "设计系统统一收敛：品牌金三档语义对齐唯一真源令牌并同步 Android 主题，管理端金色桥接到真源，弹窗圆角收敛到单一 16px 档位，消除三处互相覆盖的旧值。" },
+      { category: "问题修复", text: "清理 59 条未使用变量告警（覆盖 23 个文件），移除废弃接口文档残留，android/ 与 mobile/ 旧客户端目录标注归档，工程类型检查与代码检查全部通过。" },
+    ],
+  },
+  {
     version: "2.74.0",
     date: "2026.11.28",
     notes: [
