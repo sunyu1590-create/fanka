@@ -11,7 +11,6 @@ All routes return `{ "data": ... }` or `{ "error": "..." }`. Authenticated route
 | GET/PATCH/DELETE | `/api/v1/posts/:id` | Read or change own post |
 | GET/PATCH | `/api/v1/me` | Own profile, interests, bookmarks; edit profile |
 | PUT | `/api/v1/me/interests` | Replace 3–8 tag IDs |
-| POST/DELETE | `/api/v1/me/bookmarks` | Bookmark `{post_id}` or remove with `?post_id=` |
 | GET/POST | `/api/v1/posts/:id/comments` | List or create comment `{body,parent_id?}` |
 | DELETE | `/api/v1/comments/:id` | Delete own comment |
 | POST/DELETE | `/api/v1/comments/:id/reactions` | `{kind: "like"|"insightful"}`; delete with `?kind=` |
