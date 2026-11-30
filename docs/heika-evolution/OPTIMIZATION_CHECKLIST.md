@@ -68,3 +68,4 @@
 - 2026-11-30 08:33 U 组设计系统收敛闭环（859f2bb）：U1 金色三档语义真源对齐（gold #C9A227→#C5A665 + 新增 goldDeep/goldBright）、U3 管理端桥接、U2 弹窗圆角收敛到 --radius-16；tsc 通过，5 文件 27 增 15 删。青灰系为装饰主题独立色板非混用（登记说明不改），225 处硬编码时长保持 P3 渐进治理。
 - 2026-11-30 09:07 A 组闭环：A1 合集广场顶面新建（1e251c3）、A2 废弃文档清理、A3 59 条 unused-vars 清零（9d35d09、23 文件、tsc通过）、A4/R2 澄清已自修、A5 旧目录归档标注。
 - 2026-11-30 09:43 F1 闭环：发现并修复 A1 决策造成的功能重复（/series 与 SeriesChannel 双份 UI），收口单源。
+- 2026-11-30 10:01 发版 2.75.0：版本号三处同步（package.json/sw.js/release-notes.ts，41b5c4a）；重试 docker build 带 --build-arg APP_VERSION=2.75.0 + 三项 NEXT_PUBLIC 参数成功，镜像内 package.json 与 sw.js 均为 2.75.0（D1 版本注入缺陷闭环）；部署后容器 IP 直达 HTTP 200、线上 sw.js VERSION=2.75.0 验证通过。
