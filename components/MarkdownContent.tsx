@@ -181,8 +181,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
 type MermaidApi = { initialize: (config: Record<string, unknown>) => void; render: (id: string, code: string) => Promise<{ svg: string }> };
 
 async function loadMermaid(): Promise<MermaidApi> {
-  const dynamicImport = new Function("url", "return import(url)") as (url: string) => Promise<{ default?: MermaidApi } & MermaidApi>;
-  const loaded = await dynamicImport("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+  const loaded = (await import("mermaid")) as unknown as { default?: MermaidApi } & MermaidApi;
   return (loaded.default ?? loaded) as MermaidApi;
 }
 
@@ -237,12 +236,11 @@ async function loadKatex(): Promise<KatexApi | null> {
         if (!document.querySelector("link[data-heika-katex]")) {
           const link = document.createElement("link");
           link.rel = "stylesheet";
-          link.href = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css";
+          link.href = "/vendor/katex/katex.min.css";
           link.dataset.heikaKatex = "true";
           document.head.appendChild(link);
         }
-        const dynamicImport = new Function("url", "return import(url)") as (url: string) => Promise<{ default?: KatexApi } & KatexApi>;
-        const loaded = await dynamicImport("https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.mjs");
+        const loaded = (await import("katex")) as unknown as { default?: KatexApi } & KatexApi;
         return (loaded.default ?? loaded) as KatexApi;
       } catch {
         return null;
