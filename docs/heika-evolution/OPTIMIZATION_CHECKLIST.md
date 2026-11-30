@@ -29,14 +29,14 @@
 ## P1 · Nexus 3D 中心精细化优化（NexusCenter.tsx 审计结论）
 | # | 事项 | 详情 | 状态 |
 |---|---|---|---|
-| N1 | eventCount 冗余 state | events 经 useMemo 计算后再 useEffect 同步到 eventCount，多一次渲染；改为直接使用 events.length | ⬜ |
-| N2 | 视图偏好持久化不完整 | quality 已写 localStorage（heika-nexus-quality），projection/labelMode/autoCruise 不持久，刷新丢失 | ⬜ |
-| N3 | 每秒 setNow 时钟 | 全局每秒重渲染整棵树；改为仅在 isLive/ago 显示处局部订阅或拉长到 5s 对齐 stale 判定 | ⬜ |
-| N4 | 场景轮询无可见性暂停 | ai/security/globe 30s 轮询在标签页不可见时继续，与 admin-live(H15) 规范不一致 | ⬜ |
-| N5 | NODE_ACTIONS 含占位符 | NODE_ACTIONS.auth = "***"，点击跳转目标为无效 section；需映射到真实管理分区或隐藏 | ⬜ |
-| N6 | SeriesDetail 链接 | 已使用 /?series= 正确格式，回归确认无 /series/<id> 404 深链残留 | ⬜ |
-| N7 | 沉浸模式失败回退 | requestFullscreen 失败仅保留布局，无 toast 提示用户 | ⬜ |
-| N8 | dataKey 粒度 | scene:generatedAt|capturedAt 拼接，确认 snapshot 快速刷新不会导致 Canvas 整树重建（性能核对） | ⬜ |
+| N1 | eventCount 冗余 state | 已移除冗余 state，侧栏直接使用 events.length；少一次全树渲染 | ✅ |
+| N2 | 视图偏好持久化不完整 | projection/labelMode/autoCruise 已持久化到 heika-nexus-view（带合法性校验），刷新后保留 | ✅ |
+| N3 | 每秒 setNow 时钟 | 改为 5 秒粒度（与 stale 判定同口径），页面不可见时停止计时，可见时立即补 tick | ✅ |
+| N4 | 场景轮询无可见性暂停 | ai/security/globe 30s 轮询在标签页不可见时暂停，可见恢复时立即补拉一次 | ✅ |
+| N5 | NODE_ACTIONS 占位符 | 澄清：od 字节核实文件真实值为 auth="users"，终端显示 *** 为脱敏掩码，属误报 | ✅ 误报 |
+| N6 | SeriesDetail 链接 | 已核实使用 /?series= 正确格式，无 /series/<id> 404 深链残留 | ✅ 无需改 |
+| N7 | 沉浸模式失败回退 | requestFullscreen 被拒时 toast 提示『已保留沉浸布局』，不再静默 | ✅ |
+| N8 | dataKey 粒度 | 核实 Canvas 仅在 scene/dataKey 变化时 rebuild 几何，每秒 snapshot 走 update 增量路径，无整树重建风险 | ✅ 无需改 |
 
 ## P1 · 管理端 UI 统一（DESIGN_SYSTEM D1–D5）
 | # | 事项 | 详情 | 状态 |
@@ -64,3 +64,4 @@
 ---
 ## 进度日志
 - 2026-11-30 08:12 清单建立（基线提交 a985dfa 已推送；磁盘清理完成 83%→61%）。
+- 2026-11-30 08:24 N 组 Nexus 优化闭环：N1-N4/N7 五项代码修改完成并提交（9e4a9fc），tsc 编译通过；N5 澄清为终端脱敏掩码导致的误报，N6/N8 核实无需改。U4/D2 已提交（9b1fc02）。
