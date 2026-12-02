@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, jsonBody, respond, uuid } from "@/lib/server/api";
-import { requirePermission } from "@/lib/server/require-permission";
+import { requirePermission, type StaffPermission } from "@/lib/server/require-permission";
 import { requireReauth } from "@/lib/server/reauth";
 import { parseOfficialLink } from "@/lib/server/trust/links";
 
@@ -16,6 +16,18 @@ import { parseOfficialLink } from "@/lib/server/trust/links";
  *
  * 高影响操作（永久封禁、批量）额外要求 5 分钟内二次验证令牌。
  */
+
+/**
+ * 权限校验通过后改用 service_role 读写：
+ * 新表（content_restrictions / risk_events / moderation_cases / review_policy_versions）
+ * 对普通用户完全关闭 RLS 策略，避免风险数据被前端探知；管理端只在服务端访问。
+ */
+type StaffSession = { db: ReturnType<typeof adminClient>; user: { id: string } };
+
+async function staff(req: NextRequest, permission: StaffPermission): Promise<StaffSession> {
+  const { user } = await requirePermission(req, permission);
+  return { db: adminClient(), user: { id: user.id } };
+}
 
 type TargetType = "post" | "series" | "comment" | "user";
 const TARGET_TYPES = new Set(["post", "series", "comment", "user"]);
@@ -267,7 +279,7 @@ async function notifyAuthor(db: ReturnType<typeof adminClient>, candidate: { aut
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
-    const { db } = await requirePermission(req, "content.read");
+    const { db } = await staff(req, "content.read");
     const p = req.nextUrl.searchParams;
     const view = p.get("view") || "overview";
 
@@ -389,7 +401,7 @@ export async function POST(req: NextRequest) {
     const action = String(body.action ?? "");
 
     if (action === "locate") {
-      const { db } = await requirePermission(req, "content.read");
+      const { db } = await staff(req, "content.read");
       const q = typeof body.q === "string" ? body.q.trim().slice(0, 300) : "";
       if (!q) throw new ApiError(400, "请输入链接、资源 ID 或用户 UID");
       const items = await locate(db, q);
@@ -397,7 +409,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "apply") {
-      const { db, user } = await requirePermission(req, "content.manage");
+      const { db, user } = await staff(req, "content.manage");
       const targetType = String(body.targetType ?? "") as TargetType;
       const targetId = uuid(body.targetId, "处置对象");
       const kind = String(body.kind ?? "");
@@ -445,7 +457,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "revoke") {
-      const { db, user } = await requirePermission(req, "content.manage");
+      const { db, user } = await staff(req, "content.manage");
       const restrictionId = uuid(body.restrictionId, "处置记录");
       const reason = typeof body.reason === "string" ? body.reason.trim() : "";
       if (reason.length < 2) throw new ApiError(400, "请填写恢复理由");
@@ -461,7 +473,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "batch") {
-      const { db, user } = await requirePermission(req, "content.manage");
+      const { db, user } = await staff(req, "content.manage");
       requireReauth(req, user.id);
       const kind = String(body.kind ?? "");
       const reasonCode = String(body.reasonCode ?? "");
@@ -492,7 +504,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "deep-review") {
-      const { db, user } = await requirePermission(req, "ai.review");
+      const { db, user } = await staff(req, "ai.review");
       const targetId = uuid(body.targetId, "复审对象");
       const { data: post } = await db.from("posts").select("id,title,body,status").eq("id", targetId).maybeSingle();
       if (!post) throw new ApiError(404, "作品不存在");
@@ -522,7 +534,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "case") {
-      const { db, user } = await requirePermission(req, "content.review");
+      const { db, user } = await staff(req, "content.review");
       const humanDecision = String(body.humanDecision ?? "");
       const humanReason = typeof body.humanReason === "string" ? body.humanReason.trim() : "";
       if (!["uphold", "overturn", "partial"].includes(humanDecision)) throw new ApiError(400, "人工结论无效");
@@ -546,7 +558,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "policy") {
-      const { db, user } = await requirePermission(req, "policy.manage");
+      const { db, user } = await staff(req, "policy.manage");
       const version = typeof body.version === "string" ? body.version.trim().slice(0, 40) : "";
       const status = String(body.status ?? "");
       const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 500) : "";
@@ -571,7 +583,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "appeal") {
-      const { db, user } = await requirePermission(req, "appeals.manage");
+      const { db, user } = await staff(req, "appeals.manage");
       const appealId = uuid(body.appealId, "申诉");
       const status = String(body.status ?? "");
       const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
