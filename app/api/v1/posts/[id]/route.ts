@@ -9,7 +9,8 @@ export async function GET(req:NextRequest,{params}:Params){return respond(async(
   const {db,user}=await context(req,false);
   const id=uuid((await params).id);
   const fields=libraryFields.replace('profiles!posts_author_id_fkey(nickname)','profiles!posts_author_id_fkey(nickname,avatar_url)');
-  const {data,error}=await db.from('posts').select(`${fields},updated_at`).eq('id',id).single();
+  // maybeSingle：RLS 隐藏的未公开内容返回空行，统一按 404 处理，不把数据库错误暴露给前端。
+  const {data,error}=await db.from('posts').select(`${fields},updated_at`).eq('id',id).maybeSingle();
   dbError(error);
   if(!data)throw new ApiError(404,'内容不存在');
   const postRow=data as unknown as {status:string;title:string;body:string;author_id:string|null};
