@@ -62,13 +62,14 @@ async function contactsFor(db: ReturnType<typeof adminClient>, me: string, term:
   if (!profileRows.length) return [];
 
   const ids = profileRows.map((row) => row.id);
-  const [{ data: blocks }, { data: prefs }] = await Promise.all([
-    db.from("user_blocks").select("owner_id,blocked_id")
-      .or(`owner_id.eq.${me},blocked_id.eq.${me}`).in("blocked_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
+  // 双向屏蔽要分两次查：一次查我屏蔽了谁，一次查谁屏蔽了我，不能用 or 混在一起。
+  const [{ data: blocks }, { data: blockedByPeers }, { data: prefs }] = await Promise.all([
+    db.from("user_blocks").select("blocked_id").eq("owner_id", me).in("blocked_id", ids),
+    db.from("user_blocks").select("owner_id").eq("blocked_id", me).in("owner_id", ids),
     db.from("browsing_preferences").select("user_id,dm_permission,stranger_request").in("user_id", ids),
   ]);
-  const blockedByMe = new Set((blocks ?? []).filter((row) => row.owner_id === me).map((row) => row.blocked_id));
-  const blockedMe = new Set((blocks ?? []).filter((row) => row.blocked_id === me).map((row) => row.owner_id));
+  const blockedByMe = new Set((blocks ?? []).map((row) => row.blocked_id));
+  const blockedMe = new Set((blockedByPeers ?? []).map((row) => row.owner_id));
   const prefBy = new Map((prefs ?? []).map((row) => [row.user_id, row]));
 
   return profileRows.map((row) => {
