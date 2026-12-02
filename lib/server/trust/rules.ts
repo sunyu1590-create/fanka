@@ -8,7 +8,7 @@
  * - 规则版本随发布递增，历史事件保留当时版本。
  */
 
-import type { RiskCategory, RiskLevel, RiskSignal } from "./types";
+import type { RiskLevel, RiskSignal } from "./types";
 import { extractUrls, isLookalikeDomain, parseOfficialLink } from "./links";
 import { scanSecrets } from "./secrets";
 

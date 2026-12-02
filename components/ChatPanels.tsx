@@ -5,7 +5,7 @@ import {
   ArrowLeft, BellOff, Bookmark, Check, ChevronRight, FileText, Image as ImageIcon,
   Pin, Search, Shield, Trash2, X, Archive, MessageSquare, Users, Palette, MonitorSmartphone,
 } from "lucide-react";
-import { chatApi, CHAT_THEMES, QUICK_REACTIONS, SAFETY_NOTICE, type ChatSettings, type ChatMessage } from "@/lib/chat-api";
+import { chatApi, CHAT_THEMES, QUICK_REACTIONS, type ChatSettings, type ChatMessage } from "@/lib/chat-api";
 import type { NoticeOptions } from "./NoticeBanner";
 import MessageRiskNotice from "./MessageRiskNotice";
 

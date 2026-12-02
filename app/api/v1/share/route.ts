@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
 
     // 站内链接直接查内部资源，不抓取公开网页
     let resourceId = parsed.target.kind === "post" ? parsed.target.id : null;
-    let resourceType: ShareResourceType = parsed.target.kind === "post" ? "post" : parsed.target.kind === "series" ? "series" : "profile";
+    const resourceType: ShareResourceType = parsed.target.kind === "post" ? "post" : parsed.target.kind === "series" ? "series" : "profile";
 
     if (parsed.target.kind === "post" && !resourceId && parsed.target.clientId) {
       const { data } = await db.from("posts").select("id").eq("client_id", parsed.target.clientId).maybeSingle();
