@@ -13,7 +13,8 @@ moonclean.shop {
 	}
 
 	# 安装包下载收回到应用层：先过功能开关（管理中心可暂停），再流式回传文件。
-	handle_path /dl/* {
+	# 不能剥离 /dl 前缀：Next 的下载路由就是 /dl/[file]。
+	handle /dl/* {
 		header X-Content-Type-Options "nosniff"
 		reverse_proxy app:3000
 	}
