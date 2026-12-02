@@ -1,0 +1,237 @@
+/**
+ * 结构化分享卡片
+ *
+ * - 快照由服务端生成，客户端不能伪造标题、封面或作者；
+ * - 读取时按查看者身份重新校验资源可见性；
+ * - 资源删除/封禁/私密/下架时返回不可访问占位，且不泄露标题、摘要、封面与媒体地址。
+ */
+
+import { adminClient } from "@/lib/server/admin-client";
+import { canonicalPostLink, canonicalProfileLink, canonicalSeriesLink } from "./links";
+
+export const SHARE_PROTOCOL_VERSION = 2;
+
+export type ShareResourceType = "post" | "video" | "series" | "ai_resource" | "profile";
+
+export type ShareSnapshot = {
+  title: string;
+  summary: string | null;
+  cover: string | null;
+  author: string | null;
+  authorId: string | null;
+  badge: string | null;
+  meta: string | null;
+  durationSec: number | null;
+  count: number | null;
+  verified: boolean;
+};
+
+export type ShareCard = {
+  protocolVersion: number;
+  resourceType: ShareResourceType;
+  resourceId: string;
+  url: string;
+  snapshot: ShareSnapshot;
+};
+
+export type SharePayload =
+  | { ok: true; card: ShareCard }
+  | { ok: false; reason: "not_found" | "forbidden" | "unsupported" | "invalid" };
+
+const first = <T,>(value: T | T[] | null | undefined): T | null =>
+  Array.isArray(value) ? value[0] ?? null : value ?? null;
+
+async function signCover(db: ReturnType<typeof adminClient>, path: string | null | undefined): Promise<string | null> {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  const bucket = /\.(?:mp4|webm)$/i.test(path) ? "post-videos" : "post-covers";
+  const { data } = await db.storage.from(bucket).createSignedUrl(path.replace(/^\/+/, ""), 604800);
+  return data?.signedUrl ?? null;
+}
+
+async function resolvePost(db: ReturnType<typeof adminClient>, id: string, viewerId: string | null): Promise<SharePayload> {
+  const { data: post } = await db
+    .from("posts")
+    .select("id,client_id,title,body_excerpt,body,image_url,channel,content_type,status,author_id,created_at,featured_at,profiles!posts_author_id_fkey(nickname,avatar_url,role),post_media(storage_path,sort_order)")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!post) return { ok: false, reason: "not_found" };
+  const row = post as unknown as {
+    id: string; client_id: number | null; title: string; body_excerpt: string | null; body: string;
+    image_url: string | null; channel: string; content_type: string; status: string;
+    author_id: string; profiles: { nickname: string; avatar_url: string | null; role: string } | Array<{ nickname: string; avatar_url: string | null; role: string }> | null;
+    post_media: Array<{ storage_path: string; sort_order: number }> | null;
+  };
+
+  // 访问权限：未公开内容只有作者本人可分享；管理员分享也必须走同一判定。
+  if (row.status !== "published" && row.author_id !== viewerId) return { ok: false, reason: "forbidden" };
+
+  const author = first(row.profiles);
+  const isAi = row.channel === "ai";
+  const isVideo = /video/i.test(row.content_type || "");
+  const firstMedia = (row.post_media ?? []).slice().sort((a, b) => a.sort_order - b.sort_order)[0]?.storage_path ?? null;
+  const body = (row.body || "").replace(/\s+/g, " ").trim();
+  const cover = row.image_url || (await signCover(db, firstMedia));
+
+  const card: ShareCard = {
+    protocolVersion: SHARE_PROTOCOL_VERSION,
+    resourceType: isAi ? "ai_resource" : isVideo ? "video" : "post",
+    resourceId: row.id,
+    url: canonicalPostLink(row.client_id ?? row.id),
+    snapshot: {
+      title: row.title,
+      summary: body.slice(0, 120) || null,
+      cover,
+      author: author?.nickname ?? null,
+      authorId: row.author_id,
+      badge: isAi ? "AI 资源" : null,
+      meta: isAi ? row.content_type || null : isVideo ? "视频" : null,
+      durationSec: null,
+      count: null,
+      verified: author?.role === "admin" || author?.role === "content_manager",
+    },
+  };
+  return { ok: true, card };
+}
+
+async function resolveSeries(db: ReturnType<typeof adminClient>, id: string, viewerId: string | null): Promise<SharePayload> {
+  const { data } = await db
+    .from("post_series")
+    .select("id,title,description,cover_url,creator_id,review_status,is_public,profiles!post_series_creator_id_fkey(nickname,role)")
+    .eq("id", id)
+    .maybeSingle();
+  if (!data) return { ok: false, reason: "not_found" };
+  const row = data as unknown as {
+    id: string; title: string; description: string; cover_url: string | null;
+    creator_id: string; review_status: string; is_public: boolean;
+    profiles: { nickname: string; role: string } | Array<{ nickname: string; role: string }> | null;
+  };
+  if ((row.review_status !== "approved" || !row.is_public) && row.creator_id !== viewerId) {
+    return { ok: false, reason: "forbidden" };
+  }
+  const { count } = await db
+    .from("posts")
+    .select("id", { count: "exact", head: true })
+    .eq("series_id", id)
+    .eq("status", "published");
+  const author = first(row.profiles);
+  return {
+    ok: true,
+    card: {
+      protocolVersion: SHARE_PROTOCOL_VERSION,
+      resourceType: "series",
+      resourceId: row.id,
+      url: canonicalSeriesLink(row.id),
+      snapshot: {
+        title: row.title,
+        summary: (row.description || "").slice(0, 120) || null,
+        cover: row.cover_url,
+        author: author?.nickname ?? null,
+        authorId: row.creator_id,
+        badge: "合集",
+        meta: count ? `${count} 篇作品` : null,
+        durationSec: null,
+        count: count ?? 0,
+        verified: author?.role === "admin" || author?.role === "content_manager",
+      },
+    },
+  };
+}
+
+async function resolveProfile(db: ReturnType<typeof adminClient>, id: string, viewerId: string | null): Promise<SharePayload> {
+  const { data } = await db
+    .from("profiles")
+    .select("id,nickname,avatar_url,bio,role")
+    .eq("id", id)
+    .maybeSingle();
+  if (!data) return { ok: false, reason: "not_found" };
+  const row = data as unknown as { id: string; nickname: string; avatar_url: string | null; bio: string | null; role: string };
+  if (await isBlockedEither(db, viewerId, id)) return { ok: false, reason: "forbidden" };
+  return {
+    ok: true,
+    card: {
+      protocolVersion: SHARE_PROTOCOL_VERSION,
+      resourceType: "profile",
+      resourceId: row.id,
+      url: canonicalProfileLink(row.id),
+      snapshot: {
+        title: row.nickname || "探索者",
+        summary: (row.bio || "").slice(0, 80) || null,
+        cover: row.avatar_url,
+        author: row.nickname || "探索者",
+        authorId: row.id,
+        badge: null,
+        meta: null,
+        durationSec: null,
+        count: null,
+        // 认证状态由服务端角色决定，客户端不可伪造
+        verified: row.role === "admin" || row.role === "content_manager",
+      },
+    },
+  };
+}
+
+async function isBlockedEither(db: ReturnType<typeof adminClient>, a: string | null, b: string): Promise<boolean> {
+  if (!a) return false;
+  const { data } = await db
+    .from("user_blocks")
+    .select("owner_id")
+    .or(`and(owner_id.eq.${a},blocked_id.eq.${b}),and(owner_id.eq.${b},blocked_id.eq.${a})`)
+    .limit(1);
+  return Boolean(data?.length);
+}
+
+/** 构建分享卡片（发送时调用） */
+export async function buildShareCard(
+  input: { resourceType: ShareResourceType; resourceId: string },
+  viewerId: string,
+): Promise<SharePayload> {
+  const db = adminClient();
+  switch (input.resourceType) {
+    case "post":
+    case "video":
+    case "ai_resource":
+      return resolvePost(db, input.resourceId, viewerId);
+    case "series":
+      return resolveSeries(db, input.resourceId, viewerId);
+    case "profile":
+      return resolveProfile(db, input.resourceId, viewerId);
+    default:
+      return { ok: false, reason: "unsupported" };
+  }
+}
+
+/**
+ * 读取时复核：卡片快照可能已过期。
+ * 不可访问时返回不可访问占位，只保留“内容不可见”这一事实。
+ */
+export async function revalidateCard(
+  card: ShareCard,
+  viewerId: string | null,
+): Promise<ShareCard | { unavailable: true; reason: string }> {
+  const fresh = await buildShareCard({ resourceType: card.resourceType, resourceId: card.resourceId }, viewerId ?? "");
+  if (!fresh.ok) return { unavailable: true, reason: fresh.reason };
+  return fresh.card;
+}
+
+export function unavailablePlaceholder(): ShareCard {
+  return {
+    protocolVersion: SHARE_PROTOCOL_VERSION,
+    resourceType: "post",
+    resourceId: "",
+    url: "",
+    snapshot: {
+      title: "内容不可访问",
+      summary: "该内容已被删除、下架或你没有访问权限。",
+      cover: null,
+      author: null,
+      authorId: null,
+      badge: null,
+      meta: null,
+      durationSec: null,
+      count: null,
+      verified: false,
+    },
+  };
+}

@@ -95,6 +95,25 @@ data class PostDetailState(
     val related: HeikaRelated = HeikaRelated(),
 )
 
+data class ShareContact(
+    val id: String,
+    val nickname: String,
+    val avatar: String?,
+    val conversationId: String?,
+    val verified: Boolean,
+    val canMessage: Boolean,
+)
+
+data class ShareTargetResult(val peerId: String, val ok: Boolean, val error: String?)
+
+data class ShareUiState(
+    val loading: Boolean = false,
+    val contacts: List<ShareContact> = emptyList(),
+    val sending: Boolean = false,
+    val results: List<ShareTargetResult> = emptyList(),
+    val notice: String? = null,
+)
+
 @HiltViewModel
 class PostDetailViewModel @Inject constructor(
     private val repository: HeikaRepository,
@@ -104,6 +123,9 @@ class PostDetailViewModel @Inject constructor(
     val readingMode = preferences.readingMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "standard")
     val readingProgressVisible = preferences.readingProgressVisible.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     private val mutableState = MutableStateFlow(PostDetailState())
+    private val mutableShare = MutableStateFlow(ShareUiState())
+    val shareState = mutableShare.asStateFlow()
+    private var shareIdempotencyKey: String = java.util.UUID.randomUUID().toString()
     val state = mutableState.asStateFlow()
     private var loadedId: String? = null
     private var requestVersion = 0
@@ -130,6 +152,86 @@ class PostDetailViewModel @Inject constructor(
             val allowed = runCatching { repository.isStaff() }.getOrDefault(false)
             if (allowed) mutableState.update { it.copy(canAdminDelete = true) }
         }
+    }
+
+    /** 站内分享：加载最近联系人与搜索结果。 */
+    fun loadShareContacts(query: String? = null) {
+        mutableShare.update { it.copy(loading = true, notice = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.shareContacts(query) }
+                .onSuccess { data ->
+                    val items = data.optJSONArray("items")
+                    val contacts = buildList {
+                        if (items != null) {
+                            for (index in 0 until items.length()) {
+                                val row = items.optJSONObject(index) ?: continue
+                                val id = row.optString("id")
+                                if (id.isBlank()) continue
+                                add(
+                                    ShareContact(
+                                        id = id,
+                                        nickname = row.optString("nickname").ifBlank { "探索者" },
+                                        avatar = row.optString("avatar_url").takeIf(String::isNotBlank),
+                                        conversationId = row.optString("conversation_id").takeIf(String::isNotBlank),
+                                        verified = row.optBoolean("verified"),
+                                        canMessage = row.optBoolean("can_message"),
+                                    )
+                                )
+                            }
+                        }
+                        }
+                    mutableShare.update { it.copy(loading = false, contacts = contacts) }
+                }
+                .onFailure { error ->
+                    mutableShare.update { it.copy(loading = false, notice = error.message ?: "联系人加载失败") }
+                }
+        }
+    }
+
+    /** 站内分享：逐个返回真实结果，失败项可单独重试。 */
+    fun sendShare(peerIds: List<String>, note: String, retryOnly: List<String>? = null) {
+        val post = mutableState.value.post ?: return
+        if (peerIds.isEmpty()) return
+        val resourceType = when {
+            post.channel == "ai" -> "ai_resource"
+            else -> "post"
+        }
+        mutableShare.update { it.copy(sending = true, notice = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.sendShare(resourceType, post.cloudId, note, peerIds, shareIdempotencyKey) }
+                .onSuccess { data ->
+                    val rows = data.optJSONArray("results")
+                    val results = buildList {
+                        if (rows != null) {
+                            for (index in 0 until rows.length()) {
+                                val row = rows.optJSONObject(index) ?: continue
+                                add(
+                                    ShareTargetResult(
+                                        peerId = row.optString("peerId"),
+                                        ok = row.optBoolean("ok"),
+                                        error = row.optString("error").takeIf(String::isNotBlank),
+                                    )
+                                )
+                            }
+                        }
+                        }
+                    val succeeded = results.count { it.ok }
+                    val message = if (succeeded == results.size && results.isNotEmpty()) {
+                        "已发送给 $succeeded 位联系人"
+                    } else {
+                        "成功 $succeeded 位，失败 ${results.size - succeeded} 位"
+                    }
+                    mutableShare.update { it.copy(sending = false, results = results, notice = message) }
+                }
+                .onFailure { error ->
+                    mutableShare.update { it.copy(sending = false, notice = error.message ?: "发送失败") }
+                }
+        }
+    }
+
+    fun resetShare() {
+        shareIdempotencyKey = java.util.UUID.randomUUID().toString()
+        mutableShare.value = ShareUiState()
     }
 
     fun recordShare(clientId: Int, platform: String) {

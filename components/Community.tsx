@@ -35,6 +35,7 @@ import {
   Wand2,
   UsersRound,
   Crown,
+  ShieldAlert,
   ShieldCheck,
   Settings,
   GitBranch,
@@ -55,6 +56,7 @@ import ProgressiveImage from "./ProgressiveImage";
 import PostAISummary from "./PostAISummary";
 import ChoiceSelect from "./ChoiceSelect";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
+import { ensureReauth } from "@/lib/reauth-client";
 /** 已发布作品的版本状态：AI 自动审核，不再出现「等待管理员审核」。 */
 function revisionStateText(post: Post) {
   const revision = post.pendingRevision;
@@ -78,6 +80,7 @@ const AdminModeration = dynamic(() => import("./AdminModeration"), {
 });
 import DiscoveryPostCard from "./DiscoveryPostCard";
 import SharePanel, { type SharePayload } from "./SharePanel";
+import CommentComposer from "./CommentComposer";
 const DesktopLayout = dynamic(() => import("./DesktopLayout"));
 import { resolvePageLayout } from "../lib/page-layout";
 const DetailRecommendPanel = dynamic(() => import("./DetailRecommendPanel"));
@@ -1114,6 +1117,7 @@ export default function Community({
   const readerType = useReaderTypePrefs();
   const [sharePayloadState, setSharePayloadState] = useState<SharePayload | null>(null);
   const [shareClientId, setShareClientId] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ type: string; id: string } | null>(null);
   const [aiDetailAction, setAiDetailAction] = useState<"versions" | "feedback" | "resources" | null>(null);
   const [aiVersionsAvailable, setAiVersionsAvailable] = useState(false);
   const closeAiDetailAction = useCallback(() => setAiDetailAction(null), []);
@@ -2959,7 +2963,6 @@ export default function Community({
   const focusReply = (parentId: number, name?: string) => {
     setReply(parentId);
     setReplyTargetName(name || "评论");
-    setCommentInputExpanded(true);
     requestAnimationFrame(() => commentInputRef.current?.focus());
   };
   const toggleCommentLike = async (comment: Comment) => {
@@ -4560,10 +4563,11 @@ export default function Community({
       } catch { /* 没有摘要也能分享，退回正文首句 */ }
     }
     setShareClientId(post.cloudId ?? null);
+    setShareTarget(post.cloudId ? { type: post.channel === "ai" ? "ai_resource" : "post", id: post.cloudId } : null);
     setSharePayloadState(sharePayload(post, summary));
     setDetailMoreOpen(false);
   };
-  const closeSharePanel = useCallback(() => setSharePayloadState(null), []);
+  const closeSharePanel = useCallback(() => { setSharePayloadState(null); setShareTarget(null); }, []);
   useEffect(() => {
     if (detail === null || !post?.cloudId || !post.isPartial) return;
     if (detailPostOverride?.id === detail && !detailPostOverride.isPartial) return;
@@ -5500,6 +5504,34 @@ export default function Community({
     setTab("settings");
     requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.settings || 0, behavior: "instant" }));
   };
+  // 超级管理员快捷处置：复用同一个管理接口与原因表单。
+  const quickAdminAction = async (kind: "limit_recommend" | "takedown" | "ban") => {
+    if (!post?.cloudId || !isStaff) return;
+    const labels: Record<string, string> = { limit_recommend: "限制推荐", takedown: "暂时下架", ban: "封禁此作品" };
+    const reason = await promptInApp(`将执行「${labels[kind]}」。请填写具体理由（至少 2 个字），会写入审计记录并通知作者。`, "", {
+      title: labels[kind], confirmLabel: "确认执行", danger: kind !== "limit_recommend",
+    });
+    if (!reason || reason.trim().length < 2) return;
+    try {
+      const headers: Record<string, string> = {};
+      if (kind === "ban") headers["x-heika-reauth"] = await ensureReauth();
+      await cloudRequest("/api/v1/admin/super-center", {
+        action: "apply",
+        targetType: "post",
+        targetId: post.cloudId,
+        targetTitle: post.title,
+        authorId: post.authorId ?? null,
+        kind,
+        reasonCode: "custom",
+        reasonDetail: reason.trim(),
+        notify: true,
+      }, "POST", headers);
+      setDetailMoreOpen(false);
+      toast(`${labels[kind]}已生效`);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "操作失败");
+    }
+  };
   // 「更多」菜单在浮层里挂在头部，在独立页面里挂在左操作栏，共用同一份条目。
   const detailMoreMenu = post ? <>
     {post.channel === "ai" && <>
@@ -5543,17 +5575,27 @@ export default function Community({
       if (!accountId) { setDetailMoreOpen(false); toast("登录后可以举报内容"); return; }
       setReportPostId(post.cloudId!); setReportCommentId(null); setReportReason(""); setReportNote(""); setDetailMoreOpen(false); setModal("report");
     }}><Flag size={16} /> 举报内容</button>}
+    {isStaff && post.cloudId && <>
+      <span className="detail-more-group">超级管理</span>
+      <button onClick={() => { setDetailMoreOpen(false); setTab("moderation"); }}><ShieldCheck size={16} /> 进入超级管理中心</button>
+      <button onClick={() => void quickAdminAction("limit_recommend")}><ShieldAlert size={16} /> 限制推荐</button>
+      <button onClick={() => void quickAdminAction("takedown")}><ShieldAlert size={16} /> 暂时下架</button>
+      <button onClick={() => void quickAdminAction("ban")}><ShieldAlert size={16} /> 封禁此作品</button>
+    </>}
   </> : null;
   // 评论输入框：浮层里是底部悬浮条，独立页面里放在评论区顶部。
-  const commentComposerForm = post ? <form className="detail-dock-comment heika-solid-glass" onSubmit={(event) => { event.preventDefault(); void addComment(); }}>
-    <div className={`detail-comment-input${reply ? " replying" : ""}${commentInputExpanded || draft ? " expanded" : ""}`}>
-      <span className="comment-compose-avatar" aria-hidden="true"><span>{(state.name || "探").slice(0, 1)}</span>{state.avatar && <img src={state.avatar} alt="" onError={(event) => { event.currentTarget.dataset.failed = "true"; }} />}</span>
-      {reply && <span className="reply-label">回复 @{replyTargetName || state.comments.find((c) => c.id === reply)?.name || "评论"}<button type="button" aria-label="取消回复" onClick={() => { setReply(undefined); setReplyTargetName(undefined); }}><X size={13} /></button></span>}
-      <textarea ref={commentInputRef} value={draft} onFocus={() => setCommentInputExpanded(true)} onBlur={(event) => { if (!draft.trim() && !reply && !event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) setCommentInputExpanded(false); }} onChange={(e) => { setDraft(e.target.value); const el = e.currentTarget; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 160)}px`; }} onKeyDown={(e) => { /* 中文输入法选词期间不触发发送 */ if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!draft.trim() || commentSending) return; void addComment(); } }} placeholder="分享你的想法……" rows={commentInputExpanded || draft ? 3 : 1} maxLength={1000} aria-label="评论内容" />
-      {draft.trim() && <button type="button" className="comment-clear" aria-label="清除输入" onClick={() => setDraft("")}><X size={14} /></button>}
-      {draft.trim() && <button type="submit" className="comment-send" disabled={commentSending} aria-label="发送评论"><ArrowUp size={18} strokeWidth={2.4} /></button>}
-    </div>
-  </form> : null;
+  const commentComposerForm = post ? <CommentComposer
+    value={draft}
+    onChange={setDraft}
+    onSubmit={addComment}
+    sending={commentSending}
+    replyLabel={reply ? (replyTargetName || state.comments.find((item) => item.id === reply)?.name || "评论") : null}
+    onCancelReply={() => { setReply(undefined); setReplyTargetName(undefined); }}
+    avatar={state.avatar}
+    name={state.name}
+    maxLength={1000}
+    inputRef={commentInputRef}
+  /> : null;
   const content = (
     <main className={`app${detailPageMode ? " is-detail-page" : ""}${tab === "discover" ? " app-discover" : ""}${secondaryTitle ? " has-secondary-header" : ""}${isImmersive ? " app-immersive" : ""}${adminConsole ? " app-admin-console" : ""}${secondaryTitle || tab === "search" || (tab === "settings" && settingsDetail !== null) ? " app-nav-hidden-mobile" : ""}`}>
       {adminConsole ? null : (
@@ -6836,6 +6878,7 @@ export default function Community({
         open={Boolean(sharePayloadState)}
         payload={sharePayloadState}
         clientId={shareClientId}
+        target={shareTarget}
         surface="web"
         onClose={closeSharePanel}
         onNotice={toast}

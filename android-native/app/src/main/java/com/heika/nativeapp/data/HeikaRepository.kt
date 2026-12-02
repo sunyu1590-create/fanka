@@ -1238,6 +1238,30 @@ class HeikaRepository @Inject constructor(
     suspend fun updatePrivacy(patch: JSONObject): JSONObject =
         messageAction(patch.put("action", "privacy"))
 
+    /** 站内分享：联系人列表与批量发送。服务端负责权限、屏蔽与幂等。 */
+    suspend fun shareContacts(query: String? = null): JSONObject = withContext(Dispatchers.IO) {
+        val suffix = if (query.isNullOrBlank()) "" else "&q=" + java.net.URLEncoder.encode(query, "UTF-8")
+        request("/api/v1/share?view=contacts$suffix", authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    suspend fun sendShare(
+        resourceType: String,
+        resourceId: String,
+        note: String,
+        peerIds: List<String>,
+        idempotencyKey: String,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val targets = JSONArray().apply { peerIds.forEach { put(JSONObject().put("peerId", it)) } }
+        val body = JSONObject()
+            .put("action", "send")
+            .put("resourceType", resourceType)
+            .put("resourceId", resourceId)
+            .put("note", note)
+            .put("targets", targets)
+            .put("idempotencyKey", idempotencyKey)
+        request("/api/v1/share", method = "POST", body = body.toString(), authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
     // ---- Account-isolated chat caches (cleared by clearUserCache on logout) ----
 
     suspend fun cachedConversation(userId: String, conversationId: String): JSONObject? = withContext(Dispatchers.IO) {

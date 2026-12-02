@@ -154,13 +154,18 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                 }
             }
         }
-        // 聊天内分享卡片：以真实资源 id 打开已有原生详情；无效 id 交给导航错误页兜底。
+        // 聊天内分享卡片：官方链接（/p/ID、/series/ID、/u/ID 与 ?post= 兼容形式）优先走原生详情；
+        // 非官方域名一律不当作站内内容，交给导航错误页兜底。
         val openSharedContent: (String) -> Unit = remember(nav, openDestination) {
             { link ->
-                val uuid = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-                val clean = link.trim().trim('/').substringAfterLast('/')
-                if (uuid.matches(clean)) openDestination(HeikaDestination.CommunityPost(id = 0, cloudId = clean.lowercase()))
-                else nav.navigate("destination-error?message=${Uri.encode("内容不可用")}")
+                when (val target = parseSharedContentLink(link)) {
+                    null -> nav.navigate("destination-error?message=${Uri.encode("内容不可用")}")
+                    is SharedContentTarget.Post ->
+                        if (target.clientId != null) openDestination(HeikaDestination.CommunityPost(id = target.clientId))
+                        else openDestination(HeikaDestination.CommunityPost(id = 0, cloudId = target.id))
+                    is SharedContentTarget.Profile -> openDestination(HeikaDestination.UserProfile(target.id))
+                    is SharedContentTarget.Series -> nav.navigate("webpage?path=${Uri.encode(target.path)}")
+                }
             }
         }
         val openPost: (HeikaPost) -> Unit = remember(nav, sharedPosts) {
@@ -926,4 +931,74 @@ private fun webPath(feature: String): String = when (feature) {
     "missions" -> "/?app=1&mine=missions&requireAuth=1"
     "explore-center" -> "/?app=1&mine=explore&requireAuth=1"
     else -> "/?app=1&requireAuth=1"
+}
+
+// ---------------------------------------------------------------------------
+// 官方内容链接解析
+// ---------------------------------------------------------------------------
+
+/** 站内可直达的内容目标；无法识别时返回 null，由调用方走错误页。 */
+private sealed interface SharedContentTarget {
+    data class Post(val id: String, val clientId: Int?) : SharedContentTarget
+    data class Series(val id: String, val path: String) : SharedContentTarget
+    data class Profile(val id: String) : SharedContentTarget
+}
+
+private val SHARED_UUID = Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+/**
+ * 只认官方域名的 https 链接或站内相对路径：
+ * /p/<uuid|数字>、/series/<uuid>、/u/<uuid>，兼容 /?post=、/?series=、/?profile=。
+ * 仿冒域名、带凭据的 URL、非 https 一律不解析，避免把外部页面当成站内内容。
+ */
+private fun parseSharedContentLink(raw: String): SharedContentTarget? {
+    val value = raw.trim()
+    if (value.isEmpty() || value.length > 512) return null
+    val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
+    val officialHost = runCatching { Uri.parse(BuildConfig.API_BASE_URL).host }.getOrNull().orEmpty()
+    val host = uri.host
+    if (host != null) {
+        if (uri.scheme?.lowercase() != "https") return null
+        if (uri.userInfo != null) return null
+        val normalized = host.lowercase()
+        if (officialHost.isBlank() || (normalized != officialHost.lowercase() && normalized != "www.${officialHost.lowercase()}")) return null
+    }
+    val segments = uri.pathSegments.orEmpty().filter { it.isNotBlank() }
+    val query = uri.queryParameterNames.associateWith { uri.getQueryParameter(it).orEmpty() }
+
+    fun postTarget(token: String): SharedContentTarget? {
+        val clean = token.trim()
+        if (SHARED_UUID.matches(clean)) return SharedContentTarget.Post(clean.lowercase(), null)
+        val digits = clean.toIntOrNull() ?: return null
+        return if (digits > 0) SharedContentTarget.Post(clean, digits) else null
+    }
+
+    fun profileTarget(token: String): SharedContentTarget? {
+        val clean = token.trim()
+        return if (SHARED_UUID.matches(clean)) SharedContentTarget.Profile(clean.lowercase()) else null
+    }
+
+    fun seriesTarget(token: String): SharedContentTarget? {
+        val clean = token.trim()
+        return if (SHARED_UUID.matches(clean)) SharedContentTarget.Series(clean.lowercase(), "/series/${clean.lowercase()}") else null
+    }
+
+    if (segments.size >= 2) {
+        val id = segments[1]
+        when (segments[0].lowercase()) {
+            "p", "post", "posts" -> return postTarget(id)
+            "series" -> return seriesTarget(id)
+            "u", "user", "users", "profile" -> return profileTarget(id)
+        }
+        return null
+    }
+    if (segments.isEmpty()) {
+        query["post"]?.let { return postTarget(it) }
+        query["series"]?.let { return seriesTarget(it) }
+        query["profile"]?.let { return profileTarget(it) }
+        query["user"]?.let { return profileTarget(it) }
+        return null
+    }
+    // 只有一段的路径：可能是被复制时截断的链接，不做猜测。
+    return null
 }

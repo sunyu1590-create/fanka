@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { chatApi, CHAT_THEMES, QUICK_REACTIONS, SAFETY_NOTICE, type ChatSettings, type ChatMessage } from "@/lib/chat-api";
 import type { NoticeOptions } from "./NoticeBanner";
+import MessageRiskNotice from "./MessageRiskNotice";
 
 type Profile = { id: string; nickname: string; avatar_url?: string | null; bio?: string };
 
@@ -308,7 +309,7 @@ export function ChatRequestsPanel({ onClose, onNotice, onOpened }: { onClose: ()
                 <button type="button" className="text-button" onClick={() => void act(String(row.id), () => chatApi.updateRequest(String(row.id), "deleted"), "已删除请求")}>删除</button>
               </div>
             </div>
-            {Boolean(row.safety_flag) && <div className="chat-safety-note"><Shield size={12} />{SAFETY_NOTICE}</div>}
+            {Boolean(row.safety_flag || row.risk_level) && <MessageRiskNotice level={Number(row.risk_level) || 1} categories={Array.isArray(row.risk_categories) ? row.risk_categories as string[] : null} body="对方的消息包含站外联系方式或风险引导，请谨慎处理。" />}
           </div>
         );
       })}

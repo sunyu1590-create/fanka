@@ -46,6 +46,7 @@ import AdminTrash from "./AdminTrash";
 import AdminTraffic from "./AdminTraffic";
 import AdminAlertRules from "./AdminAlertRules";
 import { AdminShell, ADMIN_HUB_GROUPS, type AdminTab } from "./admin/AdminUIKit";
+import AdminSuperCenter from "./admin/AdminSuperCenter";
 
 type Report = {
   id: string;
@@ -64,7 +65,7 @@ type TopicEventAdmin = { id: string; topic_id: number; title: string; descriptio
 type Queue = { items: Report[]; total: number };
 type Submissions = { items: Submission[]; total: number };
 type Props = { onBack: () => void; role?: "admin" | "content_manager" | "reviewer" };
-type AdminSection = "overview" | "review" | "monitor" | "network" | "access" | "server" | "media" | "ai" | "business" | "logs" | "tcp" | "ips" | "ip-rules" | "account-limits" | "services" | "deployments" | "emergency" | "review-stats" | "review-policy" | "trash" | "traffic" | "alert-rules" | "manage" | "reports" | "messages" | "content" | "comments" | "keywords" | "audit" | "users" | "topic-events" | "ai-settings" | "ai-space" | "ai-resource-center" | "ai-review" | "ai-batch" | "ai-classify" | "ai-usage" | "appeals" | "exploration-ad" | "app-download" | "membership" | "ads" | "ads-billing" | "community-access" | "official-notices" | "decor-review" | "media-service" | "storage" | "alerts" | "system-monitor" | "distribution" | "tasks" | "process" | "cost" | "home-banners" | "cover-templates" | "nexus";
+type AdminSection = "overview" | "review" | "monitor" | "super" | "super-center" | "super-cases" | "super-policy" | "super-appeals" | "super-audit" | "network" | "access" | "server" | "media" | "ai" | "business" | "logs" | "tcp" | "ips" | "ip-rules" | "account-limits" | "services" | "deployments" | "emergency" | "review-stats" | "review-policy" | "trash" | "traffic" | "alert-rules" | "manage" | "reports" | "messages" | "content" | "comments" | "keywords" | "audit" | "users" | "topic-events" | "ai-settings" | "ai-space" | "ai-resource-center" | "ai-review" | "ai-batch" | "ai-classify" | "ai-usage" | "appeals" | "exploration-ad" | "app-download" | "membership" | "ads" | "ads-billing" | "community-access" | "official-notices" | "decor-review" | "media-service" | "storage" | "alerts" | "system-monitor" | "distribution" | "tasks" | "process" | "cost" | "home-banners" | "cover-templates" | "nexus";
 type ExplorationAdSettings = { enabled: boolean; kind: "text" | "image"; title: string; body: string; image_url: string | null; post_id: string | null; post_client_id: number | null; post_status?: string | null };
 type ExplorationAdCandidate = { id: string; client_id: number; title: string; author: string; image_url: string | null };
 type AppDownloadSettings = { enabled: boolean; download_url: string | null; updated_at?: string };
@@ -413,6 +414,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
       {section === "logs" ? <AdminLogs /> : null}
       {section === "review-stats" || section === "review-policy" ? <AdminReviewInsights view={section} onNotice={setNotice} /> : null}
       {section === "trash" ? <AdminTrash onNotice={setNotice} /> : null}
+      {section.startsWith("super") ? <AdminSuperCenter view={section} onNotice={setNotice} /> : null}
       {section === "ai-review" ? <AdminReviewCenter refreshKey={sectionKey} onNavigate={navigateAdminSection} /> : null}
       {section === "ai-batch" ? <AdminBatchTasks refreshKey={sectionKey} /> : null}
       {section === "ai-classify" ? <AdminClassifyRecords refreshKey={sectionKey} /> : null}

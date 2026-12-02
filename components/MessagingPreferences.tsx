@@ -8,6 +8,23 @@ import AnimatedNotice from "./AnimatedNotice";
 import { confirmInApp } from "@/lib/in-app-dialog";
 
 type BlockedProfile = { id: string; nickname: string; bio: string };
+type Permission = "everyone" | "following" | "mutual" | "nobody";
+type SafetyPrefs = {
+  stranger_request: boolean;
+  external_contact_notice: boolean;
+  privacy_notice: boolean;
+  link_protection: boolean;
+  harassment_filter: boolean;
+  enhanced_privacy: boolean;
+};
+const SAFETY_DEFAULTS: SafetyPrefs = {
+  stranger_request: false,
+  external_contact_notice: true,
+  privacy_notice: true,
+  link_protection: true,
+  harassment_filter: true,
+  enhanced_privacy: false,
+};
 
 export default function MessagingPreferences({
   accountId,
@@ -26,7 +43,8 @@ export default function MessagingPreferences({
   onBookmarkVisibilityChange: (value: boolean) => void;
   onNotice?: (message: string) => void;
 }) {
-  const [permission, setPermission] = useState<"everyone" | "nobody">("everyone");
+  const [permission, setPermission] = useState<Permission>("everyone");
+  const [safety, setSafety] = useState<SafetyPrefs>(SAFETY_DEFAULTS);
   const [notesPrivate, setNotesPrivate] = useState(false);
   const [blocked, setBlocked] = useState<BlockedProfile[]>([]);
   const [busyId, setBusyId] = useState("");
@@ -38,7 +56,7 @@ export default function MessagingPreferences({
     let alive = true;
     void browserDb().then(async (db) => {
       const [prefs, blocks, profile] = await Promise.all([
-        db.from("browsing_preferences").select("dm_permission").eq("user_id", accountId).maybeSingle(),
+        db.from("browsing_preferences").select("dm_permission,stranger_request,external_contact_notice,privacy_notice,link_protection,harassment_filter,enhanced_privacy").eq("user_id", accountId).maybeSingle(),
         db.from("user_blocks").select("blocked_id").eq("owner_id", accountId),
         db.from("profiles").select("notes_private").eq("id", accountId).single(),
       ]);
@@ -47,7 +65,17 @@ export default function MessagingPreferences({
         setError(prefs.error?.message || blocks.error?.message || profile.error?.message || "读取安全设置失败");
         return;
       }
-      setPermission(prefs.data?.dm_permission === "nobody" ? "nobody" : "everyone");
+      const raw = prefs.data as Record<string, unknown> | null;
+      const nextPermission: Permission = raw?.dm_permission === "nobody" ? "nobody" : raw?.dm_permission === "mutual" ? "mutual" : raw?.dm_permission === "following" ? "following" : "everyone";
+      setPermission(nextPermission);
+      setSafety({
+        stranger_request: raw?.stranger_request === true,
+        external_contact_notice: raw?.external_contact_notice !== false,
+        privacy_notice: raw?.privacy_notice !== false,
+        link_protection: raw?.link_protection !== false,
+        harassment_filter: raw?.harassment_filter !== false,
+        enhanced_privacy: raw?.enhanced_privacy === true,
+      });
       setNotesPrivate(profile.data.notes_private === true);
       const ids = (blocks.data || []).map((row) => row.blocked_id);
       if (!ids.length) return setBlocked([]);
@@ -59,7 +87,22 @@ export default function MessagingPreferences({
     return () => { alive = false; };
   }, [accountId]);
 
-  const savePermission = async (value: "everyone" | "nobody") => {
+  const saveSafety = async (patch: Partial<SafetyPrefs>, key: keyof SafetyPrefs) => {
+    if (!accountId) return;
+    setBusyId(key); setError("");
+    const previous = safety;
+    setSafety({ ...safety, ...patch });
+    try {
+      const db = await browserDb();
+      const { error: saveError } = await db.from("browsing_preferences").upsert({ user_id: accountId, ...patch });
+      if (saveError) throw saveError;
+    } catch (cause) {
+      setSafety(previous);
+      setError(cause instanceof Error ? cause.message : "保存失败");
+    } finally { setBusyId(""); }
+  };
+
+  const savePermission = async (value: Permission) => {
     if (!accountId) return;
     setBusyId("permission"); setError("");
     try {
@@ -122,10 +165,30 @@ export default function MessagingPreferences({
     <section className="settings-module">
       <div className="settings-module-heading"><strong>私聊接收范围</strong></div>
       <div className="preference-options" role="radiogroup" aria-label="私聊接收范围">
-        {([ ["everyone", "允许接收私聊", "其他用户可以向你发起私聊"], ["nobody", "关闭陌生人私聊", "仅保留已经建立的会话"] ] as const).map(([value, label, description]) => <button key={value} role="radio" aria-checked={permission === value} className={`preference-option${permission === value ? " selected" : ""}`} disabled={busyId === "permission"} onClick={() => void savePermission(value)}>
+        {([ ["everyone", "所有人", "任何用户都可以发起私聊"], ["following", "我关注的人", "只有你关注的人可以给你发消息"], ["mutual", "互相关注", "只有互相关注的用户可以给你发消息"], ["nobody", "关闭", "仅保留已经建立的会话"] ] as const).map(([value, label, description]) => <button key={value} role="radio" aria-checked={permission === value} className={`preference-option${permission === value ? " selected" : ""}`} disabled={busyId === "permission"} onClick={() => void savePermission(value)}>
           <span className="preference-option-icon"><Users size={18}/></span><span className="preference-option-copy"><strong>{label}</strong><small>{description}</small></span><i className="preference-check">{permission === value ? "✓" : ""}</i>
         </button>)}
       </div>
+    </section>
+    <section className="settings-module">
+      <div className="settings-module-heading"><strong>陌生人消息请求</strong><small>开启后，未互关用户的首条消息进入请求区</small></div>
+      <div className="switch-row"><span><strong>启用请求区</strong><small>未接受前会限制连续发送、外链和附件；接受后正常聊天。关闭后陌生人可直接发消息，但仍受风险检测保护。</small></span><button type="button" role="switch" aria-checked={safety.stranger_request} aria-label="启用陌生人消息请求" disabled={busyId === "stranger_request"} className={`toggle-switch ${safety.stranger_request ? "on" : ""}`} onClick={() => void saveSafety({ stranger_request: !safety.stranger_request }, "stranger_request")}><i/></button></div>
+    </section>
+    <section className="settings-module">
+      <div className="settings-module-heading"><strong>安全提醒</strong><small>关闭只影响提示，不会取消服务端防护</small></div>
+      {([
+        ["external_contact_notice", "站外联系方式提醒", "消息包含手机号、微信、邮箱等联系方式时显示轻量提示"],
+        ["privacy_notice", "隐私信息提醒", "身份证、住址、银行卡等敏感信息发送前提醒"],
+        ["link_protection", "站外链接保护", "打开站外链接前显示真实域名与风险提示"],
+        ["harassment_filter", "骚扰内容过滤", "对辱骂、威胁类消息显示警示与举报入口"],
+        ["enhanced_privacy", "加强隐私保护", "更早提示风险，并在分享卡片中隐藏非必要摘要"],
+      ] as const).map(([key, label, description]) => (
+        <div className="switch-row" key={key}>
+          <span><strong>{label}</strong><small>{description}</small></span>
+          <button type="button" role="switch" aria-checked={safety[key]} aria-label={label} disabled={busyId === key} className={`toggle-switch ${safety[key] ? "on" : ""}`} onClick={() => void saveSafety({ [key]: !safety[key] } as Partial<SafetyPrefs>, key)}><i/></button>
+        </div>
+      ))}
+      <p className="messaging-preferences-note">恶意链接、危险文件、严重诈骗与未成年人保护属于核心防护，始终开启，无法通过提醒开关关闭。</p>
     </section>
     <section className="settings-module messaging-block-list">
       <div className="settings-module-heading"><strong>黑名单</strong><small>{blocked.length} 位用户</small></div>

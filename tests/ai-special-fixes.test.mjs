@@ -53,16 +53,19 @@ test("AI 发布检测只在点击发布后触发，并推荐已有话题", async
 
 test("网页 AI 卡片无图不占位，图片失败可重试", async () => {
   const space = await read("components/AISpace.tsx");
+  const cover = await read("components/CardCover.tsx");
   const css = await read("app/design-system.css");
 
+  // 卡片统一走 CardCover：无图时不渲染图片容器，加载失败给重试入口。
+  assert.match(space, /<CardCover/);
   assert.match(space, /is-text-only/);
-  assert.match(space, /ai-resource-cover-failed/);
-  assert.match(space, /封面加载失败/);
+  assert.match(cover, /const textOnly = !source && !video/);
+  assert.match(cover, /unified-cover-error/);
+  assert.match(cover, /unified-cover-retry/);
+  assert.match(cover, /重试/);
   assert.doesNotMatch(space, /min-height:168px/);
   assert.match(css, /\.ai-resource-grid \{ align-items: start; \}/);
   assert.doesNotMatch(css, /\.ai-resource-card\.is-text-only \.ai-resource-open \{[^}]*min-height:168px/);
-  // 无图时不渲染图片区容器
-  assert.match(space, /textOnly = !rawCover/);
 });
 
 test("网页 AI 分类中心与 APP 端同名同图标，并接入浏览器历史", async () => {

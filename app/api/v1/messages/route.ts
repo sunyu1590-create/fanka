@@ -3,12 +3,17 @@ import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, jsonBody, respond, uuid } from "@/lib/server/api";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
+import { assessMessage, toEventRow } from "@/lib/server/trust/engine";
+import { buildShareCard, revalidateCard, unavailablePlaceholder, type ShareCard } from "@/lib/server/trust/share";
+import { scanOutgoing } from "@/lib/server/trust/secrets";
 
 type Conversation = { id: string; user_a: string; user_b: string; created_at: string };
 
 /** 撤回窗口：3 分钟。多给 5 秒容差，抵掉网络往返与客户端倒计时误差。 */
 const RECALL_WINDOW_MS = 180_000;
 const RECALL_GRACE_MS = 5_000;
+
+const SHARE_KINDS = new Set(["work", "profile", "profile_share", "collection_share", "post_share", "series_share", "user_share", "ai_resource", "collection"]);
 
 function orderedPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
@@ -17,6 +22,50 @@ function orderedPair(a: string, b: string): [string, string] {
 function peerOf(conversation: Conversation, userId: string) {
   return conversation.user_a === userId ? conversation.user_b : conversation.user_a;
 }
+
+/** 发送者与接收者的关系：用于风险置信度与陌生人策略 */
+async function relationshipOf(db: ReturnType<typeof adminClient>, me: string, peer: string): Promise<"self" | "mutual" | "following" | "stranger"> {
+  if (me === peer) return "self";
+  const { data } = await db
+    .from("creator_follows")
+    .select("follower_id,creator_id")
+    .or(`and(follower_id.eq.${me},creator_id.eq.${peer}),and(follower_id.eq.${peer},creator_id.eq.${me})`);
+  const rows = data ?? [];
+  const iFollow = rows.some((row) => row.follower_id === me);
+  const followsMe = rows.some((row) => row.follower_id === peer);
+  if (iFollow && followsMe) return "mutual";
+  if (followsMe) return "following";
+  return "stranger";
+}
+
+/** 记录风险事件（去重），返回事件 id；正文与完整凭证不落库 */
+async function recordRisk(
+  db: ReturnType<typeof adminClient>,
+  assessment: ReturnType<typeof assessMessage>,
+  ids: { conversationId?: string | null; messageId?: string | null; requestId?: string | null; senderId?: string | null; recipientId?: string | null },
+): Promise<string | null> {
+  const row = toEventRow(assessment, ids);
+  if (!row) return null;
+  const { data } = await db
+    .from("risk_events")
+    .upsert(row, { onConflict: "event_key", ignoreDuplicates: false })
+    .select("id")
+    .maybeSingle();
+  return (data as { id?: string } | null)?.id ?? null;
+}
+
+/** 分享卡片读取复核：不可访问时替换为占位，绝不返回旧快照 */
+async function hydrateShare(
+  metadata: Record<string, unknown> | null,
+  viewerId: string,
+): Promise<Record<string, unknown> | null> {
+  const share = metadata && typeof metadata.share === "object" ? (metadata.share as ShareCard) : null;
+  if (!share) return metadata;
+  const fresh = await revalidateCard(share, viewerId);
+  const card = "unavailable" in fresh ? unavailablePlaceholder() : fresh;
+  return { ...metadata, share: card };
+}
+
 
 async function membership(db: ReturnType<typeof adminClient>, conversationId: string, me: string): Promise<Conversation> {
   const { data: conversation } = await db
@@ -107,7 +156,7 @@ export async function GET(req: NextRequest) {
     // ---- 陌生人消息请求 ----
     if (view === "requests") {
       const [{ data: received }, { data: sent }] = await Promise.all([
-        db.from("dm_requests").select("id,sender_id,recipient_id,body,media_path,safety_flag,status,created_at")
+        db.from("dm_requests").select("id,sender_id,recipient_id,body,media_path,safety_flag,status,created_at,risk_level,risk_categories,risk_event_id,risk_rule_version")
           .eq("recipient_id", me).order("created_at", { ascending: false }).limit(100),
         db.from("dm_requests").select("id,sender_id,recipient_id,body,status,created_at")
           .eq("sender_id", me).order("created_at", { ascending: false }).limit(50),
@@ -158,11 +207,12 @@ export async function GET(req: NextRequest) {
     if (view === "privacy") {
       const { data } = await db
         .from("browsing_preferences")
-        .select("dm_permission,read_receipt,typing_indicator,online_visibility")
+        .select("dm_permission,read_receipt,typing_indicator,online_visibility,stranger_request,external_contact_notice,privacy_notice,link_protection,harassment_filter,enhanced_privacy")
         .eq("user_id", me).maybeSingle();
       return data ?? {
-        dm_permission: "everyone", read_receipt: true,
-        typing_indicator: true, online_visibility: "everyone",
+        dm_permission: "everyone", read_receipt: true, typing_indicator: true, online_visibility: "everyone",
+        stranger_request: false, external_contact_notice: true, privacy_notice: true,
+        link_protection: true, harassment_filter: true, enhanced_privacy: false,
       };
     }
 
@@ -173,7 +223,7 @@ export async function GET(req: NextRequest) {
       const before = p.get("before");
       let query = db
         .from("dm_messages")
-        .select("id,conversation_id,sender_id,body,created_at,message_type,media_path,reply_to,edited_at,edit_count,recalled,safety_flag,metadata")
+        .select("id,conversation_id,sender_id,body,created_at,message_type,media_path,reply_to,edited_at,edit_count,recalled,safety_flag,metadata,risk_level,risk_categories,risk_event_id,risk_rule_version")
         .eq("conversation_id", id)
         .order("created_at", { ascending: false })
         .limit(51);
@@ -181,7 +231,13 @@ export async function GET(req: NextRequest) {
       const { data: rows, error } = await query;
       if (error) throw new ApiError(503, "消息加载失败，请稍后重试");
       const all = rows ?? [];
-      return { items: all.slice(0, 50).reverse(), has_more: all.length > 50 };
+      // 分享卡片读取复核：权限变化后立即降级为不可访问占位。
+      const items = await Promise.all(all.slice(0, 50).map(async (row) => {
+        const metadata = row.metadata && typeof row.metadata === "object" ? (row.metadata as Record<string, unknown>) : null;
+        if (!metadata?.share) return row;
+        return { ...row, metadata: await hydrateShare(metadata, me) };
+      }));
+      return { items: items.reverse(), has_more: all.length > 50 };
     }
 
     // ---- 收件箱：会话列表 + 个人设置 + 摘要 ----
@@ -292,14 +348,61 @@ export async function POST(req: NextRequest) {
     if (action === "open") {
       const peer = uuid(body.peer, "用户");
       if (peer === me) throw new ApiError(400, "不能和自己发起私聊");
+
+      // 屏蔽优先于任何私信权限。
+      const { data: blocked } = await db.from("user_blocks").select("owner_id")
+        .or(`and(owner_id.eq.${me},blocked_id.eq.${peer}),and(owner_id.eq.${peer},blocked_id.eq.${me})`).limit(1);
+      if (blocked?.length) throw new ApiError(403, "对方暂不接受私聊");
+
+      const { data: pref } = await db.from("browsing_preferences")
+        .select("dm_permission,stranger_request").eq("user_id", peer).maybeSingle();
+      const permission = (pref as { dm_permission?: string } | null)?.dm_permission ?? "everyone";
+      const relationship = await relationshipOf(db, me, peer);
+      if (permission === "nobody") throw new ApiError(403, "对方暂不接受私聊");
+      if (permission === "following" && relationship !== "following" && relationship !== "mutual") {
+        throw new ApiError(403, "对方只接收关注用户的私信");
+      }
+      if (permission === "mutual" && relationship !== "mutual") {
+        throw new ApiError(403, "对方只接收互相关注用户的私信");
+      }
+
       const [userA, userB] = orderedPair(me, peer);
       const { data: existing } = await db.from("dm_conversations").select("id")
         .eq("user_a", userA).eq("user_b", userB).limit(1).maybeSingle();
       if (existing?.id) return { conversation_id: existing.id };
+
+      // 开启「陌生人请求」的用户：未互关时先走请求流程，不直接建会话。
+      if ((pref as { stranger_request?: boolean } | null)?.stranger_request && relationship === "stranger") {
+        return { request_required: true, peer };
+      }
+
       const { data: created, error } = await db.from("dm_conversations")
         .insert({ user_a: userA, user_b: userB }).select("id").single();
       if (error || !created) throw new ApiError(503, "会话创建失败，请稍后重试");
       return { conversation_id: created.id };
+    }
+
+    // ---- 发送前检测：不落库、不记录正文，只返回分级与脱敏片段 ----
+    if (action === "scan") {
+      const text = typeof body.content === "string" ? body.content.slice(0, 4000) : "";
+      const kind = typeof body.kind === "string" ? body.kind : "text";
+      const peer = body.peer ? uuid(body.peer, "用户") : null;
+      const relationship = peer ? await relationshipOf(db, me, peer) : undefined;
+      const assessment = assessMessage({
+        body: text, kind, senderId: me, recipientId: peer ?? undefined, relationship,
+      });
+      const secretScan = scanOutgoing(text);
+      return {
+        level: assessment.level,
+        categories: assessment.categories,
+        primary: assessment.primary,
+        notice: assessment.senderNotice,
+        requires_confirm: assessment.requiresConfirm || secretScan.maxSeverity >= 3,
+        redactions: secretScan.findings.map((item) => ({ label: item.label, masked: item.masked, severity: item.severity })),
+        redacted: secretScan.redacted,
+        complete: secretScan.complete,
+        rule_version: assessment.ruleVersion,
+      };
     }
 
     // 会话级 action 需要先校验归属。
@@ -323,21 +426,90 @@ export async function POST(req: NextRequest) {
       return { ...row, client_nonce: nonce };
     }
 
-    // ---- 发送 v2：幂等 + 引用 + 内容类型 ----
+    // ---- 发送 v2：幂等 + 引用 + 内容类型 + 风险判定 ----
     if (action === "send2") {
       const content = typeof body.content === "string" ? body.content.trim() : "";
-      const kind = ["text", "image", "video", "file", "work", "collection", "ai_resource", "profile", "profile_share", "collection_share"].includes(String(body.kind)) ? String(body.kind) : "text";
+      const kind = SHARE_KINDS.has(String(body.kind)) || ["text", "image", "video", "file"].includes(String(body.kind))
+        ? String(body.kind)
+        : "text";
       if (kind === "text" && (!content || content.length > 2000)) throw new ApiError(400, "消息内容须为 1-2000 字");
       const nonce = uuid(body.nonce ?? crypto.randomUUID(), "客户端消息标识");
       const reply = body.reply ? uuid(body.reply, "引用消息") : null;
-      const meta = body.meta && typeof body.meta === "object" ? body.meta : {};
+      const meta: Record<string, unknown> = body.meta && typeof body.meta === "object" ? { ...(body.meta as Record<string, unknown>) } : {};
+      const peer = peerOf(conversation!, me);
+
+      // 结构化分享：快照由服务端生成，客户端提交的标题/封面一律忽略。
+      let shareCard: ShareCard | null = null;
+      if (SHARE_KINDS.has(kind)) {
+        const raw = meta.share as { resourceType?: string; resourceId?: string } | undefined;
+        const resourceType = raw?.resourceType;
+        const resourceId = raw?.resourceId;
+        if (!resourceType || !resourceId || !["post", "video", "series", "ai_resource", "profile"].includes(resourceType)) {
+          throw new ApiError(400, "分享资源参数无效");
+        }
+        const built = await buildShareCard({ resourceType: resourceType as ShareCard["resourceType"], resourceId: uuid(resourceId, "资源") }, me);
+        if (!built.ok) {
+          throw new ApiError(built.reason === "forbidden" ? 403 : 404, built.reason === "forbidden" ? "没有该资源的访问权限" : "资源不存在或已下架");
+        }
+        shareCard = built.card;
+        meta.share = shareCard;
+      }
+
+      // 风险与凭证检测只扫描用户实际输入的文本（分享卡片扫描留言）。
+      const relationship = await relationshipOf(db, me, peer);
+      const scanText = shareCard ? (typeof meta.note === "string" ? meta.note : "") : content;
+      const assessment = assessMessage({
+        body: scanText,
+        kind,
+        meta,
+        senderId: me,
+        recipientId: peer,
+        conversationId: conversation!.id,
+        relationship,
+        officialShare: Boolean(shareCard),
+      });
+      const secretScan = scanOutgoing(scanText);
+      const needsConfirm = assessment.requiresConfirm || secretScan.maxSeverity >= 3;
+      if (needsConfirm && body.confirmed !== true) {
+        throw new ApiError(428, secretScan.maxSeverity >= 3
+          ? "消息包含疑似密钥或凭证，请确认后再发送"
+          : "消息可能包含敏感内容，请确认后再发送");
+      }
+
       const { data: row, error } = await userDb.rpc("dm_send_v2", {
         room: conversation!.id, content: content || (kind === "text" ? "" : " "),
         nonce, reply, kind, meta,
       });
       if (error) throw new ApiError(400, error.message || "消息发送失败");
+
+      // 风险分级落库：正文不落库，只保存分类与事件引用。
+      if (assessment.level > 0) {
+        const eventId = await recordRisk(db, assessment, {
+          conversationId: conversation!.id,
+          messageId: (row as { id?: string } | null)?.id ?? nonce,
+          senderId: me,
+          recipientId: peer,
+        });
+        await db.from("dm_messages").update({
+          risk_level: assessment.level,
+          risk_categories: assessment.categories,
+          risk_event_id: eventId,
+          risk_rule_version: assessment.ruleVersion,
+        }).eq("id", (row as { id?: string } | null)?.id ?? nonce);
+      }
+
       await userDb.rpc("dm_mark_read_v2", { room: conversation!.id, last_message: null });
-      return row;
+      return {
+        ...(row as Record<string, unknown>),
+        risk: {
+          level: assessment.level,
+          categories: assessment.categories,
+          primary: assessment.primary,
+          notice: assessment.senderNotice,
+          redactions: assessment.redactions,
+          requires_confirm: false,
+        },
+      };
     }
 
     // ---- 编辑 ----
@@ -433,11 +605,40 @@ export async function POST(req: NextRequest) {
     if (action === "request_send") {
       const recipient = uuid(body.peer, "用户");
       const content = typeof body.content === "string" ? body.content.trim() : "";
+      if (content.length < 1 || content.length > 500) throw new ApiError(400, "请求内容须为 1-500 字");
+      // 请求也是外发消息：凭证扫描失败即阻止，不把密钥送进对方收件箱。
+      const secretScan = scanOutgoing(content);
+      if (!secretScan.ok) {
+        const labels = [...new Set(secretScan.findings.map((item) => item.label))].slice(0, 2).join("、");
+        throw new ApiError(400, `消息可能包含${labels || "敏感信息"}，为保护账号安全已阻止发送，请修改后再发送`);
+      }
+      const relationship = await relationshipOf(db, me, recipient);
+      const assessment = assessMessage({
+        body: content, kind: "text", senderId: me, recipientId: recipient, relationship,
+      });
       const { data, error } = await userDb.rpc("dm_request_send", {
         recipient, content, image_path: typeof body.image_path === "string" ? body.image_path : null,
       });
       if (error) throw new ApiError(400, error.message || "请求发送失败");
-      return data;
+      const requestId = (data as { id?: string } | null)?.id ?? null;
+      if (requestId && assessment.level > 0) {
+        const eventId = await recordRisk(db, assessment, { requestId, senderId: me, recipientId: recipient });
+        await db.from("dm_requests").update({
+          risk_level: assessment.level,
+          risk_categories: assessment.categories,
+          risk_event_id: eventId,
+          risk_rule_version: assessment.ruleVersion,
+        }).eq("id", requestId);
+      }
+      return {
+        ...(data as Record<string, unknown>),
+        risk: {
+          level: assessment.level,
+          categories: assessment.categories,
+          primary: assessment.primary,
+          notice: assessment.senderNotice,
+        },
+      };
     }
     if (action === "request_accept") {
       const requestId = uuid(body.request, "消息请求");
@@ -476,10 +677,14 @@ export async function POST(req: NextRequest) {
     // ---- 私信隐私设置 ----
     if (action === "privacy") {
       const patch: Record<string, unknown> = {};
-      if (["everyone", "mutual", "nobody"].includes(String(body.dm_permission))) patch.dm_permission = String(body.dm_permission);
+      if (["everyone", "following", "mutual", "nobody"].includes(String(body.dm_permission))) patch.dm_permission = String(body.dm_permission);
       if (typeof body.read_receipt === "boolean") patch.read_receipt = body.read_receipt;
       if (typeof body.typing_indicator === "boolean") patch.typing_indicator = body.typing_indicator;
       if (["everyone", "following", "nobody"].includes(String(body.online_visibility))) patch.online_visibility = String(body.online_visibility);
+      // 安全偏好：核心防护（恶意链接、危险文件、严重诈骗）不受这些开关影响。
+      for (const key of ["stranger_request", "external_contact_notice", "privacy_notice", "link_protection", "harassment_filter", "enhanced_privacy"] as const) {
+        if (typeof body[key] === "boolean") patch[key] = body[key];
+      }
       if (!Object.keys(patch).length) throw new ApiError(400, "没有可更新的设置");
       const { error } = await db.from("browsing_preferences").upsert({ user_id: me, ...patch }, { onConflict: "user_id" });
       if (error) throw new ApiError(503, "设置保存失败");

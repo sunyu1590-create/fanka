@@ -5,7 +5,7 @@ import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, Network, Orbi
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
 
-export type AdminTab = "overview" | "monitor" | "network" | "access" | "server" | "media" | "ai" | "business-ops" | "business" | "logs";
+export type AdminTab = "overview" | "monitor" | "network" | "access" | "server" | "media" | "ai" | "super" | "business-ops" | "business" | "logs";
 
 export type AdminSectionMeta = { title: string; tab: AdminTab; group: string };
 
@@ -18,6 +18,7 @@ export const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: typeof Layou
   { key: "server", label: "服务器", icon: Server },
   { key: "media", label: "资源", icon: HardDrive },
   { key: "ai", label: "审核与 AI", icon: Sparkles },
+  { key: "super", label: "超级管理", icon: ShieldCheck },
   { key: "business-ops", label: "商业运营", icon: Orbit },
   { key: "business", label: "用户与社区", icon: Users },
   { key: "logs", label: "日志", icon: ScrollText },
@@ -53,6 +54,11 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "模型", items: ["ai-usage", "ai-settings"] },
     { title: "工具", items: ["ai-batch", "ai-classify", "ai-space", "ai-resource-center"] },
   ],
+  super: [
+    { title: "处置", items: ["super-center"] },
+    { title: "质量与策略", items: ["super-cases", "super-policy"] },
+    { title: "复核", items: ["super-appeals", "super-audit"] },
+  ],
   "business-ops": [
     { title: "广告商业化", items: ["ads", "ads-billing", "exploration-ad"] },
     { title: "会员与分发", items: ["membership", "distribution", "cost"] },
@@ -77,6 +83,12 @@ export const ADMIN_TITLES: Record<string, string> = {
   server: "服务器管理",
   media: "媒体与资源",
   ai: "AI 审核与用量",
+  super: "AI 超级作品管理中心",
+  "super-center": "工作台",
+  "super-cases": "AI 纠错案例库",
+  "super-policy": "审核策略版本",
+  "super-appeals": "恢复申诉",
+  "super-audit": "处置审计",
   "business-ops": "商业运营",
   business: "用户与社区",
   logs: "日志与告警",
@@ -136,6 +148,7 @@ export const ADMIN_HUB_DESC: Record<Exclude<AdminTab, "overview">, string> = {
   server: "服务健康、部署历史与应急控制",
   media: "资源、回收站与传输任务",
   ai: "审核、策略、质量与模型用量",
+  super: "定位、封禁、恢复、纠错案例与处置审计",
   "business-ops": "广告投放、会员激励与运营活动",
   business: "用户、社区治理与版本管理",
   logs: "访问日志、审计记录与告警",

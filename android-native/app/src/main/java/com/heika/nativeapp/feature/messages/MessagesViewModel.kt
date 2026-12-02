@@ -54,6 +54,10 @@ data class NativeMessage(
     val safetyFlag: String? = null,
     val metadata: JSONObject? = null,
     val reactions: List<MessageReaction> = emptyList(),
+    val riskLevel: Int = 0,
+    val riskCategories: List<String> = emptyList(),
+    val riskEventId: String? = null,
+    val riskRuleVersion: String? = null,
 )
 
 data class PendingMessage(
@@ -112,6 +116,9 @@ data class ChatRequest(
     val status: String,
     val createdAt: String,
     val peer: NativePeer,
+    val riskLevel: Int = 0,
+    val riskCategories: List<String> = emptyList(),
+    val riskEventId: String? = null,
 )
 
 data class ChatFavorite(
@@ -771,11 +778,23 @@ class MessagesViewModel @Inject constructor(
         }
     }
 
-    fun toggleMultiSelect() = mutableState.update {
-        it.copy(multiSelect = !it.multiSelect, selectedIds = emptySet(), replyTo = null, editing = null)
+    /** 屏蔽对方：以服务端 user_blocks 为准，屏蔽后对方无法再发私信或请求。 */
+    fun blockPeer(userId: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (!userId.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))) {
+            mutableState.update { it.copy(error = "对方账号无效，暂时无法屏蔽") }
+            return@launch
+        }
+        runCatching { repository.blockAccount(userId) }
+            .onSuccess {
+                mutableState.update { it.copy(error = "已屏蔽对方，对方无法再向你发送私信") }
+                load()
+            }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "屏蔽失败，请重试") } }
     }
 
-    fun toggleMessageSelection(messageId: String) = mutableState.update { state ->
+    fun toggleMultiSelect() = mutableState.update {
+        it.copy(multiSelect = !it.multiSelect, selectedIds = emptySet(), replyTo = null, editing = null)
+    }    fun toggleMessageSelection(messageId: String) = mutableState.update { state ->
         val next = if (messageId in state.selectedIds) state.selectedIds - messageId else state.selectedIds + messageId
         state.copy(selectedIds = next)
     }
@@ -1017,6 +1036,12 @@ class MessagesViewModel @Inject constructor(
             recalled = row.optBoolean("recalled"),
             safetyFlag = row.optString("safety_flag").takeIf(String::isNotBlank),
             metadata = parseMetadata(row.opt("metadata")),
+            riskLevel = row.optInt("risk_level").coerceIn(0, 3),
+            riskCategories = row.optJSONArray("risk_categories")?.let { array ->
+                (0 until array.length()).mapNotNull { index -> array.optString(index).takeIf(String::isNotBlank) }
+            } ?: emptyList(),
+            riskEventId = row.optString("risk_event_id").takeIf(String::isNotBlank),
+            riskRuleVersion = row.optString("risk_rule_version").takeIf(String::isNotBlank),
         )
     }
 
@@ -1032,6 +1057,11 @@ class MessagesViewModel @Inject constructor(
         row.optString("safety_flag").takeIf(String::isNotBlank),
         row.optString("status"), row.optString("created_at"),
         parsePeer(row.optJSONObject("peer") ?: JSONObject()),
+        riskLevel = row.optInt("risk_level").coerceIn(0, 3),
+        riskCategories = row.optJSONArray("risk_categories")?.let { array ->
+            (0 until array.length()).mapNotNull { index -> array.optString(index).takeIf(String::isNotBlank) }
+        } ?: emptyList(),
+        riskEventId = row.optString("risk_event_id").takeIf(String::isNotBlank),
     )
 
     private fun parseSettings(json: JSONObject) = ChatSettings(

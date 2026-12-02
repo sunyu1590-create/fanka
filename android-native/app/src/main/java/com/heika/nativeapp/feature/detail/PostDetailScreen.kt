@@ -163,6 +163,7 @@ fun PostDetailScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val shareState by viewModel.shareState.collectAsStateWithLifecycle()
     val readingMode by viewModel.readingMode.collectAsStateWithLifecycle()
     val readingProgressVisible by viewModel.readingProgressVisible.collectAsStateWithLifecycle()
     val bodyTextScale = LocalHeikaBodyTextScale.current
@@ -679,7 +680,7 @@ fun PostDetailScreen(
                 onInput = { commentFocusOnOpen = true; commentsOpen = true },
                 onLike = viewModel::toggleLike,
                 onSave = viewModel::toggleSaved,
-                onShare = { if (item.status == "published") shareOpen = true },
+                onShare = { if (item.status == "published") { viewModel.resetShare(); shareOpen = true } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
             }
@@ -831,6 +832,10 @@ fun PostDetailScreen(
             hazeState = dockHaze,
             onDismiss = { shareOpen = false },
             onRecord = { platform -> viewModel.recordShare(sharePost.id, platform) },
+            shareState = shareState,
+            onLoadContacts = { query -> viewModel.loadShareContacts(query) },
+            onSendShare = { peers, note -> viewModel.sendShare(peers, note) },
+            onResetShare = { viewModel.resetShare() },
         )
     }
     }

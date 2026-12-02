@@ -13,6 +13,8 @@ import type { NoticeOptions } from "./NoticeBanner";
 import { compressUploadImage, MAX_UPLOAD_IMAGE_BYTES } from "@/lib/image-compression";
 import { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
 import { chatApi, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
+import MessageRiskNotice from "./MessageRiskNotice";
+import DmShareCard, { type ShareCardData } from "./DmShareCard";
 import { ChatSettingsPanel, ChatSearchPanel, ChatMediaPanel, ChatRequestsPanel, ChatPrivacyPanel, MessageActionSheet, ConversationActionSheet } from "./ChatPanels";
 type Profile = { id: string; nickname: string; bio: string; avatar_url?: string | null; badges?: ProfileBadge[] };
 type Room = { id: string; user_a: string; user_b: string; created_at?: string };
@@ -32,6 +34,10 @@ type Message = {
   edit_count?: number;
   recalled?: boolean;
   safety_flag?: string | null;
+  risk_level?: number | null;
+  risk_categories?: string[] | null;
+  risk_event_id?: string | null;
+  risk_rule_version?: string | null;
   metadata?: Record<string, unknown>;
   reactions?: Array<{ message_id: string; user_id: string; emoji: string }>;
 };
@@ -716,6 +722,14 @@ export default function Messages({
     }
     setPeople(rows.map((item) => ({ ...item, badges: badgesByUser.get(item.id) || [] })));
   };
+  const riskSeen = useRef<Set<string>>(new Set());
+  const blockPeer = async (peerId: string) => {
+    if (!db || !user || !peerId) return;
+    const { error } = await db.from("user_blocks").upsert({ owner_id: user.id, blocked_id: peerId });
+    if (error) { setError("屏蔽失败，请稍后重试"); return; }
+    setError("已屏蔽对方，对方将无法继续给你发消息。");
+    void refresh();
+  };
   const report = async (message?: Message) => {
     if (!db || !user) return;
     const reason = await promptInApp("请输入举报原因（至少 3 个字）", "", {title:"举报私信",confirmLabel:"提交举报"});
@@ -1048,7 +1062,12 @@ export default function Messages({
                       <p className="message-recalled">{m.sender_id === user.id ? "你撤回了一条消息" : "对方撤回了一条消息"}</p>
                     ) : (
                       <>
-                        {m.body !== "[图片]" && m.message_type !== "image" && <p>{m.body}</p>}
+                        {(() => {
+                          const share = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: ShareCardData }).share : null;
+                          if (!share) return null;
+                          return <DmShareCard card={share} onOpen={(url) => window.open(url, "_blank", "noopener,noreferrer")} />;
+                        })()}
+                        {m.body !== "[图片]" && m.message_type !== "image" && m.body.trim() && m.body.trim() !== " " && <p>{m.body}</p>}
                         {media[m.id] && (
                           <img
                             src={media[m.id]}
@@ -1062,9 +1081,16 @@ export default function Messages({
                       </>
                     )}
                   </div>
-                  {/* 安全提醒：服务端标识驱动，位于气泡下方，跟随发送方对齐 */}
-                  {!m.recalled && m.safety_flag && (
-                    <div className="message-safety"><Shield size={12} /><span>{SAFETY_NOTICE}</span></div>
+                  {/* 安全提醒：服务端分级驱动；低风险同事件只提示一次 */}
+                  {!m.recalled && (m.risk_level || m.safety_flag) && (
+                    <MessageRiskNotice
+                      level={m.risk_level || 1}
+                      categories={m.risk_categories}
+                      eventKey={m.risk_event_id || m.safety_flag || undefined}
+                      seenKeys={riskSeen.current}
+                      onReport={m.sender_id === user.id ? undefined : () => void report(m)}
+                      onBlock={m.sender_id === user.id ? undefined : () => void blockPeer(m.sender_id)}
+                    />
                   )}
                   {/* 表情回应：附着于气泡下方，紧凑标识 */}
                   {!m.recalled && (reactions[m.id]?.length || 0) > 0 && (

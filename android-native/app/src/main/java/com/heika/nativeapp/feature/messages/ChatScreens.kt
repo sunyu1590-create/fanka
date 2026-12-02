@@ -375,7 +375,10 @@ internal fun ChatRequestsScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(request.peer.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     Text(request.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                    request.safetyFlag?.let { SafetyNoticeText() }
+                                    val level = if (request.riskLevel > 0) request.riskLevel else if (request.safetyFlag != null) 1 else 0
+                                    if (level > 0) {
+                                        RiskNotice(level = level, categories = request.riskCategories, eventKey = request.riskEventId)
+                                    }
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -412,14 +415,6 @@ internal fun ChatRequestsScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-internal fun SafetyNoticeText() {
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
-        Icon(HeikaIcons.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = .7f), modifier = Modifier.size(11.dp))
-        Text(SAFETY_NOTICE, color = MaterialTheme.colorScheme.primary.copy(alpha = .8f), fontSize = 10.sp, lineHeight = 13.sp, maxLines = 2)
     }
 }
 

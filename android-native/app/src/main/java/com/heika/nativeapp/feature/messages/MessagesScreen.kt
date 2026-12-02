@@ -334,6 +334,18 @@ fun MessagesScreen(
             }
             state.error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
             val chatThemeBackground = chatDecorationColors(state.decoration.theme, state.decoration.bubble).first
+            // L1 提醒按事件去重：只有该 eventKey 的第一条消息展示，避免连续消息刷屏。
+            val firstRiskEventIds = remember(state.messages) {
+                val seen = HashSet<String>()
+                val ids = HashSet<String>()
+                state.messages.forEach { item ->
+                    if (item.riskLevel == 1) {
+                        val key = item.riskEventId ?: item.id
+                        if (seen.add(key)) ids.add(item.id)
+                    }
+                }
+                ids
+            }
             LazyColumn(state = conversationListState, modifier = Modifier.weight(1f).fillMaxWidth().background(chatThemeBackground), reverseLayout = false, contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (state.historyHasMore) item {
                     Text(if (state.loadingHistory) "正在加载…" else "加载更早消息", Modifier.fillMaxWidth().clickable(enabled = !state.loadingHistory) { viewModel.loadOlderMessages() }.padding(9.dp), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, textAlign = TextAlign.Center)
@@ -366,6 +378,9 @@ fun MessagesScreen(
                             onLongClick = { actionTarget = message },
                             onReaction = { viewModel.reactMessage(message.id, it) },
                             onOpenContent = { onOpenContent(it) },
+                            isFirstRiskEvent = message.id in firstRiskEventIds,
+                            onReportRisk = { reportTargetId = message.id; reportReason = "" },
+                            onBlockPeer = peer?.let { target -> { viewModel.blockPeer(target.id) } },
                         )
                     }
                 }
@@ -592,6 +607,9 @@ private fun MessageBubble(
     onLongClick: () -> Unit,
     onReaction: (String) -> Unit,
     onOpenContent: (String) -> Unit,
+    isFirstRiskEvent: Boolean = false,
+    onReportRisk: (() -> Unit)? = null,
+    onBlockPeer: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMaxWidth = maxWidth * .76f
@@ -619,7 +637,16 @@ private fun MessageBubble(
                     .combinedClickable(interactionSource = interaction, indication = LocalIndication.current, onClick = {}, onLongClick = onLongClick)
                     .background(background)
                     .padding(horizontal = 13.dp, vertical = 10.dp)
-                if (message.messageType in setOf("work", "collection", "image", "video", "file", "ai_resource", "profile", "profile_share", "collection_share")) {
+                val shareCard = message.metadata?.optJSONObject("share")
+                if (shareCard != null) {
+                    // 结构化分享：服务端快照优先，正文只作为附言展示。
+                    Column(Modifier.widthIn(max = bubbleMaxWidth), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        DmShareCardView(share = shareCard, onOpen = { onOpenContent(it) })
+                        if (message.body.isNotBlank()) {
+                            Text(message.body, color = MaterialTheme.colorScheme.onSurface, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
+                        }
+                    }
+                } else if (message.messageType in setOf("work", "collection", "image", "video", "file", "ai_resource", "profile", "profile_share", "collection_share")) {
                     val title = message.metadata?.optString("title")?.takeIf(String::isNotBlank) ?: message.body
                     val label = when (message.messageType) {
                         "work" -> "黑卡作品"; "collection" -> "作品合集"; "ai_resource" -> "AI 资源"
@@ -641,8 +668,19 @@ private fun MessageBubble(
                 } else {
                     Text(message.body, bubbleModifier, color = MaterialTheme.colorScheme.onSurface, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
                 }
-                // 安全提醒只在该消息气泡下方出现一次，不拦截、不修改原文、不弹窗。
-                if (message.safetyFlag != null && !message.recalled) SafetyNoticeText()
+                // 风险提醒只提示、不拦截：L1 同事件只出现一次，L2/L3 始终展示并给处置入口。
+                if (!message.recalled) {
+                    val level = if (message.riskLevel > 0) message.riskLevel else if (message.safetyFlag != null) 1 else 0
+                    if (level > 0 && (level > 1 || isFirstRiskEvent)) {
+                        RiskNotice(
+                            level = level,
+                            categories = message.riskCategories,
+                            eventKey = message.riskEventId,
+                            onReport = onReportRisk,
+                            onBlock = if (!mine) onBlockPeer else null,
+                        )
+                    }
+                }
                 if (message.reactions.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 3.dp)) {
                         message.reactions.forEach { reaction ->

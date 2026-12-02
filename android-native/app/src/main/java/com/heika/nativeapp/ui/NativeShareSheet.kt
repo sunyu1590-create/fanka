@@ -22,11 +22,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +43,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.shape.CircleShape
+import com.heika.nativeapp.feature.detail.ShareContact
+import com.heika.nativeapp.feature.detail.ShareUiState
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.heika.nativeapp.R
@@ -59,9 +71,22 @@ fun NativeShareSheet(
     hazeState: HazeState?,
     onDismiss: () -> Unit,
     onRecord: (String) -> Unit,
+    shareState: ShareUiState = ShareUiState(),
+    onLoadContacts: (String?) -> Unit = {},
+    onSendShare: (List<String>, String) -> Unit = { _, _ -> },
+    onResetShare: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val palette = heikaReadingPalette()
+    var tab by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(Unit) { onLoadContacts(null) }
+    LaunchedEffect(query) {
+        kotlinx.coroutines.delay(260)
+        onLoadContacts(query.takeIf { it.isNotBlank() })
+    }
     val url = if (post.channel == "ai") {
         "https://moonclean.shop/?aiPost=${post.id}&cloudId=${Uri.encode(post.cloudId)}"
     } else {
@@ -157,6 +182,18 @@ fun NativeShareSheet(
                     Icon(HeikaIcons.Close, contentDescription = "关闭分享面板", tint = palette.muted, modifier = Modifier.size(17.dp))
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("发给黑卡好友", "分享到站外").forEachIndexed { index, label ->
+                    Box(
+                        Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(999.dp))
+                            .background(if (tab == index) palette.field else Color.Transparent)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tab = index },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = if (tab == index) palette.title else palette.muted, fontSize = 12.sp, fontWeight = if (tab == index) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
             // 作品预览：有封面才显示缩略图，没有就只用文字块，不留空白框。
             Row(
                 Modifier.fillMaxWidth()
@@ -181,6 +218,7 @@ fun NativeShareSheet(
                     Text("黑卡 HEIKA · 内容社区", color = palette.accent, fontSize = 10.sp)
                 }
             }
+            if (tab == 1) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 items.forEach { item ->
                     Column(
@@ -208,6 +246,101 @@ fun NativeShareSheet(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ShareSecondaryButton("系统分享", palette, Modifier.weight(1f)) { systemShare() }
                 ShareSecondaryButton("复制文案与链接", palette, Modifier.weight(1f)) { copyText("copy", "分享文案已复制") }
+            }
+            } else {
+                // 站内发送：搜索、最近联系人、多选、留言与逐项结果。
+                // 整块可滚动，避免小屏上联系人一多就把标题和发送按钮顶出屏幕。
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it.take(30) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = palette.title, fontSize = 13.sp),
+                    modifier = Modifier.fillMaxWidth()
+                        .background(palette.field, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    decorationBox = { inner ->
+                        if (query.isBlank()) Text("搜索昵称，或从最近会话选择", color = palette.muted, fontSize = 13.sp)
+                        inner()
+                    },
+                )
+                if (shareState.loading) {
+                    Text("正在加载联系人…", color = palette.muted, fontSize = 11.sp)
+                }
+                if (!shareState.loading && shareState.contacts.isEmpty()) {
+                    Text("还没有可发送的联系人，先去私信里聊两句", color = palette.muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp))
+                }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    shareState.contacts.forEach { contact ->
+                        val checked = selected.contains(contact.id)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (checked) palette.field else Color.Transparent)
+                                .clickable(enabled = contact.canMessage) {
+                                    selected = if (checked) selected - contact.id else selected + contact.id
+                                }
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(palette.line), contentAlignment = Alignment.Center) {
+                                if (!contact.avatar.isNullOrBlank()) {
+                                    AsyncImage(model = contact.avatar, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                } else {
+                                    Text(contact.nickname.take(1), color = palette.title, fontSize = 12.sp)
+                                }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(contact.nickname + if (contact.verified) " · 官方认证" else "", color = palette.title, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    if (!contact.canMessage) "对方暂不接受私信" else if (contact.conversationId != null) "最近聊过" else "可发送",
+                                    color = palette.muted, fontSize = 10.sp,
+                                )
+                            }
+                            if (checked) Text("✓", color = palette.accent, fontSize = 13.sp)
+                        }
+                    }
+                }
+                BasicTextField(
+                    value = note,
+                    onValueChange = { note = it.take(200) },
+                    textStyle = TextStyle(color = palette.title, fontSize = 12.5.sp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .background(palette.field, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    decorationBox = { inner ->
+                        if (note.isBlank()) Text("附一句留言（可选）", color = palette.muted, fontSize = 12.5.sp)
+                        inner()
+                    },
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("已选 ${selected.size} 人", color = palette.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(if (selected.isEmpty() || shareState.sending) palette.line else palette.accent)
+                            .clickable(enabled = selected.isNotEmpty() && !shareState.sending) { onSendShare(selected.toList(), note) }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    ) {
+                        Text(if (shareState.sending) "发送中…" else "发送", color = if (selected.isEmpty()) palette.muted else Color(0xFF17140C), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (shareState.results.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 140.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        shareState.results.forEach { result ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(if (result.ok) "✓ 已送达" else "✕ ${result.error ?: "发送失败"}", color = if (result.ok) palette.secondary else Color(0xFFE0685F), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                if (!shareState.notice.isNullOrBlank()) {
+                    Text(shareState.notice, color = palette.secondary, fontSize = 11.sp)
+                }
+                }
             }
         }
     }

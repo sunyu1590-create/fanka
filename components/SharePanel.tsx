@@ -21,6 +21,8 @@ type Props = {
   open: boolean;
   payload: SharePayload | null;
   clientId?: string | null;
+  /** 站内分享的资源类型与 UUID；缺省时只显示站外渠道 */
+  target?: { type: string; id: string } | null;
   surface?: "web" | "android" | "ios";
   onClose: () => void;
   onNotice: (message: string) => void;
@@ -30,13 +32,30 @@ type Props = {
  * 分享面板：拖动指示器 → 标题 → 关闭 → 作品预览 → 渠道 → 系统分享与复制。
  * 面板本身完全实心（不叠 backdrop-filter、不做整体透明度动画），遮罩只压低干扰。
  */
-export default function SharePanel({ open, payload, clientId, surface = "web", onClose, onNotice }: Props) {
+export default function SharePanel({ open, payload, clientId, surface = "web", target, onClose, onNotice }: Props) {
   const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState<"site" | "external">("site");
+  const [contacts, setContacts] = useState<ShareContact[]>([]);
+  const [contactQuery, setContactQuery] = useState("");
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const [results, setResults] = useState<ShareResult[] | null>(null);
+  const idempotencyRef = useRef<string>("");
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setCopied(false);
+    setTab(target ? "site" : "external");
+    setContacts([]);
+    setContactQuery("");
+    setSelected([]);
+    setNote("");
+    setResults(null);
+    setSending(false);
+    idempotencyRef.current = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`;
     const timer = window.setTimeout(() => closeRef.current?.focus({ preventScroll: true }), 60);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -49,7 +68,26 @@ export default function SharePanel({ open, payload, clientId, surface = "web", o
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previousOverflow;
     };
-  }, [open, onClose]);
+  }, [open, onClose, target]);
+
+  // 联系人列表：只展示可发送对象；屏蔽与私信权限由服务端判定。
+  useEffect(() => {
+    if (!open || tab !== "site" || !target) return;
+    let cancelled = false;
+    setLoadingContacts(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/v1/share?view=contacts&q=${encodeURIComponent(contactQuery)}`, { cache: "no-store" });
+        const json = response.ok ? await response.json() : null;
+        if (!cancelled) setContacts(Array.isArray(json?.data?.items) ? json.data.items : []);
+      } catch {
+        if (!cancelled) setContacts([]);
+      } finally {
+        if (!cancelled) setLoadingContacts(false);
+      }
+    }, contactQuery ? 260 : 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [open, tab, contactQuery, target]);
 
   if (!open || !payload) return null;
 
@@ -93,6 +131,50 @@ export default function SharePanel({ open, payload, clientId, surface = "web", o
     await copy("system", "系统分享不可用，分享文案已复制");
   };
 
+  const toggle = (id: string) => {
+    setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    setResults(null);
+  };
+
+  const sendInSite = async (only?: string[]) => {
+    if (!target || sending) return;
+    const targets = (only ?? selected).map((peerId) => ({ peerId }));
+    if (!targets.length) return;
+    setSending(true);
+    try {
+      const response = await fetch("/api/v1/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send",
+          resourceType: target.type,
+          resourceId: target.id,
+          note,
+          targets,
+          idempotencyKey: idempotencyRef.current,
+        }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "发送失败");
+      const list: ShareResult[] = Array.isArray(json?.data?.results) ? json.data.results : [];
+      setResults((current) => {
+        const merged = current ? [...current.filter((item) => !list.some((next) => next.peerId === item.peerId)), ...list] : list;
+        return merged;
+      });
+      const okCount = list.filter((item) => item.ok).length;
+      if (okCount === list.length) {
+        setSelected([]);
+        onNotice(`已发送给 ${okCount} 位联系人`);
+      } else {
+        onNotice(`成功 ${okCount} 位，失败 ${list.length - okCount} 位，可单独重试`);
+      }
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : "发送失败");
+    } finally {
+      setSending(false);
+    }
+  };
+
   const quote = encodeURIComponent(`《${payload.title}》 ${payload.blurb}`);
   const encodedUrl = encodeURIComponent(payload.url);
   const items: Array<{ id: SharePlatform; label: string; tint: string; icon: ReactNode; onClick: () => void }> = [
@@ -128,6 +210,9 @@ export default function SharePanel({ open, payload, clientId, surface = "web", o
     },
   ];
 
+  const failed = (results ?? []).filter((item) => !item.ok);
+  const contactById = new Map(contacts.map((item) => [item.id, item]));
+
   return (
     <div className="share-sheet-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section
@@ -140,10 +225,17 @@ export default function SharePanel({ open, payload, clientId, surface = "web", o
         <header className="share-sheet-head">
           <div>
             <h2 id="share-sheet-title">分享作品</h2>
-            <p>选择一个去处，文案与链接会一起带过去。</p>
+            <p>{tab === "site" ? "直接发给黑卡里的朋友，保留原页面与阅读位置。" : "选择一个去处，文案与链接会一起带过去。"}</p>
           </div>
           <button ref={closeRef} type="button" className="share-sheet-close" aria-label="关闭分享面板" onClick={onClose}><X size={18} /></button>
         </header>
+
+        {target && (
+          <div className="share-tabs" role="tablist" aria-label="分享方式">
+            <button type="button" role="tab" aria-selected={tab === "site"} onClick={() => setTab("site")}>发给黑卡好友</button>
+            <button type="button" role="tab" aria-selected={tab === "external"} onClick={() => setTab("external")}>分享到站外</button>
+          </div>
+        )}
 
         <div className="share-preview-row">
           {payload.cover
@@ -156,27 +248,116 @@ export default function SharePanel({ open, payload, clientId, surface = "web", o
           </span>
         </div>
 
-        <div className="share-sheet-grid" role="group" aria-label="分享平台">
-          {items.map((item) => (
-            <button key={item.id} type="button" className="share-sheet-item" onClick={item.onClick} aria-label={`分享到${item.label}`}>
-              <span className="share-sheet-icon" style={{ "--brand": item.tint } as CSSProperties}>{item.icon}</span>
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
+        {tab === "site" && target ? (
+          <div className="share-site">
+            <label className="share-search">
+              <span aria-hidden="true">🔍</span>
+              <input
+                value={contactQuery}
+                onChange={(event) => setContactQuery(event.target.value.slice(0, 30))}
+                placeholder="搜索昵称或从最近会话选择"
+                aria-label="搜索联系人"
+              />
+            </label>
 
-        <div className="share-sheet-actions">
-          <button type="button" className="share-sheet-secondary" onClick={() => void systemShare()}>
-            <Share2 size={16} /> 系统分享
-          </button>
-          <button type="button" className="share-sheet-secondary" onClick={() => void copy("copy", "分享文案已复制")}>
-            {copied ? <Check size={16} /> : <Link2 size={16} />} {copied ? "已复制" : "复制文案与链接"}
-          </button>
-        </div>
+            <div className="share-contacts" role="listbox" aria-label="接收对象" aria-multiselectable="true">
+              {loadingContacts && <div className="share-empty">正在加载联系人…</div>}
+              {!loadingContacts && !contacts.length && (
+                <div className="share-empty">{contactQuery ? "没有找到匹配的联系人" : "还没有可发送的联系人，先去私信里聊两句"}</div>
+              )}
+              {!loadingContacts && contacts.map((contact) => {
+                const checked = selected.includes(contact.id);
+                return (
+                  <button
+                    key={contact.id}
+                    type="button"
+                    role="option"
+                    aria-selected={checked}
+                    aria-pressed={checked}
+                    className="share-contact"
+                    disabled={!contact.can_message}
+                    onClick={() => toggle(contact.id)}
+                  >
+                    <span className="share-contact-avatar">
+                      {(contact.nickname || "探").slice(0, 1)}
+                      {contact.avatar_url && <img src={contact.avatar_url} alt="" loading="lazy" />}
+                    </span>
+                    <span className="share-contact-copy">
+                      <strong>{contact.nickname}{contact.verified ? " · 官方认证" : ""}</strong>
+                      <span>{contact.blocked ? "不可发送（屏蔽关系）" : contact.can_message ? (contact.conversation_id ? "最近聊过" : "可发送") : "对方暂不接受私信"}</span>
+                    </span>
+                    {checked && <Check size={16} />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <textarea
+              className="share-note"
+              value={note}
+              maxLength={200}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="附一句留言（可选）"
+              aria-label="附加留言"
+            />
+
+            <div className="share-actions-row">
+              <span className="share-count">已选 {selected.length} 人{selected.length > 0 ? ` · ${selected.map((id) => contactById.get(id)?.nickname || "好友").slice(0, 3).join("、")}${selected.length > 3 ? " 等" : ""}` : ""}</span>
+              <button type="button" className="share-send" disabled={!selected.length || sending} onClick={() => void sendInSite()}>
+                {sending ? "发送中…" : `发送${selected.length ? `给 ${selected.length} 人` : ""}`}
+              </button>
+            </div>
+
+            {results && results.length > 0 && (
+              <div className="share-results" aria-live="polite">
+                {results.map((item) => (
+                  <div key={item.peerId} className="share-result" data-ok={item.ok}>
+                    <span>{item.ok ? "✓" : "✕"} {contactById.get(item.peerId)?.nickname || item.peerId.slice(0, 8)}</span>
+                    <span>{item.ok ? "已送达" : item.error || "发送失败"}</span>
+                    {!item.ok && <button type="button" onClick={() => void sendInSite([item.peerId])}>重试</button>}
+                  </div>
+                ))}
+                {failed.length > 1 && <button type="button" className="sc-btn" onClick={() => void sendInSite(failed.map((item) => item.peerId))}>重试全部失败项</button>}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="share-sheet-grid" role="group" aria-label="分享平台">
+              {items.map((item) => (
+                <button key={item.id} type="button" className="share-sheet-item" onClick={item.onClick} aria-label={`分享到${item.label}`}>
+                  <span className="share-sheet-icon" style={{ "--brand": item.tint } as CSSProperties}>{item.icon}</span>
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="share-sheet-actions">
+              <button type="button" className="share-sheet-secondary" onClick={() => void systemShare()}>
+                <Share2 size={16} /> 系统分享
+              </button>
+              <button type="button" className="share-sheet-secondary" onClick={() => void copy("copy", "分享文案已复制")}>
+                {copied ? <Check size={16} /> : <Link2 size={16} />} {copied ? "已复制" : "复制文案与链接"}
+              </button>
+            </div>
+          </>
+        )}
       </section>
     </div>
   );
 }
+
+type ShareContact = {
+  id: string;
+  nickname: string;
+  avatar_url: string | null;
+  conversation_id: string | null;
+  verified: boolean;
+  blocked: boolean;
+  can_message: boolean;
+};
+
+type ShareResult = { peerId: string; ok: boolean; error?: string };
 
 function WeChatIcon() {
   return (
