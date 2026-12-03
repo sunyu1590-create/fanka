@@ -469,6 +469,8 @@ export default function StorePage({ accountId, initialProductId, onProductConsum
 
   const currentCategoryName = useMemo(() => categories.find((item) => item.slug === category)?.name || "全部", [categories, category]);
   const detailYuan = detail ? ((detail.product.pricePoints / (settings?.pointsPerYuan || 100))).toFixed(2) : "0.00";
+  // 没有人工精选时，用当前真实在售商品补足编辑位，避免首页出现空白 hero。
+  const editorial = featured.length ? featured : products.slice(0, 3);
 
   return (
     <section className="store-shell" aria-label="HEIKA STORE 商城">
@@ -498,19 +500,19 @@ export default function StorePage({ accountId, initialProductId, onProductConsum
             {categories.map((item) => <button type="button" role="tab" key={item.id} aria-selected={category === item.slug} className={category === item.slug ? "selected" : ""} onClick={() => setCategory(item.slug)}>{item.name}</button>)}
           </div>
 
-          {!loading && featured.length > 0 && (
+          {!loading && editorial.length > 0 && (
             <section className="store-editorial" aria-label="编辑精选">
-              <button type="button" className="store-hero" onClick={() => void openProduct(featured[0].id)}>
-                <span className="store-hero-cover">{featured[0].coverUrl ? <img src={featured[0].coverUrl} alt=""/> : <Package size={28}/>}</span>
+              <button type="button" className="store-hero" onClick={() => void openProduct(editorial[0].id)}>
+                <span className="store-hero-cover">{editorial[0].coverUrl ? <img src={editorial[0].coverUrl} alt=""/> : <Package size={28}/>}</span>
                 <span className="store-hero-copy">
                   <small>编辑精选</small>
-                  <strong>{featured[0].title}</strong>
-                  <span>{featured[0].summary || "HEIKA 精选数字资源"}</span>
-                  <em>{featured[0].pricePoints > 0 ? `${featured[0].pricePoints.toLocaleString("zh-CN")} 积分` : "免费获取"} <ArrowUpRight size={12}/></em>
+                  <strong>{editorial[0].title}</strong>
+                  <span>{editorial[0].summary || "HEIKA 精选数字资源"}</span>
+                  <em>{editorial[0].pricePoints > 0 ? `${editorial[0].pricePoints.toLocaleString("zh-CN")} 积分` : "免费获取"} <ArrowUpRight size={12}/></em>
                 </span>
               </button>
               <div className="store-editorial-side">
-                {featured.slice(1, 3).map((item) => (
+                {editorial.slice(1, 3).map((item) => (
                   <button type="button" key={item.id} onClick={() => void openProduct(item.id)}>
                     <span>{item.coverUrl ? <img src={item.coverUrl} alt=""/> : <Package size={17}/>}</span>
                     <strong>{item.title}</strong>

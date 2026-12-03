@@ -72,9 +72,13 @@ export function resolvePageLayout(input: PageLayoutInput): PageLayoutConfig {
     return { rightRailEnabled: true, rightRailTabs: FULL_RIGHT_RAIL, layoutKind: "feed", isAdmin: false, immersive: false };
   }
 
-  // 发现页：社区频道默认不展示简报，流行模块初始关闭；AI 专区 / 合集 / 商城为授权一级页面
+  // 发现页：社区频道默认不展示简报，流行模块初始关闭；AI 专区 / 合集为授权一级页面
   if (tab === "discover") {
-    if (discoverChannel === "ai" || discoverChannel === "series" || discoverChannel === "mall") {
+    // 商城是一级商业频道：商品网格与详情购买栏需要完整横向空间，不挂社区侧栏。
+    if (discoverChannel === "mall") {
+      return { rightRailEnabled: false, rightRailTabs: [], layoutKind: "feed", isAdmin: false, immersive: false };
+    }
+    if (discoverChannel === "ai" || discoverChannel === "series") {
       return { rightRailEnabled: true, rightRailTabs: FULL_RIGHT_RAIL, layoutKind: "feed", isAdmin: false, immersive: false };
     }
     return { rightRailEnabled: false, rightRailTabs: [], layoutKind: "feed", isAdmin: false, immersive: false };

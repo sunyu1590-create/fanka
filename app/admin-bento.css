@@ -1135,6 +1135,8 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
     gap: 2px;
   }
   .ab-bottomnav button { flex: 0 0 62px; min-width: 62px; }
+  /* 底栏常驻后，主内容底部要让出 60px 底栏 + 10px 悬浮间距，否则最后一张卡片被遮。 */
+  .ab-main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
 }
 .ab-bottomnav::-webkit-scrollbar { display: none; }
 

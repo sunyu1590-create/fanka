@@ -55,6 +55,8 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
   const countLine = typeof snapshot.count === "number" && snapshot.count >= 0 && card.resourceType === "series"
     ? `${snapshot.count} 篇作品`
     : "";
+  // 服务端 meta 可能已含「N 篇作品」，与 countLine 重复时只保留一次。
+  const metaLine = [...new Set([author, countLine, ...metaParts, "黑卡 HEIKA"].filter(Boolean))].join(" · ");
 
   const open = () => {
     if (unavailable || !card.url) return;
@@ -78,7 +80,7 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
         <strong>{title}</strong>
         {summary && <span>{summary}</span>}
         <small>
-          {[author, countLine, ...metaParts, "黑卡 HEIKA"].filter(Boolean).join(" · ")}
+          {metaLine}
           {!unavailable && <ExternalLink size={9} style={{ marginLeft: 3, verticalAlign: "middle" }} />}
         </small>
       </span>
