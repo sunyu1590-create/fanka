@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, FileImage, MessageCircle, MoreHorizontal, Pin, Search, Shield, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, Download, FileText, Loader2, MessageCircle, MoreHorizontal, Pin, Plus, Search, Shield, Smile, Users, X } from "lucide-react";
 import { browserDb } from "@/lib/browser-db";
 import { authRedirectUrl } from "@/lib/auth-redirect";
 import { promptInApp } from "@/lib/in-app-dialog";
@@ -14,6 +14,7 @@ import { compressUploadImage, MAX_UPLOAD_IMAGE_BYTES } from "@/lib/image-compres
 import { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
 import { chatApi, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
 import MessageRiskNotice from "./MessageRiskNotice";
+import ChatComposerTools, { sizeText, type PickerItem } from "./ChatComposerTools";
 import DmShareCard, { type ShareCardData } from "./DmShareCard";
 import { ChatSettingsPanel, ChatSearchPanel, ChatMediaPanel, ChatRequestsPanel, ChatPrivacyPanel, MessageActionSheet, ConversationActionSheet } from "./ChatPanels";
 type Profile = { id: string; nickname: string; bio: string; avatar_url?: string | null; badges?: ProfileBadge[] };
@@ -96,6 +97,11 @@ export default function Messages({
     [hasMore, setHasMore] = useState(false),
     [newBelow, setNewBelow] = useState(false),
     [profile, setProfile] = useState<Profile | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [guard, setGuard] = useState<{ text: string; redacted: string; labels: string[]; severity: number } | null>(null);
+  const [linkPreview, setLinkPreview] = useState<{ url: string; id: string; title: string; cover: string | null; type: string } | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
   const [pinnedRooms, setPinnedRooms] = useState<string[]>([]);
   // ---- Chat 2.0 状态 ----
   type PanelKind = "settings" | "search" | "media" | "requests" | "privacy" | null;
@@ -395,9 +401,16 @@ export default function Messages({
           const row = payload.new as Message;
           if (activeRef.current?.id === row.conversation_id) {
             setPreview((current) => ({ ...current, [row.conversation_id]: row }));
-            setMessages((old) =>
-              old.some((m) => m.id === row.id) ? old : [...old, row],
-            );
+            setMessages((old) => {
+              const index = old.findIndex((m) => m.id === row.id);
+              // 风险分级在消息插入后由服务端回填，UPDATE 必须合并而不是丢弃。
+              if (index >= 0) {
+                const next = [...old];
+                next[index] = { ...next[index], ...row };
+                return next;
+              }
+              return [...old, row];
+            });
             if (nearBottom.current && document.visibilityState === "visible")
               void read(row.conversation_id);
             if (nearBottom.current)
@@ -600,7 +613,7 @@ export default function Messages({
         onPeerOpened?.();
       });
   }, [db, user?.id, initialPeer]);
-  const send = async (retry?: { id: string; body: string }) => {
+  const send = async (retry?: { id: string; body: string }, confirmed = false) => {
     if (!db || !active || busy) return;
     const content = editing ? draft.trim() : (retry?.body ?? draft.trim());
     if (!content) return;
@@ -619,6 +632,51 @@ export default function Messages({
       return;
     }
 
+    // 输入栏里的站内链接：转为结构化分享，不发送裸链接。
+    if (linkPreview && !retry) {
+      const preview = linkPreview;
+      setBusy(true);
+      try {
+        const response = await fetch("/api/v1/share", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "send", resourceType: preview.type, resourceId: preview.id,
+            note: draft.replace(preview.url, "").trim().slice(0, 200),
+            targets: [{ peerId: peer }],
+            idempotencyKey: `${active.id}:${preview.id}:${crypto.randomUUID()}`,
+          }),
+        });
+        const json = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(json?.error || "分享发送失败");
+        const failed = (json?.data?.results ?? []).find((item: { ok?: boolean }) => item?.ok === false);
+        if (failed) throw new Error(failed.error || "分享发送失败");
+        setDraft(""); setLinkPreview(null);
+        await load(active);
+        void refresh();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "分享发送失败");
+      } finally { setBusy(false); }
+      return;
+    }
+
+    // 发送前保护：本地/服务端轻量检测，高风险需确认；不把原文写日志。
+    if (!confirmed) {
+      setBusy(true);
+      try {
+        const scan = await chatApi.scan(content, peer);
+        if (scan.requires_confirm) {
+          setGuard({
+            text: content, redacted: scan.redacted || content,
+            labels: [...new Set(scan.redactions.map((item) => item.label))].slice(0, 3),
+            severity: Math.max(0, ...scan.redactions.map((item) => item.severity)),
+          });
+          setBusy(false);
+          return;
+        }
+      } catch { /* 检测服务异常不阻断普通聊天，服务端仍会最终校验 */ }
+    }
+
     const nonce = retry?.id ?? crypto.randomUUID();
     setBusy(true);
     setFailed(null);
@@ -629,17 +687,157 @@ export default function Messages({
     };
     setMessages((old) => (old.some((m) => m.id === nonce) ? old : [...old, optimistic]));
     try {
-      const row = await chatApi.send(active.id, content, nonce, { reply: quote?.id ?? null });
-      setMessages((old) => old.map((m) => (m.id === nonce ? { ...(row as Message), reply_to: quote?.id ?? null } : m)).filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i));
+      const row = await chatApi.send(active.id, content, nonce, { reply: quote?.id ?? null, confirmed });
+      const merged: Message = {
+        ...(row as Message),
+        reply_to: quote?.id ?? null,
+        risk_level: row.risk_level ?? row.risk?.level ?? null,
+        risk_categories: row.risk_categories ?? row.risk?.categories ?? null,
+        risk_event_id: row.risk_event_id ?? row.risk?.event_id ?? null,
+      };
+      setMessages((old) => old.map((m) => (m.id === nonce ? merged : m)).filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i));
       setDraft("");
       setQuote(null);
       requestAnimationFrame(() => list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }));
       void refresh();
     } catch (e) {
+      const message = e instanceof Error ? e.message : "发送失败，可点击重试";
+      // 服务端 428 兜底：撤回乐观气泡，弹出确认面板。
+      if (/确认/.test(message)) {
+        setMessages((old) => old.filter((m) => m.id !== nonce));
+        try {
+          const scan = await chatApi.scan(content, peer);
+          setGuard({
+            text: content, redacted: scan.redacted || content,
+            labels: [...new Set(scan.redactions.map((item) => item.label))].slice(0, 3),
+            severity: Math.max(0, ...scan.redactions.map((item) => item.severity)),
+          });
+        } catch { setError(message); }
+        setBusy(false);
+        return;
+      }
       // 失败气泡保留，复用同一 nonce 重试（幂等）。
       setFailed({ id: nonce, body: content });
-      setError(e instanceof Error ? e.message : "发送失败，可点击重试");
+      setError(message);
     } finally { setBusy(false); }
+  };
+
+  const sendImageFile = async (file: File, camera = false) => {
+    if (!db || !active) return;
+    setBusy(true);
+    try {
+      const compressedFile = await compressUploadImage(file);
+      if (compressedFile.size > MAX_UPLOAD_IMAGE_BYTES) throw new Error("图片压缩后仍超过 4 MB");
+      const nonce = crypto.randomUUID(), path = `${active.id}/${user!.id}/${nonce}`;
+      const { error: uploadError } = await db.storage
+        .from("heika-chat")
+        .upload(path, compressedFile, { contentType: compressedFile.type });
+      if (uploadError) throw uploadError;
+      const { data, error } = await db.rpc("send_dm", {
+        room: active.id, content: camera ? "[拍摄]" : "[图片]", nonce, image_path: path,
+      });
+      if (error) throw error;
+      setMessages((old) => (old.some((m) => m.id === data.id) ? old : [...old, data]));
+      void refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "图片发送失败，请重新选择");
+    } finally { setBusy(false); }
+  };
+
+  const sendAttachment = async (file: File) => {
+    if (!active) return;
+    setBusy(true);
+    try {
+      if (file.size > 30 * 1024 * 1024) throw new Error("单个文件不能超过 30 MB");
+      const form = new FormData();
+      form.append("file", file);
+      form.append("uploadId", crypto.randomUUID());
+      const { data: session } = await db!.auth.getSession();
+      if (!session.session) throw new Error("请先登录");
+      const response = await fetch("/api/v1/attachments", {
+        method: "POST", headers: { Authorization: `Bearer ${session.session.access_token}` }, body: form,
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "文件上传失败");
+      const uploaded = (json?.data ?? json) as { path: string; name: string; size: number; mime: string };
+      const row = await chatApi.send(active.id, " ", crypto.randomUUID(), {
+        kind: "file", meta: { file: uploaded },
+      });
+      setMessages((old) => (old.some((m) => m.id === row.id) ? old : [...old, row]));
+      void refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "文件发送失败");
+    } finally { setBusy(false); }
+  };
+
+  const shareResources = async (items: PickerItem[], note: string, idempotencyKey: string) => {
+    if (!active) return [];
+    const results: Array<{ key: string; ok: boolean; error?: string }> = [];
+    for (const item of items) {
+      const key = `${item.type}:${item.id}`;
+      try {
+        const response = await fetch("/api/v1/share", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "send",
+            resourceType: item.type === "post" ? "post" : item.type,
+            resourceId: item.id,
+            note: note.slice(0, 200),
+            targets: [{ peerId: peer }],
+            idempotencyKey: `${idempotencyKey}:${item.type}:${item.id}`,
+          }),
+        });
+        const json = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(json?.error || "发送失败");
+        const failed = (json?.data?.results ?? []).find((entry: { ok?: boolean }) => entry?.ok === false);
+        if (failed) throw new Error(failed.error || "发送失败");
+        results.push({ key, ok: true });
+      } catch (e) {
+        results.push({ key, ok: false, error: e instanceof Error ? e.message : "发送失败" });
+      }
+    }
+    await load(active);
+    void refresh();
+    return results;
+  };
+
+  const downloadAttachment = async (messageId: string, path: string, name: string) => {
+    if (!db || downloading) return;
+    setDownloading(messageId);
+    try {
+      const { data } = await db.auth.getSession();
+      if (!data.session) throw new Error("请先登录");
+      const response = await fetch(`/api/v1/attachments?path=${encodeURIComponent(path)}&name=${encodeURIComponent(name)}`, {
+        headers: { Authorization: `Bearer ${data.session.access_token}` },
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "文件不存在或无权访问");
+      const url = (json?.data ?? json)?.url as string | undefined;
+      if (!url) throw new Error("下载地址无效");
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "下载失败");
+    } finally { setDownloading(null); }
+  };
+
+  const detectLink = async (value: string) => {
+    const match = value.match(/https?:\/\/[^\s]+/i);
+    if (!match) { setLinkPreview(null); return; }
+    const url = match[0].replace(/[)，。！？、]+$/, "");
+    try {
+      const response = await fetch(`/api/v1/share?url=${encodeURIComponent(url)}`, { cache: "no-store" });
+      const json = await response.json().catch(() => null);
+      const data = json?.data ?? json;
+      if (response.ok && data?.ok && data.card) {
+        setLinkPreview({
+          url, id: data.card.resourceId, type: data.card.resourceType,
+          title: data.card.snapshot?.title || "站内内容", cover: data.card.snapshot?.cover ?? null,
+        });
+        return;
+      }
+    } catch { /* 普通外链不生成站内卡片 */ }
+    setLinkPreview(null);
   };
 
   // ---- Chat 2.0 消息操作 ----
@@ -1067,6 +1265,26 @@ export default function Messages({
                           if (!share) return null;
                           return <DmShareCard card={share} onOpen={(url) => window.open(url, "_blank", "noopener,noreferrer")} />;
                         })()}
+                        {(() => {
+                          if (m.message_type !== "file") return null;
+                          const file = m.metadata && typeof m.metadata === "object"
+                            ? (m.metadata as { file?: { path?: string; name?: string; size?: number; mime?: string } }).file
+                            : null;
+                          if (!file?.path) return null;
+                          return (
+                            <div className="chat-file-card">
+                              <span className="chat-file-icon"><FileText size={19} /></span>
+                              <span className="chat-file-copy">
+                                <strong>{file.name || "附件"}</strong>
+                                <small>{sizeText(Number(file.size) || 0)} · {file.mime || "文件"} · 未进行恶意内容扫描</small>
+                              </span>
+                              <button type="button" aria-label={`下载 ${file.name || "附件"}`} disabled={downloading === m.id}
+                                onClick={(event) => { event.stopPropagation(); void downloadAttachment(m.id, file.path!, file.name || "附件"); }}>
+                                {downloading === m.id ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
+                              </button>
+                            </div>
+                          );
+                        })()}
                         {m.body !== "[图片]" && m.message_type !== "image" && m.body.trim() && m.body.trim() !== " " && <p>{m.body}</p>}
                         {media[m.id] && (
                           <img
@@ -1082,10 +1300,11 @@ export default function Messages({
                     )}
                   </div>
                   {/* 安全提醒：服务端分级驱动；低风险同事件只提示一次 */}
-                  {!m.recalled && (m.risk_level || m.safety_flag) && (
+                  {!m.recalled && (Number(m.risk_level || 0) > 0 || Boolean(m.safety_flag)) && (
                     <MessageRiskNotice
-                      level={m.risk_level || 1}
+                      level={Number(m.risk_level || 0) || 1}
                       categories={m.risk_categories}
+                      mine={m.sender_id === user.id}
                       eventKey={m.risk_event_id || m.safety_flag || undefined}
                       seenKeys={riskSeen.current}
                       onReport={m.sender_id === user.id ? undefined : () => void report(m)}
@@ -1131,49 +1350,20 @@ export default function Messages({
               void send();
             }}
           >
-            <label className="chat-attach" aria-label="发送图片">
-              <FileImage size={20} />
-              <input
-                aria-label="选择要发送的图片"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={busy}
-                onChange={async (e) => {
-                  const input = e.currentTarget;
-                  const file = input.files?.[0];
-                  if (!file || !db || !active) return;
-                  setBusy(true);
-                  try {
-                    const compressedFile = await compressUploadImage(file);
-                    if (compressedFile.size > MAX_UPLOAD_IMAGE_BYTES) throw new Error("图片压缩后仍超过 4 MB");
-                    const nonce = crypto.randomUUID(),
-                      path = `${active.id}/${user.id}/${nonce}`;
-                    const { error: uploadError } = await db.storage
-                      .from("heika-chat")
-                      .upload(path, compressedFile, { contentType: compressedFile.type });
-                    if (uploadError) throw uploadError;
-                    const { data, error } = await db.rpc("send_dm", {
-                      room: active.id,
-                      content: "[图片]",
-                      nonce,
-                      image_path: path,
-                    });
-                    if (error) throw error;
-                    setMessages((old) =>
-                      old.some((m) => m.id === data.id) ? old : [...old, data],
-                    );
-                    void refresh();
-                  } catch (e) {
-                    setError(
-                      e instanceof Error ? e.message : "图片发送失败，请重新选择",
-                    );
-                  } finally {
-                    setBusy(false);
-                    input.value = "";
-                  }
-                }}
-              />
-            </label>
+            <button type="button" className="chat-attach" aria-label="更多发送方式" aria-expanded={toolsOpen}
+              onClick={() => { setToolsOpen((value) => !value); setEmojiOpen(false); }}>
+              <Plus size={20} style={{ transform: toolsOpen ? "rotate(45deg)" : undefined, transition: "transform .16s ease" }} />
+            </button>
+            {linkPreview && (
+              <div className="chat-link-preview">
+                {linkPreview.cover ? <img src={linkPreview.cover} alt="" /> : <span className="chat-link-preview-icon"><FileText size={16} /></span>}
+                <span>
+                  <strong>{linkPreview.title}</strong>
+                  <small>发送时将转为站内分享卡片</small>
+                </span>
+                <button type="button" aria-label="取消链接预览" onClick={() => setLinkPreview(null)}><X size={14} /></button>
+              </div>
+            )}
             {(quote || editing) && (
               <div className="chat-compose-context">
                 <span>{editing ? "正在编辑消息" : `引用 ${quote?.sender_id === user.id ? "你" : names[peer]?.nickname || "原消息"}`}：{editing ? "" : quote?.body}</span>
@@ -1187,19 +1377,70 @@ export default function Messages({
               maxLength={2000}
               value={draft}
               onChange={(e) => { setDraft(e.target.value); if (e.target.value && Date.now() - typingSentAt.current > 2500) { typingSentAt.current = Date.now(); /* 正在输入为轻量事件，此处不持久化 */ } }}
+              onPaste={(event) => {
+                const text = event.clipboardData.getData("text");
+                if (!/^https?:\/\//i.test(text.trim())) return;
+                const base = event.currentTarget.value;
+                window.setTimeout(() => void detectLink(`${base}${text}`), 0);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if (draft.trim() && !busy) void send();
                 }
               }}
+              onFocus={() => { setToolsOpen(false); setEmojiOpen(false); }}
               rows={1}
               placeholder={editing ? "编辑消息内容…" : "写下消息…"}
             />
+            <button type="button" className="chat-emoji-btn" aria-label="选择表情" aria-expanded={emojiOpen}
+              onClick={() => { setEmojiOpen((value) => !value); setToolsOpen(false); }}>
+              <Smile size={19} />
+            </button>
             <button className="chat-send" disabled={busy || !draft.trim()} aria-label={editing ? "保存编辑" : "发送消息"}>
               {editing ? <Check size={18} strokeWidth={2.4}/> : <ArrowUp size={18} strokeWidth={2.4}/>}
             </button>
+            {emojiOpen && (
+              <div className="chat-emoji-pop" role="listbox" aria-label="常用表情">
+                {["😀", "😄", "😂", "😊", "😍", "🤔", "😮", "😢", "😡", "👍", "👎", "🙏", "👏", "❤️", "🔥", "✨", "🎉", "💡", "✅", "❌", "📌", "🔒", "☕", "🌙"].map((emoji) => (
+                  <button type="button" key={emoji} onClick={() => { setDraft((value) => `${value}${emoji}`.slice(0, 2000)); setEmojiOpen(false); textareaRef.current?.focus(); }}>{emoji}</button>
+                ))}
+              </div>
+            )}
           </form>
+          {active && (
+            <ChatComposerTools
+              open={toolsOpen}
+              disabled={busy}
+              onClose={() => setToolsOpen(false)}
+              onNotice={(message) => setError(message)}
+              onImage={(file, camera) => void sendImageFile(file, camera)}
+              onFile={(file) => void sendAttachment(file)}
+              onShare={shareResources}
+            />
+          )}
+          {guard && (
+            <div className="chat-guard-backdrop" role="dialog" aria-modal="true" aria-label="发送前安全检查" onClick={() => setGuard(null)}>
+              <div className="chat-guard" onClick={(event) => event.stopPropagation()}>
+                <header>
+                  <Shield size={18} />
+                  <strong>{guard.severity >= 3 ? "检测到敏感凭证" : "发送前请确认"}</strong>
+                </header>
+                <p>这条消息可能包含{guard.labels.length ? guard.labels.join("、") : "敏感信息"}。原文不会写入日志，也不会发给第三方。</p>
+                <div className="chat-guard-preview">
+                  <small>脱敏预览</small>
+                  <p>{guard.redacted}</p>
+                </div>
+                <div className="chat-guard-actions">
+                  <button type="button" onClick={() => setGuard(null)}>返回修改</button>
+                  {guard.redacted !== guard.text && (
+                    <button type="button" className="soft" onClick={() => { const item = guard; setGuard(null); void send({ id: crypto.randomUUID(), body: item.redacted }); }}>发送脱敏版本</button>
+                  )}
+                  <button type="button" className="danger" onClick={() => { const item = guard; setGuard(null); void send({ id: crypto.randomUUID(), body: item.text }, true); }}>仍然发送</button>
+                </div>
+              </div>
+            </div>
+          )}
           {multiMode && (
             <div className="chat-multi-toolbar">
               <span>已选 {multiSelected.length} 条</span>

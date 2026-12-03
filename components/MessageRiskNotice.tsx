@@ -19,6 +19,8 @@ export type MessageRiskNoticeProps = {
   title?: string | null;
   body?: string | null;
   eventKey?: string | null;
+  /** 是否为当前用户发送的消息，用于区分发送者/接收者提示 */
+  mine?: boolean;
   /** 已展示过的低风险事件键（由列表维护） */
   seenKeys?: Set<string>;
   onReport?: () => void;
@@ -48,6 +50,7 @@ export default function MessageRiskNotice({
   title,
   body,
   eventKey,
+  mine = false,
   seenKeys,
   onReport,
   onBlock,
@@ -64,13 +67,17 @@ export default function MessageRiskNotice({
   }
 
   const label = (categories ?? []).map((item) => CATEGORY_TEXT[item]).filter(Boolean).slice(0, 2).join(" · ");
-  const heading = title || (normalized >= 3 ? "高度风险提醒" : normalized === 2 ? "请注意安全" : "安全提醒");
+  const heading = title || (normalized >= 3
+    ? (mine ? "你发送的内容存在高度风险" : "高度风险提醒")
+    : normalized === 2 ? "请注意安全" : "安全提醒");
 
   if (normalized === 1) {
     return (
       <div className="msg-risk" data-level="1">
         <Shield size={12} style={{ marginTop: 2, flex: "none" }} />
-        <span>{body || `这条消息包含${label || "站外联系信息"}，请谨慎处理。`}</span>
+        <span>{body || (mine
+          ? `这条消息包含${label || "站外联系信息"}，已同时提醒对方谨慎处理。`
+          : `这条消息包含${label || "站外联系信息"}，请谨慎处理。`)}</span>
       </div>
     );
   }

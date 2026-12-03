@@ -1,6 +1,20 @@
 package com.heika.nativeapp.feature.messages
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.input.KeyboardType
+import java.io.ByteArrayOutputStream
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -85,7 +99,7 @@ import dev.chrisbanes.haze.HazeState
 private enum class ChatOverlay { Settings, Media, Requests, Favorites, Search, Privacy, Forward }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 fun MessagesScreen(
     initialConversationId: String? = null,
     initialPeerId: String? = null,
@@ -381,6 +395,11 @@ fun MessagesScreen(
                             isFirstRiskEvent = message.id in firstRiskEventIds,
                             onReportRisk = { reportTargetId = message.id; reportReason = "" },
                             onBlockPeer = peer?.let { target -> { viewModel.blockPeer(target.id) } },
+                            onDownloadFile = { path, name ->
+                                viewModel.requestAttachment(path, name) { url ->
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                }
+                            },
                         )
                     }
                 }
@@ -424,7 +443,56 @@ fun MessagesScreen(
                     Button(onClick = { viewModel.submitEdit(editText) }, enabled = editText.isNotBlank()) { Text("保存") }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) {
+                    readUri(context, uri, 4 * 1024 * 1024)?.let { (bytes, mime, name) ->
+                        viewModel.sendImageBytes(bytes, mime, name, camera = false)
+                    }
+                }
+            }
+            val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+                if (bitmap != null) {
+                    val out = ByteArrayOutputStream()
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                    viewModel.sendImageBytes(out.toByteArray(), "image/jpeg", "camera-${System.currentTimeMillis()}.jpg", camera = true)
+                }
+            }
+            val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) {
+                    readUri(context, uri, 30L * 1024 * 1024)?.let { (bytes, mime, name) ->
+                        viewModel.sendFileBytes(bytes, mime, name)
+                    }
+                }
+            }
+            var emojiOpen by remember(state.activeId) { mutableStateOf(false) }
+            if (state.toolsOpen) {
+                ComposerToolsPanel(
+                    state = state,
+                    onClose = { viewModel.closeTools() },
+                    onPickImage = { imagePicker.launch("image/*") },
+                    onCamera = { runCatching { cameraLauncher.launch(null) } },
+                    onPickFile = { filePicker.launch("*/*") },
+                    onOpenPicker = { viewModel.openPicker(it) },
+                    onToggle = { viewModel.togglePickerItem(it) },
+                    onSend = { note -> viewModel.sendPicked(note) },
+                    onLoadMore = { viewModel.loadMorePicker() },
+                    onSearch = { viewModel.searchPicker(it) },
+                )
+            }
+            if (emojiOpen && !state.toolsOpen) {
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    listOf("😀", "😄", "😂", "😊", "😍", "🤔", "😮", "😢", "👍", "🙏", "❤️", "🔥", "✨", "🎉", "✅", "📌").forEach { emoji ->
+                        Text(emoji, Modifier.clip(RoundedCornerShape(7.dp)).clickable { viewModel.setDraft((state.draft + emoji).take(2000)); emojiOpen = false }.padding(6.dp), fontSize = 18.sp)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                IconButton(onClick = { viewModel.toggleTools(); emojiOpen = false }, modifier = Modifier.size(42.dp)) {
+                    Icon(HeikaIcons.Add, "更多发送方式", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 HeikaGlassSurface(
                     hazeState = hazeState,
                     modifier = Modifier.weight(1f),
@@ -447,6 +515,9 @@ fun MessagesScreen(
                         },
                     )
                 }
+                IconButton(onClick = { emojiOpen = !emojiOpen; if (emojiOpen) viewModel.closeTools() }, modifier = Modifier.size(40.dp)) {
+                    Text("☺", fontSize = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 val sendReady = state.draft.isNotBlank() && !state.sending && state.editing == null && !state.multiSelect
                 Box(
                     Modifier.size(48.dp).clip(CircleShape)
@@ -459,6 +530,29 @@ fun MessagesScreen(
                         else -> Icon(HeikaIcons.ArrowUp, contentDescription = "发送", tint = if (sendReady) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
                     }
                 }
+            }
+            state.scanPrompt?.let { prompt ->
+                HeikaAlertDialog(
+                    onDismissRequest = { viewModel.dismissScanPrompt() },
+                    title = { Text(if (prompt.severity >= 3) "检测到敏感凭证" else "发送前请确认") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(
+                                "这条消息可能包含${prompt.labels.joinToString("、").ifBlank { "敏感信息" }}。原文不会写入日志，也不会发给第三方。",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp,
+                            )
+                            Text("脱敏预览", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            Text(prompt.redacted, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { viewModel.dismissScanPrompt() }) { Text("返回修改") } },
+                    confirmButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (prompt.redacted != prompt.text) TextButton(onClick = { viewModel.sendRedacted() }) { Text("发送脱敏版") }
+                            TextButton(onClick = { viewModel.sendConfirmed() }) { Text("仍然发送") }
+                        }
+                    },
+                )
             }
             actionTarget?.let { target ->
                 val mine = state.userId != null && target.senderId == state.userId
@@ -610,6 +704,7 @@ private fun MessageBubble(
     isFirstRiskEvent: Boolean = false,
     onReportRisk: (() -> Unit)? = null,
     onBlockPeer: (() -> Unit)? = null,
+    onDownloadFile: ((String, String) -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMaxWidth = maxWidth * .76f
@@ -645,6 +740,28 @@ private fun MessageBubble(
                         if (message.body.isNotBlank()) {
                             Text(message.body, color = MaterialTheme.colorScheme.onSurface, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
                         }
+                    }
+                } else if (message.messageType == "file" && message.metadata?.optJSONObject("file") != null) {
+                    val file = message.metadata!!.optJSONObject("file")!!
+                    val path = file.optString("path")
+                    val name = file.optString("name").ifBlank { "附件" }
+                    val bytes = file.optLong("size")
+                    val sizeLabel = when {
+                        bytes >= 1024 * 1024 -> String.format("%.1f MB", bytes / 1024.0 / 1024.0)
+                        bytes >= 1024 -> String.format("%.1f KB", bytes / 1024.0)
+                        else -> "$bytes B"
+                    }
+                    Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
+                                Icon(HeikaIcons.Text, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = (13f * scale).sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("$sizeLabel · 未进行恶意内容扫描", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            }
+                        }
+                        Text("下载文件", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, modifier = Modifier.clickable(enabled = path.isNotBlank()) { onDownloadFile?.invoke(path, name) })
                     }
                 } else if (message.messageType in setOf("work", "collection", "image", "video", "file", "ai_resource", "profile", "profile_share", "collection_share")) {
                     val title = message.metadata?.optString("title")?.takeIf(String::isNotBlank) ?: message.body
@@ -769,4 +886,157 @@ private fun BadgeMarks(badges: List<com.heika.nativeapp.feature.profile.NativeBa
 @Composable
 private fun PeerAvatar(peer: NativePeer) {
     HeikaAvatar(peer.avatar, peer.name, 48.dp)
+}
+
+/** 读取 content:// 文件：带真实大小上限，避免把超大文件读进内存。 */
+private fun readUri(context: Context, uri: Uri, limit: Long): Triple<ByteArray, String, String>? {
+    val resolver = context.contentResolver
+    var name = "文件"
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
+    }
+    val mime = resolver.getType(uri) ?: "application/octet-stream"
+    val bytes = resolver.openInputStream(uri)?.use { input ->
+        val buffer = ByteArrayOutputStream()
+        val chunk = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(chunk)
+            if (read <= 0) break
+            total += read
+            if (total > limit) return null
+            buffer.write(chunk, 0, read)
+        }
+        buffer.toByteArray()
+    } ?: return null
+    return Triple(bytes, mime, name)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ComposerToolsPanel(
+    state: MessagesState,
+    onClose: () -> Unit,
+    onPickImage: () -> Unit,
+    onCamera: () -> Unit,
+    onPickFile: () -> Unit,
+    onOpenPicker: (String) -> Unit,
+    onToggle: (ChatPickerItem) -> Unit,
+    onSend: (String) -> Unit,
+    onLoadMore: () -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    var note by remember(state.pickerCategory) { mutableStateOf("") }
+    var query by remember(state.pickerCategory) { mutableStateOf(state.pickerQuery) }
+    val tools = listOf(
+        Triple("相册", HeikaIcons.Image, onPickImage),
+        Triple("拍摄", HeikaIcons.Camera, onCamera),
+        Triple("文件", HeikaIcons.Text, onPickFile),
+        Triple("作品", HeikaIcons.Bag, { onOpenPicker("works") }),
+        Triple("收藏", HeikaIcons.SaveOutline, { onOpenPicker("bookmarks") }),
+        Triple("点赞", HeikaIcons.LikeOutline, { onOpenPicker("likes") }),
+        Triple("合集", HeikaIcons.List, { onOpenPicker("series") }),
+        Triple("AI 资源", HeikaIcons.Sparkles, { onOpenPicker("ai") }),
+    )
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp, shadowElevation = 10.dp) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.pickerCategory != null) {
+                    IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(HeikaIcons.Back, "返回", Modifier.size(18.dp)) }
+                    Text("选择要分享的内容", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                } else {
+                    Text("发送更多内容", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(HeikaIcons.Close, "收起", Modifier.size(17.dp)) }
+            }
+            if (state.pickerCategory == null) {
+                Column(Modifier.fillMaxWidth()) {
+                    for (row in tools.chunked(4)) {
+                        Row(Modifier.fillMaxWidth()) {
+                            row.forEach { (label, icon, action) ->
+                                Column(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { action() }.padding(vertical = 9.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .65f)), contentAlignment = Alignment.Center) {
+                                        Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    Text(label, Modifier.padding(top = 5.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    Text("文件发送会进行基础格式与大小校验，未进行恶意内容扫描。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                }
+            } else {
+                val categories = listOf("works" to "我的作品", "bookmarks" to "收藏", "likes" to "点赞", "history" to "历史", "series" to "合集", "ai" to "AI 资源")
+                androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    categories.forEach { (id, label) ->
+                        Text(
+                            label,
+                            Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(if (state.pickerCategory == id) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.Transparent)
+                                .clickable { onOpenPicker(id) }.padding(horizontal = 10.dp, vertical = 4.dp),
+                            color = if (state.pickerCategory == id) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it.take(40); onSearch(it) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                    singleLine = true,
+                    placeholder = { Text("搜索标题", fontSize = 12.sp) },
+                    textStyle = TextStyle(fontSize = 12.sp),
+                )
+                if (state.pickerError != null) Text(state.pickerError, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 210.dp)) {
+                    items(state.pickerItems, key = { it.key }) { item ->
+                        val checked = item.key in state.pickerSelected
+                        val result = state.pickerResults[item.key]
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onToggle(item) }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f)), contentAlignment = Alignment.Center) {
+                                if (!item.cover.isNullOrBlank()) AsyncImage(model = item.cover, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                                else Text(item.title.take(1), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    when {
+                                        result == null -> item.subtitle ?: if (item.type == "series") "合集" else if (item.type == "ai_resource") "AI 资源" else "作品"
+                                        result.isEmpty() -> "已发送"
+                                        else -> result
+                                    },
+                                    color = if (result != null && result.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Checkbox(checked = checked, onCheckedChange = { onToggle(item) })
+                        }
+                    }
+                    if (state.pickerHasMore) item {
+                        TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) { Text(if (state.pickerLoading) "加载中…" else "加载更多", fontSize = 11.sp) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = note, onValueChange = { note = it.take(200) },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        placeholder = { Text("添加留言（可选）", fontSize = 11.sp) },
+                        textStyle = TextStyle(fontSize = 11.sp),
+                    )
+                    Text("已选 ${state.pickerSelected.size}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { onSend(note) }, enabled = state.pickerSelected.isNotEmpty() && !state.uploading) {
+                        Text(if (state.uploading) "发送中" else "发送", fontSize = 12.sp)
+                    }
+                }
+                Text("接收方看不到资源来自你的哪个私人列表。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+    }
 }

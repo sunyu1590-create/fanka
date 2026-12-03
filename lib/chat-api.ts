@@ -31,8 +31,33 @@ export type ChatMessage = {
   edit_count?: number;
   recalled?: boolean;
   safety_flag?: string | null;
+  risk_level?: number | null;
+  risk_categories?: string[] | null;
+  risk_event_id?: string | null;
+  risk_rule_version?: string | null;
   metadata?: Record<string, unknown>;
   reactions?: Array<{ message_id: string; user_id: string; emoji: string }>;
+  risk?: {
+    level?: number;
+    categories?: string[];
+    primary?: string | null;
+    notice?: string | null;
+    redactions?: Array<{ label: string; masked: string; severity: number }>;
+    requires_confirm?: boolean;
+    event_id?: string | null;
+  };
+};
+
+export type MessageScan = {
+  level: number;
+  categories: string[];
+  primary: string | null;
+  notice: string | null;
+  requires_confirm: boolean;
+  redactions: Array<{ label: string; masked: string; severity: number }>;
+  redacted: string;
+  complete: boolean;
+  rule_version: string;
 };
 
 export const SAFETY_NOTICE = "安全提醒：谨慎进行站外联系，注意保护个人隐私及财产安全。";
@@ -95,8 +120,10 @@ export const chatApi = {
   favorites: () => get<{ items: Array<Record<string, unknown>> }>({ view: "favorites" }),
   privacy: () => get<Record<string, unknown>>({ view: "privacy" }),
   updatePrivacy: (patch: Record<string, unknown>) => post("privacy", patch),
-  send: (conversation: string, content: string, nonce: string, opts?: { reply?: string | null; kind?: string; meta?: Record<string, unknown> }) =>
-    post<ChatMessage>("send2", { conversation, content, nonce, reply: opts?.reply ?? null, kind: opts?.kind ?? "text", meta: opts?.meta ?? {} }),
+  send: (conversation: string, content: string, nonce: string, opts?: { reply?: string | null; kind?: string; meta?: Record<string, unknown>; confirmed?: boolean }) =>
+    post<ChatMessage>("send2", { conversation, content, nonce, reply: opts?.reply ?? null, kind: opts?.kind ?? "text", meta: opts?.meta ?? {}, confirmed: opts?.confirmed === true }),
+  scan: (content: string, peer?: string | null, kind = "text") =>
+    post<MessageScan>("scan", { content, peer, kind }),
   edit: (conversation: string, message: string, content: string, version?: number) =>
     post<ChatMessage>("edit", { conversation, message, content, version }),
   recall: (conversation: string, message: string) => post("recall", { conversation, message }),

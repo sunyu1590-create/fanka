@@ -1186,10 +1186,17 @@ class HeikaRepository @Inject constructor(
         kind: String = "text",
         reply: String? = null,
         meta: JSONObject = JSONObject(),
+        confirmed: Boolean = false,
     ): JSONObject = messageAction(
         JSONObject().put("action", "send2").put("conversation", conversationId)
             .put("content", content).put("nonce", nonce).put("kind", kind)
-            .put("reply", reply).put("meta", meta)
+            .put("reply", reply).put("meta", meta).put("confirmed", confirmed)
+    )
+
+    /** 发送前扫描：不落库、不记录正文。 */
+    suspend fun scanMessage(content: String, peerId: String? = null, kind: String = "text"): JSONObject = messageAction(
+        JSONObject().put("action", "scan").put("content", content).put("kind", kind)
+            .put("peer", peerId)
     )
 
     suspend fun editMessage(conversationId: String, messageId: String, content: String, version: Int?): JSONObject =
@@ -1521,6 +1528,50 @@ class HeikaRepository @Inject constructor(
         val data = request("/api/v1/attachments?path=${encode(path)}&name=${encode(name)}", authenticated = true) as? JSONObject
             ?: throw IOException("附件下载链接获取失败")
         data.optString("url").takeIf(String::isNotBlank) ?: throw IOException("附件已失效")
+    }
+
+    /** 聊天图片：服务端校验会话归属与图片头后写入私有桶。 */
+    suspend fun uploadChatImage(conversationId: String, fileName: String, mimeType: String, bytes: ByteArray): JSONObject = withContext(Dispatchers.IO) {
+        require(bytes.size in 1..(4 * 1024 * 1024)) { "图片不能超过 4 MB" }
+        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("conversation", conversationId)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mimeType.toMediaType()))
+            .build()
+        val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/messages/upload", "Bearer $token", body)
+        val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
+        val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+        if (!response.isSuccessful || root.has("error")) throw IOException(root.optString("error").ifBlank { "图片上传失败（${response.code()}）" })
+        (root.opt("data") as? JSONObject) ?: throw IOException("图片上传失败")
+    }
+
+    suspend fun sendChatImage(conversationId: String, path: String, nonce: String, content: String = "[图片]"): JSONObject =
+        messageAction(
+            JSONObject().put("action", "send_image").put("conversation", conversationId)
+                .put("path", path).put("nonce", nonce).put("content", content)
+        )
+
+    /** 统一资源选择器：分类只能是自己可见的列表。 */
+    suspend fun pickerResources(category: String, page: Int = 1, query: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        require(category in setOf("works", "bookmarks", "likes", "history", "series", "ai"))
+        val params = buildString {
+            append("/api/v1/share?view=resources&category=").append(encode(category))
+            append("&page=").append(page.coerceAtLeast(1))
+            if (query.isNotBlank()) append("&q=").append(encode(query.take(40)))
+        }
+        request(params, authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 站内分享：服务端逐项鉴权、幂等，接收方看不到私人列表来源。 */
+    suspend fun shareToChat(peerId: String, resourceType: String, resourceId: String, note: String, idempotencyKey: String): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("action", "send")
+            .put("resourceType", resourceType)
+            .put("resourceId", resourceId)
+            .put("note", note.take(200))
+            .put("targets", org.json.JSONArray().put(JSONObject().put("peerId", peerId)))
+            .put("idempotencyKey", idempotencyKey)
+        request("/api/v1/share", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
 
     suspend fun deleteUploadedImage(postId: String?, path: String) = withContext(Dispatchers.IO) {

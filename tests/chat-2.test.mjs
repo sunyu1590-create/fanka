@@ -59,8 +59,11 @@ test("web UI wires all Chat 2.0 panels and safety notice", () => {
   assert.match(messagesUi, /chatApi\.edit\(/);
   assert.match(messagesUi, /safety_flag/);
   assert.match(chatApi, /安全提醒：谨慎进行站外联系/);
-  assert.match(panels, /SAFETY_NOTICE/);
+  assert.match(panels, /MessageRiskNotice/);
   assert.match(chatApi, /QUICK_REACTIONS/);
+  // 通信升级：发送响应与实时更新都必须合并风险字段。
+  assert.match(messagesUi, /row\.risk\?\.level/);
+  assert.match(messagesUi, /ChatComposerTools/);
 });
 
 test("send retries reuse the client nonce for idempotency", () => {

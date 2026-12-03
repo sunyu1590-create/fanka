@@ -4,6 +4,7 @@ import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, jsonBody, respond, uuid } from "@/lib/server/api";
 import { canonicalPostLink, parseOfficialLink } from "@/lib/server/trust/links";
 import { buildShareCard, type ShareResourceType } from "@/lib/server/trust/share";
+import { assessMessage, toEventRow } from "@/lib/server/trust/engine";
 
 /**
  * 站内分享
@@ -32,8 +33,21 @@ function deterministicUuid(seed: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-async function contactsFor(db: ReturnType<typeof adminClient>, me: string, term: string): Promise<Contact[]> {
-  const { data: conversations } = await db
+/** 发送者与接收者关系：分享同样遵守陌生人请求限制。 */
+async function relationshipOf(db: ReturnType<typeof adminClient>, me: string, peer: string): Promise<"mutual" | "following" | "stranger"> {
+  if (me === peer) return "mutual";
+  const { data } = await db.from("creator_follows")
+    .select("follower_id,creator_id")
+    .or(`and(follower_id.eq.${me},creator_id.eq.${peer}),and(follower_id.eq.${peer},creator_id.eq.${me})`);
+  const rows = data ?? [];
+  const iFollow = rows.some((row) => row.follower_id === me);
+  const followsMe = rows.some((row) => row.follower_id === peer);
+  if (iFollow && followsMe) return "mutual";
+  if (followsMe) return "following";
+  return "stranger";
+}
+
+async function contactsFor(db: ReturnType<typeof adminClient>, me: string, term: string): Promise<Contact[]> {  const { data: conversations } = await db
     .from("dm_conversations")
     .select("id,user_a,user_b,created_at")
     .or(`user_a.eq.${me},user_b.eq.${me}`)
@@ -90,6 +104,114 @@ async function contactsFor(db: ReturnType<typeof adminClient>, me: string, term:
   });
 }
 
+type PickerRow = {
+  id: string;
+  title: string;
+  excerpt: string | null;
+  cover: string | null;
+  authorId: string | null;
+  kind: "post" | "ai_resource" | "series";
+  meta: string | null;
+};
+
+/**
+ * 资源选择器数据源。
+ * 只返回当前账号可见的资源；私人收藏/点赞/历史仅本人可读，来源列表不会写入消息。
+ */
+async function resourcesFor(
+  db: ReturnType<typeof adminClient>,
+  me: string,
+  category: string,
+  term: string,
+  page: number,
+  limit: number,
+): Promise<{ items: Array<PickerRow & { type: "post" | "ai_resource" | "series"; author: string | null }>; has_more: boolean; next_page: number | null }> {
+  const from = (page - 1) * limit;
+  const like = term ? `%${term.replace(/[%_]/g, "\\$&")}%` : "";
+  const rows: PickerRow[] = [];
+
+  const postSelect = "id,title,body_excerpt,image_url,content_type,channel,author_id,updated_at";
+
+  if (category === "works" || category === "ai") {
+    let query = db.from("posts").select(postSelect)
+      .eq("author_id", me).eq("status", "published")
+      .order("updated_at", { ascending: false }).range(from, from + limit);
+    if (category === "ai") query = query.eq("channel", "ai");
+    if (like) query = query.ilike("title", like);
+    const { data } = await query;
+    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+      rows.push({
+        id: String(row.id),
+        title: String(row.title || "未命名作品"),
+        excerpt: (row.body_excerpt as string | null) ?? null,
+        cover: (row.image_url as string | null) ?? null,
+        authorId: String(row.author_id),
+        kind: String(row.channel) === "ai" ? "ai_resource" : "post",
+        meta: String(row.content_type || "") || null,
+      });
+    }
+  } else if (category === "series") {
+    let query = db.from("post_series").select("id,title,description,cover_url,creator_id,updated_at")
+      .eq("creator_id", me).order("updated_at", { ascending: false }).range(from, from + limit);
+    if (like) query = query.ilike("title", like);
+    const { data } = await query;
+    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+      rows.push({
+        id: String(row.id),
+        title: String(row.title || "未命名合集"),
+        excerpt: (row.description as string | null) ?? null,
+        cover: (row.cover_url as string | null) ?? null,
+        authorId: String(row.creator_id),
+        kind: "series",
+        meta: "合集",
+      });
+    }
+  } else {
+    // bookmarks / likes / history 三张关系表统一映射到公开作品。
+    const table = category === "bookmarks" ? "bookmarks" : "user_interactions";
+    let query = db.from(table).select("post_id,posts!inner(id,title,body_excerpt,image_url,content_type,channel,author_id,status)")
+      .eq("user_id", me).eq("posts.status", "published");
+    if (category === "likes") query = query.eq("liked", true);
+    if (category === "history") query = query.not("viewed_at", "is", null);
+    if (like) query = query.ilike("posts.title", like);
+    query = category === "history"
+      ? query.order("viewed_at", { ascending: false }).range(from, from + limit)
+      : query.order("post_id", { ascending: true }).range(from, from + limit);
+    const { data } = await query;
+    for (const relation of (data ?? []) as Array<Record<string, unknown>>) {
+      const post = relation.posts as Record<string, unknown> | Array<Record<string, unknown>> | null;
+      const row = Array.isArray(post) ? post[0] : post;
+      if (!row) continue;
+      rows.push({
+        id: String(row.id),
+        title: String(row.title || "未命名作品"),
+        excerpt: (row.body_excerpt as string | null) ?? null,
+        cover: (row.image_url as string | null) ?? null,
+        authorId: String(row.author_id),
+        kind: String(row.channel) === "ai" ? "ai_resource" : "post",
+        meta: String(row.content_type || "") || null,
+      });
+    }
+  }
+
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit);
+  const authorIds = [...new Set(items.map((row) => row.authorId).filter((id): id is string => Boolean(id)))];
+  const authors = authorIds.length
+    ? await db.from("profiles").select("id,nickname").in("id", authorIds)
+    : { data: [] };
+  const names = new Map((authors.data ?? []).map((row) => [row.id as string, row.nickname as string]));
+  return {
+    items: items.map((row) => ({
+      ...row,
+      type: row.kind,
+      author: row.authorId ? names.get(row.authorId) ?? null : null,
+    })),
+    has_more: hasMore,
+    next_page: hasMore ? page + 1 : null,
+  };
+}
+
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { user } = await context(req);
@@ -100,6 +222,17 @@ export async function GET(req: NextRequest) {
     if (p.get("view") === "contacts") {
       const term = (p.get("q") || "").trim().slice(0, 30);
       return { items: await contactsFor(db, me, term) };
+    }
+
+    if (p.get("view") === "resources") {
+      const category = String(p.get("category") || "works");
+      if (!["works", "bookmarks", "likes", "history", "series", "ai"].includes(category)) {
+        throw new ApiError(400, "资源分类无效");
+      }
+      const term = (p.get("q") || "").trim().slice(0, 40);
+      const page = Math.max(1, Math.min(500, Number(p.get("page")) || 1));
+      const limit = Math.max(1, Math.min(20, Number(p.get("limit")) || 12));
+      return resourcesFor(db, me, category, term, page, limit);
     }
 
     const raw = p.get("url") || "";
@@ -172,11 +305,24 @@ export async function POST(req: NextRequest) {
           .eq("user_a", userA).eq("user_b", userB).maybeSingle();
         if (existing?.id) conversationId = existing.id;
         else {
+          // 分享不能绕过「陌生人消息请求」：未互关且对方开启请求区时，必须先在私信页发起请求。
+          const relationship = await relationshipOf(db, me, peerId);
+          const { data: recipientPref } = await db.from("browsing_preferences")
+            .select("stranger_request").eq("user_id", peerId).maybeSingle();
+          if (recipientPref?.stranger_request && relationship === "stranger") {
+            throw new ApiError(403, "对方开启了消息请求，请先在私信页发起请求");
+          }
           const { data: created, error } = await db.from("dm_conversations")
             .insert({ user_a: userA, user_b: userB }).select("id").single();
           if (error || !created) throw new ApiError(503, "会话创建失败");
           conversationId = created.id;
         }
+
+        const assessment = assessMessage({
+          body: note, kind: "text", senderId: me, recipientId: peerId,
+          conversationId: conversationId ?? undefined, relationship: await relationshipOf(db, me, peerId), officialShare: true,
+        });
+        if (assessment.requiresConfirm) throw new ApiError(403, "分享留言包含高风险内容，请修改后再发送");
 
         const nonce = deterministicUuid(`${me}:${peerId}:${resourceId}:${idempotencyKey || note}`);
         const { data: message, error } = await userDb.rpc("dm_send_v2", {
@@ -191,7 +337,22 @@ export async function POST(req: NextRequest) {
           results.push({ peerId, conversationId, ok: false, error: error.message });
           continue;
         }
-        results.push({ peerId, conversationId, ok: true, messageId: (message as { id?: string } | null)?.id });
+        const messageId = (message as { id?: string } | null)?.id ?? nonce;
+        if (assessment.level > 0) {
+          const event = toEventRow(assessment, {
+            conversationId, messageId, senderId: me, recipientId: peerId,
+          });
+          const { data: riskRow } = event
+            ? await db.from("risk_events").upsert(event, { onConflict: "event_key", ignoreDuplicates: false }).select("id").maybeSingle()
+            : { data: null };
+          await db.from("dm_messages").update({
+            risk_level: assessment.level,
+            risk_categories: assessment.categories,
+            risk_event_id: (riskRow as { id?: string } | null)?.id ?? null,
+            risk_rule_version: assessment.ruleVersion,
+          }).eq("id", messageId);
+        }
+        results.push({ peerId, conversationId, ok: true, messageId });
       } catch (error) {
         results.push({ peerId, conversationId: null, ok: false, error: error instanceof Error ? error.message : "发送失败" });
       }

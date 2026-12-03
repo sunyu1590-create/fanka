@@ -1,11 +1,11 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, Network, Orbit, RefreshCw, ScrollText, Server, Settings2, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, Network, Orbit, RefreshCw, ScrollText, Server, Settings2, ShieldAlert, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
 
-export type AdminTab = "overview" | "monitor" | "network" | "access" | "server" | "media" | "ai" | "super" | "business-ops" | "business" | "logs";
+export type AdminTab = "overview" | "monitor" | "network" | "access" | "server" | "media" | "ai" | "super" | "communication" | "business-ops" | "business" | "logs";
 
 export type AdminSectionMeta = { title: string; tab: AdminTab; group: string };
 
@@ -19,6 +19,7 @@ export const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: typeof Layou
   { key: "media", label: "资源", icon: HardDrive },
   { key: "ai", label: "审核与 AI", icon: Sparkles },
   { key: "super", label: "超级管理", icon: ShieldCheck },
+  { key: "communication", label: "通信安全", icon: ShieldAlert },
   { key: "business-ops", label: "商业运营", icon: Orbit },
   { key: "business", label: "用户与社区", icon: Users },
   { key: "logs", label: "日志", icon: ScrollText },
@@ -59,6 +60,11 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "质量与策略", items: ["super-cases", "super-policy"] },
     { title: "复核", items: ["super-appeals", "super-audit"] },
   ],
+  communication: [
+    { title: "总览", items: ["comm-center"] },
+    { title: "风险与传播", items: ["comm-events", "comm-shares", "comm-accounts"] },
+    { title: "处置与复核", items: ["messages", "super-policy", "ai-review", "appeals", "super-audit"] },
+  ],
   "business-ops": [
     { title: "广告商业化", items: ["ads", "ads-billing", "exploration-ad"] },
     { title: "会员与分发", items: ["membership", "distribution", "cost"] },
@@ -89,6 +95,11 @@ export const ADMIN_TITLES: Record<string, string> = {
   "super-policy": "审核策略版本",
   "super-appeals": "恢复申诉",
   "super-audit": "处置审计",
+  communication: "通信安全中心",
+  "comm-center": "安全总览",
+  "comm-events": "风险事件",
+  "comm-shares": "分享管理",
+  "comm-accounts": "账号风控",
   "business-ops": "商业运营",
   business: "用户与社区",
   logs: "日志与告警",
@@ -149,6 +160,7 @@ export const ADMIN_HUB_DESC: Record<Exclude<AdminTab, "overview">, string> = {
   media: "资源、回收站与传输任务",
   ai: "审核、策略、质量与模型用量",
   super: "定位、封禁、恢复、纠错案例与处置审计",
+  communication: "消息风险、分享传播、账号风控与复核审计",
   "business-ops": "广告投放、会员激励与运营活动",
   business: "用户、社区治理与版本管理",
   logs: "访问日志、审计记录与告警",

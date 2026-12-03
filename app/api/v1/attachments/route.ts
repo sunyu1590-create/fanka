@@ -67,6 +67,20 @@ function safeDisplayName(name: string) {
  * 早前只校验"路径属主"，导致读者点开别人的作品附件一律 403。
  */
 async function canRead(db: AdminDb, path: string, userId: string) {
+  // 私信附件：仅会话双方可下载；撤回或删除后立即失效。
+  const { data: dmRows } = await db
+    .from("dm_messages")
+    .select("id,conversation_id,sender_id,recalled,metadata")
+    .filter("metadata->file->>path", "eq", path)
+    .limit(5);
+  const usable = (dmRows ?? []).filter((row) => row.recalled !== true);
+  if (usable.length) {
+    const roomIds = [...new Set(usable.map((row) => row.conversation_id))];
+    const { data: rooms } = await db.from("dm_conversations")
+      .select("id,user_a,user_b").in("id", roomIds);
+    if ((rooms ?? []).some((room) => room.user_a === userId || room.user_b === userId)) return true;
+  }
+
   const { data } = await db
     .from("posts")
     .select("id,status,author_id")
@@ -179,6 +193,9 @@ export async function DELETE(req: NextRequest) {
     const referenced = await db.from("posts").select("id,status").filter("resource_data->attachments", "cs", JSON.stringify([{ path }])).limit(20);
     dbError(referenced.error);
     if ((referenced.data || []).some((post) => post.status === "published")) throw new ApiError(409, "该附件仍属于已发布作品，先提交修改并等待审核后再清理");
+    const { data: dmRefs } = await db.from("dm_messages").select("id")
+      .filter("metadata->file->>path", "eq", path).limit(1);
+    if (dmRefs?.length) throw new ApiError(409, "该附件已作为私信发送，不能删除");
     const { error } = await db.storage.from(ATTACHMENT_BUCKET).remove([path]);
     dbError(error);
     const [year, month, day] = path.slice(0, 10).split("-").map(Number);

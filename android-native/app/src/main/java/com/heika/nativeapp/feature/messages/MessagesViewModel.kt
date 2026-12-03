@@ -158,6 +158,23 @@ data class ChatDecoration(
     }
 }
 
+data class ChatPickerItem(
+    val id: String,
+    val type: String,
+    val title: String,
+    val subtitle: String?,
+    val cover: String?,
+) {
+    val key: String get() = "$type:$id"
+}
+
+data class ScanPrompt(
+    val text: String,
+    val redacted: String,
+    val labels: List<String>,
+    val severity: Int,
+)
+
 data class MessagesState(
     val conversations: List<NativeConversation> = emptyList(),
     val messages: List<NativeMessage> = emptyList(),
@@ -196,6 +213,19 @@ data class MessagesState(
     val loadingFavorites: Boolean = false,
     val privacy: ChatPrivacy? = null,
     val loadingPrivacy: Boolean = false,
+    // 八宫格与统一资源选择器
+    val toolsOpen: Boolean = false,
+    val pickerCategory: String? = null,
+    val pickerItems: List<ChatPickerItem> = emptyList(),
+    val pickerSelected: Set<String> = emptySet(),
+    val pickerLoading: Boolean = false,
+    val pickerHasMore: Boolean = false,
+    val pickerPage: Int = 1,
+    val pickerError: String? = null,
+    val pickerQuery: String = "",
+    val pickerResults: Map<String, String> = emptyMap(),
+    val scanPrompt: ScanPrompt? = null,
+    val uploading: Boolean = false,
 )
 
 @HiltViewModel
@@ -509,7 +539,164 @@ class MessagesViewModel @Inject constructor(
         val id = current.activeId ?: return@launch
         val text = current.draft.trim()
         if (text.isEmpty() || current.sending) return@launch
+        val scan = runCatching { repository.scanMessage(text, current.activePeer?.id) }.getOrNull()
+        if (scan?.optBoolean("requires_confirm") == true) {
+            val redactions = scan.optJSONArray("redactions")
+            val labels = buildList {
+                if (redactions != null) for (i in 0 until redactions.length()) {
+                    redactions.optJSONObject(i)?.optString("label")?.takeIf(String::isNotBlank)?.let(::add)
+                }
+            }.distinct().take(3)
+            mutableState.update {
+                it.copy(scanPrompt = ScanPrompt(
+                    text = text,
+                    redacted = scan.optString("redacted").ifBlank { text },
+                    labels = labels,
+                    severity = (if (redactions == null) 0 else (0 until redactions.length()).maxOfOrNull { i -> redactions.optJSONObject(i)?.optInt("severity") ?: 0 } ?: 0),
+                ))
+            }
+            return@launch
+        }
         sendWithNonce(id, text, UUID.randomUUID().toString(), current.replyTo?.id, "text")
+    }
+
+    fun sendConfirmed() = viewModelScope.launch(HeikaCoroutineGuard) {
+        val current = mutableState.value
+        val prompt = current.scanPrompt ?: return@launch
+        val id = current.activeId ?: return@launch
+        mutableState.update { it.copy(scanPrompt = null) }
+        sendWithNonce(id, prompt.text, UUID.randomUUID().toString(), current.replyTo?.id, "text", confirmed = true)
+    }
+
+    fun sendRedacted() = viewModelScope.launch(HeikaCoroutineGuard) {
+        val current = mutableState.value
+        val prompt = current.scanPrompt ?: return@launch
+        val id = current.activeId ?: return@launch
+        mutableState.update { it.copy(scanPrompt = null) }
+        sendWithNonce(id, prompt.redacted, UUID.randomUUID().toString(), current.replyTo?.id, "text")
+    }
+
+    fun dismissScanPrompt() = mutableState.update { it.copy(scanPrompt = null) }
+
+    fun toggleTools() = mutableState.update { it.copy(toolsOpen = !it.toolsOpen) }
+    fun closeTools() = mutableState.update { it.copy(toolsOpen = false, pickerCategory = null, pickerItems = emptyList(), pickerSelected = emptySet(), pickerResults = emptyMap(), pickerError = null) }
+
+    fun openPicker(category: String) {
+        mutableState.update {
+            it.copy(toolsOpen = true, pickerCategory = category, pickerItems = emptyList(), pickerSelected = emptySet(),
+                pickerResults = emptyMap(), pickerPage = 1, pickerHasMore = false, pickerError = null)
+        }
+        loadPicker(1, false)
+    }
+
+    private fun loadPicker(page: Int, append: Boolean) {
+        val current = mutableState.value
+        val category = current.pickerCategory ?: return
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            mutableState.update { it.copy(pickerLoading = true, pickerError = null) }
+            runCatching { repository.pickerResources(category, page, mutableState.value.pickerQuery) }
+                .onSuccess { data ->
+                    val items = data.optJSONArray("items")?.let { array ->
+                        (0 until array.length()).mapNotNull { index ->
+                            val row = array.optJSONObject(index) ?: return@mapNotNull null
+                            val id = row.optString("id"); val type = row.optString("type")
+                            if (id.isBlank() || type.isBlank()) null else ChatPickerItem(
+                                id = id, type = type, title = row.optString("title").ifBlank { "未命名内容" },
+                                subtitle = listOf(row.optString("author"), row.optString("meta")).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null },
+                                cover = row.optString("cover").takeIf(String::isNotBlank),
+                            )
+                        }
+                    } ?: emptyList()
+                    mutableState.update {
+                        if (it.pickerCategory != category) it else it.copy(
+                            pickerItems = if (append) it.pickerItems + items else items,
+                            pickerLoading = false, pickerPage = page,
+                            pickerHasMore = data.optBoolean("has_more"),
+                        )
+                    }
+                }
+                .onFailure { error -> mutableState.update { it.copy(pickerLoading = false, pickerError = error.message ?: "资源加载失败") } }
+        }
+    }
+
+    fun searchPicker(value: String) {
+        mutableState.update { it.copy(pickerQuery = value.take(40)) }
+        loadPicker(1, false)
+    }
+
+    fun loadMorePicker() {
+        val current = mutableState.value
+        if (current.pickerLoading || !current.pickerHasMore) return
+        loadPicker(current.pickerPage + 1, true)
+    }
+
+    fun togglePickerItem(item: ChatPickerItem) = mutableState.update {
+        val selected = if (item.key in it.pickerSelected) it.pickerSelected - item.key else it.pickerSelected + item.key
+        it.copy(pickerSelected = selected)
+    }
+
+    fun sendPicked(note: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val current = mutableState.value
+        val id = current.activeId ?: return@launch
+        val peerId = current.activePeer?.id ?: return@launch
+        val chosen = current.pickerItems.filter { it.key in current.pickerSelected && current.pickerResults[it.key] != "" }
+        if (chosen.isEmpty()) return@launch
+        mutableState.update { it.copy(uploading = true, pickerError = null) }
+        val results = mutableState.value.pickerResults.toMutableMap()
+        for (item in chosen) {
+            val response = runCatching {
+                repository.shareToChat(peerId, item.type, item.id, note, UUID.randomUUID().toString())
+            }
+            val payload = response.getOrNull()
+            val failed = payload?.optJSONArray("results")?.optJSONObject(0)?.optBoolean("ok") == false
+            results[item.key] = if (response.isSuccess && !failed) "" else (payload?.optJSONArray("results")?.optJSONObject(0)?.optString("error")?.ifBlank { null } ?: response.exceptionOrNull()?.message ?: "发送失败")
+            mutableState.update { it.copy(pickerResults = results.toMap()) }
+        }
+        mutableState.update { it.copy(uploading = false) }
+        loadConversation(id)
+        load()
+    }
+
+    fun sendImageBytes(bytes: ByteArray, mimeType: String, fileName: String, camera: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val current = mutableState.value
+        val id = current.activeId ?: return@launch
+        if (current.uploading) return@launch
+        mutableState.update { it.copy(uploading = true, error = null) }
+        runCatching {
+            val uploaded = repository.uploadChatImage(id, fileName, mimeType, bytes)
+            repository.sendChatImage(id, uploaded.optString("path"), UUID.randomUUID().toString(), if (camera) "[拍摄]" else "[图片]")
+        }.onSuccess { data ->
+            parseMessage(data)?.let { message ->
+                mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
+            }
+            loadConversation(id)
+        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "图片发送失败") } }
+        mutableState.update { it.copy(uploading = false) }
+    }
+
+    fun requestAttachment(path: String, name: String, onReady: (String) -> Unit) = viewModelScope.launch(HeikaCoroutineGuard) {
+        runCatching { repository.attachmentUrl(path, name) }
+            .onSuccess(onReady)
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "文件已失效或无权访问") } }
+    }
+
+    fun sendFileBytes(bytes: ByteArray, mimeType: String, fileName: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val current = mutableState.value
+        val id = current.activeId ?: return@launch
+        if (current.uploading) return@launch
+        mutableState.update { it.copy(uploading = true, error = null) }
+        runCatching {
+            val uploaded = repository.uploadAttachment(fileName, mimeType, bytes, UUID.randomUUID().toString())
+            val meta = JSONObject().put("file", uploaded)
+            repository.sendMessage2(id, " ", UUID.randomUUID().toString(), kind = "file", meta = meta)
+        }.onSuccess { data ->
+            parseMessage(data)?.let { message ->
+                mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
+            }
+            loadConversation(id)
+            load()
+        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "文件发送失败") } }
+        mutableState.update { it.copy(uploading = false) }
     }
 
     fun retryMessage(nonce: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -548,7 +735,7 @@ class MessagesViewModel @Inject constructor(
             }
     }
 
-    private suspend fun sendWithNonce(id: String, text: String, nonce: String, replyTo: String?, kind: String) = sendMutex.withLock {
+    private suspend fun sendWithNonce(id: String, text: String, nonce: String, replyTo: String?, kind: String, confirmed: Boolean = false) = sendMutex.withLock {
         val owner = mutableState.value.userId ?: return@withLock
         mutableState.update {
             it.copy(
@@ -557,11 +744,13 @@ class MessagesViewModel @Inject constructor(
                     PendingMessage(nonce, id, text, replyTo = replyTo, kind = kind)),
             )
         }
-        val result = runCatching { repository.sendMessage2(id, text, nonce, kind, replyTo) }
+        val result = runCatching { repository.sendMessage2(id, text, nonce, kind, replyTo, confirmed = confirmed) }
         if (runCatching { auth.current()?.userId }.getOrNull() != owner || mutableState.value.activeId != id) return@withLock
-        result.onSuccess {
+        result.onSuccess { data ->
+            val sent = parseMessage(data)
             mutableState.update { s ->
-                s.copy(draft = if (s.draft.trim() == text) "" else s.draft, sending = false,
+                val merged = if (sent != null) s.messages.filterNot { it.id == sent.id } + sent else s.messages
+                s.copy(messages = merged, draft = if (s.draft.trim() == text) "" else s.draft, sending = false,
                     replyTo = null, pendingMessages = s.pendingMessages.filterNot { p -> p.nonce == nonce })
             }
             loadConversation(id); load()

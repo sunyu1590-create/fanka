@@ -407,7 +407,7 @@ export async function POST(req: NextRequest) {
 
     // 会话级 action 需要先校验归属。
     const needsRoom = ["send", "send2", "recall", "delete", "edit", "forward", "settings",
-      "mark_unread", "react", "favorite", "read", "report_message"].includes(action);
+      "mark_unread", "react", "favorite", "read", "report_message", "send_image"].includes(action);
     let conversation: Conversation | null = null;
     if (needsRoom) conversation = await membership(db, uuid(body.conversation, "会话"), me);
 
@@ -476,6 +476,25 @@ export async function POST(req: NextRequest) {
           : "消息可能包含敏感内容，请确认后再发送");
       }
 
+      // 文件消息：只接受本人当天上传、真实存在的附件，元数据由服务端重写。
+      if (kind === "file") {
+        const rawFile = meta.file as { path?: string; name?: string; size?: number; mime?: string } | undefined;
+        const path = typeof rawFile?.path === "string" ? rawFile.path : "";
+        const pattern = new RegExp(`^\\d{4}-\\d{2}-\\d{2}/${me}__[0-9a-f-]{36}\\.[a-z0-9]{1,8}$`, "i");
+        if (!pattern.test(path)) throw new ApiError(400, "文件路径无效，请重新上传");
+        const [day, fileName] = path.split("/");
+        const { data: objects, error: listError } = await db.storage.from("post-attachments").list(day, { limit: 5, search: fileName });
+        const object = (objects ?? []).find((item) => item.name === fileName);
+        if (listError || !object) throw new ApiError(404, "文件不存在或已过期，请重新上传");
+        const size = Number(object.metadata?.size ?? 0);
+        meta.file = {
+          path,
+          name: String(rawFile?.name || "附件").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 120),
+          size,
+          mime: String(rawFile?.mime || object.metadata?.mimetype || "application/octet-stream").slice(0, 120),
+        };
+      }
+
       const { data: row, error } = await userDb.rpc("dm_send_v2", {
         room: conversation!.id, content: content || (kind === "text" ? "" : " "),
         nonce, reply, kind, meta,
@@ -483,8 +502,10 @@ export async function POST(req: NextRequest) {
       if (error) throw new ApiError(400, error.message || "消息发送失败");
 
       // 风险分级落库：正文不落库，只保存分类与事件引用。
+      let messageRow = row as Record<string, unknown> | null;
+      let eventId: string | null = null;
       if (assessment.level > 0) {
-        const eventId = await recordRisk(db, assessment, {
+        eventId = await recordRisk(db, assessment, {
           conversationId: conversation!.id,
           messageId: (row as { id?: string } | null)?.id ?? nonce,
           senderId: me,
@@ -496,11 +517,17 @@ export async function POST(req: NextRequest) {
           risk_event_id: eventId,
           risk_rule_version: assessment.ruleVersion,
         }).eq("id", (row as { id?: string } | null)?.id ?? nonce);
+        // RPC 返回的是更新前的行；重新读取，保证发送方立即拿到分级字段。
+        const { data: fresh } = await db.from("dm_messages")
+          .select("id,conversation_id,sender_id,body,created_at,message_type,media_path,reply_to,edited_at,edit_count,recalled,safety_flag,metadata,risk_level,risk_categories,risk_event_id,risk_rule_version")
+          .eq("id", (row as { id?: string } | null)?.id ?? nonce)
+          .maybeSingle();
+        if (fresh) messageRow = fresh as Record<string, unknown>;
       }
 
       await userDb.rpc("dm_mark_read_v2", { room: conversation!.id, last_message: null });
       return {
-        ...(row as Record<string, unknown>),
+        ...(messageRow ?? {}),
         risk: {
           level: assessment.level,
           categories: assessment.categories,
@@ -508,8 +535,30 @@ export async function POST(req: NextRequest) {
           notice: assessment.senderNotice,
           redactions: assessment.redactions,
           requires_confirm: false,
+          event_id: eventId,
         },
       };
+    }
+
+    // ---- 图片消息（客户端已通过 /api/v1/messages/upload 上传）----
+    if (action === "send_image") {
+      const path = typeof body.path === "string" ? body.path : "";
+      if (!path.startsWith(`${conversation!.id}/${me}/`) || !/\.(?:jpe?g|png|webp)$/i.test(path)) {
+        throw new ApiError(400, "图片路径无效");
+      }
+      const peer = peerOf(conversation!, me);
+      const { data: pending } = await db.from("dm_requests").select("id")
+        .eq("sender_id", me).eq("recipient_id", peer).eq("status", "pending").maybeSingle();
+      if (pending) throw new ApiError(403, "消息请求待对方接受后才能继续发送");
+      const nonce = uuid(body.nonce ?? crypto.randomUUID(), "客户端消息标识");
+      const { data: row, error } = await userDb.rpc("send_dm", {
+        room: conversation!.id,
+        content: typeof body.content === "string" && body.content.trim() ? body.content.trim().slice(0, 200) : "[图片]",
+        nonce,
+        image_path: path,
+      });
+      if (error) throw new ApiError(400, error.message || "图片发送失败");
+      return row;
     }
 
     // ---- 编辑 ----
@@ -632,6 +681,9 @@ export async function POST(req: NextRequest) {
       }
       return {
         ...(data as Record<string, unknown>),
+        risk_level: assessment.level,
+        risk_categories: assessment.categories,
+        risk_rule_version: assessment.ruleVersion,
         risk: {
           level: assessment.level,
           categories: assessment.categories,
