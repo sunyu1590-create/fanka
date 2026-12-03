@@ -107,6 +107,9 @@ function get<T = unknown>(params: Record<string, string | number | undefined | n
 
 export const chatApi = {
   settings: (conversation: string) => get<ChatSettings>({ view: "settings", conversation }),
+  // 历史消息统一走服务端：分享卡片在这里做读取复核，失效即降级为占位。
+  history: (conversation: string, before?: string) =>
+    get<{ items: ChatMessage[]; has_more: boolean }>({ conversation, before }),
   updateSettings: (conversation: string, patch: Partial<ChatSettings>) =>
     post<ChatSettings>("settings", { conversation, ...patch }),
   markUnread: (conversation: string, unread = true) => post("mark_unread", { conversation, unread }),

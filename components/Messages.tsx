@@ -349,27 +349,18 @@ export default function Messages({
   };
   const load = async (room: Room, older = false) => {
     if (!db) return;
-    let request = db
-      .from("dm_messages")
-      .select("*")
-      .eq("conversation_id", room.id)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(40);
-    if (older && messages[0])
-      request = request.or(
-        `created_at.lt.${messages[0].created_at},and(created_at.eq.${messages[0].created_at},id.lt.${messages[0].id})`,
-      );
     const scrollHeight = list.current?.scrollHeight || 0,
       scrollTop = list.current?.scrollTop || 0;
-    const { data, error } = await request;
-    if (error) {
-      setError(error.message);
+    try {
+      // 走服务端历史接口：分享卡片在服务端复核，失效资源直接返回占位。
+      const data = await chatApi.history(room.id, older && messages[0] ? messages[0].created_at : undefined);
+      const rows = (data.items ?? []) as unknown as Message[];
+      setHasMore(Boolean(data.has_more));
+      setMessages((old) => (older ? [...rows, ...old] : rows));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "消息加载失败");
       return;
     }
-    const rows = ((data || []) as Message[]).reverse();
-    setHasMore(rows.length === 40);
-    setMessages((old) => (older ? [...rows, ...old] : rows));
     if (older)
       requestAnimationFrame(() => {
         if (list.current)
