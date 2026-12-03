@@ -737,7 +737,7 @@ private fun MessageBubble(
                     // 结构化分享：服务端快照优先，正文只作为附言展示。
                     Column(Modifier.widthIn(max = bubbleMaxWidth), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         DmShareCardView(share = shareCard, onOpen = { onOpenContent(it) })
-                        if (message.body.isNotBlank()) {
+                        if (message.body.isNotBlank() && message.metadata?.optBoolean("caption_fallback") != true) {
                             Text(message.body, color = MaterialTheme.colorScheme.onSurface, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
                         }
                     }

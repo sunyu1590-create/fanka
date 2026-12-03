@@ -43,6 +43,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(107, "2026.12.03", listOf(
+        "修复空留言分享与无正文文件消息发送失败的问题，服务端改为写入可检索摘要。",
+        "分享卡片、文件卡片不再在卡片下方重复显示同一段摘要文字。",
+    )),
     NativeRelease(106, "2026.12.03", listOf(
         "私信输入栏新增完整八宫格：相册、拍摄、文件、作品、收藏、点赞、合集与 AI 资源，全部为真实入口。",
         "新增基础文件发送：真实上传、发送、下载与失败提示；明确标注未进行恶意内容扫描，不伪造安全检测。",

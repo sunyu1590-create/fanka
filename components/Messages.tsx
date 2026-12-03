@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, Download, FileText, Loader2, MessageCircle, MoreHorizontal, Pin, Plus, Search, Shield, Smile, Users, X } from "lucide-react";
 import { browserDb } from "@/lib/browser-db";
+import { cloudFetch } from "@/lib/cloud";
 import { authRedirectUrl } from "@/lib/auth-redirect";
 import { promptInApp } from "@/lib/in-app-dialog";
 import { clearInboxSummary, readInboxSummary } from "@/lib/inbox-summary";
@@ -637,7 +638,7 @@ export default function Messages({
       const preview = linkPreview;
       setBusy(true);
       try {
-        const response = await fetch("/api/v1/share", {
+        const response = await cloudFetch("/api/v1/share", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -776,7 +777,7 @@ export default function Messages({
     for (const item of items) {
       const key = `${item.type}:${item.id}`;
       try {
-        const response = await fetch("/api/v1/share", {
+        const response = await cloudFetch("/api/v1/share", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -826,7 +827,7 @@ export default function Messages({
     if (!match) { setLinkPreview(null); return; }
     const url = match[0].replace(/[)，。！？、]+$/, "");
     try {
-      const response = await fetch(`/api/v1/share?url=${encodeURIComponent(url)}`, { cache: "no-store" });
+      const response = await cloudFetch(`/api/v1/share?url=${encodeURIComponent(url)}`, { cache: "no-store" });
       const json = await response.json().catch(() => null);
       const data = json?.data ?? json;
       if (response.ok && data?.ok && data.card) {
@@ -851,7 +852,7 @@ export default function Messages({
     if (!active) return;
     try {
       await chatApi.react(active.id, message.id, emoji);
-      const r = await fetch(`/api/v1/messages?view=reactions&conversation=${active.id}`).then((x) => x.json());
+      const r = await cloudFetch(`/api/v1/messages?view=reactions&conversation=${active.id}`).then((x) => x.json());
       const map: Record<string, Array<{ user_id: string; emoji: string }>> = {};
       for (const item of (r?.data?.items || r?.items || []) as Array<{ message_id: string; user_id: string; emoji: string }>) {
         (map[item.message_id] ||= []).push({ user_id: item.user_id, emoji: item.emoji });
@@ -1285,7 +1286,7 @@ export default function Messages({
                             </div>
                           );
                         })()}
-                        {m.body !== "[图片]" && m.message_type !== "image" && m.body.trim() && m.body.trim() !== " " && <p>{m.body}</p>}
+                        {m.body !== "[图片]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && <p>{m.body}</p>}
                         {media[m.id] && (
                           <img
                             src={media[m.id]}

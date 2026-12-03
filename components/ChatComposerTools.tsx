@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cloudFetch } from "@/lib/cloud";
 import {
   ArrowLeft, Bookmark, Camera, Check, FileText, Heart, Image as ImageIcon,
   Layers, Loader2, Search, Send, Sparkles, X,
@@ -81,7 +82,7 @@ export default function ChatComposerTools({
     try {
       const params = new URLSearchParams({ view: "resources", category, page: String(nextPage), limit: "12" });
       if (term) params.set("q", term);
-      const response = await fetch(`/api/v1/share?${params.toString()}`, { cache: "no-store" });
+      const response = await cloudFetch(`/api/v1/share?${params.toString()}`, { cache: "no-store" });
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "资源加载失败");
       const data = json?.data ?? json;

@@ -495,8 +495,20 @@ export async function POST(req: NextRequest) {
         };
       }
 
+      // 正文为空时写入可检索摘要，避免数据库 body 非空约束报错；
+      // 卡片与文件本身已展示内容，前端按 caption_fallback 跳过重复正文。
+      const fileMeta = meta.file as { name?: string } | undefined;
+      const fallbackBody = kind === "file"
+        ? String(fileMeta?.name || "文件").slice(0, 120)
+        : kind === "image"
+          ? "图片"
+          : shareCard
+            ? `分享了《${String(shareCard.snapshot?.title || "内容").slice(0, 60)}》`
+            : "消息";
+      if (!content) meta.caption_fallback = true;
+
       const { data: row, error } = await userDb.rpc("dm_send_v2", {
-        room: conversation!.id, content: content || (kind === "text" ? "" : " "),
+        room: conversation!.id, content: content || fallbackBody,
         nonce, reply, kind, meta,
       });
       if (error) throw new ApiError(400, error.message || "消息发送失败");
