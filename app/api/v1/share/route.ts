@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, jsonBody, respond, uuid } from "@/lib/server/api";
-import { canonicalPostLink, parseOfficialLink } from "@/lib/server/trust/links";
+import { canonicalPostLink, canonicalProductLink, canonicalSeriesLink, canonicalProfileLink, parseOfficialLink } from "@/lib/server/trust/links";
 import { buildShareCard, type ShareResourceType } from "@/lib/server/trust/share";
 import { assessMessage, toEventRow } from "@/lib/server/trust/engine";
 
@@ -241,8 +241,10 @@ export async function GET(req: NextRequest) {
     if (!parsed.ok) return { ok: false, reason: parsed.reason };
 
     // 站内链接直接查内部资源，不抓取公开网页
-    let resourceId = parsed.target.kind === "post" ? parsed.target.id : null;
-    const resourceType: ShareResourceType = parsed.target.kind === "post" ? "post" : parsed.target.kind === "series" ? "series" : "profile";
+    let resourceId = parsed.target.kind === "post" || parsed.target.kind === "product" ? parsed.target.id : null;
+    const resourceType: ShareResourceType = parsed.target.kind === "post" ? "post"
+      : parsed.target.kind === "series" ? "series"
+        : parsed.target.kind === "product" ? "product" : "profile";
 
     if (parsed.target.kind === "post" && !resourceId && parsed.target.clientId) {
       const { data } = await db.from("posts").select("id").eq("client_id", parsed.target.clientId).maybeSingle();
@@ -252,7 +254,10 @@ export async function GET(req: NextRequest) {
 
     const built = await buildShareCard({ resourceType, resourceId }, me);
     if (!built.ok) return { ok: false, reason: built.reason };
-    return { ok: true, card: built.card, canonical: parsed.target.canonical || canonicalPostLink(resourceId) };
+    const fallback = parsed.target.kind === "series" ? canonicalSeriesLink(resourceId)
+      : parsed.target.kind === "profile" ? canonicalProfileLink(resourceId)
+        : parsed.target.kind === "product" ? canonicalProductLink(resourceId) : canonicalPostLink(resourceId);
+    return { ok: true, card: built.card, canonical: parsed.target.canonical || fallback };
   });
 }
 
@@ -267,7 +272,7 @@ export async function POST(req: NextRequest) {
 
     const resourceType = String(body.resourceType ?? "");
     const resourceId = uuid(body.resourceId, "资源");
-    if (!["post", "video", "series", "ai_resource", "profile"].includes(resourceType)) throw new ApiError(400, "资源类型无效");
+    if (!["post", "video", "series", "ai_resource", "profile", "product"].includes(resourceType)) throw new ApiError(400, "资源类型无效");
 
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
     const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.slice(0, 64) : "";

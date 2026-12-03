@@ -8,7 +8,9 @@ export type StaffPermission =
   | "reports.manage" | "appeals.manage" | "accounts.manage" | "comments.manage" | "keywords.manage" | "audit.read"
   // 控制中心 3.0：监控、网络、服务器、资源与安全权限彼此独立，按需授予。
   | "monitor.read" | "network.read" | "network.manage" | "server.read" | "server.manage"
-  | "resources.manage" | "logs.read" | "security.manage" | "policy.manage";
+  | "resources.manage" | "logs.read" | "security.manage" | "policy.manage"
+  // 商城 2.0：经营、资金与审计权限分离，查看/审核/入账互不继承。
+  | "store.read" | "store.manage" | "store.funds" | "store.audit";
 
 const permissions: Record<StaffRole, ReadonlySet<StaffPermission>> = {
   admin: new Set([
@@ -16,11 +18,12 @@ const permissions: Record<StaffRole, ReadonlySet<StaffPermission>> = {
     "category.manage", "reports.manage", "appeals.manage", "accounts.manage", "comments.manage", "keywords.manage", "audit.read",
     "monitor.read", "network.read", "network.manage", "server.read", "server.manage",
     "resources.manage", "logs.read", "security.manage", "policy.manage",
+    "store.read", "store.manage", "store.funds", "store.audit",
   ]),
   content_manager: new Set([
     "content.read", "content.review", "content.manage", "ai.read", "ai.review", "ai.manage",
     "category.manage", "reports.manage", "appeals.manage", "comments.manage", "keywords.manage", "audit.read",
-    "monitor.read", "network.read", "logs.read",
+    "monitor.read", "network.read", "logs.read", "store.read",
   ]),
   reviewer: new Set(["content.read", "content.review", "ai.read", "ai.review", "reports.manage", "appeals.manage", "comments.manage", "audit.read"]),
 };

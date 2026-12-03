@@ -20,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -360,7 +361,39 @@ fun MessagesScreen(
                 }
                 ids
             }
+            // 会话级风险：同一会话 ≥3 条 L2/L3 消息时给一次可折叠的整体提醒。
+            // 与消息级提醒互补：单条提示不重复刷屏，这里负责让用户看到「整段会话」的风险。
+            val sessionRisk = remember(state.messages) {
+                val risky = state.messages.filter { it.riskLevel >= 2 && !it.recalled }
+                if (risky.size >= 3) risky.maxOf { it.riskLevel } to risky.size else null
+            }
+            var sessionRiskOpen by remember(state.activeId) { mutableStateOf(false) }
+            var sessionRiskDismissed by remember(state.activeId) { mutableStateOf(false) }
             LazyColumn(state = conversationListState, modifier = Modifier.weight(1f).fillMaxWidth().background(chatThemeBackground), reverseLayout = false, contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (sessionRisk != null && !sessionRiskDismissed) {
+                    item(key = "session-risk") {
+                        SessionRiskBanner(
+                            level = sessionRisk.first,
+                            count = sessionRisk.second,
+                            expanded = sessionRiskOpen,
+                            onToggle = { sessionRiskOpen = !sessionRiskOpen },
+                            onDismiss = { sessionRiskDismissed = true },
+                        )
+                    }
+                }
+                if (state.sending) {
+                    item(key = "scan-capsule") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.4.dp, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.size(6.dp))
+                            Text("安全检测中…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        }
+                    }
+                }
                 if (state.historyHasMore) item {
                     Text(if (state.loadingHistory) "正在加载…" else "加载更早消息", Modifier.fillMaxWidth().clickable(enabled = !state.loadingHistory) { viewModel.loadOlderMessages() }.padding(9.dp), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, textAlign = TextAlign.Center)
                 }
@@ -489,15 +522,23 @@ fun MessagesScreen(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                IconButton(onClick = { viewModel.toggleTools(); emojiOpen = false }, modifier = Modifier.size(42.dp)) {
+            // 通信 UI 2.1：输入栏是悬浮胶囊，左右留白 12dp，内部按钮统一 44dp 热区。
+            HeikaGlassSurface(
+                hazeState = hazeState,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(26.dp),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 5.dp),
+                drawTopHighlight = false,
+            ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconButton(onClick = { viewModel.toggleTools(); emojiOpen = false }, modifier = Modifier.size(44.dp)) {
                     Icon(HeikaIcons.Add, "更多发送方式", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 HeikaGlassSurface(
                     hazeState = hazeState,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(28.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
                     drawTopHighlight = false,
                 ) {
                     BasicTextField(
@@ -515,21 +556,31 @@ fun MessagesScreen(
                         },
                     )
                 }
-                IconButton(onClick = { emojiOpen = !emojiOpen; if (emojiOpen) viewModel.closeTools() }, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = { emojiOpen = !emojiOpen; if (emojiOpen) viewModel.closeTools() }, modifier = Modifier.size(44.dp)) {
                     Text("☺", fontSize = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val sendReady = state.draft.isNotBlank() && !state.sending && state.editing == null && !state.multiSelect
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape)
-                        .background(if (sendReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
-                        .clickable(enabled = sendReady, onClick = viewModel::send),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        state.sending -> HeikaPulseDot(size = 18.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        else -> Icon(HeikaIcons.ArrowUp, contentDescription = "发送", tint = if (sendReady) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    // 发送前的安全检测用一个细环形进度表达，按钮本身保持圆形不变形。
+                    if (state.sending) {
+                        CircularProgressIndicator(
+                            Modifier.size(44.dp), strokeWidth = 1.6.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = .75f),
+                        )
+                    }
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape)
+                            .background(if (sendReady || state.sending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f))
+                            .clickable(enabled = sendReady, onClick = viewModel::send),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            state.sending -> HeikaPulseDot(size = 15.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            else -> Icon(HeikaIcons.ArrowUp, contentDescription = "发送", tint = if (sendReady) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
+            }
             }
             state.scanPrompt?.let { prompt ->
                 HeikaAlertDialog(
@@ -680,6 +731,48 @@ private fun ForwardPicker(state: MessagesState, onBack: () -> Unit, onPick: (Str
                 }
             }
             if (state.conversations.size <= 1) item { Text("还没有其他可以转发的会话", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+        }
+    }
+}
+
+/**
+ * 会话级风险提醒：默认只给一行结论，展开后说明处置建议。
+ * 不使用红色大片警示，避免把正常会话渲染成事故现场。
+ */
+@Composable
+private fun SessionRiskBanner(
+    level: Int,
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tint = if (level >= 3) MaterialTheme.colorScheme.error else Color(0xFFB45309)
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RoundedCornerShape(12.dp))
+            .background(tint.copy(alpha = .08f))
+            .border(.7.dp, tint.copy(alpha = .22f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(HeikaIcons.Shield, null, Modifier.size(15.dp), tint = tint)
+            Spacer(Modifier.size(7.dp))
+            Column(Modifier.weight(1f)) {
+                Text("这段会话有 $count 条安全提醒", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    if (level >= 3) "包含高风险内容，请勿提供验证码、密码或转账。" else "对方多次涉及敏感话题，请注意保护个人信息。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, lineHeight = 14.sp,
+                )
+            }
+            Text(if (expanded) "收起" else "详情", color = tint, fontSize = 10.sp, modifier = Modifier.clickable(onClick = onToggle).padding(horizontal = 5.dp, vertical = 3.dp))
+            Icon(HeikaIcons.Close, "关闭提醒", Modifier.size(14.dp).clickable(onClick = onDismiss), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (expanded) {
+            Text(
+                "建议：不点击陌生链接、不扫描来历不明的二维码、不向对方转账或提供验证码。已发生的诈骗可保留证据并举报。",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, lineHeight = 15.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }
@@ -938,8 +1031,15 @@ private fun ComposerToolsPanel(
         Triple("合集", HeikaIcons.List, { onOpenPicker("series") }),
         Triple("AI 资源", HeikaIcons.Sparkles, { onOpenPicker("ai") }),
     )
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp, shadowElevation = 10.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+    // 分离式玻璃八宫格：与输入胶囊同宽、独立悬浮，四列两行维持原来的 8 个入口。
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = .97f),
+        shape = RoundedCornerShape(24.dp),
+        tonalElevation = 2.dp,
+        shadowElevation = 8.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.pickerCategory != null) {
                     IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(HeikaIcons.Back, "返回", Modifier.size(18.dp)) }
@@ -955,13 +1055,17 @@ private fun ComposerToolsPanel(
                         Row(Modifier.fillMaxWidth()) {
                             row.forEach { (label, icon, action) ->
                                 Column(
-                                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { action() }.padding(vertical = 9.dp),
+                                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { action() }.padding(vertical = 10.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .65f)), contentAlignment = Alignment.Center) {
-                                        Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface)
+                                    Box(
+                                        Modifier.size(46.dp).clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                                     }
-                                    Text(label, Modifier.padding(top = 5.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(label, Modifier.padding(top = 7.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

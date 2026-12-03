@@ -42,6 +42,8 @@ type Message = {
   risk_rule_version?: string | null;
   metadata?: Record<string, unknown>;
   reactions?: Array<{ message_id: string; user_id: string; emoji: string }>;
+  /** 乐观发送中的本地气泡，服务端确认后由真实消息替换。 */
+  pending?: boolean;
 };
 type AuthView = "login" | "signup" | "forgot" | "verify-otp" | "recover-code" | "confirm" | "reset" | "codes" | "invite-welcome";
 export default function Messages({
@@ -52,6 +54,7 @@ export default function Messages({
   onOpenNotifications,
   onNotice,
   onOpenConversationPeer,
+  onOpenResource,
   messageNotificationsEnabled = false,
   isActive = true,
 }: {
@@ -62,6 +65,8 @@ export default function Messages({
   onOpenNotifications?: () => void;
   onNotice?: (message: string, options?: NoticeOptions) => void;
   onOpenConversationPeer?: (id: string) => void;
+  /** 统一资源路由：分享卡片优先在应用内打开，避免 window.open 造成黑屏或跳出会话。 */
+  onOpenResource?: (resourceType: string, resourceId: string, url?: string) => void;
   messageNotificationsEnabled?: boolean;
   isActive?: boolean;
 }) {
@@ -96,6 +101,7 @@ export default function Messages({
     [preview, setPreview] = useState<Record<string, Message>>({}),
     [unread, setUnread] = useState<Record<string, number>>({}),
     [hasMore, setHasMore] = useState(false),
+    [historyLoading, setHistoryLoading] = useState(false),
     [newBelow, setNewBelow] = useState(false),
     [profile, setProfile] = useState<Profile | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -112,6 +118,11 @@ export default function Messages({
   const [quote, setQuote] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [multiMode, setMultiMode] = useState(false);
+  // ---- 通信 UI 2.1：内联搜索 / 发送前安全检测 / 会话级风险提醒 ----
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [sessionRiskOpen, setSessionRiskOpen] = useState(false);
+  const [sessionRiskDismissed, setSessionRiskDismissed] = useState(false);
   const [multiSelected, setMultiSelected] = useState<string[]>([]);
   const [requestCount, setRequestCount] = useState(0);
   const typingSentAt = useRef(0);
@@ -121,6 +132,13 @@ export default function Messages({
     onConversationChange?.(room !== null);
   }, [onConversationChange]);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+  // 输入框随内容自然增高，到上限后内部滚动；不改变消息区布局。
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [draft]);
   const [actionRoom, setActionRoom] = useState<Room | null>(null);
   const [actionRoomSettings, setActionRoomSettings] = useState<ChatSettings | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -351,6 +369,11 @@ export default function Messages({
     if (!db) return;
     const scrollHeight = list.current?.scrollHeight || 0,
       scrollTop = list.current?.scrollTop || 0;
+    if (!older) {
+      setHistoryLoading(true);
+      setSessionRiskOpen(false);
+      setSessionRiskDismissed(false);
+    }
     try {
       // 走服务端历史接口：分享卡片在服务端复核，失效资源直接返回占位。
       const data = await chatApi.history(room.id, older && messages[0] ? messages[0].created_at : undefined);
@@ -359,7 +382,10 @@ export default function Messages({
       setMessages((old) => (older ? [...rows, ...old] : rows));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "消息加载失败");
+      if (!older) setHasMore(false);
       return;
+    } finally {
+      if (!older) setHistoryLoading(false);
     }
     if (older)
       requestAnimationFrame(() => {
@@ -655,6 +681,7 @@ export default function Messages({
     // 发送前保护：本地/服务端轻量检测，高风险需确认；不把原文写日志。
     if (!confirmed) {
       setBusy(true);
+      setScanning(true);
       try {
         const scan = await chatApi.scan(content, peer);
         if (scan.requires_confirm) {
@@ -667,6 +694,7 @@ export default function Messages({
           return;
         }
       } catch { /* 检测服务异常不阻断普通聊天，服务端仍会最终校验 */ }
+      finally { setScanning(false); }
     }
 
     const nonce = retry?.id ?? crypto.randomUUID();
@@ -676,6 +704,7 @@ export default function Messages({
     const optimistic: Message = {
       id: nonce, conversation_id: active.id, sender_id: user!.id,
       body: content, created_at: new Date().toISOString(), reply_to: quote?.id ?? null,
+      pending: true,
     };
     setMessages((old) => (old.some((m) => m.id === nonce) ? old : [...old, optimistic]));
     try {
@@ -993,42 +1022,64 @@ export default function Messages({
       ? active.user_b
       : active.user_a
     : "";
+  // 会话级风险：只聚合真实落库的风险事件；同一会话反复出现或出现 L3 时才提示，
+  // 普通单条 L1/L2 仍由消息级提示承担，避免整屏泛化告警。
+  const sessionRisk = (() => {
+    const risky = messages.filter((m) => !m.recalled && Number(m.risk_level || 0) > 0);
+    if (!risky.length) return null;
+    const recent = messages.slice(-30).filter((m) => !m.recalled);
+    const high = recent.filter((m) => Number(m.risk_level || 0) >= 3);
+    if (risky.length < 3 && !high.length) return null;
+    const categories = [...new Set(risky.flatMap((m) => m.risk_categories || []))].slice(0, 4);
+    const max = Math.max(...risky.map((m) => Number(m.risk_level || 0)));
+    return { count: risky.length, max, categories, high: high.length };
+  })();
   return (
     <section className={`page messages-page${active ? " is-chat-open" : ""}`}>
       <div className="messages-inbox-pane">
-      <div className="messages-title-row"><div><h1>消息</h1><p>{Object.values(unread).reduce((sum, count) => sum + count, 0)} 条未读</p></div>{onOpenNotifications && <button type="button" className="messages-notification-button" onClick={onOpenNotifications} aria-label="打开通知中心"><Bell size={19}/></button>}</div>
-      {!active && <AnimatedNotice message={error} className="settings-note" onClick={() => setError("")} />}
-      {!active && <div className="chat-quick-entries">
-        <button type="button" onClick={() => setPanel("requests")}>
-          <Users size={15} />消息请求{requestCount > 0 && <i className="chat-entry-badge">{requestCount > 99 ? "99+" : requestCount}</i>}
-        </button>
-        <button type="button" onClick={() => setPanel("settings")}>
-          <Bookmark size={15} />聊天设置
-        </button>
-      </div>}
-      <div className="messages-inbox-switch" role="tablist" aria-label="消息列表类别">
-        <button type="button" role="tab" aria-selected={inboxMode === "chats"} className={inboxMode === "chats" ? "selected" : ""} onClick={() => { setInboxMode("chats"); setQuery(""); setPeople([]); }}>会话 <small>{rooms.length}</small></button>
-        <button type="button" role="tab" aria-selected={inboxMode === "people"} className={inboxMode === "people" ? "selected" : ""} onClick={() => { setInboxMode("people"); setQuery(""); }}>找人 <Users size={14}/></button>
+      <div className="messages-title-row">
+        <div><h1>消息</h1><p>{Object.values(unread).reduce((sum, count) => sum + count, 0)} 条未读</p></div>
+        <div className="messages-title-actions">
+          <button type="button" aria-label={searchOpen ? "收起搜索" : "搜索消息"} aria-expanded={searchOpen} onClick={() => setSearchOpen((value) => !value)}><Search size={18}/></button>
+          <button type="button" aria-label="发起新会话" onClick={() => { setInboxMode("people"); setQuery(""); setSearchOpen(false); }}><Plus size={18}/></button>
+          <button type="button" aria-label="聊天设置" onClick={() => setPanel("settings")}><MoreHorizontal size={18}/></button>
+          {onOpenNotifications && <button type="button" className="messages-notification-button" onClick={onOpenNotifications} aria-label="打开通知中心"><Bell size={18}/></button>}
+        </div>
       </div>
-      <form
-        className="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (inboxMode === "people") void search();
-        }}
-      >
-        <Search size={16} aria-hidden="true" />
-        <input
-          placeholder={inboxMode === "people" ? "搜索昵称，发现新朋友" : "搜索会话昵称或最近消息"}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        {inboxMode === "people" && <button type="submit" className="text-button">搜索</button>}
-      </form>
-      {inboxMode === "chats" && <div className="messages-filter-row" role="group" aria-label="筛选会话">
-        <button type="button" className={inboxFilter === "all" ? "selected" : ""} aria-pressed={inboxFilter === "all"} onClick={() => setInboxFilter("all")}>全部</button>
-        <button type="button" className={inboxFilter === "unread" ? "selected" : ""} aria-pressed={inboxFilter === "unread"} onClick={() => setInboxFilter("unread")}>未读{Object.values(unread).reduce((sum, count) => sum + count, 0) ? ` · ${Object.values(unread).reduce((sum, count) => sum + count, 0)}` : ""}</button>
-      </div>}
+      {!active && <AnimatedNotice message={error} className="settings-note" onClick={() => setError("")} />}
+      {(searchOpen || query) && (
+        <form
+          className="search messages-search-inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (inboxMode === "people") void search();
+          }}
+        >
+          <Search size={16} aria-hidden="true" />
+          <input
+            aria-label={inboxMode === "people" ? "搜索用户昵称" : "搜索会话昵称或最近消息"}
+            placeholder={inboxMode === "people" ? "搜索昵称，发现新朋友" : "搜索会话或消息"}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            autoFocus
+          />
+          {inboxMode === "people" && <button type="submit" className="text-button">搜索</button>}
+          {!query && <button type="button" className="messages-search-close" aria-label="收起搜索" onClick={() => setSearchOpen(false)}><X size={14}/></button>}
+        </form>
+      )}
+      <div className="messages-filter-bar" role="tablist" aria-label="消息列表类别与筛选">
+        <button type="button" role="tab" aria-selected={inboxMode === "chats" && inboxFilter === "all"} className={inboxMode === "chats" && inboxFilter === "all" ? "selected" : ""} onClick={() => { setInboxMode("chats"); setInboxFilter("all"); }}>全部</button>
+        <button type="button" role="tab" aria-selected={inboxMode === "chats" && inboxFilter === "unread"} className={inboxMode === "chats" && inboxFilter === "unread" ? "selected" : ""} onClick={() => { setInboxMode("chats"); setInboxFilter("unread"); }}>未读{Object.values(unread).reduce((sum, count) => sum + count, 0) ? <i>{Object.values(unread).reduce((sum, count) => sum + count, 0) > 99 ? "99+" : Object.values(unread).reduce((sum, count) => sum + count, 0)}</i> : null}</button>
+        <button type="button" role="tab" aria-selected={inboxMode === "people"} className={inboxMode === "people" ? "selected" : ""} onClick={() => { setInboxMode("people"); setQuery(""); }}>找人</button>
+        <span className="messages-filter-count">{inboxMode === "chats" ? `${rooms.length} 个会话` : "按昵称搜索"}</span>
+      </div>
+      {!active && inboxMode === "chats" && (
+        <button type="button" className="message-requests-entry" onClick={() => setPanel("requests")}>
+          <span className="message-requests-icon"><Users size={16}/></span>
+          <span className="message-requests-copy"><strong>消息请求</strong><small>来自陌生人的会话需要你确认</small></span>
+          {requestCount > 0 ? <i className="chat-entry-badge">{requestCount > 99 ? "99+" : requestCount}</i> : <span className="message-requests-empty">暂无</span>}
+        </button>
+      )}
       {inboxMode === "people" && people.map((p) => (
         <button
           className="conversation-row conversation-person-row"
@@ -1172,6 +1223,25 @@ export default function Messages({
               <MoreHorizontal size={21} />
             </button>
           </header>
+          {sessionRisk && !sessionRiskDismissed && (
+            <div className={`chat-session-risk level-${sessionRisk.max}`} role="status">
+              <button type="button" className="chat-session-risk-main" aria-expanded={sessionRiskOpen} onClick={() => setSessionRiskOpen((value) => !value)}>
+                <Shield size={14} aria-hidden="true" />
+                <span>
+                  <strong>这段会话有 {sessionRisk.count} 条安全提醒</strong>
+                  <small>{sessionRisk.max >= 3 ? "包含高风险内容，请勿提供验证码、密码或转账。" : "对方多次涉及敏感话题，请注意保护个人信息。"}</small>
+                </span>
+                <span className="chat-session-risk-toggle">{sessionRiskOpen ? "收起" : "详情"}</span>
+              </button>
+              <button type="button" className="chat-session-risk-close" aria-label="收起本次会话提醒" onClick={() => setSessionRiskDismissed(true)}><X size={13}/></button>
+              {sessionRiskOpen && (
+                <div className="chat-session-risk-detail">
+                  <p>风险类型：{sessionRisk.categories.length ? sessionRisk.categories.join("、") : "综合风险"}</p>
+                  <p>该提示由服务端风险事件聚合，仅统计真实命中的消息；人工复核为误报后会自动消失。</p>
+                </div>
+              )}
+            </div>
+          )}
           <div
             ref={list}
             className="chat-log"
@@ -1181,13 +1251,19 @@ export default function Messages({
                 el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             }}
           >
-            {hasMore && (
+            {hasMore && messages.length > 0 && (
               <button
                 className="text-button"
                 onClick={() => void load(active, true)}
               >
                 加载更早消息
               </button>
+            )}
+            {historyLoading && !messages.length && (
+              <div className="chat-history-loading" role="status" aria-live="polite">
+                <span className="chat-history-spinner" aria-hidden="true" />
+                正在加载最近消息…
+              </div>
             )}
             {messages.map((m, index) => {
               const previous = messages[index - 1];
@@ -1255,7 +1331,10 @@ export default function Messages({
                         {(() => {
                           const share = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: ShareCardData }).share : null;
                           if (!share) return null;
-                          return <DmShareCard card={share} onOpen={(url) => window.open(url, "_blank", "noopener,noreferrer")} />;
+                          return <DmShareCard card={share} onOpen={(url) => {
+                            if (onOpenResource && share.resourceId) { onOpenResource(share.resourceType || "post", share.resourceId, url); return; }
+                            window.open(url, "_blank", "noopener,noreferrer");
+                          }} />;
                         })()}
                         {(() => {
                           if (m.message_type !== "file") return null;
@@ -1291,6 +1370,14 @@ export default function Messages({
                       </>
                     )}
                   </div>
+                  {/* 已提交但尚未拿到服务端结果：只表示真实检测/送达状态，不伪造通过 */}
+                  {m.pending && m.sender_id === user.id && (
+                    <span className="message-scan-capsule" role="status" aria-live="polite">
+                      <Shield size={11} aria-hidden="true" />
+                      <i className="message-scan-ring" aria-hidden="true" />
+                      安全检测中
+                    </span>
+                  )}
                   {/* 安全提醒：服务端分级驱动；低风险同事件只提示一次 */}
                   {!m.recalled && (Number(m.risk_level || 0) > 0 || Boolean(m.safety_flag)) && (
                     <MessageRiskNotice
@@ -1315,6 +1402,19 @@ export default function Messages({
               </div>
               </div>;
             })}
+            {!historyLoading && !messages.length && !error && (
+              <div className="chat-empty-state">
+                <strong>还没有消息</strong>
+                <span>发送第一条消息，开始这段对话。</span>
+              </div>
+            )}
+            {!historyLoading && !messages.length && error && (
+              <div className="chat-empty-state is-error">
+                <strong>消息加载失败</strong>
+                <span>{error}</span>
+                <button type="button" className="soft-button" onClick={() => { setError(""); void load(active); }}>重试</button>
+              </div>
+            )}
           </div>
           {newBelow && (
             <button
@@ -1389,8 +1489,10 @@ export default function Messages({
               onClick={() => { setEmojiOpen((value) => !value); setToolsOpen(false); }}>
               <Smile size={19} />
             </button>
-            <button className="chat-send" disabled={busy || !draft.trim()} aria-label={editing ? "保存编辑" : "发送消息"}>
-              {editing ? <Check size={18} strokeWidth={2.4}/> : <ArrowUp size={18} strokeWidth={2.4}/>}
+            <button className={`chat-send${scanning ? " is-scanning" : ""}`} disabled={busy || !draft.trim()} aria-label={editing ? "保存编辑" : scanning ? "正在安全检测" : "发送消息"} aria-busy={scanning}>
+              {scanning
+                ? <span className="chat-send-scan"><Shield size={15} strokeWidth={2}/><i aria-hidden="true"/></span>
+                : editing ? <Check size={18} strokeWidth={2.4}/> : <ArrowUp size={18} strokeWidth={2.4}/>}
             </button>
             {emojiOpen && (
               <div className="chat-emoji-pop" role="listbox" aria-label="常用表情">

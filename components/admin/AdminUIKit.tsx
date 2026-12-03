@@ -66,6 +66,9 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "处置与复核", items: ["messages", "super-policy", "ai-review", "appeals", "super-audit"] },
   ],
   "business-ops": [
+    { title: "商城 2.0", items: ["store-overview", "store-products", "store-orders"] },
+    { title: "资金与结算", items: ["store-recharges", "store-refunds", "store-withdrawals", "store-reconcile", "store-settings", "store-channels", "store-audit"] },
+    { title: "创作者", items: ["store-creators"] },
     { title: "广告商业化", items: ["ads", "ads-billing", "exploration-ad"] },
     { title: "会员与分发", items: ["membership", "distribution", "cost"] },
     { title: "运营位管理", items: ["home-banners", "cover-templates", "topic-events", "official-notices"] },
@@ -83,6 +86,17 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
 
 export const ADMIN_TITLES: Record<string, string> = {
   overview: "控制中心",
+  "store-overview": "商城经营总览",
+  "store-products": "商品审核",
+  "store-orders": "商城订单",
+  "store-recharges": "充值审核",
+  "store-refunds": "退款处理",
+  "store-creators": "创作者管理",
+  "store-withdrawals": "提现审核",
+  "store-channels": "支付渠道配置",
+  "store-settings": "结算与运营规则",
+  "store-reconcile": "资金对账",
+  "store-audit": "商城资金审计",
   monitor: "全局监控",
   network: "网络与连接",
   access: "访问控制",
@@ -175,7 +189,7 @@ export function tabOfSection(section: string): AdminTab {
   if (["storage", "trash"].includes(section)) return "media";
   if (["ai-review", "content", "decor-review", "ai-batch", "ai-classify", "review-stats", "review-policy", "ai-usage", "ai-settings", "ai-space", "ai-resource-center"].includes(section)) return "ai";
   if (["access-logs", "alerts", "alert-rules", "audit"].includes(section)) return "logs";
-  if (["ads", "ads-billing", "cost", "exploration-ad", "membership", "distribution", "home-banners", "cover-templates", "topic-events", "official-notices"].includes(section)) return "business-ops";
+  if (["ads", "ads-billing", "cost", "exploration-ad", "membership", "distribution", "home-banners", "cover-templates", "topic-events", "official-notices", "store-overview", "store-products", "store-orders", "store-recharges", "store-refunds", "store-creators", "store-withdrawals", "store-channels", "store-settings", "store-reconcile", "store-audit"].includes(section)) return "business-ops";
   return "business";
 }
 
@@ -222,7 +236,9 @@ export function AdminShell({
   const isHub = section !== "overview" && Boolean(ADMIN_HUB_GROUPS[tab as Exclude<AdminTab, "overview">]) && section === tab;
   const isOverview = section === "overview";
   const narrow = useNarrowViewport();
-  const showBottomNav = narrow && (isOverview || isHub);
+  // 后台底栏常驻：进入任何二级页面都不卸载，避免“进去后底栏消失”；
+  // 仅在窄屏显示，桌面继续用侧栏导航。
+  const showBottomNav = narrow;
   const title = titleOf(section);
 
   // 进入控制中心即启动全局实时通道，离开时停止；切换二级页面不会重建连接。

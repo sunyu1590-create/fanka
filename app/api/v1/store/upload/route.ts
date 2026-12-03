@@ -1,0 +1,70 @@
+import { NextRequest } from "next/server";
+import { ApiError, context, respond } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
+import { ATTACHMENT_MIME } from "@/lib/attachments";
+
+const ALLOWED_PRODUCT_MIME = new Set(Object.values(ATTACHMENT_MIME));
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const MAX_FILE = 30 * 1024 * 1024;
+const MAX_IMAGE = 6 * 1024 * 1024;
+const MAX_PROOF = 8 * 1024 * 1024;
+const IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function safeName(name: string) {
+  return name.replace(/[^\w.\-\u4e00-\u9fa5]+/g, "_").slice(0, 80) || "file";
+}
+
+function looksLikeImage(bytes: Uint8Array) {
+  if (bytes.length < 12) return false;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;
+  return bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+}
+
+/**
+ * 商城文件上传：商品资源、封面与充值凭证全部进入私有桶。
+ * 客户端只拿到路径，下载必须经服务端权益校验后签发短期地址。
+ */
+export async function POST(req: NextRequest) {
+  return respond(async () => {
+    const { user } = await context(req);
+    const me = user!.id;
+    const form = await req.formData().catch(() => null);
+    if (!form) throw new ApiError(400, "上传内容无效");
+    const file = form.get("file");
+    if (!(file instanceof File)) throw new ApiError(400, "请选择要上传的文件");
+    const purpose = String(form.get("purpose") || "product");
+    if (!["product", "cover", "proof"].includes(purpose)) throw new ApiError(400, "上传用途无效");
+
+    const db = adminClient();
+    const { data: profile } = await db.from("profiles").select("role").eq("id", me).maybeSingle();
+    if (purpose !== "proof" && profile?.role !== "admin") {
+      const { data: creator } = await db.from("store_creators").select("status").eq("user_id", me).maybeSingle();
+      if (creator?.status !== "approved") throw new ApiError(403, "通过创作者审核后才能上传商品文件");
+    }
+
+    const limit = purpose === "proof" ? MAX_PROOF : purpose === "cover" ? MAX_IMAGE : MAX_FILE;
+    if (file.size <= 0 || file.size > limit) throw new ApiError(400, `文件大小须在 1 B - ${Math.round(limit / 1024 / 1024)} MB`);
+    const mime = (file.type || "application/octet-stream").toLowerCase();
+    if (purpose === "cover" && !IMAGE_MIME.has(mime)) throw new ApiError(400, "封面只支持 JPG、PNG、WebP");
+    if (purpose === "proof" && !IMAGE_MIME.has(mime) && mime !== "application/pdf") throw new ApiError(400, "凭证只支持图片或 PDF");
+    if (purpose === "product" && !ALLOWED_PRODUCT_MIME.has(mime)) throw new ApiError(400, "该文件类型不允许上传");
+
+    const buffer = new Uint8Array(await file.arrayBuffer());
+    if (purpose !== "product" && IMAGE_MIME.has(mime) && !looksLikeImage(buffer)) throw new ApiError(400, "图片文件内容校验失败");
+    if (purpose === "product" && IMAGE_MIME.has(mime) && !looksLikeImage(buffer)) throw new ApiError(400, "图片文件内容校验失败");
+
+    const bucket = purpose === "proof" ? "store-proofs" : "store-products";
+    const path = `${me}/${purpose === "cover" ? "cover-" : purpose === "proof" ? "proof-" : ""}${crypto.randomUUID()}-${safeName(file.name)}`;
+    const { error } = await db.storage.from(bucket).upload(path, buffer, { contentType: mime, upsert: false });
+    if (error) throw new ApiError(503, "文件上传失败，请稍后重试");
+    return {
+      bucket, path, name: file.name.slice(0, 120), size: file.size, mime,
+      // 充值凭证与商品文件都不返回公开 URL；封面由详情接口按需签发。
+      url: purpose === "cover" ? (await db.storage.from(bucket).createSignedUrl(path, 604800)).data?.signedUrl ?? null : null,
+    };
+  });
+}

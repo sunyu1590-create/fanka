@@ -8,13 +8,14 @@ export type ShareCardData = {
   resourceId?: string;
   url?: string;
   snapshot?: {
-    title?: string;
+    title?: string | null;
     summary?: string | null;
     cover?: string | null;
     author?: string | null;
     badge?: string | null;
     meta?: string | null;
     verified?: boolean;
+    count?: number | null;
   };
 };
 
@@ -24,17 +25,36 @@ const TYPE_LABEL: Record<string, string> = {
   series: "合集",
   ai_resource: "AI 资源",
   profile: "用户主页",
+  product: "商城商品",
 };
+
+/** 只在值真实存在且不是字符串脏值时返回文本，避免界面出现 null / undefined。 */
+function text(value: unknown, max = 160): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  if (!trimmed || /^(null|undefined|nan|\[object object\])$/i.test(trimmed)) return "";
+  return trimmed.slice(0, max);
+}
 
 /**
  * 私信结构化分享卡片
  * 不自动播放视频、不加载第三方资源；封面缺失时用文字占位，避免空框。
+ * 作者与描述缺失时不保留空行，也不渲染字符串形式的 null。
  */
 export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onOpen?: (url: string) => void }) {
   const snapshot = card.snapshot ?? {};
-  const title = snapshot.title || "内容不可访问";
-  const unavailable = title === "内容不可访问" || !card.resourceId;
+  const rawTitle = text(snapshot.title, 120);
+  const title = rawTitle || "内容不可访问";
+  const unavailable = !rawTitle || !card.resourceId;
   const typeLabel = TYPE_LABEL[card.resourceType ?? "post"] ?? "分享";
+  const summary = text(snapshot.summary);
+  const author = text(snapshot.author, 40);
+  const badge = text(snapshot.badge, 20);
+  const meta = text(snapshot.meta, 40);
+  const metaParts = [meta, badge].filter(Boolean);
+  const countLine = typeof snapshot.count === "number" && snapshot.count >= 0 && card.resourceType === "series"
+    ? `${snapshot.count} 篇作品`
+    : "";
 
   const open = () => {
     if (unavailable || !card.url) return;
@@ -44,7 +64,7 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
 
   return (
     <div
-      className={`share-card${unavailable ? " share-card-unavailable" : ""}`}
+      className={`share-card${unavailable ? " share-card-unavailable" : ""}${snapshot.cover && !unavailable ? " has-cover" : ""}`}
       role={unavailable ? undefined : "link"}
       tabIndex={unavailable ? -1 : 0}
       onClick={(event) => { event.stopPropagation(); open(); }}
@@ -53,13 +73,12 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
     >
       {snapshot.cover && !unavailable
         ? <img src={snapshot.cover} alt="" loading="lazy" />
-        : <span className="share-card-cover-empty" aria-hidden="true"><ImageOff size={18} /></span>}
+        : <span className="share-card-cover-empty" aria-hidden="true">{card.resourceType === "profile" ? <ExternalLink size={17} /> : <ImageOff size={17} />}</span>}
       <span className="share-card-copy">
         <strong>{title}</strong>
-        {snapshot.summary && <span>{snapshot.summary}</span>}
+        {summary && <span>{summary}</span>}
         <small>
-          {snapshot.author ? `${snapshot.author}${snapshot.verified ? " · 官方认证" : ""} · ` : ""}
-          {snapshot.meta || typeLabel} · 黑卡 HEIKA
+          {[author, countLine, ...metaParts, "黑卡 HEIKA"].filter(Boolean).join(" · ")}
           {!unavailable && <ExternalLink size={9} style={{ marginLeft: 3, verticalAlign: "middle" }} />}
         </small>
       </span>

@@ -63,6 +63,8 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # 安装包目录：只读挂载，由 Caddy 直接对外提供下载
       - /home/ubuntu/downloads:/srv/dl:ro
+      # 维护模式静态页：应用停机时由 Caddy 直接对外提供
+      - /home/ubuntu/maintenance:/srv/maintenance:ro
       - caddy_logs:/var/log/caddy
       - caddy_data:/data
       - caddy_config:/config

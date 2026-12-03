@@ -7,11 +7,11 @@
  */
 
 import { adminClient } from "@/lib/server/admin-client";
-import { canonicalPostLink, canonicalProfileLink, canonicalSeriesLink } from "./links";
+import { canonicalPostLink, canonicalProductLink, canonicalProfileLink, canonicalSeriesLink } from "./links";
 
 export const SHARE_PROTOCOL_VERSION = 2;
 
-export type ShareResourceType = "post" | "video" | "series" | "ai_resource" | "profile";
+export type ShareResourceType = "post" | "video" | "series" | "ai_resource" | "profile" | "product";
 
 export type ShareSnapshot = {
   title: string;
@@ -37,6 +37,36 @@ export type ShareCard = {
 export type SharePayload =
   | { ok: true; card: ShareCard }
   | { ok: false; reason: "not_found" | "forbidden" | "unsupported" | "invalid" };
+
+
+/** 快照文本清洗：把 null/undefined/"null" 等脏值统一收敛为 null，避免客户端渲染出字符串 null。 */
+const cleanText = (value: unknown, max = 200): string | null => {
+  if (typeof value !== "string") return null;
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text || /^(null|undefined|nan|\[object object\])$/i.test(text)) return null;
+  return text.slice(0, max);
+};
+
+function cleanCard(card: ShareCard): ShareCard {
+  const snapshot = card.snapshot;
+  return {
+    ...card,
+    resourceId: card.resourceId || "",
+    url: card.url || "",
+    snapshot: {
+      title: cleanText(snapshot.title, 120) || "未命名内容",
+      summary: cleanText(snapshot.summary, 160),
+      cover: cleanText(snapshot.cover, 1200),
+      author: cleanText(snapshot.author, 40),
+      authorId: snapshot.authorId || null,
+      badge: cleanText(snapshot.badge, 20),
+      meta: cleanText(snapshot.meta, 40),
+      durationSec: typeof snapshot.durationSec === "number" && snapshot.durationSec > 0 ? snapshot.durationSec : null,
+      count: typeof snapshot.count === "number" && snapshot.count >= 0 ? snapshot.count : null,
+      verified: Boolean(snapshot.verified),
+    },
+  };
+}
 
 const first = <T,>(value: T | T[] | null | undefined): T | null =>
   Array.isArray(value) ? value[0] ?? null : value ?? null;
@@ -139,6 +169,45 @@ async function resolveSeries(db: ReturnType<typeof adminClient>, id: string, vie
   };
 }
 
+async function resolveProduct(db: ReturnType<typeof adminClient>, id: string, viewerId: string | null): Promise<SharePayload> {
+  const { data } = await db
+    .from("store_products")
+    .select("id,title,summary,description,cover_url,price_points,kind,status,creator_id,profiles!store_products_creator_id_fkey(nickname,role)")
+    .eq("id", id)
+    .maybeSingle();
+  if (!data) return { ok: false, reason: "not_found" };
+  const row = data as unknown as {
+    id: string; title: string; summary: string | null; description: string | null; cover_url: string | null;
+    price_points: number; kind: string; status: string; creator_id: string;
+    profiles: { nickname: string; role: string } | Array<{ nickname: string; role: string }> | null;
+  };
+  const { data: profile } = viewerId ? await db.from("profiles").select("role").eq("id", viewerId).maybeSingle() : { data: null };
+  const isStaff = profile?.role === "admin";
+  if (row.status !== "on_sale" && row.creator_id !== viewerId && !isStaff) return { ok: false, reason: "forbidden" };
+  const author = first(row.profiles);
+  return {
+    ok: true,
+    card: {
+      protocolVersion: SHARE_PROTOCOL_VERSION,
+      resourceType: "product",
+      resourceId: row.id,
+      url: canonicalProductLink(row.id),
+      snapshot: {
+        title: row.title,
+        summary: (row.summary || row.description || "").replace(/\s+/g, " ").slice(0, 120) || null,
+        cover: row.cover_url,
+        author: author?.nickname ?? null,
+        authorId: row.creator_id,
+        badge: "HEIKA 商城",
+        meta: `${Number(row.price_points || 0)} 积分`,
+        durationSec: null,
+        count: null,
+        verified: author?.role === "admin" || author?.role === "content_manager",
+      },
+    },
+  };
+}
+
 async function resolveProfile(db: ReturnType<typeof adminClient>, id: string, viewerId: string | null): Promise<SharePayload> {
   const { data } = await db
     .from("profiles")
@@ -188,18 +257,23 @@ export async function buildShareCard(
   viewerId: string,
 ): Promise<SharePayload> {
   const db = adminClient();
-  switch (input.resourceType) {
-    case "post":
-    case "video":
-    case "ai_resource":
-      return resolvePost(db, input.resourceId, viewerId);
-    case "series":
-      return resolveSeries(db, input.resourceId, viewerId);
-    case "profile":
-      return resolveProfile(db, input.resourceId, viewerId);
-    default:
-      return { ok: false, reason: "unsupported" };
-  }
+  const payload = await (async (): Promise<SharePayload> => {
+    switch (input.resourceType) {
+      case "post":
+      case "video":
+      case "ai_resource":
+        return resolvePost(db, input.resourceId, viewerId);
+      case "series":
+        return resolveSeries(db, input.resourceId, viewerId);
+      case "profile":
+        return resolveProfile(db, input.resourceId, viewerId);
+      case "product":
+        return resolveProduct(db, input.resourceId, viewerId);
+      default:
+        return { ok: false, reason: "unsupported" };
+    }
+  })();
+  return payload.ok ? { ok: true, card: cleanCard(payload.card) } : payload;
 }
 
 /**

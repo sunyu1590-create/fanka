@@ -16,6 +16,7 @@ export type OfficialTarget =
   | { kind: "post"; clientId: number | null; id: string | null; canonical: string }
   | { kind: "series"; id: string; canonical: string }
   | { kind: "profile"; id: string; canonical: string }
+  | { kind: "product"; id: string; canonical: string }
   | { kind: "unknown"; canonical: string };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -122,7 +123,13 @@ export function parseOfficialLink(raw: string): ParsedLink {
     return { ok: true, url, target: { kind: "profile", id: userMatch[1].toLowerCase(), canonical: `${origin}/u/${userMatch[1].toLowerCase()}` } };
   }
 
-  // /?post=123  /?series=uuid  /?profile=uuid  /?user=uuid
+  // /store/<uuid>
+  const storeMatch = /^\/store\/([^/]+)$/.exec(path);
+  if (storeMatch && UUID_RE.test(storeMatch[1])) {
+    return { ok: true, url, target: { kind: "product", id: storeMatch[1].toLowerCase(), canonical: `${origin}/store/${storeMatch[1].toLowerCase()}` } };
+  }
+
+  // /?post=123  /?series=uuid  /?profile=uuid  /?user=uuid  /?store=uuid
   if (path === "/" || path === "") {
     const post = url.searchParams.get("post");
     if (post && /^\d{1,12}$/.test(post)) {
@@ -138,6 +145,10 @@ export function parseOfficialLink(raw: string): ParsedLink {
     const profile = url.searchParams.get("profile") || url.searchParams.get("user");
     if (profile && UUID_RE.test(profile)) {
       return { ok: true, url, target: { kind: "profile", id: profile.toLowerCase(), canonical: `${origin}/u/${profile.toLowerCase()}` } };
+    }
+    const store = url.searchParams.get("store");
+    if (store && UUID_RE.test(store)) {
+      return { ok: true, url, target: { kind: "product", id: store.toLowerCase(), canonical: `${origin}/store/${store.toLowerCase()}` } };
     }
   }
 
@@ -159,4 +170,7 @@ export function canonicalSeriesLink(id: string): string {
 }
 export function canonicalProfileLink(id: string): string {
   return `${officialOrigin()}/u/${id}`;
+}
+export function canonicalProductLink(id: string): string {
+  return `${officialOrigin()}/store/${id}`;
 }

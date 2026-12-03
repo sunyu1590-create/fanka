@@ -159,6 +159,7 @@ const AISpace = dynamic(() => import("./AISpace"), { loading: () => <div classNa
 const SeriesChannel = dynamic(() => import("./SeriesChannel"), { loading: () => <div className="empty">正在加载合集…</div> });
 const CollectionView = dynamic(() => import("./CollectionView"), { loading: () => <div className="empty">正在加载合集…</div> });
 const AIResourceDetails = dynamic(() => import("./AIResourceDetails"));
+const StorePage = dynamic(() => import("./store/StorePage"), { loading: () => <div className="store-loading">正在打开 HEIKA STORE…</div> });
 const DetailAside = dynamic(() => import("./DetailAside"), { ssr: false });
 const PostAttachmentsPanel = dynamic(() => import("./PostAttachmentsPanel"));
 const AppealCenter = dynamic(() => import("./AppealCenter"));
@@ -470,10 +471,19 @@ const blackCardFacets = blackCardFacetRows.slice(0, -1).flatMap((top, row) =>
 );
 export default function Community({
   initialPostId,
+  initialSeriesId,
+  initialProfileId,
+  initialStoreProductId,
   detailPath,
 }: {
   /** /p/<id> 直达时带进来的作品编号 */
   initialPostId?: number;
+  /** /series/<id> 直达时带进来的合集编号 */
+  initialSeriesId?: string;
+  /** /u/<id> 直达时带进来的用户编号 */
+  initialProfileId?: string;
+  /** /store/<id> 直达时带进来的商品编号 */
+  initialStoreProductId?: string;
   /** 地址里的原始片段，用于把无效地址也留在原页面提示 */
   detailPath?: string;
 } = {}) {
@@ -565,7 +575,7 @@ export default function Community({
   const sharedPostHandled = useRef<string | null>(null);
   const sharedProfileHandled = useRef<string | null>(null);
   const searchCursorRef = useRef<string | null>(null);
-  const [authorProfile, setAuthorProfile] = useState<string | null>(null);
+  const [authorProfile, setAuthorProfile] = useState<string | null>(initialProfileId ?? null);
   const [publicBookmarks, setPublicBookmarks] = useState(false);
   const [publicBookmarksLoaded, setPublicBookmarksLoaded] = useState(false);
   const [bookmarkVisibilityBusy, setBookmarkVisibilityBusy] = useState(false);
@@ -747,22 +757,24 @@ export default function Community({
   const ratingBusy = useRef(false);
   const [state, setState] = useState<State>(initial),
     [ready, setReady] = useState(false),
-    [tab, setTabState] = useState("today"),
-    [collectionId, setCollectionId] = useState<string | null>(null),
+    [tab, setTabState] = useState(initialSeriesId ? "collection" : initialStoreProductId ? "discover" : "today"),
+    [collectionId, setCollectionId] = useState<string | null>(initialSeriesId ? initialSeriesId.replace(/^series:/, "") : null),
     [collectionReturnTab, setCollectionReturnTab] = useState("discover"),
     [detail, setDetail] = useState<number | null>(null),
     [detailPostOverride, setDetailPostOverride] = useState<Post | null>(null),
     [detailReady, setDetailReady] = useState(false),
     // 直达链接的状态：加载中 / 内容不可用 / 请求失败，三种都要有明确出口。
+    [deepPostId, setDeepPostId] = useState<number | undefined>(initialPostId),
     [detailRouteState, setDetailRouteState] = useState<"loading" | "missing" | "error" | null>(
-      initialPostId ? "loading" : detailPath ? "missing" : null,
+      initialPostId ? "loading" : initialSeriesId || initialProfileId || initialStoreProductId ? null : detailPath ? "missing" : null,
     ),
     [transitionPhase, setTransitionPhase] = useState<
       "opening" | "closing" | null
     >(null),
     [justFlippedId, setJustFlippedId] = useState<number | null>(null),
     [category, setCategory] = useState("全部"),
-    [discoverChannel, setDiscoverChannel] = useState<"community" | "ai" | "series" | "mall">("community"),
+    [discoverChannel, setDiscoverChannel] = useState<"community" | "ai" | "series" | "mall">(initialStoreProductId ? "mall" : "community"),
+    [storeProductId, setStoreProductId] = useState<string | null>(initialStoreProductId ?? null),
     [outgoingDiscoverChannel, setOutgoingDiscoverChannel] = useState<"community" | "ai" | "series" | "mall" | null>(null),
     [discoverChannelPhase, setDiscoverChannelPhase] = useState<"primed" | "running" | null>(null),
     [searchDraft, setSearchDraft] = useState(""),
@@ -982,7 +994,13 @@ export default function Community({
     const params = new URLSearchParams(window.location.search);
     if (params.get("room")) { setSecondaryReturnTab("mine"); setTabState("co-explore"); }
     else if (params.get("collection")) { setSharedCollectionCode(params.get("collection") || ""); setSecondaryReturnTab("discover"); setTabState("shared-collection"); }
-    else if (params.get("series")) { setCollectionReturnTab("discover"); setCollectionId(params.get("series")); setTabState("collection"); }
+    else if (params.get("series")) { setCollectionReturnTab("discover"); setCollectionId(String(params.get("series")).replace(/^series:/, "")); setTabState("collection"); }
+    else if (params.get("profile") || params.get("u")) { setAuthorProfile(params.get("profile") || params.get("u")); }
+    else if (params.get("store")) { setDiscoverChannel("mall"); setTabState("discover"); setStoreProductId(String(params.get("store"))); }
+    else if (params.get("post") || params.get("aiPost")) {
+      const numeric = Number(params.get("post") || params.get("aiPost"));
+      if (Number.isSafeInteger(numeric) && numeric > 0) { setDeepPostId(numeric); setDetailRouteState("loading"); }
+    }
     else if (params.get("chain")) { setSecondaryReturnTab("mine"); setTabState("card-chain"); }
     // APP 的「管理后台」入口用这个深链直接在应用内网页打开管理界面；
     // 未登录或无管理员权限时由管理页自身的登录引导完成手动授权。
@@ -2237,12 +2255,12 @@ export default function Community({
   const routeAborted = useRef(false);
   const [routeRetry, setRouteRetry] = useState(0);
   useEffect(() => {
-    if (!initialPostId || !ready || routePostHandled.current || detailRouteState !== "loading") return;
-    const cached = all.find((item) => item.id === initialPostId);
+    if (!deepPostId || !ready || routePostHandled.current || detailRouteState !== "loading") return;
+    const cached = all.find((item) => item.id === deepPostId);
     if (cached) {
       routePostHandled.current = true;
       setDetailRouteState(null);
-      openPostRef.current(initialPostId, "discover", null, cached, { instant: true, fromRoute: true });
+      openPostRef.current(deepPostId, "discover", null, cached, { instant: true, fromRoute: true });
       return;
     }
     routePostHandled.current = true;
@@ -2257,7 +2275,7 @@ export default function Community({
     void fetch("/api/v1/posts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: [initialPostId] }),
+      body: JSON.stringify({ ids: [deepPostId] }),
       cache: "no-store",
     })
       .then((response) => response.json().then((result) => ({ ok: response.ok, result })))
@@ -2266,14 +2284,14 @@ export default function Community({
       .then((found) => found ?? cloudFetch("/api/demo/cards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: initialPostId }),
+        body: JSON.stringify({ id: deepPostId }),
         cache: "no-store",
       })
         .then((response) => response.json().then((result) => ({ ok: response.ok, result })))
         .then(({ ok, result }) => (ok ? ((result?.data as Post | undefined) ?? null) : null)))
       .then((found) => settle(found ?? null))
       .catch(() => { routePostHandled.current = false; setDetailRouteState("error"); });
-  }, [ready, initialPostId, all, detailRouteState, routeRetry]);
+  }, [ready, deepPostId, all, detailRouteState, routeRetry]);
   const closeDetail = (fromHistory = false) => {
     if (detail === null || transitionPhase === "closing") return;
     if (!fromHistory && detailNoHistory.current) {
@@ -4158,6 +4176,27 @@ export default function Community({
       toast("这篇内容暂时不可用");
     }
   };
+  /**
+   * 统一资源路由：分享卡片只带类型与权威 ID，这里映射到现有页面，
+   * 不再用 window.open 打开一个可能 404 的链接（合集/用户深链曾因此黑屏）。
+   */
+  const openSharedResource = (resourceType: string, resourceId: string) => {
+    if (!resourceId) return;
+    if (resourceType === "series") {
+      setCollectionReturnTab("discover");
+      setCollectionId(resourceId.replace(/^series:/, ""));
+      startPageTransition(() => setTabState("collection"));
+      return;
+    }
+    if (resourceType === "profile") { setAuthorProfile(resourceId); return; }
+    if (resourceType === "product") {
+      setDiscoverChannel("mall");
+      setTabState("discover");
+      setStoreProductId(resourceId);
+      return;
+    }
+    void openSearchPost(resourceId, null);
+  };
   const openAiPost = (item: Post, source: Element | null) => {
     setPublicFeed((current) => current.some((post) => post.id === item.id) ? current : [...current, item]);
     setFeedPostIds((current) => current.includes(item.id) ? current : [...current, item.id]);
@@ -5613,9 +5652,10 @@ export default function Community({
           )}
           <nav className="dtb-nav" aria-label="主入口">
             <button type="button" className={tab === "today" ? "active" : ""} aria-current={tab === "today" ? "page" : undefined} onClick={() => leaveDetailThen(() => { setTab("today"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); })}>首页</button>
-            <button type="button" className={tab === "discover" && discoverChannel !== "ai" && discoverChannel !== "series" ? "active" : ""} aria-current={tab === "discover" && discoverChannel !== "ai" && discoverChannel !== "series" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") setTab("discover"); if (discoverChannel === "ai") switchDiscoverChannel("community"); })}>发现</button>
+            <button type="button" className={tab === "discover" && discoverChannel !== "ai" && discoverChannel !== "series" && discoverChannel !== "mall" ? "active" : ""} aria-current={tab === "discover" && discoverChannel !== "ai" && discoverChannel !== "series" && discoverChannel !== "mall" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") setTab("discover"); if (discoverChannel !== "community") switchDiscoverChannel("community"); })}>发现</button>
             <button type="button" className={tab === "discover" && discoverChannel === "ai" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "ai" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "ai"; } else if (discoverChannel !== "ai") switchDiscoverChannel("ai"); })}>AI 专区</button>
             <button type="button" className={tab === "discover" && discoverChannel === "series" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "series" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "series"; } else if (discoverChannel !== "series") switchDiscoverChannel("series"); })}>合集</button>
+            <button type="button" className={tab === "discover" && discoverChannel === "mall" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "mall" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "mall"; } else if (discoverChannel !== "mall") switchDiscoverChannel("mall"); })}>商城</button>
             <button type="button" className={tab === "messages" ? "active" : ""} aria-current={tab === "messages" ? "page" : undefined} onClick={() => leaveDetailThen(() => setTab("messages"))}>消息<InboxBadge enabled={state.notifications.messages} inAppEnabled={tab !== "messages"} onNotice={toast} onOpenConversationPeer={(peerId) => { setMessagePeer(peerId); setTab("messages"); }} /></button>
           </nav>
           <form className="dtb-search" role="search" onSubmit={(event) => { event.preventDefault(); const value = desktopSearch.trim(); if (!value) return; setSearchReturnTab(tab === "discover" ? "discover" : "today"); leaveDetailThen(() => { submitSearch(value); setTab("search"); }); }}>
@@ -5855,13 +5895,13 @@ export default function Community({
             <SeriesChannel accountId={accountId} onOpenSeries={(seriesId) => openCollection(seriesId)} onLogin={() => setTab("messages")} />
           </div>
           <div className={`discover-mall-channel discover-channel-panel${discoverChannel === "mall" ? " is-active" : ""}${outgoingDiscoverChannel === "mall" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "mall" && outgoingDiscoverChannel !== "mall"}>
-            <div className="mall-shell">
-              <span className="mall-shell-icon"><ShoppingBag size={26} strokeWidth={1.6}/></span>
-              <strong>商城</strong>
-              <p>限定卡面、实体周边与会员礼盒正在准备中。</p>
-              <span className="mall-shell-status">正在开发 · 敬请期待</span>
-            </div>
-            <AdSlot slot="shop.banner" surface="web" variant="banner" />
+            <StorePage
+              accountId={accountId}
+              initialProductId={storeProductId}
+              onProductConsumed={() => setStoreProductId(null)}
+              onLogin={() => setTab("messages")}
+              onNotice={toast}
+            />
           </div>
           </div>
         </section>
@@ -5900,6 +5940,7 @@ export default function Community({
             onOpenNotifications={openNotifications}
             onNotice={toast}
             onOpenConversationPeer={(id) => { setMessagePeer(id); setTab("messages"); }}
+            onOpenResource={openSharedResource}
             messageNotificationsEnabled={state.notifications.messages}
           />
         </div>
