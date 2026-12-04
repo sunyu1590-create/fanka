@@ -414,8 +414,8 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
       onBackToOrigin({ tab: "messages", ...(route.peer ? { peerId: route.peer } : {}) });
       return;
     }
-    const depth = Number(window.history.state?.heikaStoreDepth || 0);
-    if (depth > 0) { window.history.back(); return; }
+    // 二级页返回一律用 replace 回到父级：history.back() 会触发浏览器穿越，
+    // 在 Next App Router 下与并发渲染争用历史栈时偶发跳到 /，导致商城被整体退出。
     const parent = storeParent(route);
     if (parent) go(parent, { replace: true });
   }, [route, go, onBackToOrigin]);
@@ -654,6 +654,11 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   /* ------------------------------------------------------------------ */
 
   const detailYuan = detail ? (detail.product.pricePoints / pointsPerYuan).toFixed(2) : "0.00";
+  const shareTarget = useMemo(
+    () => (detail ? { type: "product" as const, id: detail.product.id } : null),
+    [detail?.product.id],
+  );
+  const closeShare = useCallback(() => setShareOpen(false), []);
   const sharePayload = useMemo<SharePayload | null>(() => {
     if (!detail) return null;
     const product = detail.product;
@@ -953,9 +958,9 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
         <SharePanel
           open={shareOpen}
           payload={sharePayload}
-          target={{ type: "product", id: product.id }}
+          target={shareTarget}
           surface="web"
-          onClose={() => setShareOpen(false)}
+          onClose={closeShare}
           onNotice={notify}
         />
       </div>
@@ -973,7 +978,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
         <section className="store-me-wallet">
           <small>购物积分</small>
           <strong>{(wallet?.total || 0).toLocaleString("zh-CN")}</strong>
-          <p>约 ¥{((wallet?.total || 0) / pointsPerYuan).toFixed(2)} · 实付 {wallet?.paid || 0} · 赠送 {wallet?.gift || 0}</p>
+          <p>约 ¥{((wallet?.total || 0) / pointsPerYuan).toFixed(2)} · 实付 {(wallet?.paid || 0).toLocaleString("zh-CN")} · 赠送 {(wallet?.gift || 0).toLocaleString("zh-CN")}</p>
           <div>
             <button type="button" onClick={() => go({ view: "recharge" })}><Plus size={14} />充值</button>
             <button type="button" onClick={() => go({ view: "wallet" })}><FileText size={14} />积分明细</button>

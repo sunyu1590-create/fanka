@@ -47,6 +47,12 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
   const [results, setResults] = useState<ShareResult[] | null>(null);
   const idempotencyRef = useRef<string>("");
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  // 父级每次渲染都会传入新的闭包/对象；用 ref 固定最新引用，
+  // 避免分享面板因父级 toast、选中态等无关更新而重置发送结果。
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const targetType = target?.type ?? "";
+  const targetId = target?.id ?? "";
 
   useEffect(() => {
     if (!open) return;
@@ -61,7 +67,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
     idempotencyRef.current = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`;
     const timer = window.setTimeout(() => closeRef.current?.focus({ preventScroll: true }), 60);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onCloseRef.current();
     };
     document.addEventListener("keydown", onKey);
     const previousOverflow = document.body.style.overflow;
@@ -71,7 +77,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previousOverflow;
     };
-  }, [open, onClose, target]);
+  }, [open, targetType, targetId]);
 
   // 联系人列表：只展示可发送对象；屏蔽与私信权限由服务端判定。
   useEffect(() => {

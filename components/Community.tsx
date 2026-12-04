@@ -1062,12 +1062,20 @@ export default function Community({
   const applyStoreRoute = useCallback((next: StoreRoute, options: { replace?: boolean; keepScroll?: boolean } = {}) => {
     const path = storeRoutePath(next);
     const current = window.location.pathname + window.location.search;
+    let wroteHistory = false;
     if (options.replace) {
-      if (path !== current) window.history.replaceState({ ...(window.history.state || {}), heikaStore: true }, "", path);
+      if (path !== current) {
+        window.history.replaceState({ ...(window.history.state || {}), heikaStore: true }, "", path);
+        wroteHistory = true;
+      }
     } else if (path !== current) {
       const depth = Number(window.history.state?.heikaStoreDepth || 0) + 1;
       window.history.pushState({ ...(window.history.state || {}), heikaStore: true, heikaStoreDepth: depth }, "", path);
+      wroteHistory = true;
     }
+    // App Router 只在浏览器事件里同步地址；手动写入后补一个 popstate，
+    // 让它把内部路由树对齐到新地址，避免下一次交互被重置回 /。
+    if (wroteHistory) window.dispatchEvent(new PopStateEvent("popstate"));
     setStoreRoute(next);
     setDiscoverChannel("mall");
     setTabState("discover");
