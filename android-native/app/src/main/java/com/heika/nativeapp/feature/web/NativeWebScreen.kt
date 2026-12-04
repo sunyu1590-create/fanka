@@ -17,6 +17,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -89,6 +90,9 @@ fun NativeWebScreen(
 
     // 需求五：APP 内网页的文件选择支持。网页 <input type="file"> 由系统选择器接管，
     // 选中的图片回传给 WebView；取消时必须回传 null，否则网页侧回调泄漏。
+    // 系统返回键：网页内部还有历史时先在容器内后退（商城首页 → 商品详情 → 首页），
+    // 退到容器入口后再交给原生导航，避免一次返回直接丢掉整个商城。
+    BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
     var pendingFileChooser by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val fileChooserLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),

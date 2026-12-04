@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Check, Link2, Share2, X } from "lucide-react";
+import { cloudFetch } from "@/lib/cloud";
 
 type SharePlatform = "system" | "copy" | "wechat" | "moments" | "x" | "telegram" | "facebook" | "qq";
 
@@ -15,6 +16,8 @@ export type SharePayload = {
   cover?: string;
   /** 作者昵称，用于预览行第二行 */
   author?: string;
+  /** 来源标识；商品分享为「黑卡 HEIKA · 商城」 */
+  source?: string;
 };
 
 type Props = {
@@ -77,7 +80,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
     setLoadingContacts(true);
     const timer = window.setTimeout(async () => {
       try {
-        const response = await fetch(`/api/v1/share?view=contacts&q=${encodeURIComponent(contactQuery)}`, { cache: "no-store" });
+        const response = await cloudFetch(`/api/v1/share?view=contacts&q=${encodeURIComponent(contactQuery)}`, { cache: "no-store" });
         const json = response.ok ? await response.json() : null;
         if (!cancelled) setContacts(Array.isArray(json?.data?.items) ? json.data.items : []);
       } catch {
@@ -142,7 +145,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
     if (!targets.length) return;
     setSending(true);
     try {
-      const response = await fetch("/api/v1/share", {
+      const response = await cloudFetch("/api/v1/share", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -224,7 +227,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
         <span className="share-sheet-handle" aria-hidden="true" />
         <header className="share-sheet-head">
           <div>
-            <h2 id="share-sheet-title">分享作品</h2>
+            <h2 id="share-sheet-title">{target?.type === "product" ? "分享商品" : "分享作品"}</h2>
             <p>{tab === "site" ? "直接发给黑卡里的朋友，保留原页面与阅读位置。" : "选择一个去处，文案与链接会一起带过去。"}</p>
           </div>
           <button ref={closeRef} type="button" className="share-sheet-close" aria-label="关闭分享面板" onClick={onClose}><X size={18} /></button>
@@ -244,7 +247,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
           <span className="share-preview-copy">
             <strong>{payload.title}</strong>
             <span>{payload.author ? `${payload.author} · ` : ""}{payload.blurb}</span>
-            <small>黑卡 HEIKA · 内容社区</small>
+            <small>{payload.source || "黑卡 HEIKA · 内容社区"}</small>
           </span>
         </div>
 

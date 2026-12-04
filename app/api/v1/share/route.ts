@@ -335,7 +335,7 @@ export async function POST(req: NextRequest) {
           content: note || `分享了《${String(built.card.snapshot?.title || "内容").slice(0, 60)}》`,
           nonce,
           reply: null,
-          kind: resourceType === "series" ? "series_share" : resourceType === "profile" ? "profile_share" : resourceType === "ai_resource" ? "ai_resource" : "post_share",
+          kind: resourceType === "series" ? "series_share" : resourceType === "profile" ? "profile_share" : resourceType === "ai_resource" ? "ai_resource" : resourceType === "product" ? "product_share" : "post_share",
           meta: { share: built.card, note, caption_fallback: !note },
         });
         if (error) {

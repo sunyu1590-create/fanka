@@ -13,7 +13,7 @@ type Conversation = { id: string; user_a: string; user_b: string; created_at: st
 const RECALL_WINDOW_MS = 180_000;
 const RECALL_GRACE_MS = 5_000;
 
-const SHARE_KINDS = new Set(["work", "profile", "profile_share", "collection_share", "post_share", "series_share", "user_share", "ai_resource", "collection"]);
+const SHARE_KINDS = new Set(["work", "profile", "profile_share", "collection_share", "post_share", "series_share", "product_share", "user_share", "ai_resource", "collection"]);
 
 function orderedPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
@@ -444,7 +444,7 @@ export async function POST(req: NextRequest) {
         const raw = meta.share as { resourceType?: string; resourceId?: string } | undefined;
         const resourceType = raw?.resourceType;
         const resourceId = raw?.resourceId;
-        if (!resourceType || !resourceId || !["post", "video", "series", "ai_resource", "profile"].includes(resourceType)) {
+        if (!resourceType || !resourceId || !["post", "video", "series", "ai_resource", "profile", "product"].includes(resourceType)) {
           throw new ApiError(400, "分享资源参数无效");
         }
         const built = await buildShareCard({ resourceType: resourceType as ShareCard["resourceType"], resourceId: uuid(resourceId, "资源") }, me);

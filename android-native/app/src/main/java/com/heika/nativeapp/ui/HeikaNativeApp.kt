@@ -61,7 +61,6 @@ import com.heika.nativeapp.feature.discovery.DiscoveryScreen
 import com.heika.nativeapp.feature.discovery.AiResourceCenterScreen
 import com.heika.nativeapp.feature.discovery.AiResourceResultsScreen
 import com.heika.nativeapp.feature.home.HomeScreen
-import com.heika.nativeapp.feature.mall.MallScreen
 import com.heika.nativeapp.feature.messages.MessagesScreen
 import com.heika.nativeapp.feature.notifications.NotificationsScreen
 import com.heika.nativeapp.feature.notifications.ForegroundNoticeHost
@@ -165,6 +164,7 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                         else openDestination(HeikaDestination.CommunityPost(id = 0, cloudId = target.id))
                     is SharedContentTarget.Profile -> openDestination(HeikaDestination.UserProfile(target.id))
                     is SharedContentTarget.Series -> nav.navigate("webpage?path=${Uri.encode(target.path)}")
+                    is SharedContentTarget.Product -> nav.navigate("mall?path=${Uri.encode(target.path)}")
                 }
             }
         }
@@ -343,8 +343,27 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                composable("mall") {
-                    MallScreen(onBack = { nav.popBackStack() })
+                // 商城统一承载：APP 只保留入口与桥接，页面由官方网页商城实现，
+                // 首页只有一套网页底栏，二级页由网页自行隐藏并显示二级页头。
+                composable(
+                    route = "mall?path={path}",
+                    arguments = listOf(
+                        navArgument("path") { type = NavType.StringType; defaultValue = "/store?app=1" },
+                    ),
+                ) { entry ->
+                    val storeWebViewModel: WebContainerViewModel = hiltViewModel()
+                    val storeSession by storeWebViewModel.session.collectAsState()
+                    val path = entry.arguments?.getString("path").orEmpty().ifBlank { "/store?app=1" }
+                    NativeWebScreen(
+                        title = "商城",
+                        path = path,
+                        sessionJson = storeSession,
+                        showHeader = false,
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, _ ->
+                            if (type == "close") nav.popBackStack()
+                        },
+                    )
                 }
                 composable("ai-resources") {
                     AiResourceCenterScreen(
@@ -942,6 +961,7 @@ private sealed interface SharedContentTarget {
     data class Post(val id: String, val clientId: Int?) : SharedContentTarget
     data class Series(val id: String, val path: String) : SharedContentTarget
     data class Profile(val id: String) : SharedContentTarget
+    data class Product(val id: String, val path: String) : SharedContentTarget
 }
 
 private val SHARED_UUID = Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -983,11 +1003,17 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
         return if (SHARED_UUID.matches(clean)) SharedContentTarget.Series(clean.lowercase(), "/series/${clean.lowercase()}") else null
     }
 
+    fun productTarget(token: String): SharedContentTarget? {
+        val clean = token.trim()
+        return if (SHARED_UUID.matches(clean)) SharedContentTarget.Product(clean.lowercase(), "/store/${clean.lowercase()}?app=1") else null
+    }
+
     if (segments.size >= 2) {
         val id = segments[1]
         when (segments[0].lowercase()) {
             "p", "post", "posts" -> return postTarget(id)
             "series" -> return seriesTarget(id)
+            "store" -> return productTarget(id)
             "u", "user", "users", "profile" -> return profileTarget(id)
         }
         return null

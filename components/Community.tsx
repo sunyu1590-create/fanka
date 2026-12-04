@@ -125,6 +125,7 @@ import { feedImageSource } from "@/lib/feed-images";
 import { userMessage } from "@/lib/user-message";
 import { mediaBucketForPath, isVideoMediaPath } from "@/lib/media-path";
 import { mapWithConcurrency } from "@/lib/media-upload";
+import { isStoreDeep, parseStoreRoute, storeParent, storeRoutePath, type StoreRoute } from "@/lib/store-route";
 import { uploadManager } from "@/lib/upload-manager";
 import { publishTaskManager, PUBLISH_SETTLED, type PublishTask } from "@/lib/publish-task-manager";
 import { PublishFloatingWindow } from "./PublishFloatingWindow";
@@ -473,7 +474,7 @@ export default function Community({
   initialPostId,
   initialSeriesId,
   initialProfileId,
-  initialStoreProductId,
+  initialStoreRoute,
   detailPath,
 }: {
   /** /p/<id> 直达时带进来的作品编号 */
@@ -482,8 +483,8 @@ export default function Community({
   initialSeriesId?: string;
   /** /u/<id> 直达时带进来的用户编号 */
   initialProfileId?: string;
-  /** /store/<id> 直达时带进来的商品编号 */
-  initialStoreProductId?: string;
+  /** /store/... 直达时的商城路由 */
+  initialStoreRoute?: StoreRoute | null;
   /** 地址里的原始片段，用于把无效地址也留在原页面提示 */
   detailPath?: string;
 } = {}) {
@@ -757,7 +758,7 @@ export default function Community({
   const ratingBusy = useRef(false);
   const [state, setState] = useState<State>(initial),
     [ready, setReady] = useState(false),
-    [tab, setTabState] = useState(initialSeriesId ? "collection" : initialStoreProductId ? "discover" : "today"),
+    [tab, setTabState] = useState(initialSeriesId ? "collection" : initialStoreRoute ? "discover" : "today"),
     [collectionId, setCollectionId] = useState<string | null>(initialSeriesId ? initialSeriesId.replace(/^series:/, "") : null),
     [collectionReturnTab, setCollectionReturnTab] = useState("discover"),
     [detail, setDetail] = useState<number | null>(null),
@@ -766,15 +767,16 @@ export default function Community({
     // 直达链接的状态：加载中 / 内容不可用 / 请求失败，三种都要有明确出口。
     [deepPostId, setDeepPostId] = useState<number | undefined>(initialPostId),
     [detailRouteState, setDetailRouteState] = useState<"loading" | "missing" | "error" | null>(
-      initialPostId ? "loading" : initialSeriesId || initialProfileId || initialStoreProductId ? null : detailPath ? "missing" : null,
+      initialPostId ? "loading" : initialSeriesId || initialProfileId || initialStoreRoute ? null : detailPath ? "missing" : null,
     ),
     [transitionPhase, setTransitionPhase] = useState<
       "opening" | "closing" | null
     >(null),
     [justFlippedId, setJustFlippedId] = useState<number | null>(null),
     [category, setCategory] = useState("全部"),
-    [discoverChannel, setDiscoverChannel] = useState<"community" | "ai" | "series" | "mall">(initialStoreProductId ? "mall" : "community"),
-    [storeProductId, setStoreProductId] = useState<string | null>(initialStoreProductId ?? null),
+    [discoverChannel, setDiscoverChannel] = useState<"community" | "ai" | "series" | "mall">(initialStoreRoute ? "mall" : "community"),
+    // 商城路由是唯一来源：/store 首页与所有二级页都由它推导，不另存一份商品 ID。
+    [storeRoute, setStoreRoute] = useState<StoreRoute>(initialStoreRoute ?? { view: "home" }),
     [outgoingDiscoverChannel, setOutgoingDiscoverChannel] = useState<"community" | "ai" | "series" | "mall" | null>(null),
     [discoverChannelPhase, setDiscoverChannelPhase] = useState<"primed" | "running" | null>(null),
     [searchDraft, setSearchDraft] = useState(""),
@@ -996,7 +998,12 @@ export default function Community({
     else if (params.get("collection")) { setSharedCollectionCode(params.get("collection") || ""); setSecondaryReturnTab("discover"); setTabState("shared-collection"); }
     else if (params.get("series")) { setCollectionReturnTab("discover"); setCollectionId(String(params.get("series")).replace(/^series:/, "")); setTabState("collection"); }
     else if (params.get("profile") || params.get("u")) { setAuthorProfile(params.get("profile") || params.get("u")); }
-    else if (params.get("store")) { setDiscoverChannel("mall"); setTabState("discover"); setStoreProductId(String(params.get("store"))); }
+    else if (params.get("store")) {
+      const id = String(params.get("store")).trim();
+      const base = window.location.pathname === "/" ? "/store" : window.location.pathname.replace(/\/$/, "");
+      window.history.replaceState({ ...(window.history.state || {}), heikaStore: true }, "", `${base}/${id}`);
+      applyStoreRoute({ view: "product", id }, { replace: true });
+    }
     else if (params.get("post") || params.get("aiPost")) {
       const numeric = Number(params.get("post") || params.get("aiPost"));
       if (Number.isSafeInteger(numeric) && numeric > 0) { setDeepPostId(numeric); setDetailRouteState("loading"); }
@@ -1043,6 +1050,78 @@ export default function Community({
     if (next === "messages") setMessagesTabVisited(true);
     startPageTransition(() => setTabState(next));
   };
+  // 商城返回来源：从私信商品卡片进入时，返回要回到原会话而不是商城首页。
+  const storeOriginRef = useRef<{ tab: "messages" | "discover"; peerId?: string } | null>(null);
+  const storeRouteRef = useRef<StoreRoute>(storeRoute);
+  storeRouteRef.current = storeRoute;
+
+  /**
+   * 商城唯一的路由入口：地址、内部状态、频道三者一起更新。
+   * 二级页用 pushState 保留返回层级，替换态（如登录后回到原商品）不会多压一层。
+   */
+  const applyStoreRoute = useCallback((next: StoreRoute, options: { replace?: boolean; keepScroll?: boolean } = {}) => {
+    const path = storeRoutePath(next);
+    const current = window.location.pathname + window.location.search;
+    if (options.replace) {
+      if (path !== current) window.history.replaceState({ ...(window.history.state || {}), heikaStore: true }, "", path);
+    } else if (path !== current) {
+      const depth = Number(window.history.state?.heikaStoreDepth || 0) + 1;
+      window.history.pushState({ ...(window.history.state || {}), heikaStore: true, heikaStoreDepth: depth }, "", path);
+    }
+    setStoreRoute(next);
+    setDiscoverChannel("mall");
+    setTabState("discover");
+    if (!options.keepScroll) requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  }, []);
+
+  /** 退出商城回到进入前的页面（目前支持私信会话）。 */
+  const leaveStoreToOrigin = useCallback((origin: { tab: "messages" | "discover"; peerId?: string } | null) => {
+    window.history.replaceState({ ...(window.history.state || {}), heikaStore: undefined, heikaStoreDepth: 0 }, "", "/");
+    setStoreRoute({ view: "home" });
+    if (origin?.tab === "messages") {
+      setTabState("messages");
+      if (origin.peerId) setMessagePeer(origin.peerId);
+    }
+  }, []);
+
+  // 浏览器前进/后退：/store 下的地址直接映射回商城路由；离开商城时恢复来源页。
+  useEffect(() => {
+    const onStorePop = () => {
+      if (window.location.pathname.startsWith("/store")) {
+        const next = parseStoreRoute(window.location.pathname, window.location.search) ?? { view: "home" };
+        setStoreRoute(next);
+        setDiscoverChannel("mall");
+        setTabState("discover");
+        requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+        return;
+      }
+      const origin = storeOriginRef.current;
+      storeOriginRef.current = null;
+      setStoreRoute({ view: "home" });
+      if (origin?.tab === "messages") {
+        setTabState("messages");
+        if (origin.peerId) setMessagePeer(origin.peerId);
+      }
+    };
+    window.addEventListener("popstate", onStorePop);
+    return () => window.removeEventListener("popstate", onStorePop);
+  }, []);
+
+  // 频道与地址保持一致：进入商城落到 /store，离开商城恢复 /；商品/合集详情打开时不抢地址。
+  useEffect(() => {
+    if (detail !== null || detailRouteState !== null) return;
+    const inStore = tab === "discover" && discoverChannel === "mall";
+    if (inStore) {
+      if (storeRoute.view === "home" && window.location.pathname !== "/store") {
+        window.history.replaceState({ ...(window.history.state || {}), heikaStore: true }, "", "/store");
+      }
+      return;
+    }
+    if (window.location.pathname.startsWith("/store")) {
+      window.history.replaceState({ ...(window.history.state || {}), heikaStore: undefined, heikaStoreDepth: 0 }, "", "/");
+    }
+    if (storeRoute.view !== "home") setStoreRoute({ view: "home" });
+  }, [tab, discoverChannel, storeRoute.view, detail, detailRouteState]);
   useLayoutEffect(() => {
     window.scrollTo({ top: scrollPositions.current[tab] || 0, behavior: "instant" });
   }, [tab]);
@@ -4190,9 +4269,16 @@ export default function Community({
     }
     if (resourceType === "profile") { setAuthorProfile(resourceId); return; }
     if (resourceType === "product") {
-      setDiscoverChannel("mall");
-      setTabState("discover");
-      setStoreProductId(resourceId);
+      const origin: { tab: "messages"; peerId?: string } | null = tab === "messages"
+        ? { tab: "messages", ...(messagePeer ? { peerId: messagePeer } : {}) }
+        : null;
+      storeOriginRef.current = origin;
+      applyStoreRoute({
+        view: "product",
+        id: resourceId,
+        ...(origin ? { from: "chat" as const } : {}),
+        ...(origin?.peerId ? { peer: origin.peerId } : {}),
+      });
       return;
     }
     void openSearchPost(resourceId, null);
@@ -5386,7 +5472,7 @@ export default function Community({
     // 分享链接是路径形式（如 /p/1000160），没有查询参数，这里必须一并识别，
     // 否则新设备打开分享链接会先被兴趣引导整体拦截，正文永远进不去。
     const segment = window.location.pathname.split("/").filter(Boolean)[0] || "";
-    return ["p", "post", "series", "download", "membership", "link-warning"].includes(segment);
+    return ["p", "post", "series", "download", "membership", "link-warning", "store"].includes(segment);
   })();
   if (!state.onboardingDone && !deepLink)
     return (
@@ -5635,8 +5721,11 @@ export default function Community({
     maxLength={1000}
     inputRef={commentInputRef}
   /> : null;
+  // 商城：首页保留全局底栏，二级页统一隐藏顶栏/底栏并交给商城自己的二级页头。
+  const storeChannelActive = tab === "discover" && discoverChannel === "mall";
+  const storeDeep = storeChannelActive && isStoreDeep(storeRoute);
   const content = (
-    <main className={`app${detailPageMode ? " is-detail-page" : ""}${tab === "discover" ? " app-discover" : ""}${secondaryTitle ? " has-secondary-header" : ""}${isImmersive ? " app-immersive" : ""}${adminConsole ? " app-admin-console" : ""}${secondaryTitle || tab === "search" || (tab === "settings" && settingsDetail !== null) ? " app-nav-hidden-mobile" : ""}`}>
+    <main className={`app${detailPageMode ? " is-detail-page" : ""}${tab === "discover" ? " app-discover" : ""}${secondaryTitle ? " has-secondary-header" : ""}${isImmersive ? " app-immersive" : ""}${adminConsole ? " app-admin-console" : ""}${storeChannelActive && !storeDeep ? " app-store-home" : ""}${storeDeep ? " app-store-deep" : ""}${secondaryTitle || tab === "search" || (tab === "settings" && settingsDetail !== null) ? " app-nav-hidden-mobile" : ""}`}>
       {adminConsole ? null : (
       <>
       <header className="desktop-topbar" aria-label="桌面主导航">
@@ -5897,8 +5986,9 @@ export default function Community({
           <div className={`discover-mall-channel discover-channel-panel${discoverChannel === "mall" ? " is-active" : ""}${outgoingDiscoverChannel === "mall" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "mall" && outgoingDiscoverChannel !== "mall"}>
             <StorePage
               accountId={accountId}
-              initialProductId={storeProductId}
-              onProductConsumed={() => setStoreProductId(null)}
+              route={storeRoute}
+              onRouteChange={applyStoreRoute}
+              onBackToOrigin={leaveStoreToOrigin}
               onLogin={() => setTab("messages")}
               onNotice={toast}
             />
