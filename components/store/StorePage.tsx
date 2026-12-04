@@ -1103,13 +1103,13 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     if (!accountId) {
       return <div className="store-view store-view-enter" key="recharge-guest"><StoreSubHeader title="充值积分" onBack={back} /><EmptyState icon={<Wallet size={22} />} title="登录后充值" action={<button type="button" onClick={onLogin}>去登录</button>} /></div>;
     }
-    if (rechargeLoading && !rechargeLoaded) {
+    if (!rechargeLoaded && !rechargeError) {
       return <div className="store-view store-view-enter" key="recharge-loading"><StoreSubHeader title="充值积分" onBack={back} /><div className="store-detail-loading"><Loader2 size={20} className="spin" /><span>正在读取充值配置…</span></div></div>;
     }
     if (rechargeError) {
       return <div className="store-view store-view-enter" key="recharge-error"><StoreSubHeader title="充值积分" onBack={back} /><EmptyState icon={<CircleAlert size={22} />} title="充值配置加载失败" note={rechargeError} action={<button type="button" onClick={() => void loadRechargePage()}>重试</button>} /></div>;
     }
-    if (!channels.length) {
+    if (rechargeLoaded && !channels.length) {
       return (
         <div className="store-view store-view-enter" key="recharge-closed">
           <StoreSubHeader title="充值积分" onBack={back} />
