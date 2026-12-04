@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { ensureReauth } from "@/lib/reauth-client";
+import { promptInApp } from "@/lib/in-app-dialog";
 
 /**
  * 通信安全中心：所有数字来自真实接口，无数据就展示空态。
@@ -293,7 +294,11 @@ function Shares({ flash }: { flash: (message: string) => void }) {
   useEffect(() => { void load(1); }, [load]);
 
   const toggle = async (row: ShareRow) => {
-    const reason = window.prompt(row.share_limited ? "解除限制的原因（至少 4 个字）" : "限制继续分享的原因（至少 4 个字，不影响已读）", "");
+    const reason = await promptInApp(
+      row.share_limited ? "解除限制的原因（至少 4 个字）" : "限制继续分享的原因（至少 4 个字，不影响已读）",
+      "",
+      { title: row.share_limited ? "恢复分享" : "限制分享", confirmLabel: "确认", cancelLabel: "取消" },
+    );
     if (!reason || reason.trim().length < 4) return;
     setBusy(row.resource_id); setError("");
     try {

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck, Bell, BookOpen, ChevronRight, Database, FileText, Hash, Inbox,
   Info, Layers, LayoutGrid, Megaphone, MessageSquare, Moon, Palette, PenLine, Save, Search,
@@ -33,6 +33,7 @@ type Props = {
   onOpenCreator: () => void;
   onOpenFeedbackAdmin: () => void;
   onOpenModeration: () => void;
+  onCenterChange?: (open: boolean) => void;
   onBack: () => void;
 };
 
@@ -48,10 +49,59 @@ type Center = { id: CenterId; title: string; icon: typeof Moon; groups: Group[] 
  * 每组独立轻量容器 + 简短标题，组间留白，不再共用一个贯穿全页的大容器。
  * 当前值放右侧；文案只保留真实当前值与本地保存提示，不重复解释功能。
  */
-function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransition, motionMode, motionSpeed, motionGlass, discoverLayout, profileLayout, messagesEnabled, accountId, isStaff, onOpenDetail, onOpenDecor, onOpenDrafts, onOpenAbout, onOpenContent, onOpenCreator, onOpenFeedbackAdmin, onOpenModeration, onBack }: Props) {
+function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransition, motionMode, motionSpeed, motionGlass, discoverLayout, profileLayout, messagesEnabled, accountId, isStaff, onOpenDetail, onOpenDecor, onOpenDrafts, onOpenAbout, onOpenContent, onOpenCreator, onOpenFeedbackAdmin, onOpenModeration, onCenterChange, onBack }: Props) {
   const [center, setCenter] = useState<CenterId | null>(null);
   const [query, setQuery] = useState("");
   const listScroll = useRef(0);
+  const onCenterChangeRef = useRef(onCenterChange);
+  onCenterChangeRef.current = onCenterChange;
+
+  useEffect(() => {
+    let scrollFrame = 0;
+    const readCenter = () => {
+      const value = window.history.state?.heikaSettingsCenter;
+      return value === "appearance" || value === "notify" || value === "account" || value === "support" || value === "admin"
+        ? value as CenterId
+        : null;
+    };
+    const savedScroll = window.history.state?.heikaSettingsCenterScroll;
+    if (typeof savedScroll === "number") {
+      listScroll.current = savedScroll;
+      requestAnimationFrame(() => window.scrollTo({ top: savedScroll, behavior: "instant" }));
+    }
+    const initialCenter = readCenter();
+    setCenter(initialCenter);
+    onCenterChangeRef.current?.(initialCenter !== null);
+    const onPop = () => {
+      const next = readCenter();
+      setCenter(next);
+      onCenterChangeRef.current?.(next !== null);
+      if (!next) {
+        const position = window.history.state?.heikaSettingsCenterScroll;
+        const top = typeof position === "number" ? position : listScroll.current;
+        requestAnimationFrame(() => window.scrollTo({ top, behavior: "instant" }));
+      }
+    };
+    const onScroll = () => {
+      if (!window.history.state?.heikaSettingsCenter || scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        if (!window.history.state?.heikaSettingsCenter) return;
+        listScroll.current = window.scrollY;
+        window.history.replaceState({
+          ...(window.history.state || {}),
+          heikaSettingsCenterScroll: listScroll.current,
+        }, "", window.location.href);
+      });
+    };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      if (scrollFrame) cancelAnimationFrame(scrollFrame);
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
 
   const centers: Center[] = useMemo(() => {
     const list: Center[] = [
@@ -157,7 +207,10 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
   const active = centers.find((item) => item.id === center) || null;
 
   return <section className="page settings-page settings-home-page">
-    <button className="back settings-back" type="button" onClick={center ? () => { setCenter(null); setQuery(""); requestAnimationFrame(() => window.scrollTo({ top: listScroll.current, behavior: "instant" })); } : onBack}><span aria-hidden="true">‹</span> {center ? "设置" : "我的"}</button>
+    <button className="back settings-back" type="button" onClick={center ? () => {
+      if (window.history.state?.heikaSettingsCenter) { window.history.back(); return; }
+      setCenter(null); onCenterChangeRef.current?.(false); setQuery(""); requestAnimationFrame(() => window.scrollTo({ top: listScroll.current, behavior: "instant" }));
+    } : onBack}><span aria-hidden="true">‹</span> {center ? "设置" : "我的"}</button>
     <div className="settings-page-heading"><h1>{active ? active.title : "设置"}</h1></div>
 
     {!center && <>
@@ -170,7 +223,14 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
       </div> : <div className="settings-center-list">
         {centers.map((item) => {
           const Icon = item.icon;
-          return <button type="button" className="settings-center-card" key={item.id} onClick={() => { listScroll.current = window.scrollY; setCenter(item.id); }}>
+          return <button type="button" className="settings-center-card" key={item.id} onClick={() => {
+            listScroll.current = window.scrollY;
+            const current = { ...(window.history.state || {}), heikaSettingsCenterScroll: listScroll.current };
+            window.history.replaceState({ ...current, heikaSettingsCenter: null }, "", window.location.href);
+            window.history.pushState({ ...current, heikaSettingsCenter: item.id }, "", window.location.href);
+            setCenter(item.id);
+            onCenterChangeRef.current?.(true);
+          }}>
             <span className="settings-center-icon" aria-hidden="true"><Icon size={19}/></span>
             <span className="settings-center-copy"><strong>{item.title}</strong></span>
             {item.id === "account" && <em className="settings-center-state">{accountId ? "已登录" : "未登录"}</em>}

@@ -17,7 +17,7 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
   ],
   webServer: {
-    command: "npm run start -- --port 3100",
+    command: "node scripts/prepare-playwright-standalone.mjs && PORT=3100 HOSTNAME=127.0.0.1 node .next/standalone/server.js",
     url: "http://127.0.0.1:3100",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

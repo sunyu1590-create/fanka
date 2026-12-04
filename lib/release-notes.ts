@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.9",
+    date: "2026.12.04",
+    notes: [
+      { category: "问题修复", text: "修复设置和其他二级页面中浏览器返回会直接退出网站的问题：现在会按页面层级逐步返回，并恢复设置分类与原页面滚动位置。" },
+      { category: "体验优化", text: "设置分类切换加入轻量进入过渡，并尊重系统减少动态效果设置；管理员通信安全中心改用应用内输入对话框。" },
+    ],
+  },
+  {
     version: "2.75.0",
     date: "2026.11.30",
     notes: [

@@ -57,6 +57,13 @@ import PostAISummary from "./PostAISummary";
 import ChoiceSelect from "./ChoiceSelect";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import { ensureReauth } from "@/lib/reauth-client";
+import {
+  getAppPageHistorySnapshot,
+  isSecondaryAppTab,
+  pushAppPageHistorySnapshot,
+  replaceAppPageHistorySnapshot,
+  type AppPageHistorySnapshot,
+} from "@/lib/app-page-history";
 /** 已发布作品的版本状态：AI 自动审核，不再出现「等待管理员审核」。 */
 function revisionStateText(post: Post) {
   const revision = post.pendingRevision;
@@ -1044,12 +1051,85 @@ export default function Community({
       if (next) startPageTransition(next);
     });
   };
-  const setTab = (next: string) => {
+  const startPageTransitionRef = useRef(startPageTransition);
+  startPageTransitionRef.current = startPageTransition;
+  const captureAppPageHistorySnapshot = (overrides: Partial<AppPageHistorySnapshot> = {}): AppPageHistorySnapshot => ({
+    tab,
+    settingsDetail: settingsDetail ?? null,
+    settingsReturnTab,
+    settingsPersonalOpen,
+    secondaryReturnTab,
+    myContentReturnTab,
+    collectionReturnTab,
+    collectionId,
+    sharedCollectionCode,
+    searchReturnTab,
+    debugReturnTab,
+    topicReturnTab,
+    topicReturnPostId,
+    detail,
+    scrollY: window.scrollY,
+    ...overrides,
+  });
+  const setTab = (next: string, historyOverrides: Partial<AppPageHistorySnapshot> = {}) => {
     if (next === tab) return;
     scrollPositions.current[tab] = window.scrollY;
     if (next === "messages") setMessagesTabVisited(true);
+    const enteringSecondary = isSecondaryAppTab(next);
+    const nextSnapshot = captureAppPageHistorySnapshot({
+      tab: next,
+      scrollY: scrollPositions.current[next] || 0,
+      ...(!enteringSecondary ? { settingsPersonalOpen: false } : {}),
+      ...historyOverrides,
+    });
+    if (!enteringSecondary) {
+      setSettingsPersonalOpen(false);
+      const state = { ...(window.history.state || {}) } as Record<string, unknown>;
+      delete state.heikaSettingsCenter;
+      delete state.heikaSettingsCenterScroll;
+      window.history.replaceState(state, "", window.location.href);
+    }
+    if (enteringSecondary) {
+      pushAppPageHistorySnapshot(
+        window.history,
+        captureAppPageHistorySnapshot(),
+        nextSnapshot,
+        window.location.href,
+      );
+    } else if (getAppPageHistorySnapshot(window.history.state)) {
+      // 主导航切换会更新当前条目，避免浏览器前进/后退恢复到已经离开的子页面。
+      replaceAppPageHistorySnapshot(window.history, nextSnapshot, window.location.href);
+    }
     startPageTransition(() => setTabState(next));
   };
+
+  useEffect(() => {
+    const onAppPagePop = (event: PopStateEvent) => {
+      const snapshot = getAppPageHistorySnapshot(event.state);
+      if (!snapshot) return;
+      startPageTransitionRef.current(() => {
+        setTabState(snapshot.tab);
+        setSettingsDetailState(snapshot.settingsDetail as SettingsDetail | "feedbackAdmin" | null);
+        setSettingsReturnTab(snapshot.settingsReturnTab as "settings" | "mine");
+        setSettingsPersonalOpen(snapshot.settingsPersonalOpen);
+        setSecondaryReturnTab(snapshot.secondaryReturnTab as "mine" | "exploration-center" | "discover" | "today" | "messages");
+        setMyContentReturnTab(snapshot.myContentReturnTab as "mine" | "settings");
+        setCollectionReturnTab(snapshot.collectionReturnTab);
+        setCollectionId(snapshot.collectionId);
+        setSharedCollectionCode(snapshot.sharedCollectionCode);
+        setSearchReturnTab(snapshot.searchReturnTab);
+        _setDebugReturnTab(snapshot.debugReturnTab as "settings" | "mine");
+        setTopicReturnTab(snapshot.topicReturnTab);
+        setTopicReturnPostId(snapshot.topicReturnPostId);
+        setDetail(snapshot.detail);
+        setDetailReady(snapshot.detail !== null);
+      });
+      scrollPositions.current[snapshot.tab] = snapshot.scrollY;
+      requestAnimationFrame(() => window.scrollTo({ top: snapshot.scrollY, behavior: "instant" }));
+    };
+    window.addEventListener("popstate", onAppPagePop);
+    return () => window.removeEventListener("popstate", onAppPagePop);
+  }, []);
   // 商城返回来源：从私信商品卡片进入时，返回要回到原会话而不是商城首页。
   const storeOriginRef = useRef<{ tab: "messages" | "discover"; peerId?: string } | null>(null);
   const storeRouteRef = useRef<StoreRoute>(storeRoute);
@@ -1133,13 +1213,18 @@ export default function Community({
   useLayoutEffect(() => {
     window.scrollTo({ top: scrollPositions.current[tab] || 0, behavior: "instant" });
   }, [tab]);
-  const openNotifications = (returnTab = "messages") => { setSecondaryReturnTab(returnTab); setTab("notifications"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
-  const openMineSettings = () => { scrollPositions.current.mine = window.scrollY; setSettingsPersonalOpen(false); setTab("settings"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
+  const openNotifications = (returnTab = "messages") => { setSecondaryReturnTab(returnTab); setTab("notifications", { secondaryReturnTab: returnTab }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
+  const goBackInAppHistory = () => {
+    if (!getAppPageHistorySnapshot(window.history.state)) return false;
+    window.history.back();
+    return true;
+  };
+  const openMineSettings = () => { scrollPositions.current.mine = window.scrollY; setSettingsPersonalOpen(false); setTab("settings", { settingsPersonalOpen: false }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
   const openExplorationCenter = () => { scrollPositions.current.mine = window.scrollY; setTab("exploration-center"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
-  const openCoExplore = (returnTab: "mine" | "exploration-center" = "mine") => { scrollPositions.current[returnTab] = window.scrollY; setSecondaryReturnTab(returnTab); setTab("co-explore"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
-  const openMineFeature = (feature: "monthly-recap" | "card-chain", returnTab: "mine" | "exploration-center" = "mine") => { scrollPositions.current[returnTab] = window.scrollY; setSecondaryReturnTab(returnTab); setTab(feature); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
-  const returnToSecondaryTab = () => { const destination = secondaryReturnTab; setTab(destination); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[destination] || 0, behavior: "instant" })); };
-  const closeSearch = () => setTab(searchReturnTab || "discover");
+  const openCoExplore = (returnTab: "mine" | "exploration-center" = "mine") => { scrollPositions.current[returnTab] = window.scrollY; setSecondaryReturnTab(returnTab); setTab("co-explore", { secondaryReturnTab: returnTab }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
+  const openMineFeature = (feature: "monthly-recap" | "card-chain", returnTab: "mine" | "exploration-center" = "mine") => { scrollPositions.current[returnTab] = window.scrollY; setSecondaryReturnTab(returnTab); setTab(feature, { secondaryReturnTab: returnTab }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
+  const returnToSecondaryTab = () => { if (goBackInAppHistory()) return; const destination = secondaryReturnTab; setTab(destination); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[destination] || 0, behavior: "instant" })); };
+  const closeSearch = () => { if (!goBackInAppHistory()) setTab(searchReturnTab || "discover"); };
   const closeAuthorProfile = () => {
     setAuthorProfile(null);
     const url = new URL(window.location.href);
@@ -1150,13 +1235,13 @@ export default function Community({
   const openMyContent = (returnTab: "mine" | "settings" = "mine") => {
     scrollPositions.current[returnTab] = window.scrollY;
     setMyContentReturnTab(returnTab);
-    setTab("my-content");
+    setTab("my-content", { myContentReturnTab: returnTab });
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
   const openCreatorCenter = (returnTab: "mine" | "settings" = "settings") => {
     scrollPositions.current[returnTab] = window.scrollY;
     setMyContentReturnTab(returnTab);
-    setTab("creator-center");
+    setTab("creator-center", { myContentReturnTab: returnTab });
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
   const submitSearch = (value = searchDraft) => {
@@ -1807,6 +1892,17 @@ export default function Community({
   const update = (fn: (s: State) => State) => setState((s) => fn({ ...s }));
   const openSettingsDetail = (detail: SettingsDetail | "feedbackAdmin", returnTab: "settings" | "mine" = "settings") => {
     scrollPositions.current[returnTab] = window.scrollY;
+    pushAppPageHistorySnapshot(
+      window.history,
+      captureAppPageHistorySnapshot(),
+      captureAppPageHistorySnapshot({
+        tab: "settings",
+        settingsDetail: detail,
+        settingsReturnTab: returnTab,
+        scrollY: 0,
+      }),
+      window.location.href,
+    );
     startPageTransition(() => {
       setSettingsReturnTab(returnTab);
       if (returnTab === "mine") setTabState("settings");
@@ -1815,6 +1911,7 @@ export default function Community({
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
   const closeSettingsDetail = () => {
+    if (goBackInAppHistory()) return;
     startPageTransition(() => {
       setSettingsDetailState(null);
       setTabState(settingsReturnTab);
@@ -1827,11 +1924,18 @@ export default function Community({
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
   const closeAboutPage = () => {
+    if (goBackInAppHistory()) return;
     setTab("settings");
     requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.settings || 0, behavior: "instant" }));
   };
   const openFeedbackFromAbout = () => {
     setSettingsReturnTab("settings");
+    pushAppPageHistorySnapshot(
+      window.history,
+      captureAppPageHistorySnapshot(),
+      captureAppPageHistorySnapshot({ tab: "settings", settingsDetail: "feedback", settingsReturnTab: "settings", scrollY: 0 }),
+      window.location.href,
+    );
     startPageTransition(() => {
       setSettingsDetailState("feedback");
       setTabState("settings");
@@ -4087,7 +4191,7 @@ export default function Community({
       setTopicReturnPostId(detail); setTopicReturnTab(detail === null ? tab : detailSource.current);
       if (detail !== null) { imageSwitchSequence.current += 1; setImageLoading(false); setDetail(null); setDetailReady(false); }
       scrollPositions.current[tab] = window.scrollY;
-      setTab("topic"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      setTab("topic", { topicReturnTab: detail === null ? tab : detailSource.current, topicReturnPostId: detail, detail: null }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
     } catch (error) { toast(error instanceof Error ? error.message : "话题读取失败"); }
     finally { setTopicLoading(false); }
   };
@@ -4103,6 +4207,7 @@ export default function Community({
     finally { setTopicLoading(false); }
   };
   const closeTopicPage = () => {
+    if (goBackInAppHistory()) return;
     const backTab = topicReturnTab;
     setTab(backTab); setTopicSummary(null); setTopicPosts([]); setTopicTotal(0); setTopicPage(1);
     requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[backTab] || 0, behavior: "instant" }));
@@ -4189,12 +4294,12 @@ export default function Community({
       .catch(() => { if (alive) setMineCollections([]); });
     return () => { alive = false; };
   }, [tab, accountId]);
-  const openCollection = (id: string) => {
+  const openCollection = (id: string, historyOverrides: Partial<AppPageHistorySnapshot> = {}) => {
     if (!id) return;
     setCollectionReturnTab(tab);
     setCollectionId(id);
     scrollPositions.current.collection = 0;
-    startPageTransition(() => setTabState("collection"));
+    setTab("collection", { collectionReturnTab: tab, collectionId: id, ...historyOverrides });
   };
   // 正文里点「目录」时，先无动画收起详情再切到合集页，避免遮罩挡住合集。
   const openCollectionFromDetail = (seriesId: string) => {
@@ -4208,7 +4313,7 @@ export default function Community({
     if (history.state?.heikaDetail != null) {
       history.replaceState({ ...history.state, heikaDetail: null }, "");
     }
-    openCollection(seriesId);
+    openCollection(seriesId, { detail: null });
   };
   // 详情已经打开时直接换章：openPost 有「详情已打开就返回」的守卫，不能复用它，
   // 否则合集正文里的「上一章 / 下一章」点了没反应。
@@ -4271,8 +4376,9 @@ export default function Community({
     if (!resourceId) return;
     if (resourceType === "series") {
       setCollectionReturnTab("discover");
-      setCollectionId(resourceId.replace(/^series:/, ""));
-      startPageTransition(() => setTabState("collection"));
+      const collection = resourceId.replace(/^series:/, "");
+      setCollectionId(collection);
+      setTab("collection", { collectionReturnTab: "discover", collectionId: collection });
       return;
     }
     if (resourceType === "profile") { setAuthorProfile(resourceId); return; }
@@ -4435,6 +4541,7 @@ export default function Community({
             : null;
   const handleSecondaryBack = () => {
     if (modal === "write") { void closeComposer(); return; }
+    if (goBackInAppHistory()) return;
     if (tab === "settings" && settingsDetail) { closeSettingsDetail(); return; }
     if (tab === "settings" && settingsPersonalOpen) { setSettingsPersonalOpen(false); return; }
     if (tab === "settings") { setSettingsPersonalOpen(false); setTab("mine"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.mine || 0, behavior: "instant" })); return; }
@@ -5634,6 +5741,7 @@ export default function Community({
       } catch { /* 网页端无桥接时走网页返回 */ }
       return;
     }
+    if (goBackInAppHistory()) return;
     setTab("settings");
     requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.settings || 0, behavior: "instant" }));
   };
@@ -5755,7 +5863,7 @@ export default function Community({
             <button type="button" className={tab === "discover" && discoverChannel === "mall" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "mall" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "mall"; } else if (discoverChannel !== "mall") switchDiscoverChannel("mall"); })}>商城</button>
             <button type="button" className={tab === "messages" ? "active" : ""} aria-current={tab === "messages" ? "page" : undefined} onClick={() => leaveDetailThen(() => setTab("messages"))}>消息<InboxBadge enabled={state.notifications.messages} inAppEnabled={tab !== "messages"} onNotice={toast} onOpenConversationPeer={(peerId) => { setMessagePeer(peerId); setTab("messages"); }} /></button>
           </nav>
-          <form className="dtb-search" role="search" onSubmit={(event) => { event.preventDefault(); const value = desktopSearch.trim(); if (!value) return; setSearchReturnTab(tab === "discover" ? "discover" : "today"); leaveDetailThen(() => { submitSearch(value); setTab("search"); }); }}>
+          <form className="dtb-search" role="search" onSubmit={(event) => { event.preventDefault(); const value = desktopSearch.trim(); if (!value) return; const returnTab = tab === "discover" ? "discover" : "today"; setSearchReturnTab(returnTab); leaveDetailThen(() => { submitSearch(value); setTab("search", { searchReturnTab: returnTab }); }); }}>
             <Search size={16} aria-hidden="true" />
             <input value={desktopSearch} onChange={(event) => setDesktopSearch(event.target.value)} placeholder="搜索内容、话题或用户" maxLength={60} aria-label="搜索内容、话题或用户" />
             {desktopSearch.trim() && <button type="submit" aria-label="开始搜索">搜索</button>}
@@ -5793,7 +5901,7 @@ export default function Community({
           </div> : null}</>}
         <div className="topline-end-actions">
         {tab === "today" && !secondaryTitle ? <div className="discover-top-actions today-top-actions">
-          <button type="button" className="topline-action" aria-label="搜索内容或用户" onClick={() => { setSearchReturnTab("today"); setSearchDraft(searchTerm); setTab("search"); }}><Search size={19} strokeWidth={1.8}/></button>
+          <button type="button" className="topline-action" aria-label="搜索内容或用户" onClick={() => { setSearchReturnTab("today"); setSearchDraft(searchTerm); setTab("search", { searchReturnTab: "today" }); }}><Search size={19} strokeWidth={1.8}/></button>
           <button type="button" className="topline-action" aria-label="打开通知" onClick={() => openNotifications("today")}><Bell size={19} strokeWidth={1.8}/></button>
         </div> : tab === "mine" && !secondaryTitle ? <div className="mine-topline-actions"><button type="button" className="mine-membership-button" aria-label={`会员中心，当前${membershipTier === "pro" ? "Pro" : membershipTier === "plus" ? "Plus" : "免费版"}`} onClick={() => openSettingsDetail("membership", "mine")}><Crown size={16}/><span>会员中心</span></button><button type="button" className="mine-settings-button" aria-label="打开设置" onClick={openMineSettings}><Settings size={19}/></button></div> : null}
         {!secondaryTitle && tab === "today" && appDownloadUrl && !(typeof window !== "undefined" && "HeikaNative" in window) && <a className="app-download-link" href={appDownloadUrl} target="_blank" rel="noopener noreferrer" aria-label="下载黑卡 Android App"><Smartphone size={16}/><span>下载 App</span></a>}
@@ -5908,7 +6016,7 @@ export default function Community({
       {tab === "discover" && (
         <section className="page editorial-home discover-page">
           
-          {discoverSearchOpen && <form className="discover-inline-search" role="search" onSubmit={(event) => { event.preventDefault(); setSearchReturnTab("discover"); submitSearch(searchDraft); setDiscoverSearchOpen(false); setTab("search"); }}>
+          {discoverSearchOpen && <form className="discover-inline-search" role="search" onSubmit={(event) => { event.preventDefault(); setSearchReturnTab("discover"); submitSearch(searchDraft); setDiscoverSearchOpen(false); setTab("search", { searchReturnTab: "discover" }); }}>
             <Search size={17} aria-hidden="true" />
             <input value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)} placeholder="搜索标题、作者或内容" aria-label="搜索内容或用户" autoFocus maxLength={60} />
             {searchDraft && <button type="button" aria-label="清除搜索内容" onClick={() => setSearchDraft("")}><X size={15}/></button>}
@@ -6066,7 +6174,9 @@ export default function Community({
           onOpenCreator={() => openCreatorCenter("settings")}
           onOpenFeedbackAdmin={() => openSettingsDetail("feedbackAdmin")}
           onOpenModeration={() => { setTab("moderation"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); }}
+          onCenterChange={setSettingsPersonalOpen}
           onBack={() => {
+            if (goBackInAppHistory()) return;
             setSettingsPersonalOpen(false);
             setTab("mine");
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.mine || 0, behavior: "instant" }));
@@ -6101,7 +6211,7 @@ export default function Community({
             </div>;
           })()}
           {settingsDetail === "profile" && <AccountProfile mode="page" name={state.name} bio={state.bio} avatar={state.avatar} cover={state.cover} coverMeta={state.coverMeta} accountId={accountId} details={state.profileDetails} onNotice={toast} onSave={(name,bio,avatar,profileDetails)=>{update(current=>({...current,name,bio,avatar,profileDetails}));window.dispatchEvent(new CustomEvent("heika-profile-updated",{detail:{id:accountId,nickname:name,bio,avatar}}));}} onClose={closeSettingsDetail}/>}
-          {settingsDetail === "security" && <><AccountSwitcher accountId={accountId} onNotice={toast}/><MessagingPreferences accountId={accountId} onLogin={() => { closeSettingsDetail(); setTab("messages"); }} publicBookmarks={publicBookmarks} publicBookmarksLoaded={publicBookmarksLoaded} bookmarkVisibilityBusy={bookmarkVisibilityBusy} onBookmarkVisibilityChange={updateBookmarkVisibility} onNotice={toast}/><AppealCenter accountId={accountId} onLogin={() => { closeSettingsDetail(); setTab("messages"); }} onNotice={toast}/></>}
+          {settingsDetail === "security" && <><AccountSwitcher accountId={accountId} onNotice={toast}/><MessagingPreferences accountId={accountId} onLogin={() => setTab("messages")} publicBookmarks={publicBookmarks} publicBookmarksLoaded={publicBookmarksLoaded} bookmarkVisibilityBusy={bookmarkVisibilityBusy} onBookmarkVisibilityChange={updateBookmarkVisibility} onNotice={toast}/><AppealCenter accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast}/></>}
           {settingsDetail === "announcement" && <AnnouncementAdmin onNotice={toast}/>}
           {settingsDetail === "membership" && <MembershipCenter tier={membershipTier} dailyAllowance={dailyAllowance} usedFlips={opened.length} accountId={accountId} experienceTotal={experienceSummary.total} /> }
           {settingsDetail === "certification" && <CertificationSettings />}
@@ -6110,7 +6220,7 @@ export default function Community({
             <div className="account-interest-grid" role="group" aria-label="兴趣偏好">
               {tags.map((tag,index)=>{const InterestIcon=[Compass,Heart,Star,Sparkles][index%4];const selected=state.interests.includes(tag);return <button key={tag} className={`account-interest-option${selected?" selected":""}`} aria-pressed={selected} onClick={()=>update(current=>({...current,interests:current.interests.includes(tag)?current.interests.filter(item=>item!==tag):[...current.interests,tag]}))}><span><InterestIcon size={17}/></span><strong>{tag}</strong><i>{selected?<Check size={14}/>:null}</i></button>})}
             </div>
-            <FollowedTopicsSettings accountId={accountId} onOpen={(name) => { closeSettingsDetail(); void openTopic(name); }} onNotice={toast}/>
+            <FollowedTopicsSettings accountId={accountId} onOpen={(name) => { void openTopic(name); }} onNotice={toast}/>
           </div>}
           {settingsDetail === "theme" && (
             <div className="preference-options" role="radiogroup" aria-label="外观主题">
@@ -6509,6 +6619,7 @@ export default function Community({
       {tab === "creator-center" && (
         <section className="page my-content-page creator-dashboard-page">
           <button className="back settings-back" onClick={() => {
+            if (goBackInAppHistory()) return;
             setTab(myContentReturnTab);
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
           }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>
@@ -6527,6 +6638,7 @@ export default function Community({
       {tab === "my-content" && (
         <section className="page my-content-page">
           <button className="back settings-back" onClick={() => {
+            if (goBackInAppHistory()) return;
             setTab(myContentReturnTab);
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
           }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>

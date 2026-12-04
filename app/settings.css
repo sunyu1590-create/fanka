@@ -47,6 +47,11 @@
 .settings-home-page .settings-list button>small { color: var(--muted); font-size: 12px; text-align: right; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16ch; }
 .settings-home-page .settings-list button>svg { color: var(--muted); }
 .settings-group, .settings-group .settings-list { transition: background-color var(--motion-local) var(--ease-standard), border-color var(--motion-local) var(--ease-standard); }
+@media (prefers-reduced-motion: no-preference) {
+  .settings-home-page .settings-center-list,
+  .settings-home-page .settings-center-groups { animation: settings-panel-enter 190ms var(--ease-standard, cubic-bezier(.2,.7,.2,1)) both; }
+  @keyframes settings-panel-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+}
 .settings-local-note { margin: 18px 0 0; font-size: 11px; }
 .settings-detail-page { width: min(100% - 40px, 880px); margin-inline: auto; padding: 30px 0 calc(104px + env(safe-area-inset-bottom)); }
 .settings-detail-page>h1 { font-size: clamp(26px, 4vw, 34px); }
@@ -158,7 +163,9 @@
   .feedback-admin-actions button { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-home-page .settings-list button { transition: none; }
+  .settings-home-page .settings-list button,
+  .settings-page.settings-home-page .settings-center-card { transition: none; }
+  .settings-page.settings-home-page .settings-center-card:active { transform: none; }
 }
 
 /* HEIKA Motion 2.0 — 动效与材质设置页 */
