@@ -26,9 +26,9 @@ android {
         applicationId = "com.heika.community"
         minSdk = 26
         targetSdk = 35
-        // 版本号保持不变，仅递增 build code，保证能在 98 之上直接覆盖安装。
-        versionCode = 109
-        versionName = "2.38.1"
+        // 每次发布同时递增 versionName 与 versionCode，保证覆盖安装与版本可追溯。
+        versionCode = 110
+        versionName = "2.38.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"https://moonclean.shop\"")
         buildConfigField("String", "GITHUB_URL", "\"https://github.com/sunyu1590-create/fanka\"")
