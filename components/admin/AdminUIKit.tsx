@@ -4,8 +4,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, Network, Orbit, RefreshCw, ScrollText, Server, Settings2, ShieldAlert, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
+import { tabOfSection, type AdminTab } from "@/lib/admin-navigation";
 
-export type AdminTab = "overview" | "monitor" | "network" | "access" | "server" | "media" | "ai" | "super" | "communication" | "business-ops" | "business" | "logs";
+export type { AdminTab } from "@/lib/admin-navigation";
 
 export type AdminSectionMeta = { title: string; tab: AdminTab; group: string };
 
@@ -27,13 +28,13 @@ export const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: typeof Layou
 
 export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ title: string; items: string[] }>> = {
   monitor: [
-    { title: "运行状态", items: ["system-monitor", "process", "tasks"] },
-    { title: "业务观测", items: ["traffic", "media-service"] },
-    { title: "告警", items: ["alerts", "alert-rules"] },
+    { title: "运行状态", items: ["system-monitor", "monitor-process", "tasks"] },
+    { title: "业务观测", items: ["monitor-traffic", "monitor-media-service"] },
+    { title: "告警", items: ["monitor-alerts", "monitor-alert-rules"] },
   ],
   network: [
     { title: "连接", items: ["tcp", "ips"] },
-    { title: "流量", items: ["traffic", "media-service"] },
+    { title: "流量", items: ["network-traffic", "network-media-service"] },
   ],
   access: [
     { title: "网络访问", items: ["ip-rules"] },
@@ -43,11 +44,11 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
   server: [
     { title: "服务", items: ["services", "deployments"] },
     { title: "应急控制", items: ["emergency"] },
-    { title: "资源占用", items: ["process"] },
+    { title: "资源占用", items: ["server-process"] },
   ],
   media: [
     { title: "资源", items: ["storage", "trash"] },
-    { title: "传输", items: ["media-service", "traffic"] },
+    { title: "传输", items: ["media-service"] },
   ],
   ai: [
     { title: "审核", items: ["ai-review", "content", "decor-review"] },
@@ -63,7 +64,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
   communication: [
     { title: "总览", items: ["comm-center"] },
     { title: "风险与传播", items: ["comm-events", "comm-shares", "comm-accounts"] },
-    { title: "处置与复核", items: ["messages", "super-policy", "ai-review", "appeals", "super-audit"] },
+    { title: "处置与复核", items: ["comm-messages", "comm-policy", "comm-review", "comm-appeals", "comm-audit"] },
   ],
   "business-ops": [
     { title: "商城 2.0", items: ["store-overview", "store-products", "store-orders"] },
@@ -80,7 +81,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
   ],
   logs: [
     { title: "日志", items: ["access-logs", "audit"] },
-    { title: "告警", items: ["alerts", "alert-rules"] },
+    { title: "告警", items: ["logs-alerts", "logs-alert-rules"] },
   ],
 };
 
@@ -114,6 +115,21 @@ export const ADMIN_TITLES: Record<string, string> = {
   "comm-events": "风险事件",
   "comm-shares": "分享管理",
   "comm-accounts": "账号风控",
+  "comm-messages": "私信举报",
+  "comm-policy": "审核策略复核",
+  "comm-review": "AI 审核复核",
+  "comm-appeals": "通信申诉",
+  "comm-audit": "通信处置审计",
+  "monitor-process": "进程监控",
+  "monitor-traffic": "流量分析",
+  "monitor-media-service": "媒体服务",
+  "monitor-alerts": "系统告警",
+  "monitor-alert-rules": "告警规则",
+  "network-traffic": "流量分析",
+  "network-media-service": "媒体服务",
+  "server-process": "进程监控",
+  "logs-alerts": "系统告警",
+  "logs-alert-rules": "告警规则",
   "business-ops": "商业运营",
   business: "用户与社区",
   logs: "日志与告警",
@@ -180,18 +196,7 @@ export const ADMIN_HUB_DESC: Record<Exclude<AdminTab, "overview">, string> = {
   logs: "访问日志、审计记录与告警",
 };
 
-export function tabOfSection(section: string): AdminTab {
-  if (section === "overview" || section === "monitor" || section === "network" || section === "access" || section === "server" || section === "media" || section === "ai" || section === "business" || section === "logs") return section;
-  if (["system-monitor", "process", "tasks"].includes(section)) return "monitor";
-  if (["tcp", "ips", "traffic", "media-service"].includes(section)) return "network";
-  if (["ip-rules", "account-limits", "keywords"].includes(section)) return "access";
-  if (["services", "deployments", "emergency"].includes(section)) return "server";
-  if (["storage", "trash"].includes(section)) return "media";
-  if (["ai-review", "content", "decor-review", "ai-batch", "ai-classify", "review-stats", "review-policy", "ai-usage", "ai-settings", "ai-space", "ai-resource-center"].includes(section)) return "ai";
-  if (["access-logs", "alerts", "alert-rules", "audit"].includes(section)) return "logs";
-  if (["ads", "ads-billing", "cost", "exploration-ad", "membership", "distribution", "home-banners", "cover-templates", "topic-events", "official-notices", "store-overview", "store-products", "store-orders", "store-recharges", "store-refunds", "store-creators", "store-withdrawals", "store-channels", "store-settings", "store-reconcile", "store-audit"].includes(section)) return "business-ops";
-  return "business";
-}
+export { tabOfSection };
 
 export function titleOf(section: string): string {
   return ADMIN_TITLES[section] || "控制中心";

@@ -121,8 +121,8 @@ export default function Messages({
   // ---- 通信 UI 2.1：内联搜索 / 发送前安全检测 / 会话级风险提醒 ----
   const [searchOpen, setSearchOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [sessionRiskOpen, setSessionRiskOpen] = useState(false);
-  const [sessionRiskDismissed, setSessionRiskDismissed] = useState(false);
+  const [dismissedSessionRiskKey, setDismissedSessionRiskKey] = useState<string | null>(null);
+  const [expandedSessionRiskKey, setExpandedSessionRiskKey] = useState<string | null>(null);
   const [multiSelected, setMultiSelected] = useState<string[]>([]);
   const [requestCount, setRequestCount] = useState(0);
   const typingSentAt = useRef(0);
@@ -371,8 +371,8 @@ export default function Messages({
       scrollTop = list.current?.scrollTop || 0;
     if (!older) {
       setHistoryLoading(true);
-      setSessionRiskOpen(false);
-      setSessionRiskDismissed(false);
+      setExpandedSessionRiskKey(null);
+      setDismissedSessionRiskKey(null);
     }
     try {
       // 走服务端历史接口：分享卡片在服务端复核，失效资源直接返回占位。
@@ -1032,8 +1032,16 @@ export default function Messages({
     if (risky.length < 3 && !high.length) return null;
     const categories = [...new Set(risky.flatMap((m) => m.risk_categories || []))].slice(0, 4);
     const max = Math.max(...risky.map((m) => Number(m.risk_level || 0)));
-    return { count: risky.length, max, categories, high: high.length };
+    return {
+      count: risky.length,
+      max,
+      categories,
+      high: high.length,
+      highRiskKey: [...new Set(high.map((message) => message.risk_event_id || message.id))].join("|"),
+    };
   })();
+  const sessionRiskKey = `${active?.id || ""}:${sessionRisk?.highRiskKey || ""}`;
+  const sessionRiskOpen = expandedSessionRiskKey === sessionRiskKey;
   return (
     <section className={`page messages-page${active ? " is-chat-open" : ""}`}>
       <div className="messages-inbox-pane">
@@ -1223,9 +1231,9 @@ export default function Messages({
               <MoreHorizontal size={21} />
             </button>
           </header>
-          {sessionRisk && !sessionRiskDismissed && (
+          {sessionRisk && dismissedSessionRiskKey !== sessionRiskKey && (
             <div className={`chat-session-risk level-${sessionRisk.max}`} role="status">
-              <button type="button" className="chat-session-risk-main" aria-expanded={sessionRiskOpen} onClick={() => setSessionRiskOpen((value) => !value)}>
+              <button type="button" className="chat-session-risk-main" aria-expanded={sessionRiskOpen} onClick={() => setExpandedSessionRiskKey(sessionRiskOpen ? null : sessionRiskKey)}>
                 <Shield size={14} aria-hidden="true" />
                 <span>
                   <strong>这段会话有 {sessionRisk.count} 条安全提醒</strong>
@@ -1233,7 +1241,7 @@ export default function Messages({
                 </span>
                 <span className="chat-session-risk-toggle">{sessionRiskOpen ? "收起" : "详情"}</span>
               </button>
-              <button type="button" className="chat-session-risk-close" aria-label="收起本次会话提醒" onClick={() => setSessionRiskDismissed(true)}><X size={13}/></button>
+              <button type="button" className="chat-session-risk-close" aria-label="收起本次会话提醒" onClick={() => setDismissedSessionRiskKey(sessionRiskKey)}><X size={13}/></button>
               {sessionRiskOpen && (
                 <div className="chat-session-risk-detail">
                   <p>风险类型：{sessionRisk.categories.length ? sessionRisk.categories.join("、") : "综合风险"}</p>
@@ -1267,6 +1275,8 @@ export default function Messages({
             )}
             {messages.map((m, index) => {
               const previous = messages[index - 1];
+              const structuredShare = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: unknown }).share : null;
+              const structuredMessage = Boolean(structuredShare) || ["file", "work", "collection", "image", "video", "ai_resource", "profile", "profile_share", "collection_share"].includes(m.message_type || "");
               const day = new Date(m.created_at).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
               const previousDay = previous ? new Date(previous.created_at).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" }) : "";
               return <div key={m.id} id={`msg-${m.id}`} className={`chat-message-group${multiSelected.includes(m.id) ? " multi-selected" : ""}`}>
@@ -1281,7 +1291,7 @@ export default function Messages({
                 <div className="message-content">
                   <small className="message-time">{new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</small>
                   <div
-                    className="message-bubble"
+                    className={`message-bubble${structuredMessage ? " message-bubble-structured" : ""}`}
                     onPointerDown={(event) => {
                       pressOrigin.current = { x: event.clientX, y: event.clientY };
                       if (pressTimer.current) clearTimeout(pressTimer.current);

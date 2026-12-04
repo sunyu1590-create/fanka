@@ -65,13 +65,13 @@ const LEVEL_LABEL: Record<number, string> = { 1: "L1 轻度", 2: "L2 中度", 3:
 const MODULES: Array<{ id: string; title: string; desc: string; section: string }> = [
   { id: "overview", title: "安全总览", desc: "消息、分享与风险分布", section: "comm-center" },
   { id: "events", title: "风险事件", desc: "脱敏证据与人工纠正", section: "comm-events" },
-  { id: "reports", title: "私信举报", desc: "工单受理与结果反馈", section: "messages" },
+  { id: "reports", title: "私信举报", desc: "工单受理与结果反馈", section: "comm-messages" },
   { id: "shares", title: "分享管理", desc: "传播计数与限制分享", section: "comm-shares" },
   { id: "accounts", title: "账号风控", desc: "通信限制与异常观察", section: "comm-accounts" },
-  { id: "policy", title: "规则策略", desc: "阈值、版本与回滚", section: "super-policy" },
-  { id: "ai", title: "AI 检测", desc: "复核任务与失败率", section: "ai-review" },
-  { id: "appeals", title: "申诉复核", desc: "恢复请求与结果", section: "appeals" },
-  { id: "audit", title: "操作审计", desc: "处置、证据访问与恢复", section: "super-audit" },
+  { id: "policy", title: "规则策略", desc: "阈值、版本与回滚", section: "comm-policy" },
+  { id: "ai", title: "AI 检测", desc: "复核任务与失败率", section: "comm-review" },
+  { id: "appeals", title: "申诉复核", desc: "恢复请求与结果", section: "comm-appeals" },
+  { id: "audit", title: "操作审计", desc: "处置、证据访问与恢复", section: "comm-audit" },
 ];
 
 function when(value: string) {

@@ -43,6 +43,12 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(109, "2026.12.04", listOf(
+        "统一管理后台各二级页面的所属导航，修复通信、安全、监控和网络页面高亮到错误分类的问题。",
+        "私信资源选择器改为紧凑分类标签和独立滚动列表，跨分类保留多选，发送操作固定在列表下方。",
+        "优化私信分享卡片、系统风险提示和无封面资源展示，避免嵌套气泡与空白图片占位。",
+        "原生商城入口统一进入官方网页商城容器。",
+    )),
     NativeRelease(107, "2026.12.03", listOf(
         "修复空留言分享与无正文文件消息发送失败的问题，服务端改为写入可检索摘要。",
         "分享卡片、文件卡片不再在卡片下方重复显示同一段摘要文字。",

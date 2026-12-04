@@ -198,11 +198,33 @@ internal fun RiskNotice(
 
 private val SHARE_TYPE_LABEL = mapOf(
     "post" to "作品",
+    "knowledge_article" to "知识文章",
+    "ai_tool" to "AI 工具",
+    "agent" to "智能体",
     "video" to "视频",
     "series" to "合集",
+    "collection" to "合集",
     "ai_resource" to "AI 资源",
     "profile" to "用户主页",
 )
+
+private fun plainShareSummary(value: String): String = value
+    .replace(Regex("<[^>]*>"), " ")
+    .replace(Regex("!\\[([^]]*)]\\([^)]*\\)")) { it.groupValues[1] }
+    .replace(Regex("\\[([^]]+)]\\([^)]*\\)")) { it.groupValues[1] }
+    .replace(Regex("(?m)^\\s{0,3}#{1,6}\\s*"), "")
+    .replace(Regex("(?m)^\\s*[-*+]\\s+"), "")
+    .replace(Regex("[>*_~`]"), "")
+    .replace(Regex("\\s+"), " ")
+    .trim()
+
+private fun shareField(value: String?, maxLength: Int = 180): String? {
+    val clean = value?.trim()?.takeUnless { it.isEmpty() || it.matches(Regex("(?i)null|undefined|nan|\\[object object]")) }
+        ?.let(::plainShareSummary)
+        ?.takeIf(String::isNotBlank)
+        ?.take(maxLength)
+    return clean
+}
 
 /**
  * 私信结构化分享卡片
@@ -220,14 +242,17 @@ internal fun DmShareCardView(
     val type = share.optString("resourceType").ifBlank { share.optString("resource_type") }
     val resourceId = share.optString("resourceId").ifBlank { share.optString("resource_id") }
     val url = share.optString("url")
-    val title = snapshot.optString("title").ifBlank { "内容不可访问" }
+    val title = shareField(snapshot.optString("title"), 120) ?: "内容不可访问"
     val unavailable = title == "内容不可访问" || resourceId.isBlank()
-    val summary = snapshot.optString("summary").takeIf(String::isNotBlank)
-    val cover = snapshot.optString("cover").takeIf(String::isNotBlank)
-    val author = snapshot.optString("author").takeIf(String::isNotBlank)
+    val summary = shareField(snapshot.optString("summary"))
+    val cover = shareField(snapshot.optString("cover"), 2048)
+    val author = shareField(snapshot.optString("author"), 40)
     val verified = snapshot.optBoolean("verified")
-    val meta = snapshot.optString("meta").takeIf(String::isNotBlank)
+    val meta = shareField(snapshot.optString("meta"), 48)?.let { value ->
+        SHARE_TYPE_LABEL[value] ?: value.takeUnless { it.matches(Regex("^[a-z][a-z0-9_]*$")) }
+    }
     val typeLabel = SHARE_TYPE_LABEL[type] ?: "分享"
+    var coverFailed by rememberSaveable(cover) { mutableStateOf(false) }
 
     Row(
         modifier
@@ -242,26 +267,14 @@ internal fun DmShareCardView(
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .10f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (cover != null && !unavailable) {
-                AsyncImage(
-                    model = cover,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(52.dp),
-                )
-            } else {
-                Icon(
-                    HeikaIcons.Image,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+        if (cover != null && !unavailable && !coverFailed) {
+            AsyncImage(
+                model = cover,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
+                onError = { coverFailed = true },
+            )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(

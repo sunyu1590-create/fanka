@@ -218,12 +218,14 @@ data class MessagesState(
     val pickerCategory: String? = null,
     val pickerItems: List<ChatPickerItem> = emptyList(),
     val pickerSelected: Set<String> = emptySet(),
+    val pickerSelectedItems: Map<String, ChatPickerItem> = emptyMap(),
     val pickerLoading: Boolean = false,
     val pickerHasMore: Boolean = false,
     val pickerPage: Int = 1,
     val pickerError: String? = null,
     val pickerQuery: String = "",
     val pickerResults: Map<String, String> = emptyMap(),
+    val pickerNonces: Map<String, String> = emptyMap(),
     val scanPrompt: ScanPrompt? = null,
     val uploading: Boolean = false,
 )
@@ -579,15 +581,17 @@ class MessagesViewModel @Inject constructor(
     fun dismissScanPrompt() = mutableState.update { it.copy(scanPrompt = null) }
 
     fun toggleTools() = mutableState.update { it.copy(toolsOpen = !it.toolsOpen) }
-    fun closeTools() = mutableState.update { it.copy(toolsOpen = false, pickerCategory = null, pickerItems = emptyList(), pickerSelected = emptySet(), pickerResults = emptyMap(), pickerError = null) }
+    fun closeTools() = mutableState.update { it.copy(toolsOpen = false, pickerCategory = null, pickerItems = emptyList(), pickerSelected = emptySet(), pickerSelectedItems = emptyMap(), pickerResults = emptyMap(), pickerNonces = emptyMap(), pickerError = null) }
 
     fun openPicker(category: String) {
         mutableState.update {
-            it.copy(toolsOpen = true, pickerCategory = category, pickerItems = emptyList(), pickerSelected = emptySet(),
-                pickerResults = emptyMap(), pickerPage = 1, pickerHasMore = false, pickerError = null)
+            it.copy(toolsOpen = true, pickerCategory = category, pickerItems = emptyList(),
+                pickerPage = 1, pickerHasMore = false, pickerError = null)
         }
         loadPicker(1, false)
     }
+
+    fun backFromPicker() = mutableState.update { it.copy(pickerCategory = null, pickerItems = emptyList(), pickerError = null) }
 
     private fun loadPicker(page: Int, append: Boolean) {
         val current = mutableState.value
@@ -609,7 +613,7 @@ class MessagesViewModel @Inject constructor(
                     } ?: emptyList()
                     mutableState.update {
                         if (it.pickerCategory != category) it else it.copy(
-                            pickerItems = if (append) it.pickerItems + items else items,
+                            pickerItems = if (append) (it.pickerItems + items).distinctBy(ChatPickerItem::key) else items,
                             pickerLoading = false, pickerPage = page,
                             pickerHasMore = data.optBoolean("has_more"),
                         )
@@ -630,27 +634,42 @@ class MessagesViewModel @Inject constructor(
         loadPicker(current.pickerPage + 1, true)
     }
 
+    fun retryPicker() = loadPicker(1, false)
+
+    fun clearPickerSelection() = mutableState.update { it.copy(pickerSelected = emptySet(), pickerSelectedItems = emptyMap(), pickerResults = emptyMap(), pickerNonces = emptyMap()) }
+
     fun togglePickerItem(item: ChatPickerItem) = mutableState.update {
         val selected = if (item.key in it.pickerSelected) it.pickerSelected - item.key else it.pickerSelected + item.key
-        it.copy(pickerSelected = selected)
+        val selectedItems = it.pickerSelectedItems.toMutableMap()
+        if (item.key in selected) selectedItems[item.key] = item else selectedItems.remove(item.key)
+        it.copy(pickerSelected = selected, pickerSelectedItems = selectedItems)
     }
 
     fun sendPicked(note: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val current = mutableState.value
+        if (current.uploading) return@launch
         val id = current.activeId ?: return@launch
         val peerId = current.activePeer?.id ?: return@launch
-        val chosen = current.pickerItems.filter { it.key in current.pickerSelected && current.pickerResults[it.key] != "" }
+        val chosen = current.pickerSelectedItems.values.filter { it.key in current.pickerSelected && current.pickerResults[it.key] != "" }
         if (chosen.isEmpty()) return@launch
+        val nonces = current.pickerNonces.toMutableMap()
+        chosen.forEach { item -> if (nonces[item.key].isNullOrBlank()) nonces[item.key] = UUID.randomUUID().toString() }
+        mutableState.update { it.copy(pickerNonces = nonces.toMap()) }
         mutableState.update { it.copy(uploading = true, pickerError = null) }
         val results = mutableState.value.pickerResults.toMutableMap()
         for (item in chosen) {
             val response = runCatching {
-                repository.shareToChat(peerId, item.type, item.id, note, UUID.randomUUID().toString())
+                repository.shareToChat(peerId, item.type, item.id, note, nonces.getValue(item.key))
             }
             val payload = response.getOrNull()
             val failed = payload?.optJSONArray("results")?.optJSONObject(0)?.optBoolean("ok") == false
             results[item.key] = if (response.isSuccess && !failed) "" else (payload?.optJSONArray("results")?.optJSONObject(0)?.optString("error")?.ifBlank { null } ?: response.exceptionOrNull()?.message ?: "发送失败")
-            mutableState.update { it.copy(pickerResults = results.toMap()) }
+            mutableState.update {
+                it.copy(
+                    pickerResults = results.toMap(),
+                    pickerNonces = if (response.isSuccess && !failed) it.pickerNonces - item.key else it.pickerNonces,
+                )
+            }
         }
         mutableState.update { it.copy(uploading = false) }
         loadConversation(id)

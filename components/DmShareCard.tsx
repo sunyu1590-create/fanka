@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, ImageOff } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 
 export type ShareCardData = {
@@ -23,6 +23,10 @@ export type ShareCardData = {
 
 const TYPE_LABEL: Record<string, string> = {
   post: "作品",
+  knowledge_article: "知识文章",
+  ai_tool: "AI 工具",
+  agent: "智能体",
+  collection: "合集",
   video: "视频",
   series: "合集",
   ai_resource: "AI 资源",
@@ -33,9 +37,22 @@ const TYPE_LABEL: Record<string, string> = {
 /** 只在值真实存在且不是字符串脏值时返回文本，避免界面出现 null / undefined。 */
 function text(value: unknown, max = 160): string {
   if (typeof value !== "string") return "";
-  const trimmed = value.replace(/\s+/g, " ").trim();
+  const trimmed = value
+    .replace(/<[^>]*>/g, " ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/[>*_~`]/g, "")
+    .replace(/\s+/g, " ").trim();
   if (!trimmed || /^(null|undefined|nan|\[object object\])$/i.test(trimmed)) return "";
   return trimmed.slice(0, max);
+}
+
+function displayMeta(value: unknown): string {
+  const meta = text(value, 48);
+  if (!meta) return "";
+  return TYPE_LABEL[meta] ?? (/^[a-z][a-z0-9_]*$/.test(meta) ? "" : meta);
 }
 
 /**
@@ -48,6 +65,7 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
   // 商品卡片打开时校准一次真实状态：下架/封禁立即显示失效，价格以服务端为准。
   // 历史消息里的价格只用于展示，购买时详情页会再次向服务端确认。
   const [live, setLive] = useState<{ state: "ok" | "invalid"; price?: number } | null>(null);
+  const [coverFailed, setCoverFailed] = useState(false);
   useEffect(() => {
     if (card.resourceType !== "product" || !card.resourceId) return;
     let alive = true;
@@ -67,13 +85,14 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
   const title = rawTitle || "内容不可访问";
   const unavailable = !rawTitle || !card.resourceId || live?.state === "invalid";
   const typeLabel = TYPE_LABEL[card.resourceType ?? "post"] ?? "分享";
+  const showCover = Boolean(snapshot.cover && !unavailable && !coverFailed);
   const summary = text(snapshot.summary);
   const author = text(snapshot.author, 40);
   const badge = text(snapshot.badge, 20);
   const livePrice = live?.price;
   const meta = livePrice !== undefined
     ? (livePrice > 0 ? `${livePrice.toLocaleString("zh-CN")} 积分` : "免费")
-    : text(snapshot.meta, 40);
+    : displayMeta(snapshot.meta);
   const metaParts = card.resourceType === "product" ? [] : [meta, badge].filter(Boolean);
   const countLine = typeof snapshot.count === "number" && snapshot.count >= 0 && card.resourceType === "series"
     ? `${snapshot.count} 篇作品`
@@ -91,16 +110,14 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
 
   return (
     <div
-      className={`share-card${card.resourceType === "product" ? " share-card-product" : ""}${unavailable ? " share-card-unavailable" : ""}${snapshot.cover && !unavailable ? " has-cover" : ""}`}
+      className={`share-card${card.resourceType === "product" ? " share-card-product" : ""}${unavailable ? " share-card-unavailable" : ""}${showCover ? " has-cover" : ""}`}
       role={unavailable ? undefined : "link"}
       tabIndex={unavailable ? -1 : 0}
       onClick={(event) => { event.stopPropagation(); open(); }}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}
       aria-label={unavailable ? "内容不可访问" : `打开${typeLabel}：${title}`}
     >
-      {snapshot.cover && !unavailable
-        ? <img src={snapshot.cover} alt="" loading="lazy" />
-        : <span className="share-card-cover-empty" aria-hidden="true">{card.resourceType === "profile" ? <ExternalLink size={17} /> : <ImageOff size={17} />}</span>}
+      {showCover && <img src={snapshot.cover!} alt="" loading="lazy" onError={() => setCoverFailed(true)} />}
       <span className="share-card-copy">
         <strong>{unavailable && card.resourceType === "product" ? "商品已下架或不可访问" : title}</strong>
         {summary && <span>{summary}</span>}

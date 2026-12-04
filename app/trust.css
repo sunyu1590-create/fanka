@@ -580,10 +580,11 @@
 /* 分享卡片：横向紧凑，封面 68，标题两行，摘要两行，作者信息不出现空行 */
 .share-card { gap: 11px; padding: 10px; border-radius: 14px; }
 .share-card.has-cover img { width: 68px; height: 68px; border-radius: 10px; }
-.share-card:not(.has-cover) .share-card-cover-empty { width: 40px; height: 40px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .share-card-copy strong { font-size: 12.5px; line-height: 1.45; }
 .share-card-copy span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; line-height: 1.45; }
 .share-card-copy small { font-size: 9.5px; line-height: 1.4; }
+.chat-screen .message-bubble.message-bubble-structured,
+.chat-screen .message-row.own .message-bubble.message-bubble-structured { padding: 0; border: 0; border-radius: 0; background: transparent; }
 
 /* 消息中心：标题与搜索/新建/设置合并，请求固定入口，筛选单行紧凑 */
 .messages-title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 6px; }

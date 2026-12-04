@@ -82,6 +82,7 @@ object HeikaIconRes {
     val BrainCircuit = R.drawable.ic_lucide_brain_circuit
     val ArrowUpRight = R.drawable.ic_lucide_arrow_up_right
     val Sparkles = R.drawable.ic_lucide_sparkles
+    val Smile = R.drawable.ic_lucide_smile
 }
 
 object HeikaIcons {
@@ -151,6 +152,7 @@ object HeikaIcons {
     val Album: ImageVector @Composable get() = icon(HeikaIconRes.Album)
     val Admin: ImageVector @Composable get() = icon(HeikaIconRes.Admin)
     val OpenExternal: ImageVector @Composable get() = icon(HeikaIconRes.OpenExternal)
+    val Smile: ImageVector @Composable get() = icon(HeikaIconRes.Smile)
     val StoryChain: ImageVector @Composable get() = icon(HeikaIconRes.StoryChain)
     val Locked: ImageVector @Composable get() = icon(HeikaIconRes.Locked)
     val Blocks: ImageVector @Composable get() = icon(HeikaIconRes.Blocks)

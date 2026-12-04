@@ -67,7 +67,7 @@ type TopicEventAdmin = { id: string; topic_id: number; title: string; descriptio
 type Queue = { items: Report[]; total: number };
 type Submissions = { items: Submission[]; total: number };
 type Props = { onBack: () => void; role?: "admin" | "content_manager" | "reviewer" };
-type AdminSection = "overview" | "review" | "monitor" | "super" | "store-overview" | "store-products" | "store-orders" | "store-recharges" | "store-refunds" | "store-creators" | "store-withdrawals" | "store-channels" | "store-settings" | "store-reconcile" | "store-audit" | "communication" | "comm-center" | "comm-events" | "comm-shares" | "comm-accounts" | "super-center" | "super-cases" | "super-policy" | "super-appeals" | "super-audit" | "network" | "access" | "server" | "media" | "ai" | "business" | "logs" | "tcp" | "ips" | "ip-rules" | "account-limits" | "services" | "deployments" | "emergency" | "review-stats" | "review-policy" | "trash" | "traffic" | "alert-rules" | "manage" | "reports" | "messages" | "content" | "comments" | "keywords" | "audit" | "users" | "topic-events" | "ai-settings" | "ai-space" | "ai-resource-center" | "ai-review" | "ai-batch" | "ai-classify" | "ai-usage" | "appeals" | "exploration-ad" | "app-download" | "membership" | "ads" | "ads-billing" | "community-access" | "official-notices" | "decor-review" | "media-service" | "storage" | "alerts" | "system-monitor" | "distribution" | "tasks" | "process" | "cost" | "home-banners" | "cover-templates" | "nexus";
+type AdminSection = "overview" | "review" | "monitor" | "super" | "store-overview" | "store-products" | "store-orders" | "store-recharges" | "store-refunds" | "store-creators" | "store-withdrawals" | "store-channels" | "store-settings" | "store-reconcile" | "store-audit" | "communication" | "comm-center" | "comm-events" | "comm-shares" | "comm-accounts" | "comm-messages" | "comm-policy" | "comm-review" | "comm-appeals" | "comm-audit" | "monitor-process" | "monitor-traffic" | "monitor-media-service" | "monitor-alerts" | "monitor-alert-rules" | "network-traffic" | "network-media-service" | "server-process" | "logs-alerts" | "logs-alert-rules" | "super-center" | "super-cases" | "super-policy" | "super-appeals" | "super-audit" | "network" | "access" | "server" | "media" | "ai" | "business" | "logs" | "tcp" | "ips" | "ip-rules" | "account-limits" | "services" | "deployments" | "emergency" | "review-stats" | "review-policy" | "trash" | "traffic" | "alert-rules" | "manage" | "reports" | "messages" | "content" | "comments" | "keywords" | "audit" | "users" | "topic-events" | "ai-settings" | "ai-space" | "ai-resource-center" | "ai-review" | "ai-batch" | "ai-classify" | "ai-usage" | "appeals" | "exploration-ad" | "app-download" | "membership" | "ads" | "ads-billing" | "community-access" | "official-notices" | "decor-review" | "media-service" | "storage" | "alerts" | "system-monitor" | "distribution" | "tasks" | "process" | "cost" | "home-banners" | "cover-templates" | "nexus";
 type ExplorationAdSettings = { enabled: boolean; kind: "text" | "image"; title: string; body: string; image_url: string | null; post_id: string | null; post_client_id: number | null; post_status?: string | null };
 type ExplorationAdCandidate = { id: string; client_id: number; title: string; author: string; image_url: string | null };
 type AppDownloadSettings = { enabled: boolean; download_url: string | null; updated_at?: string };
@@ -92,6 +92,7 @@ function CollapsibleVideos({ videos, label }: { videos: string[]; label: string 
 
 export default function AdminModeration({ onBack, role = "admin" }: Props) {
   const [section, setSection] = useState<AdminSection>("overview");
+  const contentSection: AdminSection = ({ "comm-messages": "messages", "comm-policy": "super-policy", "comm-review": "ai-review", "comm-appeals": "appeals", "comm-audit": "super-audit", "monitor-process": "process", "monitor-traffic": "traffic", "monitor-media-service": "media-service", "monitor-alerts": "alerts", "monitor-alert-rules": "alert-rules", "network-traffic": "traffic", "network-media-service": "media-service", "server-process": "process", "logs-alerts": "alerts", "logs-alert-rules": "alert-rules" } as Partial<Record<AdminSection, AdminSection>>)[section] || section;
   const [status, setStatus] = useState<(typeof filters)[number][0]>("open");
   const [reports, setReports] = useState<Report[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -410,32 +411,32 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     >
       {section === "overview" ? <ControlCenter2 role={role} onNavigate={navigateAdminSection} refreshKey={sectionKey} /> : null}
       {section !== "overview" && Object.prototype.hasOwnProperty.call(ADMIN_HUB_GROUPS, section) ? <AdminHub tab={section as Exclude<AdminTab, "overview">} counts={counts} onNavigate={navigateAdminSection} /> : null}
-      {section === "tcp" || section === "ips" ? <AdminNetwork view={section} /> : null}
-      {section === "ip-rules" || section === "account-limits" ? <AdminAccess view={section} onNotice={setNotice} /> : null}
-      {section === "services" || section === "deployments" || section === "emergency" ? <AdminServer view={section} onNotice={setNotice} /> : null}
-      {section === "logs" ? <AdminLogs /> : null}
-      {section === "review-stats" || section === "review-policy" ? <AdminReviewInsights view={section} onNotice={setNotice} /> : null}
-      {section === "trash" ? <AdminTrash onNotice={setNotice} /> : null}
-      {section.startsWith("super") ? <AdminSuperCenter view={section} onNotice={setNotice} /> : null}
-      {section.startsWith("store-") ? <AdminStore view={section} onNotice={setNotice} onNavigate={navigateAdminSection} /> : null}
+      {contentSection === "tcp" || contentSection === "ips" ? <AdminNetwork view={contentSection} /> : null}
+      {contentSection === "ip-rules" || contentSection === "account-limits" ? <AdminAccess view={contentSection} onNotice={setNotice} /> : null}
+      {contentSection === "services" || contentSection === "deployments" || contentSection === "emergency" ? <AdminServer view={contentSection} onNotice={setNotice} /> : null}
+      {contentSection === "logs" ? <AdminLogs /> : null}
+      {contentSection === "review-stats" || contentSection === "review-policy" ? <AdminReviewInsights view={contentSection} onNotice={setNotice} /> : null}
+      {contentSection === "trash" ? <AdminTrash onNotice={setNotice} /> : null}
+      {contentSection.startsWith("super") ? <AdminSuperCenter view={contentSection} onNotice={setNotice} /> : null}
+      {contentSection.startsWith("store-") ? <AdminStore view={contentSection} onNotice={setNotice} onNavigate={navigateAdminSection} /> : null}
       {section === "comm-center" || section === "comm-events" || section === "comm-shares" || section === "comm-accounts" ? <AdminCommunicationCenter view={section} onNotice={setNotice} onNavigate={navigateAdminSection} /> : null}
-      {section === "ai-review" ? <AdminReviewCenter refreshKey={sectionKey} onNavigate={navigateAdminSection} /> : null}
-      {section === "ai-batch" ? <AdminBatchTasks refreshKey={sectionKey} /> : null}
-      {section === "ai-classify" ? <AdminClassifyRecords refreshKey={sectionKey} /> : null}
-      {section === "system-monitor" ? <AdminSystemMonitor onNavigate={navigateAdminSection} /> : null}
-      {section === "process" ? <AdminProcesses /> : null}
-      {section === "tasks" ? <AdminTasks onNavigate={navigateAdminSection} /> : null}
-      {section === "cost" ? <AdminCost /> : null}
-      {section === "distribution" ? <AdminDistribution /> : null}
-      {section === "home-banners" ? <AdminHomeBanners refreshKey={sectionKey} /> : null}
-      {section === "cover-templates" ? <AdminCoverTemplates refreshKey={sectionKey} /> : null}
-      {section === "media-service" ? <AdminMediaService refreshKey={sectionKey} /> : null}
-      {section === "storage" ? <AdminResources refreshKey={sectionKey} /> : null}
-      {section === "alerts" ? <AdminAlerts refreshKey={sectionKey} /> : null}
-      {section === "traffic" ? <AdminTraffic /> : null}
-      {section === "alert-rules" ? <AdminAlertRules /> : null}
+      {contentSection === "ai-review" ? <AdminReviewCenter refreshKey={sectionKey} onNavigate={navigateAdminSection} /> : null}
+      {contentSection === "ai-batch" ? <AdminBatchTasks refreshKey={sectionKey} /> : null}
+      {contentSection === "ai-classify" ? <AdminClassifyRecords refreshKey={sectionKey} /> : null}
+      {contentSection === "system-monitor" ? <AdminSystemMonitor onNavigate={navigateAdminSection} /> : null}
+      {contentSection === "process" ? <AdminProcesses /> : null}
+      {contentSection === "tasks" ? <AdminTasks onNavigate={navigateAdminSection} /> : null}
+      {contentSection === "cost" ? <AdminCost /> : null}
+      {contentSection === "distribution" ? <AdminDistribution /> : null}
+      {contentSection === "home-banners" ? <AdminHomeBanners refreshKey={sectionKey} /> : null}
+      {contentSection === "cover-templates" ? <AdminCoverTemplates refreshKey={sectionKey} /> : null}
+      {contentSection === "media-service" ? <AdminMediaService refreshKey={sectionKey} /> : null}
+      {contentSection === "storage" ? <AdminResources refreshKey={sectionKey} /> : null}
+      {contentSection === "alerts" ? <AdminAlerts refreshKey={sectionKey} /> : null}
+      {contentSection === "traffic" ? <AdminTraffic /> : null}
+      {contentSection === "alert-rules" ? <AdminAlertRules /> : null}
 
-      {["reports", "messages", "content", "users", "topic-events", "ai-settings", "exploration-ad", "app-download"].includes(section) ? (
+      {["reports", "messages", "comm-messages", "content", "users", "topic-events", "ai-settings", "exploration-ad", "app-download"].includes(section) ? (
         <div className="ab-legacy" style={{ marginTop: 16 }}>
           {error ? <p className="moderation-feedback error animated-notice" role="alert">{userMessage(error, "管理操作失败，请稍后重试")}</p> : null}
           {notice ? <p className="moderation-feedback animated-notice" role="status">{userMessage(notice)}</p> : null}
@@ -451,7 +452,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
               {report.status === "open" && <><label className="moderation-note">处理说明<textarea value={notes[report.id] || ""} maxLength={500} onChange={(event) => setNotes((current) => ({ ...current, [report.id]: event.target.value }))} placeholder="记录处理依据，至少 3 个字" /></label><div className="moderation-actions"><button disabled={saving === report.id} onClick={() => void processReport(report, "resolved")}><Check size={15} /> 标记已处理</button><button disabled={saving === report.id} onClick={() => void processReport(report, "dismissed")}><X size={15} /> 驳回举报</button></div></>}
             </article>)}</div> : <p className="moderation-empty">当前没有符合条件的举报。</p>}
           </> : null}
-          {section === "messages" ? (messageReports.length ? <div className="moderation-list">{messageReports.map((report) => <article className="moderation-item" key={report.id}>
+          {contentSection === "messages" ? (messageReports.length ? <div className="moderation-list">{messageReports.map((report) => <article className="moderation-item" key={report.id}>
             <div className="moderation-item-heading"><strong>私信举报 · {report.status === "open" ? "待处理" : report.status === "resolved" ? "已处理" : "已驳回"}</strong><time>{new Date(report.created_at).toLocaleString("zh-CN")}</time></div>
             <p className="moderation-reason"><strong>举报原因</strong> {report.reason}</p>
             <p className="moderation-author">被举报账号：{report.user_id ? report.user_id.slice(0, 8) : "未指定"} · 举报账号：{report.reporter_id.slice(0, 8)}</p>
@@ -577,19 +578,19 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
         </div>
       ) : null}
 
-      {section === "membership" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminMembership /></div> : null}
-      {section === "ads" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAds /></div> : null}
-      {section === "ads-billing" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAdsBilling /></div> : null}
-      {section === "community-access" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminCommunityAccess mode="certification" /></div> : null}
-      {section === "official-notices" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminCommunityAccess mode="notices" /></div> : null}
-      {section === "ai-space" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAIWorkspace key={`ai-space-${governanceRefreshKey}`} canManageCategories={role !== "reviewer"} /></div> : null}
-      {section === "ai-resource-center" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAITasks key={`ai-resource-center-${governanceRefreshKey}`} /></div> : null}
-      {section === "ai-usage" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAITasks key={`ai-usage-${governanceRefreshKey}`} mode="usage" /></div> : null}
+      {contentSection === "membership" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminMembership /></div> : null}
+      {contentSection === "ads" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAds /></div> : null}
+      {contentSection === "ads-billing" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAdsBilling /></div> : null}
+      {contentSection === "community-access" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminCommunityAccess mode="certification" /></div> : null}
+      {contentSection === "official-notices" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminCommunityAccess mode="notices" /></div> : null}
+      {contentSection === "ai-space" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAIWorkspace key={`ai-space-${governanceRefreshKey}`} canManageCategories={role !== "reviewer"} /></div> : null}
+      {contentSection === "ai-resource-center" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAITasks key={`ai-resource-center-${governanceRefreshKey}`} /></div> : null}
+      {contentSection === "ai-usage" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAITasks key={`ai-usage-${governanceRefreshKey}`} mode="usage" /></div> : null}
       {section === "decor-review" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminDecorReview /></div> : null}
-      {section === "appeals" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAppeals key={`appeals-${governanceRefreshKey}`} canManageAccounts={role === "admin"} /></div> : null}
-      {section === "keywords" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminGovernance key={`keywords-${governanceRefreshKey}`} mode="keywords" /></div> : null}
-      {section === "comments" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminGovernance key={`comments-${governanceRefreshKey}`} mode="comments" /></div> : null}
-      {section === "audit" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminGovernance key={`audit-${governanceRefreshKey}`} mode="audit" /></div> : null}
+      {contentSection === "appeals" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminAppeals key={`appeals-${governanceRefreshKey}`} canManageAccounts={role === "admin"} /></div> : null}
+      {contentSection === "keywords" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminGovernance key={`keywords-${governanceRefreshKey}`} mode="keywords" /></div> : null}
+      {contentSection === "comments" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminGovernance key={`comments-${governanceRefreshKey}`} mode="comments" /></div> : null}
+      {contentSection === "audit" ? <div className="ab-legacy" style={{ marginTop: 16 }}><AdminGovernance key={`audit-${governanceRefreshKey}`} mode="audit" /></div> : null}
     </AdminShell>
   );
 }

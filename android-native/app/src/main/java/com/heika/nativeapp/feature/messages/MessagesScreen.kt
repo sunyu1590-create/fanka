@@ -11,7 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.input.KeyboardType
 import java.io.ByteArrayOutputStream
@@ -365,10 +366,17 @@ fun MessagesScreen(
             // 与消息级提醒互补：单条提示不重复刷屏，这里负责让用户看到「整段会话」的风险。
             val sessionRisk = remember(state.messages) {
                 val risky = state.messages.filter { it.riskLevel >= 2 && !it.recalled }
-                if (risky.size >= 3) risky.maxOf { it.riskLevel } to risky.size else null
+                if (risky.size >= 3) {
+                    val highRiskKey = risky.asSequence()
+                        .filter { it.riskLevel >= 3 }
+                        .map { it.riskEventId ?: it.id }
+                        .distinct()
+                        .joinToString("|")
+                    Triple(risky.maxOf { it.riskLevel }, risky.size, highRiskKey)
+                } else null
             }
-            var sessionRiskOpen by remember(state.activeId) { mutableStateOf(false) }
-            var sessionRiskDismissed by remember(state.activeId) { mutableStateOf(false) }
+            var sessionRiskOpen by remember(state.activeId, sessionRisk?.third) { mutableStateOf(false) }
+            var sessionRiskDismissed by remember(state.activeId, sessionRisk?.third) { mutableStateOf(false) }
             LazyColumn(state = conversationListState, modifier = Modifier.weight(1f).fillMaxWidth().background(chatThemeBackground), reverseLayout = false, contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (sessionRisk != null && !sessionRiskDismissed) {
                     item(key = "session-risk") {
@@ -502,6 +510,7 @@ fun MessagesScreen(
                 ComposerToolsPanel(
                     state = state,
                     onClose = { viewModel.closeTools() },
+                    onBack = { viewModel.backFromPicker() },
                     onPickImage = { imagePicker.launch("image/*") },
                     onCamera = { runCatching { cameraLauncher.launch(null) } },
                     onPickFile = { filePicker.launch("*/*") },
@@ -510,6 +519,8 @@ fun MessagesScreen(
                     onSend = { note -> viewModel.sendPicked(note) },
                     onLoadMore = { viewModel.loadMorePicker() },
                     onSearch = { viewModel.searchPicker(it) },
+                    onRetry = { viewModel.retryPicker() },
+                    onClearSelection = { viewModel.clearPickerSelection() },
                 )
             }
             if (emojiOpen && !state.toolsOpen) {
@@ -557,7 +568,7 @@ fun MessagesScreen(
                     )
                 }
                 IconButton(onClick = { emojiOpen = !emojiOpen; if (emojiOpen) viewModel.closeTools() }, modifier = Modifier.size(44.dp)) {
-                    Text("☺", fontSize = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(HeikaIcons.Smile, "表情", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val sendReady = state.draft.isNotBlank() && !state.sending && state.editing == null && !state.multiSelect
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -1010,6 +1021,7 @@ private fun readUri(context: Context, uri: Uri, limit: Long): Triple<ByteArray, 
 private fun ComposerToolsPanel(
     state: MessagesState,
     onClose: () -> Unit,
+    onBack: () -> Unit,
     onPickImage: () -> Unit,
     onCamera: () -> Unit,
     onPickFile: () -> Unit,
@@ -1018,9 +1030,17 @@ private fun ComposerToolsPanel(
     onSend: (String) -> Unit,
     onLoadMore: () -> Unit,
     onSearch: (String) -> Unit,
+    onRetry: () -> Unit,
+    onClearSelection: () -> Unit,
 ) {
     var note by remember(state.pickerCategory) { mutableStateOf("") }
     var query by remember(state.pickerCategory) { mutableStateOf(state.pickerQuery) }
+    LaunchedEffect(query, state.pickerCategory) {
+        if (state.pickerCategory != null && query != state.pickerQuery) {
+            delay(320)
+            onSearch(query)
+        }
+    }
     val tools = listOf(
         Triple("相册", HeikaIcons.Image, onPickImage),
         Triple("拍摄", HeikaIcons.Camera, onCamera),
@@ -1039,10 +1059,12 @@ private fun ComposerToolsPanel(
         tonalElevation = 2.dp,
         shadowElevation = 8.dp,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val listMaxHeight = if (maxHeight.value.isFinite()) (maxHeight - 232.dp).coerceIn(88.dp, 320.dp) else 210.dp
+        Column(Modifier.fillMaxWidth().heightIn(max = if (state.pickerCategory != null) 580.dp else 430.dp).padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.pickerCategory != null) {
-                    IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(HeikaIcons.Back, "返回", Modifier.size(18.dp)) }
+                    IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) { Icon(HeikaIcons.Back, "返回更多发送方式", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface) }
                     Text("选择要分享的内容", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 } else {
                     Text("发送更多内容", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -1074,42 +1096,34 @@ private fun ComposerToolsPanel(
                 }
             } else {
                 val categories = listOf("works" to "我的作品", "bookmarks" to "收藏", "likes" to "点赞", "history" to "历史", "series" to "合集", "ai" to "AI 资源")
-                androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     categories.forEach { (id, label) ->
-                        Text(
-                            label,
-                            Modifier.clip(RoundedCornerShape(999.dp))
-                                .background(if (state.pickerCategory == id) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.Transparent)
-                                .clickable { onOpenPicker(id) }.padding(horizontal = 10.dp, vertical = 4.dp),
-                            color = if (state.pickerCategory == id) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                        )
+                        Column(Modifier.clip(RoundedCornerShape(5.dp)).clickable { onOpenPicker(id) }.padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(label, color = if (state.pickerCategory == id) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
+                            Box(Modifier.width(20.dp).height(2.dp).background(if (state.pickerCategory == id) MaterialTheme.colorScheme.primary else Color.Transparent))
+                        }
                     }
                 }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it.take(40); onSearch(it) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
-                    singleLine = true,
-                    placeholder = { Text("搜索标题", fontSize = 12.sp) },
-                    textStyle = TextStyle(fontSize = 12.sp),
-                )
-                if (state.pickerError != null) Text(state.pickerError, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 210.dp)) {
+                CompactPickerInput(value = query, onValueChange = { query = it.take(40) }, placeholder = "搜索标题", clearable = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                if (state.pickerError != null) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.pickerError, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                    TextButton(onClick = onRetry) { Text("重试", fontSize = 11.sp) }
+                }
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = listMaxHeight)) {
                     items(state.pickerItems, key = { it.key }) { item ->
                         val checked = item.key in state.pickerSelected
                         val result = state.pickerResults[item.key]
                         Row(
-                            Modifier.fillMaxWidth().clickable { onToggle(item) }.padding(vertical = 6.dp),
+                            Modifier.fillMaxWidth().clickable { onToggle(item) }.padding(vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)), contentAlignment = Alignment.Center) {
                                 if (!item.cover.isNullOrBlank()) AsyncImage(model = item.cover, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                                 else Text(item.title.take(1), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(item.title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     when {
                                         result == null -> item.subtitle ?: if (item.type == "series") "合集" else if (item.type == "ai_resource") "AI 资源" else "作品"
@@ -1120,27 +1134,62 @@ private fun ComposerToolsPanel(
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Checkbox(checked = checked, onCheckedChange = { onToggle(item) })
+                            Box(Modifier.size(44.dp).clip(CircleShape).clickable { onToggle(item) }, contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(22.dp).border(1.dp, if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape).background(if (checked) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+                                    if (checked) Icon(HeikaIcons.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                                }
+                            }
                         }
                     }
+                    if (!state.pickerLoading && state.pickerItems.isEmpty() && state.pickerError == null) item { Text("没有找到可分享的内容", Modifier.fillMaxWidth().padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center) }
+                    if (state.pickerLoading && state.pickerItems.isEmpty()) item { CircularProgressIndicator(Modifier.padding(20.dp).size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary) }
                     if (state.pickerHasMore) item {
                         TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) { Text(if (state.pickerLoading) "加载中…" else "加载更多", fontSize = 11.sp) }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
-                        value = note, onValueChange = { note = it.take(200) },
-                        modifier = Modifier.weight(1f), singleLine = true,
-                        placeholder = { Text("添加留言（可选）", fontSize = 11.sp) },
-                        textStyle = TextStyle(fontSize = 11.sp),
-                    )
-                    Text("已选 ${state.pickerSelected.size}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    CompactPickerInput(value = note, onValueChange = { note = it.take(200) }, placeholder = "添加留言（可选）", modifier = Modifier.weight(1f))
+                    Text("${state.pickerSelected.size} 项", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = onClearSelection, enabled = state.pickerSelected.isNotEmpty()) { Text("清空", fontSize = 11.sp) }
                     Button(onClick = { onSend(note) }, enabled = state.pickerSelected.isNotEmpty() && !state.uploading) {
                         Text(if (state.uploading) "发送中" else "发送", fontSize = 12.sp)
                     }
                 }
                 Text("接收方看不到资源来自你的哪个私人列表。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun CompactPickerInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    clearable: Boolean = false,
+) {
+    Row(
+        modifier.height(42.dp).clip(RoundedCornerShape(9.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .48f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f), RoundedCornerShape(9.dp))
+            .padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            )
+        }
+        if (clearable && value.isNotEmpty()) IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(34.dp)) {
+            Icon(HeikaIcons.Close, "清空搜索", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
