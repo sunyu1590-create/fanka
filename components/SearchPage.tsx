@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, ChevronRight, Clock3, Flame, Hash, Layers, Loader2, RotateCcw, Search, Sparkles, TrendingUp, UserRound, X } from "lucide-react";
 import { cloudFetch, publicRequest } from "@/lib/cloud";
 import { trackSearchClick } from "@/lib/track";
+import ChoiceSelect from "./ChoiceSelect";
 
 type PostHit = {
   type: "post"; id: string; clientId: number; title: string; excerpt: string; cover: string | null;
@@ -330,9 +331,7 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
           </button>)}
         </div>
         <div className="search-result-sort">
-          <select value={sort} aria-label="排序方式" onChange={(event) => rerun(tab, event.target.value as typeof sort)}>
-            {SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          <ChoiceSelect label="排序方式" value={sort} onChange={(value) => rerun(tab, value as typeof sort)} options={SORTS.map(([value, label]) => ({ value, label }))}/>
         </div>
       </div>
 

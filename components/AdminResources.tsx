@@ -11,6 +11,7 @@ import { cloudRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import { useRealtime } from "@/lib/admin-live";
 import { Collapse, Empty, fmtBytes, fmtNum, fmtTime, Group, Segmented } from "./admin/AdminUIKit";
+import ChoiceSelect from "./ChoiceSelect";
 
 type Kind = "image" | "document" | "ai" | "archive" | "app" | "media" | "other";
 type Summary = {
@@ -282,12 +283,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
               </div>
               <div className="ab-toolbar">
                 <Segmented value={state} ariaLabel="引用状态" onChange={(next: string | "all") => { setState(next); setOffset(0); }} options={[{ value: "all", label: "全部状态" }, { value: "referenced", label: "使用中" }, { value: "orphan", label: "孤立" }, { value: "temporary", label: "保留期内" }]} />
-                <select className="ab-select" value={`${sort}-${desc ? "desc" : "asc"}`} onChange={(event) => { const [nextSort, dir] = event.target.value.split("-"); setSort(nextSort as "created" | "size" | "name"); setDesc(dir === "desc"); setOffset(0); }} aria-label="排序方式">
-                  <option value="created-desc">按上传时间</option>
-                  <option value="size-desc">按容量从大到小</option>
-                  <option value="size-asc">按容量从小到大</option>
-                  <option value="name-asc">按文件名</option>
-                </select>
+                <ChoiceSelect label="排序方式" value={`${sort}-${desc ? "desc" : "asc"}`} onChange={(value) => { const [nextSort, dir] = value.split("-"); setSort(nextSort as "created" | "size" | "name"); setDesc(dir === "desc"); setOffset(0); }} options={[{value:"created-desc",label:"按上传时间"},{value:"size-desc",label:"按容量从大到小"},{value:"size-asc",label:"按容量从小到大"},{value:"name-asc",label:"按文件名"}]}/>
               </div>
               <form className="ab-search" onSubmit={(event) => { event.preventDefault(); setApplied(query.trim()); setOffset(0); }}>
                 <Search size={15} aria-hidden="true" />

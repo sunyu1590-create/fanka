@@ -5,6 +5,7 @@ import { Check, Plus, Trash2 } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import { Empty, Group, Segmented } from "./admin/AdminUIKit";
+import ChoiceSelect from "./ChoiceSelect";
 
 type Metric = { key: string; label: string; unit: string; hint: string };
 type Rule = {
@@ -125,9 +126,7 @@ export default function AdminAlertRules() {
         <div className="cc-form">
           <label>
             <span>监控指标</span>
-            <select value={draft.metric} onChange={(event) => setDraft({ ...draft, metric: event.target.value })}>
-              {data.metrics.map((item) => <option key={item.key} value={item.key}>{item.label}（{item.key}）</option>)}
-            </select>
+            <ChoiceSelect label="监控指标" value={draft.metric} onChange={(value) => setDraft({ ...draft, metric: value })} options={data.metrics.map((item) => ({ value: item.key, label: `${item.label}（${item.key}）` }))}/>
           </label>
           <label>
             <span>比较方式</span>
@@ -147,11 +146,7 @@ export default function AdminAlertRules() {
           </label>
           <label>
             <span>级别</span>
-            <select value={draft.level} onChange={(event) => setDraft({ ...draft, level: event.target.value })}>
-              <option value="info">提示</option>
-              <option value="warn">警告</option>
-              <option value="critical">严重</option>
-            </select>
+            <ChoiceSelect label="告警级别" value={draft.level} onChange={(value) => setDraft({ ...draft, level: value })} options={[{value:"info",label:"提示"},{value:"warn",label:"警告"},{value:"critical",label:"严重"}]}/>
           </label>
           <div className="cc-form__actions">
             <button type="button" className="cc-btn primary" disabled={busy} onClick={() => void save()}>

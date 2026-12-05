@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Loader2, RotateCcw, Search, ShieldAlert, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { ensureReauth } from "@/lib/reauth-client";
+import ChoiceSelect from "../ChoiceSelect";
 
 /**
  * AI 超级作品管理中心
@@ -273,14 +274,10 @@ function Workbench({ loading, setLoading, setError, flash }: {
           <div className="sc-form">
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <label>处置动作
-                <select value={kind} onChange={(event) => setKind(event.target.value)}>
-                  {Object.entries(KIND_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
+                <ChoiceSelect label="处置类型" value={kind} onChange={setKind} options={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))}/>
               </label>
               <label>处置原因
-                <select value={reasonCode} onChange={(event) => setReasonCode(event.target.value)}>
-                  {REASON_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
+                <ChoiceSelect label="处置原因" value={reasonCode} onChange={setReasonCode} options={REASON_OPTIONS.map(([value, label]) => ({ value, label }))}/>
               </label>
             </div>
             <label>具体理由（必填，会写入审计与作者通知）
@@ -367,14 +364,10 @@ function CaseLibrary({ setError, flash }: { setError: (value: string) => void; f
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
           <label>作品 ID（可空）<input value={form.targetId} onChange={(event) => setForm({ ...form, targetId: event.target.value })} placeholder="UUID" /></label>
           <label>AI 判定
-            <select value={form.aiDecision} onChange={(event) => setForm({ ...form, aiDecision: event.target.value })}>
-              <option value="hidden">隐藏</option><option value="published">通过</option>
-            </select>
+            <ChoiceSelect label="AI 判定" value={form.aiDecision} onChange={(value) => setForm({ ...form, aiDecision: value })} options={[{value:"hidden",label:"隐藏"},{value:"published",label:"通过"}]}/>
           </label>
           <label>人工结论
-            <select value={form.humanDecision} onChange={(event) => setForm({ ...form, humanDecision: event.target.value })}>
-              <option value="overturn">推翻 AI</option><option value="uphold">维持 AI</option><option value="partial">部分修正</option>
-            </select>
+            <ChoiceSelect label="人工结论" value={form.humanDecision} onChange={(value) => setForm({ ...form, humanDecision: value })} options={[{value:"overturn",label:"推翻 AI"},{value:"uphold",label:"维持 AI"},{value:"partial",label:"部分修正"}]}/>
           </label>
         </div>
         <label>具体理由<textarea value={form.humanReason} onChange={(event) => setForm({ ...form, humanReason: event.target.value })} placeholder="说明 AI 为什么判错或判对，作为规则调整依据" /></label>
@@ -430,9 +423,7 @@ function PolicyPanel({ setError, flash }: { setError: (value: string) => void; f
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           <label>版本号<input value={form.version} onChange={(event) => setForm({ ...form, version: event.target.value })} placeholder="如 2026.12.2" /></label>
           <label>状态
-            <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
-              <option value="draft">草稿</option><option value="canary">灰度</option><option value="active">启用</option><option value="retired">退役</option>
-            </select>
+            <ChoiceSelect label="策略状态" value={form.status} onChange={(value) => setForm({ ...form, status: value })} options={[{value:"draft",label:"草稿"},{value:"canary",label:"灰度"},{value:"active",label:"启用"},{value:"retired",label:"退役"}]}/>
           </label>
         </div>
         <label>变更说明<textarea value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="记录规则变化、适用范围与回滚方式" /></label>

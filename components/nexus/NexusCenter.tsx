@@ -16,6 +16,7 @@ import type {
 import { useNexusStream } from "@/lib/nexus/useNexusStream";
 import NexusCanvas from "./NexusCanvas";
 import NexusFallback2D from "./NexusFallback2D";
+import ChoiceSelect from "../ChoiceSelect";
 
 const SCENES: Array<{ key: NexusSceneKey; label: string; hint: string; icon: typeof Orbit }> = [
   { key: "overview", label: "全域运行态势", hint: "拓扑 · 健康 · 实时请求", icon: Orbit },
@@ -463,8 +464,8 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
             {settingsOpen ? (
               <div className="nx-pop" role="dialog" aria-label="可视化设置">
                 <div className="nx-pop__head">可视化设置<button type="button" className="nx-icon" onClick={() => setSettingsOpen(false)} aria-label="关闭"><X size={14} /></button></div>
-                <label>画质<select value={quality} onChange={(event) => setQuality(event.target.value as QualityMode)}>{QUALITIES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
-                <label>标签<select value={labelMode} onChange={(event) => setLabelMode(event.target.value as "all" | "auto" | "none")}><option value="auto">自动避让</option><option value="all">全部显示</option><option value="none">隐藏</option></select></label>
+                <label>画质<ChoiceSelect label="画质" value={quality} onChange={(value) => setQuality(value as QualityMode)} options={QUALITIES.map((item) => ({ value: item.key, label: item.label }))}/></label>
+                <label>标签<ChoiceSelect label="标签模式" value={labelMode} onChange={(value) => setLabelMode(value as "all" | "auto" | "none")} options={[{value:"auto",label:"自动避让"},{value:"all",label:"全部显示"},{value:"none",label:"隐藏"}]}/></label>
                 <label className="nx-pop__check"><input type="checkbox" checked={autoCruise} onChange={(event) => setAutoCruise(event.target.checked)} />沉浸模式自动巡航</label>
                 <label className="nx-pop__check"><input type="checkbox" checked={interruptOnAlert} onChange={(event) => setInterruptOnAlert(event.target.checked)} />严重告警中断巡航</label>
                 <label className="nx-pop__check"><input type="checkbox" checked={force2D} onChange={(event) => setForce2D(event.target.checked)} />强制二维降级</label>
@@ -667,9 +668,7 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
               <b>{historicalPoint ? fmtDateTime(historicalPoint.bucketAt) : "—"}</b>
               <small>{history?.coverage.samples ? `${history.coverage.samples} 个真实采样 · ${history.points.length} 个聚合点` : "无快照"}</small>
             </div>
-            <select className="nx-speed" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} aria-label="回放倍速">
-              {[0.5, 1, 2, 4].map((value) => <option key={value} value={value}>{value}×</option>)}
-            </select>
+            <ChoiceSelect label="回放倍速" className="nx-speed" value={String(speed)} onChange={(value) => setSpeed(Number(value))} options={[0.5, 1, 2, 4].map((value) => ({ value: String(value), label: `${value}×` }))}/>
             <button type="button" className="nx-btn nx-btn--ghost" onClick={() => { setPlaying(false); setCursor(history?.points.length ? history.points.length - 1 : null); setScene("overview"); }}>返回实时</button>
           </>
         ) : (

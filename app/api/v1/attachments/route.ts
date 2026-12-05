@@ -3,6 +3,7 @@ import { ApiError, context, dbError, respond } from "@/lib/server/api";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { adminClient } from "@/lib/server/admin-client";
+import { resolveUserEntitlements } from "@/lib/server/entitlements";
 import {
   ATTACHMENT_BUCKET,
   ATTACHMENT_MIME,
@@ -44,30 +45,20 @@ async function usedToday(db: AdminDb, userId: string) {
 }
 
 async function dailyAllowance(db: AdminDb, userId: string) {
-  const [profile, membership] = await Promise.all([
-    db.from("profiles").select("membership_tier").eq("id", userId).maybeSingle(),
-    db.from("user_memberships").select("tier,expires_at,pending_tier,pending_days").eq("user_id", userId).maybeSingle(),
-  ]);
-  if (profile.error || membership.error) throw new ApiError(503, "会员额度暂时无法读取");
-  const row = membership.data;
-  let tier = row?.tier || profile.data?.membership_tier || "free";
-  if (row?.expires_at && Date.parse(row.expires_at) <= Date.now()) tier = row.pending_tier && row.pending_days > 0 ? row.pending_tier : "free";
-  if (!(tier === "plus" || tier === "pro")) tier = "free";
-  const plan = await db.from("membership_plans").select("daily_attachment_allowance").eq("tier", tier).maybeSingle();
-  if (plan.error || !plan.data) throw new ApiError(503, "会员额度暂时无法读取");
-  return { tier, limit: Number(plan.data.daily_attachment_allowance) };
+  const entitlements = await resolveUserEntitlements(db, userId);
+  const quota = entitlements.quotas.dailyAttachments;
+  return {
+    tier: entitlements.membership.tier,
+    isUnlimited: quota.isUnlimited,
+    limit: quota.limit,
+  };
 }
 
 function safeDisplayName(name: string) {
   return name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 120) || "附件";
 }
 
-/**
- * 附件归属判断：作者本人随时可下；其余人只有在附件已被某篇「已公开」作品引用时才可下载。
- * 早前只校验"路径属主"，导致读者点开别人的作品附件一律 403。
- */
 async function canRead(db: AdminDb, path: string, userId: string) {
-  // 私信附件：仅会话双方可下载；撤回或删除后立即失效。
   const { data: dmRows } = await db
     .from("dm_messages")
     .select("id,conversation_id,sender_id,recalled,metadata")
@@ -97,13 +88,9 @@ export async function GET(req: NextRequest) {
       await requireFeature("download");
       const { db, user } = await contextSafe(req, false);
       if (user) await requireAbility(user.id, "download");
-      // 私有桶不给直链，签发 7 天有效的下载链接。
       if ((!user || attachmentOwner(path) !== user.id) && !(await canRead(db, path, user?.id || ""))) throw new ApiError(403, "附件不存在");
       const preview = req.nextUrl.searchParams.get("preview") === "1";
       if (preview && !isPreviewableAttachment(path)) throw new ApiError(400, "该附件类型不支持在线预览，请下载后查看");
-      // Force attachments to download by default. Only the explicit safe
-      // preview allowlist may open inline, so executable/resource types cannot
-      // run inside a browser page.
       const requestedName = req.nextUrl.searchParams.get("name") || path.split("/").pop() || "attachment";
       const download = preview ? undefined : safeDisplayName(requestedName);
       const { data, error } = await db.storage.from(ATTACHMENT_BUCKET).createSignedUrl(path, 3600, { download });
@@ -114,11 +101,21 @@ export async function GET(req: NextRequest) {
     if (!user) throw new ApiError(401, "请先登录");
     const [usage, entitlement] = await Promise.all([usedToday(db, user.id), dailyAllowance(db, user.id)]);
     if (usage.error) throw new ApiError(503, "今日附件额度暂时无法读取");
-    return { used: usage.used, limit: entitlement.limit, remaining: Math.max(0, entitlement.limit - usage.used), tier: entitlement.tier, max_files: MAX_ATTACHMENT_FILES, max_file_bytes: MAX_ATTACHMENT_BYTES, max_total_bytes: MAX_ATTACHMENT_TOTAL_BYTES };
+    const remaining = entitlement.isUnlimited || entitlement.limit === null ? null : Math.max(0, entitlement.limit - usage.used);
+    return {
+      used: usage.used,
+      limit: entitlement.limit,
+      remaining,
+      is_unlimited: entitlement.isUnlimited,
+      tier: entitlement.tier,
+      max_files: MAX_ATTACHMENT_FILES,
+      max_file_bytes: MAX_ATTACHMENT_BYTES,
+      max_total_bytes: MAX_ATTACHMENT_TOTAL_BYTES,
+    };
   });
 }
 
-/** 上传一个附件。名额在落盘前后各校验一次，抢不到就回滚。 */
+/** 上传一个附件。超级管理员豁免每日次数限制，仍校验单文件大小与格式安全。 */
 export async function POST(req: NextRequest) {
   return respond(async () => {
     await requireFeature("upload");
@@ -146,16 +143,36 @@ export async function POST(req: NextRequest) {
       if (Number(existing.metadata?.size) !== file.size) throw new ApiError(409, "此附件上传编号已用于其他文件，请重新选择后再试");
       const [usage, entitlement] = await Promise.all([usedToday(db, user.id), dailyAllowance(db, user.id)]);
       if (usage.error) throw new ApiError(503, "今日附件额度暂时无法读取");
-      return { path, name: safeDisplayName(file.name), size: file.size, mime: ATTACHMENT_MIME[ext], remaining: Math.max(0, entitlement.limit - usage.used) };
+      const remaining = entitlement.isUnlimited || entitlement.limit === null ? null : Math.max(0, entitlement.limit - usage.used);
+      return { path, name: safeDisplayName(file.name), size: file.size, mime: ATTACHMENT_MIME[ext], remaining, is_unlimited: entitlement.isUnlimited };
     }
 
     const entitlement = await dailyAllowance(db, user.id);
+    if (entitlement.isUnlimited || entitlement.limit === null) {
+      const { error } = await db.storage.from(ATTACHMENT_BUCKET).upload(path, bytes, {
+        contentType: ATTACHMENT_MIME[ext],
+        upsert: false,
+      });
+      if (error) throw new ApiError(503, "附件上传失败，请稍后重试");
+      return {
+        path,
+        name: safeDisplayName(file.name),
+        size: file.size,
+        mime: ATTACHMENT_MIME[ext],
+        remaining: null,
+        is_unlimited: true,
+      };
+    }
+
     const observed = await usedToday(db, user.id);
     if (observed.error) throw new ApiError(503, "今日附件额度暂时无法读取");
     const reservation = await db.rpc("reserve_daily_attachment_slot", { p_user_id: user.id, p_day: day, p_limit: entitlement.limit });
     if (reservation.error) {
       if (/daily_attachment_limit_reached/i.test(reservation.error.message || "")) {
-        throw new ApiError(409, `今天的 ${entitlement.limit} 个附件名额已用完，明天再来试试`);
+        throw new ApiError(429, `今天的 ${entitlement.limit} 个附件名额已用完，明天再来试试`, {
+          code: "quota_exhausted",
+          details: { limitType: "daily_attachment", limit: entitlement.limit, remaining: 0 },
+        });
       }
       throw new ApiError(503, "附件额度暂不可用，请稍后重试");
     }
@@ -175,6 +192,7 @@ export async function POST(req: NextRequest) {
       size: file.size,
       mime: ATTACHMENT_MIME[ext],
       remaining: Math.max(0, entitlement.limit - used),
+      is_unlimited: false,
     };
   });
 }
@@ -186,7 +204,6 @@ export async function DELETE(req: NextRequest) {
     if (!user) throw new ApiError(401, "请先登录");
     const path = req.nextUrl.searchParams.get("path") || "";
     const fileName = path.split("/").pop() || "";
-    // 只能删自己上传的：路径形如 2026-11-17/<uid>__<uuid>.apk
     if (!/^\d{4}-\d{2}-\d{2}\/[0-9a-f-]{36}__[0-9a-f-]{36}\.[a-z0-9]{1,8}$/.test(path) || !fileName.startsWith(`${user.id}__`)) {
       throw new ApiError(400, "附件路径无效");
     }

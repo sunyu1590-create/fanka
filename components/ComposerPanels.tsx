@@ -205,7 +205,7 @@ export const ComposerMediaStrip = memo(function ComposerMediaStrip({ images, cov
 /** AI 内容的附件区：最多 3 个、单文件 30 MB、合计 50 MB，名额全服每天 20 个。 */
 export const ComposerAttachments = memo(function ComposerAttachments({ items, quota, busy, error, progress, retryAvailable, onAdd, onRetry, onRemove }: {
   items: PostAttachment[];
-  quota: { used: number; limit: number; remaining: number } | null;
+  quota: { used: number; limit: number | null; remaining: number | null; is_unlimited?: boolean } | null;
   busy: boolean;
   error: string;
   progress: number | null;
@@ -218,7 +218,7 @@ export const ComposerAttachments = memo(function ComposerAttachments({ items, qu
   return <section className="composer-attachments" aria-label="附件">
     <div className="composer-section-heading">
       <span><strong>附件</strong><small>安装包、压缩包、PDF、文档 · 最多 {MAX_ATTACHMENT_FILES} 个，单个 30 MB，合计 50 MB</small></span>
-      <span>{quota ? `今日剩余 ${quota.remaining}/${quota.limit}` : "名额查询中"}</span>
+      <span>{quota ? (quota.is_unlimited || quota.limit === null ? "超级管理员 · 今日无限 (∞)" : `今日剩余 ${quota.remaining}/${quota.limit}`) : "名额查询中"}</span>
     </div>
     {items.length > 0 && <ul className="composer-attachment-list">
       {items.map((item) => <li key={item.path}>

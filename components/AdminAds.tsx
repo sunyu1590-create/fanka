@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { cloudRequest } from "@/lib/cloud";
 import { promptInApp } from "@/lib/in-app-dialog";
+import ChoiceSelect from "./ChoiceSelect";
 
 type Advertiser = { id: string; name: string; entity_type: string; settlement_method: string; status: string; created_at: string };
 type Campaign = { id: string; advertiser_id: string; name: string; status: string; total_budget_cents: number; starts_at: string; ends_at: string; advertiser?: { name: string } | { name: string }[] | null };
@@ -173,10 +174,7 @@ export default function AdminAds() {
         <h3>广告主</h3>
         <form className="membership-admin-form" onSubmit={createAdvertiser}>
           <input value={advName} onChange={(e) => setAdvName(e.target.value)} placeholder="广告主名称" required maxLength={100} />
-          <select value={advType} onChange={(e) => setAdvType(e.target.value)}>
-            <option value="company">企业</option>
-            <option value="individual">个人</option>
-          </select>
+          <ChoiceSelect label="广告主类型" value={advType} onChange={setAdvType} options={[{value:"company",label:"企业"},{value:"individual",label:"个人"}]}/>
           <button type="submit" disabled={busy}>新建广告主</button>
         </form>
         {advertisers.length ? (
@@ -187,10 +185,7 @@ export default function AdminAds() {
       <section>
         <h3>投放计划</h3>
         <form className="membership-admin-form" onSubmit={createCampaign}>
-          <select value={campAdvertiser} onChange={(e) => setCampAdvertiser(e.target.value)} required>
-            <option value="">选择广告主</option>
-            {advertisers.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
+          <ChoiceSelect label="广告主" value={campAdvertiser} onChange={setCampAdvertiser} placeholder="选择广告主" options={[{value:"",label:"选择广告主"},...advertisers.map((a) => ({value:a.id,label:a.name}))]}/>
           <input value={campName} onChange={(e) => setCampName(e.target.value)} placeholder="计划名称" required maxLength={100} />
           <input value={campBudget} onChange={(e) => setCampBudget(e.target.value)} placeholder="总预算（分）" required inputMode="numeric" />
           <input value={campDays} onChange={(e) => setCampDays(e.target.value)} placeholder="天数" required inputMode="numeric" style={{ maxWidth: 90 }} />
@@ -212,10 +207,7 @@ export default function AdminAds() {
       <section>
         <h3>素材</h3>
         <form className="membership-admin-form" onSubmit={createCreative}>
-          <select value={creativeCampaign} onChange={(e) => setCreativeCampaign(e.target.value)} required>
-            <option value="">选择计划</option>
-            {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <ChoiceSelect label="广告计划" value={creativeCampaign} onChange={setCreativeCampaign} placeholder="选择计划" options={[{value:"",label:"选择计划"},...campaigns.map((c) => ({value:c.id,label:c.name}))]}/>
           <input value={creativeTitle} onChange={(e) => setCreativeTitle(e.target.value)} placeholder="素材标题（≤60 字）" required maxLength={60} />
           <input value={creativeBody} onChange={(e) => setCreativeBody(e.target.value)} placeholder="正文（≤200 字，可空）" maxLength={200} />
           <input value={creativeLanding} onChange={(e) => setCreativeLanding(e.target.value)} placeholder="落地页 https://…（可空）" />
@@ -239,18 +231,9 @@ export default function AdminAds() {
       <section>
         <h3>绑定（计划 × 位 × 素材）</h3>
         <form className="membership-admin-form" onSubmit={createPlacement}>
-          <select value={placeCampaign} onChange={(e) => setPlaceCampaign(e.target.value)} required>
-            <option value="">选择计划</option>
-            {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select value={placeCreative} onChange={(e) => setPlaceCreative(e.target.value)} required>
-            <option value="">选择已审素材</option>
-            {creatives.filter((c) => c.review_status === "approved").map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-          </select>
-          <select value={placeSlotId} onChange={(e) => setPlaceSlotId(e.target.value)} required>
-            <option value="">选择广告位</option>
-            {slots.map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
-          </select>
+          <ChoiceSelect label="投放计划" value={placeCampaign} onChange={setPlaceCampaign} placeholder="选择计划" options={[{value:"",label:"选择计划"},...campaigns.map((c) => ({value:c.id,label:c.name}))]}/>
+          <ChoiceSelect label="已审素材" value={placeCreative} onChange={setPlaceCreative} placeholder="选择已审素材" options={[{value:"",label:"选择已审素材"},...creatives.filter((c) => c.review_status === "approved").map((c) => ({value:c.id,label:c.title}))]}/>
+          <ChoiceSelect label="广告位" value={placeSlotId} onChange={setPlaceSlotId} placeholder="选择广告位" options={[{value:"",label:"选择广告位"},...slots.map((s) => ({value:s.id,label:`${s.code} ${s.name}`}))]}/>
           <input value={placeDays} onChange={(e) => setPlaceDays(e.target.value)} placeholder="天数" required inputMode="numeric" style={{ maxWidth: 90 }} />
           <button type="submit" disabled={busy}>新建绑定</button>
         </form>

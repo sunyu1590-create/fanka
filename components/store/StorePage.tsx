@@ -11,6 +11,7 @@ import { MarkdownContent } from "@/components/MarkdownContent";
 import SharePanel, { type SharePayload } from "@/components/SharePanel";
 import { promptInApp } from "@/lib/in-app-dialog";
 import { storeParent, storeRoutePath, type StoreRoute } from "@/lib/store-route";
+import ChoiceSelect from "../ChoiceSelect";
 
 /* ------------------------------------------------------------------ */
 /* 类型                                                                */
@@ -787,12 +788,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                 <h2>{homeCategory === "all" ? "全部商品" : categories.find((item) => item.slug === homeCategory)?.name || "商品"}</h2>
                 <p>{total} 件在售 · 数据来自服务端</p>
               </div>
-              <select value={sort} onChange={(event) => { setSort(event.target.value); void loadHome(1, false, { sort: event.target.value }); }} aria-label="商品排序">
-                <option value="featured">精选优先</option>
-                <option value="new">最新上架</option>
-                <option value="price_asc">积分从低到高</option>
-                <option value="price_desc">积分从高到低</option>
-              </select>
+              <ChoiceSelect label="商品排序" value={sort} onChange={(value) => { setSort(value); void loadHome(1, false, { sort: value }); }} options={[{value:"featured",label:"精选优先"},{value:"new",label:"最新上架"},{value:"price_asc",label:"积分从低到高"},{value:"price_desc",label:"积分从高到低"}]}/>
             </header>
             <div className="store-grid">
               {gridItems.map((product) => (
@@ -1279,7 +1275,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                     <h3 className="store-subhead">收款账户</h3>
                     {creator.accounts.map((account) => <div className="store-account-row" key={account.id}><span>{account.kind === "wechat" ? "微信" : account.kind === "alipay" ? "支付宝" : "银行卡"} · {account.account_name}</span><small>{account.account_masked}</small></div>)}
                     <div className="store-payout-form">
-                      <select value={payout.kind} onChange={(event) => setPayout({ ...payout, kind: event.target.value })}><option value="wechat">微信收款</option><option value="alipay">支付宝</option><option value="bank">银行卡</option></select>
+                      <ChoiceSelect label="收款方式" value={payout.kind} onChange={(value) => setPayout({ ...payout, kind: value })} options={[{value:"wechat",label:"微信收款"},{value:"alipay",label:"支付宝"},{value:"bank",label:"银行卡"}]}/>
                       <input value={payout.accountName} onChange={(event) => setPayout({ ...payout, accountName: event.target.value })} placeholder="收款人姓名" maxLength={40} />
                       <input value={payout.accountNo} onChange={(event) => setPayout({ ...payout, accountNo: event.target.value })} placeholder="收款账号（加密保存，仅显示尾号）" maxLength={80} />
                       <button type="button" disabled={creatorBusy} onClick={() => void savePayout()}>绑定账户</button>
@@ -1323,12 +1319,12 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
               <label>标题<input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} maxLength={60} placeholder="例如：AI 工作流模板包" /></label>
               <label>一句话简介<input value={form.summary} onChange={(event) => setForm({ ...form, summary: event.target.value })} maxLength={200} /></label>
               <div className="store-form-row">
-                <label>分类<select value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}><option value="">未分类</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-                <label>类型<select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })}><option value="digital">数字资源</option><option value="tool">工具</option><option value="membership">会员</option><option value="free">免费</option></select></label>
+                <label>分类<ChoiceSelect label="商品分类" value={form.categoryId} onChange={(value) => setForm({ ...form, categoryId: value })} options={[{value:"",label:"未分类"},...categories.map((item) => ({value:String(item.id),label:item.name}))]}/></label>
+                <label>类型<ChoiceSelect label="商品类型" value={form.kind} onChange={(value) => setForm({ ...form, kind: value })} options={[{value:"digital",label:"数字资源"},{value:"tool",label:"工具"},{value:"membership",label:"会员"},{value:"free",label:"免费"}]}/></label>
               </div>
               <div className="store-form-row">
                 <label>积分价格<input type="number" min={0} value={form.pricePoints} onChange={(event) => setForm({ ...form, pricePoints: Number(event.target.value) || 0 })} /></label>
-                <label>交付方式<select value={form.deliveryType} onChange={(event) => setForm({ ...form, deliveryType: event.target.value })}><option value="text">在线内容</option><option value="file">文件下载</option><option value="membership">会员权益</option><option value="link">外部链接</option></select></label>
+                <label>交付方式<ChoiceSelect label="交付方式" value={form.deliveryType} onChange={(value) => setForm({ ...form, deliveryType: value })} options={[{value:"text",label:"在线内容"},{value:"file",label:"文件下载"},{value:"membership",label:"会员权益"},{value:"link",label:"外部链接"}]}/></label>
               </div>
               <label>商品介绍（公开）<textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} rows={4} maxLength={8000} /></label>
               {form.deliveryType === "text" && <label>付费正文（仅购买后可见）<textarea value={form.content} onChange={(event) => setForm({ ...form, content: event.target.value })} rows={5} maxLength={20000} /></label>}

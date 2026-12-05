@@ -6,6 +6,7 @@ import { cloudRequest } from "@/lib/cloud";
 import { privilegedRequest } from "@/lib/reauth-client";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import { Empty, fmtTime, Group } from "./admin/AdminUIKit";
+import ChoiceSelect from "./ChoiceSelect";
 
 type Rule = { id: string; scope: string; target: string; action: string; max_concurrent: number | null; rate_per_minute: number | null; bandwidth_kbps: number | null; expires_at: string | null; reason: string; created_at: string; active: boolean };
 type AccountRestriction = { id: string; user_id: string; nickname: string; ability: string; until: string | null; reason: string; created_at: string };
@@ -90,21 +91,13 @@ function RulePanel({ onNotice }: { onNotice: (text: string) => void }) {
           <label>IP / 网段<input value={target} onChange={(event) => setTarget(event.target.value)} placeholder="例如 203.0.113.7 或 203.0.113.0/24" /></label>
           <div className="cc-actions">
             <label style={{ flex: 1 }}>范围
-              <select value={scope} onChange={(event) => setScope(event.target.value)}>
-                <option value="all">全站</option><option value="web">网页访问</option><option value="api">API</option>
-                <option value="upload">上传</option><option value="download">下载</option><option value="auth">登录</option>
-              </select>
+              <ChoiceSelect label="作用范围" value={scope} onChange={setScope} options={[{value:"all",label:"全站"},{value:"web",label:"网页访问"},{value:"api",label:"API"},{value:"upload",label:"上传"},{value:"download",label:"下载"},{value:"auth",label:"登录"}]}/>
             </label>
             <label style={{ flex: 1 }}>处理
-              <select value={action} onChange={(event) => setAction(event.target.value)}>
-                <option value="block">封禁</option><option value="limit">限流</option>
-              </select>
+              <ChoiceSelect label="处理动作" value={action} onChange={setAction} options={[{value:"block",label:"封禁"},{value:"limit",label:"限流"}]}/>
             </label>
             <label style={{ flex: 1 }}>时长
-              <select value={duration} onChange={(event) => setDuration(event.target.value)}>
-                <option value="1h">1 小时</option><option value="24h">24 小时</option><option value="7d">7 天</option>
-                <option value="30d">30 天</option><option value="permanent">永久</option>
-              </select>
+              <ChoiceSelect label="规则时长" value={duration} onChange={setDuration} options={[{value:"1h",label:"1 小时"},{value:"24h",label:"24 小时"},{value:"7d",label:"7 天"},{value:"30d",label:"30 天"},{value:"permanent",label:"永久"}]}/>
             </label>
           </div>
           <label>操作原因（写入审计）<input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="例如：持续异常扫描、批量注册" /></label>
@@ -197,14 +190,10 @@ function AccountPanel({ onNotice }: { onNotice: (text: string) => void }) {
           <label>账号 ID<input value={userId} onChange={(event) => setUserId(event.target.value)} placeholder="profiles.id（UUID）" /></label>
           <div className="cc-actions">
             <label style={{ flex: 1 }}>能力
-              <select value={ability} onChange={(event) => setAbility(event.target.value)}>
-                {Object.entries(ABILITY_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+              <ChoiceSelect label="限制能力" value={ability} onChange={setAbility} options={Object.entries(ABILITY_LABEL).map(([value, label]) => ({ value, label }))}/>
             </label>
             <label style={{ flex: 1 }}>时长
-              <select value={duration} onChange={(event) => setDuration(event.target.value)}>
-                <option value="24h">24 小时</option><option value="7d">7 天</option><option value="30d">30 天</option><option value="permanent">永久</option>
-              </select>
+              <ChoiceSelect label="能力限制时长" value={duration} onChange={setDuration} options={[{value:"24h",label:"24 小时"},{value:"7d",label:"7 天"},{value:"30d",label:"30 天"},{value:"permanent",label:"永久"}]}/>
             </label>
           </div>
           <label>原因<input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="写入审计记录" /></label>

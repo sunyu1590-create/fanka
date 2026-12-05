@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import ChoiceSelect from "./ChoiceSelect";
 import {
   ArrowLeft, Check, ChevronRight, Compass, Download, Eye, Heart, Home, Image as ImageIcon, Layers,
   MessageSquare, Palette, RotateCcw, Search, Send, ShieldCheck, Sparkles, Trash2, Upload, UserRound, X,
@@ -832,24 +833,10 @@ export default function DecorCenter({
                     <ColorRow label="卡背底色"  value={cardPalette.backBg} onChange={(value) => updateCard({ backBg: value })} defaultValue={cardDefaults.backBg} />
                     <ColorRow label="强调色"  value={cardPalette.accent} onChange={(value) => updateCard({ accent: value })} defaultValue={cardDefaults.accent} />
                     <label className="decor-select-row"><span>纹理</span>
-                      <select value={cardPalette.texture} onChange={(event) => updateCard({ texture: event.target.value as typeof cardPalette.texture })}>
-                        <option value="none">无纹理</option>
-                        <option value="linen">细斜线</option>
-                        <option value="dots">稀疏点阵</option>
-                        <option value="grid">精细方格</option>
-                        <option value="paper">纸张颗粒</option>
-                        <option value="noise">磨砂噪点</option>
-                        <option value="rings">同心圆</option>
-                        <option value="diamonds">几何菱形</option>
-                      </select>
+                      <ChoiceSelect label="卡片纹理" value={cardPalette.texture} onChange={(value) => updateCard({ texture: value as typeof cardPalette.texture })} options={[{value:"none",label:"无纹理"},{value:"linen",label:"细斜线"},{value:"dots",label:"稀疏点阵"},{value:"grid",label:"精细方格"},{value:"paper",label:"纸张颗粒"},{value:"noise",label:"磨砂噪点"},{value:"rings",label:"同心圆"},{value:"diamonds",label:"几何菱形"}]}/>
                     </label>
                     <label className="decor-select-row"><span>中央图案</span>
-                      <select value={cardPalette.pattern} onChange={(event) => updateCard({ pattern: event.target.value as typeof cardPalette.pattern })}>
-                        <option value="none">无</option>
-                        <option value="monogram">字母 H</option>
-                        <option value="diamond">菱形</option>
-                        <option value="frame">内框</option>
-                      </select>
+                      <ChoiceSelect label="卡片底纹" value={cardPalette.pattern} onChange={(value) => updateCard({ pattern: value as typeof cardPalette.pattern })} options={[{value:"none",label:"无"},{value:"monogram",label:"字母 H"},{value:"diamond",label:"菱形"},{value:"frame",label:"内框"}]}/>
                     </label>
                   </section>
                   <section>

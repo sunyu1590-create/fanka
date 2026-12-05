@@ -3,6 +3,70 @@ import { ApiError, dbError, jsonBody, respond, textField, uuid } from "@/lib/ser
 import { recordModerationAudit } from "@/lib/server/moderation-audit";
 import { requireAdmin } from "@/lib/server/require-admin";
 import { adminClient } from "@/lib/server/admin-client";
+import { resolveUserEntitlements } from "@/lib/server/entitlements";
+
+function maskEmail(email: string) {
+  if (!email) return "";
+  const [local, domain] = email.split("@");
+  if (!domain) return email.slice(0, 2) + "***";
+  const visible = local.length <= 2 ? local[0] || "*" : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  return respond(async () => {
+    const { db } = await requireAdmin(req);
+    const id = uuid((await params).id);
+    const admin = adminClient();
+
+    const [
+      profileRes,
+      authRes,
+      membershipRes,
+      entitlements,
+      communityRestrRes,
+      abilityRestrRes,
+      postsRes,
+      reviewsRes,
+      storeAccountRes,
+      auditRes,
+      membershipEventsRes,
+    ] = await Promise.all([
+      admin.from("profiles").select("id,nickname,bio,avatar_url,role,membership_tier,timezone,created_at,role_updated_at").eq("id", id).maybeSingle(),
+      admin.auth.admin.getUserById(id),
+      admin.from("user_memberships").select("user_id,tier,starts_at,expires_at,is_permanent,pending_tier,pending_days,source,updated_at,updated_by").eq("user_id", id).maybeSingle(),
+      resolveUserEntitlements(db, id),
+      admin.from("community_restrictions").select("user_id,active,restricted_until,reason,updated_at").eq("user_id", id).maybeSingle(),
+      admin.from("account_ability_restrictions").select("id,ability,active,until,reason,created_at").eq("user_id", id).eq("active", true),
+      admin.from("posts").select("id,client_id,title,channel,status,created_at").eq("author_id", id).eq("is_demo", false).order("created_at", { ascending: false }).limit(15),
+      admin.from("ai_revision_reviews").select("id,post_id,status,reason,created_at").eq("author_id", id).order("created_at", { ascending: false }).limit(10),
+      admin.from("store_creator_accounts").select("user_id,status,available_cents,pending_cents,total_earned_cents").eq("user_id", id).maybeSingle(),
+      admin.from("moderation_audit_logs").select("id,actor_id,action,reason,details,created_at").eq("target_id", id).order("created_at", { ascending: false }).limit(20),
+      admin.from("membership_events").select("id,actor_id,event_type,tier,source,details,created_at").eq("user_id", id).order("created_at", { ascending: false }).limit(20),
+    ]);
+
+    dbError(profileRes.error);
+    if (!profileRes.data) throw new ApiError(404, "用户不存在");
+
+    const rawEmail = authRes.error ? "" : authRes.data.user?.email || "";
+
+    return {
+      profile: {
+        ...profileRes.data,
+        email_masked: maskEmail(rawEmail),
+      },
+      membership: membershipRes.data || null,
+      entitlements,
+      community_restriction: communityRestrRes.data || null,
+      ability_restrictions: abilityRestrRes.data || [],
+      recent_posts: postsRes.data || [],
+      recent_reviews: reviewsRes.data || [],
+      store_account: storeAccountRes.data || null,
+      audit_logs: auditRes.data || [],
+      membership_events: membershipEventsRes.data || [],
+    };
+  });
+}
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return respond(async () => {
@@ -23,11 +87,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     let resultProfile: Record<string, unknown> | null = null;
     if (Object.keys(values).length) {
+      const reason = typeof body.reason === "string" && body.reason.trim().length >= 3 ? body.reason.trim() : `管理角色设为 ${String(body.role)}`;
       const result = await db.from("profiles").update(values).eq("id", id).select("id,nickname,role,membership_tier,role_updated_at").single();
-      if (result.error?.message.includes("last administrator")) throw new ApiError(409, "系统至少需要保留一位管理员");
+      if (result.error?.message.includes("last administrator")) throw new ApiError(409, "系统至少需要保留一位超级管理员");
       dbError(result.error);
       resultProfile = result.data;
-      await recordModerationAudit(db, { actorId: user.id, action: body.role === "member" ? "staff_role_removed" : "staff_role_assigned", targetType: "user", targetId: id, reason: `管理角色设为 ${String(body.role)}` });
+      await recordModerationAudit(db, { actorId: user.id, action: body.role === "member" ? "staff_role_removed" : "staff_role_assigned", targetType: "user", targetId: id, reason });
     }
 
     if (body.membership_tier !== undefined) {
@@ -44,7 +109,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const target = await db.from("profiles").select("role,nickname").eq("id", id).single();
       dbError(target.error);
       if (!target.data) throw new ApiError(404, "用户不存在");
-      if (target.data.role === "admin") throw new ApiError(400, "管理员账号不支持社区发言限制");
+      if (target.data.role === "admin") throw new ApiError(400, "超级管理员账号不支持社区发言限制");
       if (active) {
         const rawUntil = (input as Record<string, unknown>).restricted_until;
         let restrictedUntil: string | null = null;
@@ -88,7 +153,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     if (id === user.id) throw new ApiError(400, "不能删除自己的账号");
     const target = await db.from("profiles").select("nickname,role").eq("id", id).maybeSingle();
     if (!target.data) throw new ApiError(404, "账号不存在或已被删除");
-    if (target.data.role === "admin") throw new ApiError(400, "不能删除管理员账号，请先转移其管理身份");
+    if (target.data.role === "admin") throw new ApiError(400, "不能删除超级管理员账号，请先转移其管理身份");
 
     const admin = adminClient();
     const { data: result, error } = await admin.rpc("admin_delete_user", { p_user: id, p_actor: user.id });

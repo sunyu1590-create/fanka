@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { cloudRequest } from "@/lib/cloud";
 import { Collapse, Empty, fmtBytes, fmtNum } from "./admin/AdminUIKit";
+import ChoiceSelect from "./ChoiceSelect";
 
 type Report = {
   currency: string;
@@ -140,11 +141,7 @@ export default function AdminCost() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10, padding: 10 }}>
             <label className="ab-label" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               币种
-              <select className="ab-select" value={settings.currency} onChange={(event) => setSettings({ ...settings, currency: event.target.value })}>
-                <option value="CNY">人民币 CNY</option>
-                <option value="USD">美元 USD</option>
-                <option value="HKD">港币 HKD</option>
-              </select>
+              <ChoiceSelect label="结算币种" value={settings.currency} onChange={(value) => setSettings({ ...settings, currency: value })} options={[{value:"CNY",label:"人民币 CNY"},{value:"USD",label:"美元 USD"},{value:"HKD",label:"港币 HKD"}]}/>
             </label>
             {FIELDS.map((field) => (
               <label key={field.key} className="ab-label" style={{ display: "flex", flexDirection: "column", gap: 4 }}>

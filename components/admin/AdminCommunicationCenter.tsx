@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-reac
 import { cloudRequest } from "@/lib/cloud";
 import { ensureReauth } from "@/lib/reauth-client";
 import { promptInApp } from "@/lib/in-app-dialog";
+import ChoiceSelect from "../ChoiceSelect";
 
 /**
  * 通信安全中心：所有数字来自真实接口，无数据就展示空态。
@@ -436,9 +437,7 @@ function Accounts({ flash }: { flash: (message: string) => void }) {
             <header><Users size={18} /><strong>限制 {target.nickname} 的私信能力</strong></header>
             <p>只限制私信发送与分享，不影响浏览、发布和评论。期限内可提前恢复。</p>
             <label className="moderation-note">期限
-              <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
-                {[1, 3, 7, 30].map((value) => <option key={value} value={value}>{value} 天</option>)}
-              </select>
+              <ChoiceSelect label="限制天数" value={String(days)} onChange={(value) => setDays(Number(value))} options={[1, 3, 7, 30].map((value) => ({ value: String(value), label: `${value} 天` }))}/>
             </label>
             <label className="moderation-note">原因<textarea value={reason} maxLength={300} onChange={(event) => setReason(event.target.value)} placeholder="至少 4 个字，写入审计" /></label>
             <div className="moderation-actions">

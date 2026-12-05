@@ -6,6 +6,7 @@ import { cloudRequest } from "@/lib/cloud";
 import { userMessage } from "@/lib/user-message";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import { Collapse, Empty, Group, fmtNum } from "./AdminUIKit";
+import ChoiceSelect from "../ChoiceSelect";
 
 /**
  * 合集封面管理：官方模板目录 + 历史封面补齐。
@@ -279,9 +280,7 @@ function TemplateForm({
         </label>
         <label className="ab-field">
           <span>分类</span>
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
-            {Object.entries(CATEGORY_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
+          <ChoiceSelect label="模板分类" value={category} onChange={setCategory} options={Object.entries(CATEGORY_LABEL).map(([key, label]) => ({ value: key, label }))}/>
         </label>
         <label className="ab-field">
           <span>排序权重</span>

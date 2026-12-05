@@ -10,6 +10,7 @@ import { browserDb } from "@/lib/browser-db";
 import { userMessage } from "@/lib/user-message";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import { Collapse, Empty, Group, Segmented, fmtNum, fmtPct } from "./AdminUIKit";
+import ChoiceSelect from "../ChoiceSelect";
 
 /**
  * 首页推荐位管理。
@@ -412,11 +413,7 @@ export default function AdminHomeBanners({ refreshKey = 0 }: { refreshKey?: numb
               </label>
               <label className="ab-field">
                 <span>预加载策略</span>
-                <select value={settings.preloadMode} onChange={(event) => void saveSettings({ preloadMode: event.target.value as Settings["preloadMode"] })}>
-                  <option value="off">不预加载（最省流量）</option>
-                  <option value="next">只预加载下一条</option>
-                  <option value="adjacent">预加载相邻两条</option>
-                </select>
+                <ChoiceSelect label="预加载策略" value={settings.preloadMode} onChange={(value) => void saveSettings({ preloadMode: value as Settings["preloadMode"] })} options={[{value:"off",label:"不预加载（最省流量）"},{value:"next",label:"只预加载下一条"},{value:"adjacent",label:"预加载相邻两条"}]}/>
               </label>
               <label className="ab-field">
                 <span>离线缓存有效期（小时）</span>
@@ -484,25 +481,15 @@ export default function AdminHomeBanners({ refreshKey = 0 }: { refreshKey?: numb
             <div className="ab-kv-grid">
               <label className="ab-field">
                 <span>媒体填充</span>
-                <select value={settings.fitMode} onChange={(event) => void saveSettings({ fitMode: event.target.value as Settings["fitMode"] })}>
-                  <option value="cover">cover · 填满裁切</option>
-                  <option value="contain">contain · 完整显示</option>
-                </select>
+                <ChoiceSelect label="适配模式" value={settings.fitMode} onChange={(value) => void saveSettings({ fitMode: value as Settings["fitMode"] })} options={[{value:"cover",label:"cover · 填满裁切"},{value:"contain",label:"contain · 完整显示"}]}/>
               </label>
               <label className="ab-field">
                 <span>默认裁切焦点</span>
-                <select value={settings.focus} onChange={(event) => void saveSettings({ focus: event.target.value as Settings["focus"] })}>
-                  <option value="center">居中</option>
-                  <option value="top">顶部</option>
-                  <option value="bottom">底部</option>
-                </select>
+                <ChoiceSelect label="默认焦点" value={settings.focus} onChange={(value) => void saveSettings({ focus: value as Settings["focus"] })} options={[{value:"center",label:"居中"},{value:"top",label:"顶部"},{value:"bottom",label:"底部"}]}/>
               </label>
               <label className="ab-field">
                 <span>失效跳转处理</span>
-                <select value={settings.invalidTargetPolicy} onChange={(event) => void saveSettings({ invalidTargetPolicy: event.target.value as Settings["invalidTargetPolicy"] })}>
-                  <option value="media">降级为仅展示媒体</option>
-                  <option value="filter">自动过滤该条</option>
-                </select>
+                <ChoiceSelect label="失效目标策略" value={settings.invalidTargetPolicy} onChange={(value) => void saveSettings({ invalidTargetPolicy: value as Settings["invalidTargetPolicy"] })} options={[{value:"media",label:"降级为仅展示媒体"},{value:"filter",label:"自动过滤该条"}]}/>
               </label>
             </div>
           </div>
@@ -601,19 +588,12 @@ export default function AdminHomeBanners({ refreshKey = 0 }: { refreshKey?: numb
             </label>
             <label className="ab-field">
               <span>媒体填充</span>
-              <select value={draft.fit_mode || ""} onChange={(event) => setDraft({ ...draft, fit_mode: event.target.value === "cover" || event.target.value === "contain" ? event.target.value : null })}>
-                <option value="">跟随全局（{settings?.fitMode === "contain" ? "contain 完整显示" : "cover 填满裁切"}）</option>
-                <option value="cover">cover · 填满裁切</option>
-                <option value="contain">contain · 完整显示</option>
-              </select>
+              <ChoiceSelect label="单条适配模式" value={draft.fit_mode || ""} onChange={(value) => setDraft({ ...draft, fit_mode: value === "cover" || value === "contain" ? value : null })} options={[{value:"",label:`跟随全局（${settings?.fitMode === "contain" ? "contain 完整显示" : "cover 填满裁切"}）`},{value:"cover",label:"cover · 填满裁切"},{value:"contain",label:"contain · 完整显示"}]}/>
             </label>
             {draft.media_type === "video" ? (
               <label className="ab-field">
                 <span>封面填充</span>
-                <select value={draft.poster_fit || "cover"} onChange={(event) => setDraft({ ...draft, poster_fit: event.target.value === "contain" ? "contain" : "cover" })}>
-                  <option value="cover">cover · 铺满</option>
-                  <option value="contain">contain · 完整显示</option>
-                </select>
+                <ChoiceSelect label="封面适配" value={draft.poster_fit || "cover"} onChange={(value) => setDraft({ ...draft, poster_fit: value === "contain" ? "contain" : "cover" })} options={[{value:"cover",label:"cover · 铺满"},{value:"contain",label:"contain · 完整显示"}]}/>
               </label>
             ) : null}
           </div>
@@ -691,12 +671,7 @@ export default function AdminHomeBanners({ refreshKey = 0 }: { refreshKey?: numb
           <div className="ab-kv-grid">
             <label className="ab-field">
               <span>跳转类型</span>
-              <select value={draft.target_type || "none"} onChange={(event) => setDraft({ ...draft, target_type: event.target.value as Banner["target_type"], target_id: null, external_url: null })}>
-                <option value="none">不跳转，仅展示</option>
-                <option value="post">作品详情</option>
-                <option value="series">合集详情</option>
-                <option value="external">站内路径 / 外链</option>
-              </select>
+              <ChoiceSelect label="跳转类型" value={draft.target_type || "none"} onChange={(value) => setDraft({ ...draft, target_type: value as Banner["target_type"], target_id: null, external_url: null })} options={[{value:"none",label:"不跳转，仅展示"},{value:"post",label:"作品详情"},{value:"series",label:"合集详情"},{value:"external",label:"站内路径 / 外链"}]}/>
             </label>
             {draft.target_type === "external" ? (
               <label className="ab-field">
@@ -729,11 +704,7 @@ export default function AdminHomeBanners({ refreshKey = 0 }: { refreshKey?: numb
             </label>
             <label className="ab-field">
               <span>裁切焦点</span>
-              <select value={draft.focus || "center"} onChange={(event) => setDraft({ ...draft, focus: event.target.value as Banner["focus"] })}>
-                <option value="center">居中</option>
-                <option value="top">顶部</option>
-                <option value="bottom">底部</option>
-              </select>
+              <ChoiceSelect label="焦点位置" value={draft.focus || "center"} onChange={(value) => setDraft({ ...draft, focus: value as Banner["focus"] })} options={[{value:"center",label:"居中"},{value:"top",label:"顶部"},{value:"bottom",label:"底部"}]}/>
             </label>
             <label className="ab-field">
               <span>展示时长（秒，留空用全局）</span>

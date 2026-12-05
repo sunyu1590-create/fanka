@@ -7,7 +7,7 @@ import { cloudRequest } from "@/lib/cloud";
 import type { MembershipTier } from "@/lib/membership-plans";
 
 type Plan = { tier: MembershipTier; name: string; daily_flip_allowance: number; daily_attachment_allowance: number; price_cents: number; currency: string; duration_days: number | null; benefits: string[]; active: boolean };
-type MembershipState = { tier: MembershipTier; startsAt: string | null; expiresAt: string | null; pendingTier: MembershipTier | null; pendingDays: number; source: string; dailyFlipAllowance: number; baseDailyFlipAllowance: number; dailyFlipsUsed: number; dailyLuckyBonus: number };
+type MembershipState = { tier: MembershipTier; isUnlimited?: boolean; isSuperAdmin?: boolean; isPermanent?: boolean; startsAt: string | null; expiresAt: string | null; pendingTier: MembershipTier | null; pendingDays: number; source: string; dailyFlipAllowance: number | null; baseDailyFlipAllowance: number | null; dailyFlipsUsed: number; dailyLuckyBonus: number };
 type Props = { tier: MembershipTier; dailyAllowance: number; usedFlips: number; accountId?: string | null; experienceTotal?: number };
 
 const afdianUrl = "https://afdian.com/a/heikaka";
@@ -27,9 +27,10 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
   const [supportPlanConfirm, setSupportPlanConfirm] = useState(false);
   const storyRef = useRef<HTMLDivElement>(null);
   const currentTier = membership?.tier || tier;
-  const currentAllowance = membership?.dailyFlipAllowance ?? dailyAllowance;
-  const currentUsed = Math.min(currentAllowance, membership?.dailyFlipsUsed ?? usedFlips);
-  const remaining = Math.max(0, currentAllowance - currentUsed);
+  const isUnlimited = Boolean(membership?.isUnlimited || membership?.isSuperAdmin);
+  const currentAllowance = isUnlimited ? Infinity : (membership?.dailyFlipAllowance ?? dailyAllowance);
+  const currentUsed = isUnlimited ? (membership?.dailyFlipsUsed ?? usedFlips) : Math.min(currentAllowance, membership?.dailyFlipsUsed ?? usedFlips);
+  const remaining = isUnlimited ? Infinity : Math.max(0, currentAllowance - currentUsed);
   const currentExperience = experienceTotal ?? accountExperience;
   const selectedPlan = useMemo(() => plans.find((plan) => plan.tier === selected) || plans[0] || null, [plans, selected]);
   const refresh = useCallback(async () => {

@@ -183,9 +183,7 @@ export default function AdminAIWorkspace({ canManageCategories = true }: { canMa
           {(() => {
             const draft = classifyDrafts[item.id] || { type: item.contentType || "knowledge_article", scenarios: item.usageScenarios || [] };
             return <>
-              <label>资源类型<select value={draft.type} onChange={(event) => setClassifyDrafts((current) => ({ ...current, [item.id]: { ...draft, type: event.target.value } }))}>
-                {resourceTypes.filter((type) => type.enabled || type.resource_type === draft.type).map((type) => <option key={type.resource_type} value={type.resource_type}>{type.label}{type.enabled ? "" : "（已停用）"}</option>)}
-              </select></label>
+              <label>资源类型<ChoiceSelect label="资源类型" value={draft.type} onChange={(value) => setClassifyDrafts((current) => ({ ...current, [item.id]: { ...draft, type: value } }))} options={resourceTypes.filter((type) => type.enabled || type.resource_type === draft.type).map((type) => ({ value: type.resource_type, label: `${type.label}${type.enabled ? "" : "（已停用）"}` }))}/></label>
               <div className="admin-ai-scenario-options" aria-label="AI 使用场景">{resourceScenarios.map(([key, label]) => <button type="button" key={key} aria-pressed={draft.scenarios.includes(key)} className={draft.scenarios.includes(key) ? "selected" : ""} onClick={() => setClassifyDrafts((current) => ({ ...current, [item.id]: { ...draft, scenarios: draft.scenarios.includes(key) ? draft.scenarios.filter((value) => value !== key) : [...draft.scenarios, key] } }))}>{label}</button>)}</div>
               <button type="button" className="soft-button" disabled={saving === `classify-${item.id}`} onClick={() => void classifyPost(item)}>{saving === `classify-${item.id}` ? "保存中…" : "保存分类"}</button>
             </>;

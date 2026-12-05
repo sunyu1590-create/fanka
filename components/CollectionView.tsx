@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, Image, BookOpen, Bookmark, Check, ChevronDown, ChevronUp, Layers, ListOrdered, Loader2, Pencil, Plus, Share2, ShieldCheck, Trash2, X } from "lucide-react";
 import { cloudRequest, publicRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
+import ChoiceSelect from "./ChoiceSelect";
 
 type Chapter = { id: string; clientId: number; title: string; excerpt: string; image: string | null; status: string; chapter: number; date: string; read?: boolean };
 type Series = {
@@ -189,8 +190,8 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
           <label><span>封面地址</span><input value={form.coverUrl} placeholder="https://…（可选）" onChange={(event) => setForm({ ...form, coverUrl: event.target.value })}/></label>
           <div className="collection-cover-entry"><a className="collection-ghost" href={`/series/${series.id}/cover`}><Image size={15} />打开封面编辑器</a><small>支持自动生成、官方模板、上传图片与作品图片</small></div>
           <div className="collection-edit-row">
-            <label><span>类型</span><select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })}><option value="serial">连载</option><option value="tutorial">教程</option><option value="resource">资源</option></select></label>
-            <label><span>状态</span><select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="ongoing">连载中</option><option value="completed">已完结</option></select></label>
+            <label><span>类型</span><ChoiceSelect label="合集类型" value={form.kind} onChange={(value) => setForm({ ...form, kind: value })} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/></label>
+            <label><span>状态</span><ChoiceSelect label="连载状态" value={form.status} onChange={(value) => setForm({ ...form, status: value })} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/></label>
           </div>
           <div className="collection-edit-actions"><button type="button" className="collection-primary" disabled={busy || form.title.trim().length < 2} onClick={() => void save()}><Check size={14}/>{busy ? "保存中…" : "保存资料"}</button></div>
         </div>

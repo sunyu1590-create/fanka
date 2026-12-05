@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { cloudRequest } from "@/lib/cloud";
+import ChoiceSelect from "./ChoiceSelect";
 
 type Advertiser = { id: string; name: string };
 type Invoice = {
@@ -78,10 +79,7 @@ export default function AdminAdsBilling() {
       <section>
         <h3>生成结算单</h3>
         <form className="membership-admin-form" onSubmit={generate}>
-          <select value={advertiserId} onChange={(e) => setAdvertiserId(e.target.value)} required>
-            <option value="">选择广告主</option>
-            {advertisers.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
+          <ChoiceSelect label="广告主" value={advertiserId} onChange={setAdvertiserId} placeholder="选择广告主" options={[{value:"",label:"选择广告主"},...advertisers.map((a) => ({value:a.id,label:a.name}))]}/>
           <input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} required />
           <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} required />
           <button type="submit" disabled={busy}>生成 draft</button>

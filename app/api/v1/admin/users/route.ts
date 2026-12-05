@@ -2,6 +2,14 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 
+function maskEmail(email: string) {
+  if (!email) return "";
+  const [local, domain] = email.split("@");
+  if (!domain) return email.slice(0, 2) + "***";
+  const visible = local.length <= 2 ? local[0] || "*" : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { db, user } = await context(req);
@@ -9,28 +17,117 @@ export async function GET(req: NextRequest) {
     dbError(actorError);
     if (actor?.role !== "admin") throw new ApiError(403, "需要管理员权限");
 
-    const query = (req.nextUrl.searchParams.get("query") || "").trim().replace(/[%,_]/g, "").slice(0, 40);
-    const limit = Math.max(1, Math.min(50, Number(req.nextUrl.searchParams.get("limit")) || 50));
-    let request = db.from("profiles").select("id,nickname,bio,role,membership_tier,created_at,role_updated_at", { count: "exact" }).order("created_at", { ascending: false }).limit(limit);
-    if (query) {
-      if (/^[0-9a-f-]{36}$/i.test(query)) request = request.eq("id", query);
-      else request = request.ilike("nickname", `%${query}%`);
+    const params = req.nextUrl.searchParams;
+    const query = (params.get("query") || "").trim().replace(/[%,_]/g, "").slice(0, 64);
+    const roleFilter = params.get("role") || "all";
+    const tierFilter = params.get("tier") || "all";
+    const statusFilter = params.get("status") || "all";
+    const page = Math.max(1, Math.min(200, Number(params.get("page")) || 1));
+    const limit = Math.max(1, Math.min(50, Number(params.get("limit")) || 20));
+    const offset = (page - 1) * limit;
+
+    const admin = adminClient();
+
+    let restrictedUserIds: string[] | null = null;
+    if (statusFilter === "restricted") {
+      const { data: activeRestr, error: restrErr } = await admin
+        .from("community_restrictions")
+        .select("user_id,restricted_until")
+        .eq("active", true);
+      dbError(restrErr);
+      const now = Date.now();
+      restrictedUserIds = (activeRestr || [])
+        .filter((r) => !r.restricted_until || Date.parse(r.restricted_until) > now)
+        .map((r) => r.user_id);
+      if (!restrictedUserIds.length) {
+        return {
+          items: [],
+          total: 0,
+          page,
+          limit,
+          stats: { total: 0, admins: 0, plus: 0, pro: 0, restricted: 0 },
+        };
+      }
     }
-    const { data, error, count } = await request;
+
+    let request = admin
+      .from("profiles")
+      .select("id,nickname,bio,avatar_url,role,membership_tier,created_at,role_updated_at", { count: "exact" })
+      .order("created_at", { ascending: false });
+
+    if (roleFilter !== "all" && ["member", "reviewer", "content_manager", "admin"].includes(roleFilter)) {
+      request = request.eq("role", roleFilter);
+    }
+    if (tierFilter !== "all" && ["free", "plus", "pro"].includes(tierFilter)) {
+      request = request.eq("membership_tier", tierFilter);
+    }
+    if (restrictedUserIds) {
+      request = request.in("id", restrictedUserIds);
+    }
+    if (query) {
+      if (/^[0-9a-f-]{36}$/i.test(query)) {
+        request = request.eq("id", query);
+      } else {
+        request = request.ilike("nickname", `%${query}%`);
+      }
+    }
+
+    const [{ data, error, count }, statsTotal, statsAdmins, statsPlus, statsPro, statsRestricted] = await Promise.all([
+      request.range(offset, offset + limit - 1),
+      admin.from("profiles").select("id", { count: "exact", head: true }),
+      admin.from("profiles").select("id", { count: "exact", head: true }).in("role", ["admin", "content_manager", "reviewer"]),
+      admin.from("profiles").select("id", { count: "exact", head: true }).eq("membership_tier", "plus"),
+      admin.from("profiles").select("id", { count: "exact", head: true }).eq("membership_tier", "pro"),
+      admin.from("community_restrictions").select("user_id", { count: "exact", head: true }).eq("active", true),
+    ]);
     dbError(error);
+
     const rows = data || [];
-    const authAdmin = adminClient().auth.admin;
-    const emails = await Promise.all(rows.map(async (row) => {
-      const result = await authAdmin.getUserById(row.id);
-      if (result.error) return [row.id, ""] as const;
-      return [row.id, result.data.user?.email || ""] as const;
-    }));
-    const emailById = new Map(emails);
-    const restrictions = rows.length ? await db.from("community_restrictions")
-      .select("user_id,active,restricted_until,reason,updated_at")
-      .in("user_id", rows.map((row) => row.id)) : { data: [], error: null };
+    const ids = rows.map((row) => row.id);
+    const authAdmin = admin.auth.admin;
+
+    const [emails, restrictions, memberships] = await Promise.all([
+      Promise.all(rows.map(async (row) => {
+        const result = await authAdmin.getUserById(row.id);
+        if (result.error) return [row.id, ""] as const;
+        return [row.id, result.data.user?.email || ""] as const;
+      })),
+      ids.length
+        ? admin.from("community_restrictions").select("user_id,active,restricted_until,reason,updated_at").in("user_id", ids)
+        : Promise.resolve({ data: [], error: null }),
+      ids.length
+        ? admin.from("user_memberships").select("user_id,tier,starts_at,expires_at,is_permanent,pending_tier,pending_days,source").in("user_id", ids)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
     dbError(restrictions.error);
+    dbError(memberships.error);
+
+    const emailById = new Map(emails);
     const byUser = new Map((restrictions.data || []).map((item) => [item.user_id, item]));
-    return { items: rows.map((row) => ({ ...row, email: emailById.get(row.id) || "", community_restriction: byUser.get(row.id) || null })), total: count || 0, limit };
+    const membershipByUser = new Map((memberships.data || []).map((item) => [item.user_id, item]));
+
+    return {
+      items: rows.map((row) => {
+        const rawEmail = emailById.get(row.id) || "";
+        const m = membershipByUser.get(row.id) || null;
+        return {
+          ...row,
+          email: maskEmail(rawEmail),
+          email_masked: maskEmail(rawEmail),
+          community_restriction: byUser.get(row.id) || null,
+          membership: m,
+        };
+      }),
+      total: count || 0,
+      page,
+      limit,
+      stats: {
+        total: statsTotal.count || 0,
+        admins: statsAdmins.count || 0,
+        plus: statsPlus.count || 0,
+        pro: statsPro.count || 0,
+        restricted: statsRestricted.count || 0,
+      },
+    };
   });
 }

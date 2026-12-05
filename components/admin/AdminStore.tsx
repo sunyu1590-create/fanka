@@ -5,6 +5,7 @@ import { Check, Loader2, RefreshCw, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { ensureReauth } from "@/lib/reauth-client";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
+import ChoiceSelect from "../ChoiceSelect";
 
 type Row = Record<string, unknown>;
 type Payload = Record<string, unknown>;
@@ -209,7 +210,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
       {!loading && kind === "products" && (
         <>
           <div className="store-admin-filters">
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">全部状态</option><option value="pending">待审核</option><option value="on_sale">在售</option><option value="off_sale">已下架</option><option value="rejected">已驳回</option><option value="draft">草稿</option></select>
+            <ChoiceSelect label="商品状态" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"全部状态"},{value:"pending",label:"待审核"},{value:"on_sale",label:"在售"},{value:"off_sale",label:"已下架"},{value:"rejected",label:"已驳回"},{value:"draft",label:"草稿"}]}/>
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索商品标题"/><button type="button" onClick={() => void load()}>刷新</button>
           </div>
           <table className="sc-table"><thead><tr><th>商品</th><th>创作者</th><th>积分</th><th>状态</th><th>精选</th><th>操作</th></tr></thead><tbody>
@@ -228,7 +229,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
 
       {!loading && kind === "orders" && (
         <>
-          <div className="store-admin-filters"><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">全部状态</option><option value="paid">已支付</option><option value="delivered">已交付</option><option value="refunding">退款中</option><option value="refunded">已退款</option></select><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索订单号"/><button type="button" onClick={() => void load()}>刷新</button></div>
+          <div className="store-admin-filters"><ChoiceSelect label="订单状态" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"全部状态"},{value:"paid",label:"已支付"},{value:"delivered",label:"已交付"},{value:"refunding",label:"退款中"},{value:"refunded",label:"已退款"}]}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索订单号"/><button type="button" onClick={() => void load()}>刷新</button></div>
           <table className="sc-table"><thead><tr><th>订单号</th><th>买家</th><th>商品</th><th>积分</th><th>状态</th><th>时间</th></tr></thead><tbody>
             {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>
               <td>{String(row.order_no)}</td><td>{String(row.buyer || "")}</td>
@@ -242,7 +243,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
 
       {!loading && kind === "recharges" && (
         <>
-          <div className="store-admin-filters"><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">全部状态</option><option value="submitted">待核实</option><option value="approved">已入账</option><option value="need_more">需补充</option><option value="rejected">已拒绝</option></select>
+          <div className="store-admin-filters"><ChoiceSelect label="充值状态" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"全部状态"},{value:"submitted",label:"待核实"},{value:"approved",label:"已入账"},{value:"need_more",label:"需补充"},{value:"rejected",label:"已拒绝"}]}/>
             <button type="button" className="sc-btn" onClick={() => void manualRecharge()}>人工补录充值</button></div>
           <table className="sc-table"><thead><tr><th>充值单</th><th>用户</th><th>金额</th><th>积分</th><th>交易号</th><th>状态</th><th>凭证</th><th>操作</th></tr></thead><tbody>
             {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>

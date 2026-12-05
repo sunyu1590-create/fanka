@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField } from "@/lib/server/api";
+import { resolveUserEntitlements } from "@/lib/server/entitlements";
 
 const attributes = ["gender", "mbti", "birthday", "hobbies"] as const;
 type Attribute = (typeof attributes)[number];
@@ -9,16 +10,16 @@ const mbtiTypes = new Set(["INTJ", "INTP", "ENTJ", "ENTP", "INFJ", "INFP", "ENFJ
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { db, user } = await context(req);
-    const membership = await db.rpc("get_my_membership_status");
-    dbError(membership.error);
-    const [profile, interests, bookmarks, details] = await Promise.all([
+    const [membership, profile, interests, bookmarks, details, entitlements] = await Promise.all([
+      db.rpc("get_my_membership_status"),
       db.from("profiles").select("id,nickname,bio,timezone,avatar_url,cover_url,cover_meta,cover_version,cover_updated_at,show_bookmarks,role,membership_tier").eq("id", user!.id).single(),
       db.from("user_interests").select("tag_id").eq("user_id", user!.id),
       db.from("bookmarks").select("post_id,created_at").eq("user_id", user!.id),
       db.from("profile_attributes").select("attribute,value,is_public").eq("user_id", user!.id),
+      resolveUserEntitlements(db, user!.id),
     ]);
-    for (const result of [profile, interests, bookmarks, details]) dbError(result.error);
-    return { profile: profile.data, membership: membership.data, details: details.data, interests: interests.data, bookmarks: bookmarks.data };
+    for (const result of [membership, profile, interests, bookmarks, details]) dbError(result.error);
+    return { profile: profile.data, membership: membership.data, entitlements, details: details.data, interests: interests.data, bookmarks: bookmarks.data };
   });
 }
 

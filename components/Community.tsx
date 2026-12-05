@@ -136,6 +136,7 @@ import { isStoreDeep, parseStoreRoute, storeParent, storeRoutePath, type StoreRo
 import { uploadManager } from "@/lib/upload-manager";
 import { publishTaskManager, PUBLISH_SETTLED, type PublishTask } from "@/lib/publish-task-manager";
 import { PublishFloatingWindow } from "./PublishFloatingWindow";
+import FullscreenPublishView from "./FullscreenPublishView";
 import NoticeBanner, { type NoticeBannerItem, type NoticeKind, type NoticeOptions } from "./NoticeBanner";
 import SettingsHome, { type SettingsDetail } from "./SettingsHome";
 import MotionSettings from "./MotionSettings";
@@ -862,9 +863,10 @@ export default function Community({
     [creatingTopic, setCreatingTopic] = useState(false),
     [composerImages, setComposerImages] = useState<ComposerImage[]>([]),
     [taskCenterOpen, setTaskCenterOpen] = useState(false),
+    [fullscreenPublishKey, setFullscreenPublishKey] = useState<string | null>(null),
     [imageUploadProgress, setImageUploadProgress] = useState<{ percent: number; done: number; total: number; phase: "uploading" | "processing" | "done" } | null>(null),
     [composerAttachments, setComposerAttachments] = useState<PostAttachment[]>([]),
-    [attachmentQuota, setAttachmentQuota] = useState<{ used: number; limit: number; remaining: number } | null>(null),
+    [attachmentQuota, setAttachmentQuota] = useState<{ used: number; limit: number | null; remaining: number | null; is_unlimited?: boolean } | null>(null),
     [attachmentBusy, _setAttachmentBusy] = useState(false),
     [attachmentProgress, _setAttachmentProgress] = useState<number | null>(null),
     [attachmentRetryFiles, setAttachmentRetryFiles] = useState<File[]>([]),
@@ -3490,11 +3492,15 @@ export default function Community({
         // 同一个任务的重新提交：不新建任务、不新建草稿，避免出现重复条目。
         publishTaskKey = resumeTask.taskKey;
         publishTaskManager.update(publishTaskKey, { status: "task_created", error: null, title: snapshotBase.title, snapshot: snapshotBase, step: "重新提交发布任务" });
+        publishTaskManager.hidden = true;
+        setFullscreenPublishKey(publishTaskKey);
       } else {
         // 点击发布即创建全局发布任务（含内容快照），离开页面任务继续，浮窗实时可见。
         const snapshotTask = await publishTaskManager.create({ title: snapshotBase.title, coverUrl: snapshotBase.coverUrl, snapshot: snapshotBase });
         publishTaskKey = snapshotTask.taskKey;
         publishTaskManager.update(publishTaskKey, { status: "task_created", step: "发布任务已创建" });
+        publishTaskManager.hidden = true;
+        setFullscreenPublishKey(publishTaskKey);
       }
       const resourceData = Object.fromEntries(Object.entries(aiResourceFields).map(([key, value]) => [key, value.trim()]).filter(([, value]) => Boolean(value)));
       let attachmentPayload = composerAttachments;
@@ -3579,14 +3585,14 @@ export default function Community({
       setComposerError("");
       // 内容已提交：清掉本机草稿与本地缓存，避免下次进入又带出同一篇。
       await clearComposerDraftStorage(channel, ownerForDraft);
-      toast(composerRevisionMode ? "修改已提交，AI 正在检查您的更新内容" : submittedForReview ? "已提交审核，可以留在这里或直接离开" : "发布成功");
+      if (!fullscreenPublishKey) toast(composerRevisionMode ? "修改已提交，AI 正在检查您的更新内容" : submittedForReview ? "已提交审核，可以留在这里或直接离开" : "发布成功");
     } catch (e) {
       setUploadingImages(false);
       setComposerCheckPhase("failed");
       const message = e instanceof Error ? e.message : "发布失败，请重试";
       setComposerError(message);
       if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "failed", error: message, step: "发布失败" });
-      toast(message);
+      if (!publishTaskKey) toast(message);
     } finally {
       publishInFlight.current = false;
       setIsPublishing(false);
@@ -3597,7 +3603,7 @@ export default function Community({
   };
   const refreshAttachmentQuota = async () => {
     try {
-      const quota = await cloudRequest("/api/v1/attachments") as { used: number; limit: number; remaining: number } | null;
+      const quota = await cloudRequest("/api/v1/attachments") as { used: number; limit: number | null; remaining: number | null; is_unlimited?: boolean } | null;
       if (quota) setAttachmentQuota(quota);
     } catch { /* 名额查询失败不阻塞写作 */ }
   };
@@ -6426,7 +6432,7 @@ export default function Community({
                   <input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/>
                   <input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/>
                   <input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/>
-                  <div className="series-create-row"><select aria-label="合集类型" value={seriesKind} onChange={(event) => setSeriesKind(event.target.value)}><option value="serial">连载</option><option value="tutorial">教程</option><option value="resource">资源</option></select><select aria-label="连载状态" value={seriesStatus} onChange={(event) => setSeriesStatus(event.target.value)}><option value="ongoing">连载中</option><option value="completed">已完结</option></select></div>
+                  <div className="series-create-row"><ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/><ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/></div>
                   <button type="button" disabled={!accountId || seriesName.trim().length < 2} onClick={() => void createPostSeries()}><Plus size={15}/>新建合集</button>
                 </div>
                 {creatorSeries.length ? <div className="series-list">{creatorSeries.map((series) => <button type="button" key={series.id} onClick={() => openCollection(series.id)}>
@@ -6644,7 +6650,7 @@ export default function Community({
           }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>
           <h1>作品管理<span className="red-dot">.</span></h1>
           <p className="lead">整理系列、查看内容状态并管理草稿。</p>
-          <div className="series-manager"><div className="series-manager-heading"><strong>作品合集</strong><span>连载、教程与资源合集，章节可排序</span></div><div className="series-create-form"><input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/><input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/><input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/><div className="series-create-row"><select aria-label="合集类型" value={seriesKind} onChange={(event) => setSeriesKind(event.target.value)}><option value="serial">连载</option><option value="tutorial">教程</option><option value="resource">资源</option></select><select aria-label="连载状态" value={seriesStatus} onChange={(event) => setSeriesStatus(event.target.value)}><option value="ongoing">连载中</option><option value="completed">已完结</option></select></div><button type="button" disabled={!accountId || seriesName.trim().length < 2} onClick={() => void createPostSeries()}><Plus size={15}/>新建</button></div>{creatorSeries.length > 0 && <div className="series-list">{creatorSeries.map((series) => <button type="button" className={selectedSeriesId === series.id ? "active" : ""} key={series.id} onClick={() => setSelectedSeriesId((current) => current === series.id ? "" : series.id)}><strong>{series.title}</strong><span>{series.description || "持续更新中"}</span><small>{series.postCount || 0} 篇</small><em className="series-manage-link" role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); openCollection(series.id); }} onKeyDown={(event) => { if (event.key === "Enter") { event.stopPropagation(); openCollection(series.id); } }}>管理</em></button>)}</div>}</div>
+          <div className="series-manager"><div className="series-manager-heading"><strong>作品合集</strong><span>连载、教程与资源合集，章节可排序</span></div><div className="series-create-form"><input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/><input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/><input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/><div className="series-create-row"><ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/><ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/></div><button type="button" disabled={!accountId || seriesName.trim().length < 2} onClick={() => void createPostSeries()}><Plus size={15}/>新建</button></div>{creatorSeries.length > 0 && <div className="series-list">{creatorSeries.map((series) => <button type="button" className={selectedSeriesId === series.id ? "active" : ""} key={series.id} onClick={() => setSelectedSeriesId((current) => current === series.id ? "" : series.id)}><strong>{series.title}</strong><span>{series.description || "持续更新中"}</span><small>{series.postCount || 0} 篇</small><em className="series-manage-link" role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); openCollection(series.id); }} onKeyDown={(event) => { if (event.key === "Enter") { event.stopPropagation(); openCollection(series.id); } }}>管理</em></button>)}</div>}</div>
           <div className="section-head"><h2>作品列表</h2><span>{visibleOwnPosts.length} 项</span></div>
           {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
           {visibleOwnPosts.length ? visibleOwnPosts.map((post) => (
@@ -7589,6 +7595,45 @@ export default function Community({
         onNotice={toast}
       />
       {notice && <NoticeBanner key={notice.id} notice={notice} leaving={noticeLeaving} expanded={noticeExpanded} onExpand={expandNotice} onDismiss={dismissNotice} />}
+      {fullscreenPublishKey && (() => {
+        const fsTask = publishTaskManager.get(fullscreenPublishKey);
+        if (!fsTask) return null;
+        const isNativeHost = typeof window !== "undefined" && Boolean(window.HeikaNative?.postMessage);
+        const bgAllowed = !isNativeHost && !["draft_snapshot_saved", "task_created", "waiting_for_media", "uploading_media"].includes(fsTask.status);
+        return (
+          <FullscreenPublishView
+            task={fsTask}
+            isNativeApp={isNativeHost}
+            backgroundAllowed={bgAllowed}
+            onContinueBackground={() => {
+              setFullscreenPublishKey(null);
+              publishTaskManager.hidden = false;
+              setModal(null);
+            }}
+            onCancelTask={(key) => {
+              publishTaskManager.cancel(key);
+              setFullscreenPublishKey(null);
+            }}
+            onReturnToEdit={(task) => {
+              setFullscreenPublishKey(null);
+              void resumeComposeFromTask(task);
+            }}
+            onRetry={(task) => {
+              setFullscreenPublishKey(null);
+              void resumeComposeFromTask(task);
+            }}
+            onViewPost={(task) => {
+              setFullscreenPublishKey(null);
+              setModal(null);
+              if (task.clientId) openPost(task.clientId, "discover");
+            }}
+            onClose={() => {
+              setFullscreenPublishKey(null);
+              setModal(null);
+            }}
+          />
+        );
+      })()}
       <PublishFloatingWindow
         taskCenterOpen={taskCenterOpen}
         onOpenTaskCenter={() => setTaskCenterOpen(true)}

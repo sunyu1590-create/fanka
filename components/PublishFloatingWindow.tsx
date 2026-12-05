@@ -20,6 +20,7 @@ import {
   type PublishTaskStatus,
 } from "@/lib/publish-task-manager";
 import { uploadManager, UPLOAD_STATUS_LABEL, type UploadManagerSnapshot } from "@/lib/upload-manager";
+import { hasNativeBridge } from "@/lib/native-bridge";
 
 const TERMINAL: PublishTaskStatus[] = PUBLISH_SETTLED;
 const RESULT_VISIBLE_MS = 6000;
@@ -162,7 +163,8 @@ export function PublishFloatingWindow({
     publishTaskManager.hidden = true;
   }, []);
 
-  const visible = Boolean(active || recentlyFinished) && !hidden && !taskCenterOpen;
+  const isNativeApp = typeof window !== "undefined" && hasNativeBridge();
+  const visible = !isNativeApp && Boolean(active || recentlyFinished) && !hidden && !taskCenterOpen;
   const percent = taskPercent(active);
   const runningTasks = tasks.filter((task) => !TERMINAL.includes(task.status));
   const mediaRows = (active?.snapshot?.media || []).map((media) => ({

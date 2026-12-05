@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Clock, Loader2, RefreshCw, RotateCcw, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
+import ChoiceSelect from "../ChoiceSelect";
 
 type ReviewStatus = "queued" | "running" | "approved" | "rejected" | "error" | "superseded";
 
@@ -148,12 +149,7 @@ export default function AdminAiRevisionReviews() {
         {FILTERS.map(([value, label]) => <button key={value} type="button" className={status === value ? "selected" : ""} onClick={() => setStatus(value)}>{label}</button>)}
       </div>
       <div className="cc-rev__bar-right">
-        <select aria-label="统计区间" value={range} onChange={(event) => setRange(event.target.value)}>
-          <option value="today">今日</option>
-          <option value="7d">近 7 天</option>
-          <option value="30d">近 30 天</option>
-          <option value="all">全部</option>
-        </select>
+        <ChoiceSelect label="统计区间" value={range} onChange={setRange} options={[{value:"today",label:"今日"},{value:"7d",label:"近 7 天"},{value:"30d",label:"近 30 天"},{value:"all",label:"全部"}]}/>
         <button type="button" className="soft-button" disabled={loading} onClick={() => void load(1, false)}><RefreshCw size={14}/>{loading ? "同步中…" : "刷新"}</button>
       </div>
     </div>
