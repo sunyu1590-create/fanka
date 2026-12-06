@@ -4,7 +4,7 @@ import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/serve
 import { appsAdminDb } from "@/lib/server/apps/db";
 import { requireAppsFeature } from "@/lib/server/apps/config";
 import { getUserStaffRole } from "@/lib/server/apps/permissions";
-import { getClientIp } from "@/lib/server/client-ip";
+import { clientIp } from "@/lib/server/client-ip";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -94,7 +94,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       throw new ApiError(503, "签名下载地址生成失败");
     }
 
-    const ipHash = createHash("sha256").update(getClientIp(req) || "unknown").digest("hex").slice(0, 16);
+    const ipHash = createHash("sha256").update(clientIp(req) || "unknown").digest("hex").slice(0, 16);
     await db.from("app_acquisition_events").insert({
       app_id: appId,
       version_id: versionId || null,

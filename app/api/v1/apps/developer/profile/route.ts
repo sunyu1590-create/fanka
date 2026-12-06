@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { ApiError, context, dbError, jsonBody, textField } from "@/lib/server/api";
+import { context, dbError, jsonBody, textField } from "@/lib/server/api";
 import { appsAdminDb, appsRespond } from "@/lib/server/apps/db";
 import { requireAppsFeature } from "@/lib/server/apps/config";
 import { getUserStaffRole } from "@/lib/server/apps/permissions";

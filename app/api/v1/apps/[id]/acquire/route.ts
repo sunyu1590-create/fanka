@@ -4,7 +4,7 @@ import { ApiError, context, dbError, jsonBody, uuid } from "@/lib/server/api";
 import { appsAdminDb, appsRespond } from "@/lib/server/apps/db";
 import { requireAppsFeature } from "@/lib/server/apps/config";
 import { getUserStaffRole } from "@/lib/server/apps/permissions";
-import { getClientIp } from "@/lib/server/client-ip";
+import { clientIp } from "@/lib/server/client-ip";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       throw new ApiError(404, "应用不存在或未上架");
     }
 
-    const ipHash = createHash("sha256").update(getClientIp(req) || "unknown").digest("hex").slice(0, 16);
+    const ipHash = createHash("sha256").update(clientIp(req) || "unknown").digest("hex").slice(0, 16);
     const { data: event, error } = await db
       .from("app_acquisition_events")
       .insert({

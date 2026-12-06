@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
+import { ApiError, dbError, jsonBody, respond } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
 import { appsAdminDb } from "@/lib/server/apps/db";
 import { getAppCenterConfig, invalidateAppConfigCache } from "@/lib/server/apps/config";
