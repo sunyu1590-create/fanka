@@ -2,8 +2,22 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bookmark, ExternalLink, Flag, ShieldAlert, ShoppingBag, Download } from "lucide-react";
+import { ArrowLeft, Bookmark, Download, ExternalLink, Flag, ShieldAlert, ShoppingBag, X } from "lucide-react";
 import { PlatformBrandSwitch } from "@/components/platform/PlatformBrandSwitch";
+
+type ChannelDto = {
+  id: string;
+  channelType: string;
+  os: string;
+  arch: string;
+  label: string;
+  url: string | null;
+  hostedFileId: string | null;
+  wechatAppid: string | null;
+  wechatPath: string | null;
+  priority: number;
+  availability: string;
+};
 
 type DetailPayload = {
   app: {
@@ -13,17 +27,20 @@ type DetailPayload = {
     subtitle: string | null;
     description: string | null;
     status: string;
-    pricing_mode: string;
-    is_open_source: boolean;
-    repo_url: string | null;
-    official_website_url: string | null;
-    privacy_policy_url: string | null;
-    permissions_summary: string | null;
+    pricingMode: string;
+    isOpenSource: boolean;
+    repoUrl: string | null;
+    license: string | null;
+    officialWebsiteUrl: string | null;
+    privacyPolicyUrl: string | null;
+    permissionsSummary: string | null;
   };
-  developer: { display_name: string; verification_status: string; bio: string | null } | null;
+  developer: { displayName: string; verificationStatus: string; bio: string | null } | null;
+  compat: Array<{ os: string; min_version: string | null; arch: string }>;
+  media: Array<{ id: string; kind: string; storage_path: string | null; external_url: string | null }>;
   versions: Array<{ id: string; version_name: string; changelog: string | null; status: string; published_at: string | null }>;
-  channels: Array<{ id: string; channel_type: string; os: string; arch: string; label: string; url: string | null; wechat_appid: string | null; wechat_path: string | null }>;
-  recommendation: { recommended: { id: string; channel_type: string; label: string; url: string | null; wechat_appid: string | null; wechat_path: string | null } | null; reason: string };
+  channels: ChannelDto[];
+  recommendation: { recommended: ChannelDto | null; reason: string; alternatives: ChannelDto[] };
   productLinks: Array<{ id: string; product_id: string; entitlement_scope: string; valid_days: number | null; is_primary: boolean }>;
   postLinks: Array<{ id: string; post_id: string; link_kind: string }>;
   reviews: Array<{ id: string; rating: number; title: string | null; body: string; created_at: string }>;
@@ -33,6 +50,8 @@ type DetailPayload = {
 
 export default function AppDetailClient({ slug, returnTo }: { slug: string; returnTo?: string }) {
   const [data, setData] = useState<DetailPayload | null>(null);
+  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -63,6 +82,7 @@ export default function AppDetailClient({ slug, returnTo }: { slug: string; retu
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "应用详情加载失败");
       setData(json.data);
+      setSelectedChannelId(json.data?.recommendation?.recommended?.id || null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
     } finally {
@@ -72,6 +92,7 @@ export default function AppDetailClient({ slug, returnTo }: { slug: string; retu
 
   useEffect(() => {
     void loadDetail();
+    return () => abortRef.current?.abort();
   }, [loadDetail]);
 
   async function handleHostedDownload(channelId: string) {
@@ -194,112 +215,59 @@ export default function AppDetailClient({ slug, returnTo }: { slug: string; retu
     }
   }
 
-  if (loading) return <main style={{ maxWidth: 880, margin: "48px auto", padding: "0 16px" }}>正在加载应用详情…</main>;
+  if (loading) return <main className="apps-shell"><p className="apps-state-msg">正在加载应用详情…</p></main>;
   if (error || !data) {
     return (
-      <main style={{ maxWidth: 680, margin: "48px auto", padding: "0 16px" }}>
-        <p style={{ marginBottom: 12 }}>{error || "应用不存在或已下架"}</p>
-        <Link href={returnTo || "/apps"} style={{ textDecoration: "underline" }}>返回</Link>
+      <main className="apps-shell">
+        <p className="apps-state-msg">{error || "应用不存在或已下架"}</p>
+        <Link href={returnTo || "/apps"} className="apps-btn-secondary">返回</Link>
       </main>
     );
   }
 
-  const { app, developer, recommendation, productLinks, viewer } = data;
+  const { app, developer, compat, media, versions, channels, recommendation, productLinks, viewer } = data;
   const isBlocked = app.status !== "published";
-  const rec = recommendation.recommended;
-  const needsPurchase = app.pricing_mode === "paid_once" && !viewer.hasEntitlement;
+  const activeChannel = channels.find((c) => c.id === selectedChannelId) || recommendation.recommended;
+  const needsPurchase = app.pricingMode === "paid_once" && !viewer.hasEntitlement;
+  const screenshots = media.filter((m) => m.kind === "screenshot" && (m.external_url || m.storage_path));
+  const videos = media.filter((m) => m.kind === "video" && (m.external_url || m.storage_path));
 
   return (
     <main className="apps-shell">
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 12 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <PlatformBrandSwitch currentPlatformId="heika-apps" variant="apps" />
+      <header className="apps-topbar">
+        <div className="apps-topbar-left">
           <Link href={returnTo || "/apps"} className="apps-touch-target" style={{ gap: 6, fontSize: 14 }}>
-            <ArrowLeft size={16} /> {returnTo ? "返回来源页面" : "应用中心"}
+            <ArrowLeft size={17} /> {returnTo ? "返回来源" : "应用中心"}
           </Link>
+          <PlatformBrandSwitch currentPlatformId="heika-apps" variant="apps" />
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
-          <button type="button" onClick={() => void toggleFavorite()} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 8, border: "1px solid var(--line, #ddd)" }}>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" onClick={() => void toggleFavorite()} className="apps-btn-secondary">
             <Bookmark size={14} /> {viewer.isFavorited ? "已收藏" : "收藏"}
           </button>
-          <button type="button" onClick={() => setShowReport((v) => !v)} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 8, border: "1px solid var(--line, #ddd)" }}>
+          <button type="button" onClick={() => setShowReport((v) => !v)} className="apps-btn-secondary">
             <Flag size={14} /> 举报
           </button>
         </div>
       </header>
 
       {isBlocked && (
-        <div style={{ padding: 14, borderRadius: 10, border: "1px solid #d97706", marginBottom: 16, display: "flex", gap: 10, alignItems: "center" }}>
+        <div className="apps-error-box" style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <ShieldAlert size={18} />
           <span>当前应用状态为 <b>{app.status}</b>，暂不提供公开下载或外部获取。</span>
         </div>
       )}
 
-      {notice && <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--line, #ddd)", marginBottom: 16 }}>{notice}</div>}
-
-      <section style={{ marginBottom: 24 }}>
-        <h1 style={{ fontSize: 26, fontWeight: 700, marginBottom: 6 }}>{app.name}</h1>
-        {app.subtitle && <p style={{ fontSize: 15, opacity: 0.78, marginBottom: 10 }}>{app.subtitle}</p>}
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 13, opacity: 0.8 }}>
-          <span>开发者：{developer?.display_name || "未知"}（{developer?.verification_status === "verified" ? "已认证" : "未认证"}）</span>
-          <span>模式：{app.pricing_mode}</span>
-          {app.is_open_source && <span>开源项目</span>}
-          {data.reviewStats.average !== null && <span>评分：{data.reviewStats.average}（{data.reviewStats.count} 条真实评价）</span>}
-        </div>
-      </section>
-
-      {!isBlocked && (
-        <section style={{ padding: 16, borderRadius: 12, border: "1px solid var(--line, #ddd)", marginBottom: 24 }}>
-          <p style={{ fontSize: 12, opacity: 0.7, marginBottom: 10 }}>推荐原因：{recommendation.reason}</p>
-          {needsPurchase && productLinks[0] ? (
-            <button type="button" onClick={() => void handlePurchase(productLinks[0].product_id)} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "10px 18px", borderRadius: 10, background: "var(--ink, #111)", color: "var(--bg, #fff)" }}>
-              <ShoppingBag size={16} /> 积分购买并解锁权益
-            </button>
-          ) : rec ? (
-            rec.channel_type === "hosted_file" ? (
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <button type="button" onClick={() => void handleHostedDownload(rec.id)} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "10px 18px", borderRadius: 10, background: "var(--ink, #111)", color: "var(--bg, #fff)" }}>
-                  <Download size={16} /> {rec.label || "安全下载安装包"}
-                </button>
-                {downloadProgress?.active && (
-                  <>
-                    <span style={{ fontSize: 13 }}>
-                      已下载 {(downloadProgress.loaded / 1024 / 1024).toFixed(2)} MB
-                      {downloadProgress.total ? ` / ${(downloadProgress.total / 1024 / 1024).toFixed(2)} MB` : ""}
-                    </span>
-                    <button type="button" onClick={() => abortRef.current?.abort()}>取消</button>
-                  </>
-                )}
-              </div>
-            ) : rec.channel_type === "wechat_mini" ? (
-              <div style={{ fontSize: 14 }}>
-                <p>微信小程序 AppID：<b>{rec.wechat_appid}</b>（路径：{rec.wechat_path || "首页"}）</p>
-                <button type="button" onClick={() => { void navigator.clipboard?.writeText(rec.wechat_appid || ""); setNotice("已复制小程序 AppID，请在微信中打开。"); }}>
-                  复制 AppID
-                </button>
-              </div>
-            ) : rec.url ? (
-              <button
-                type="button"
-                onClick={() => setExtWarningUrl({ url: rec.url!, channelId: rec.id, domain: new URL(rec.url!).hostname })}
-                style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "10px 18px", borderRadius: 10, background: "var(--ink, #111)", color: "var(--bg, #fff)" }}
-              >
-                <ExternalLink size={16} /> {rec.label || "前往外部渠道"}
-              </button>
-            ) : null
-          ) : (
-            <p style={{ fontSize: 13, opacity: 0.7 }}>当前暂无已审核可用的获取渠道。</p>
-          )}
-        </section>
-      )}
+      {notice && <div className="apps-card" style={{ marginBottom: 16 }}>{notice}</div>}
 
       {extWarningUrl && (
-        <div role="dialog" aria-modal="true" style={{ padding: 16, borderRadius: 12, border: "2px solid var(--ink, #111)", marginBottom: 20 }}>
-          <h3 style={{ fontWeight: 650, marginBottom: 6 }}>即将离开黑卡前往外部网站</h3>
-          <p style={{ fontSize: 13, marginBottom: 10 }}>目标域名：<b>{extWarningUrl.domain}</b>。请确认来源可信，外部网站内容不受黑卡控制。</p>
-          <div style={{ display: "flex", gap: 10 }}>
+        <div role="dialog" aria-modal="true" className="apps-card" style={{ borderWidth: 2, marginBottom: 20 }}>
+          <h3 style={{ fontWeight: 650 }}>即将离开黑卡前往外部网站</h3>
+          <p>目标域名：<b>{extWarningUrl.domain}</b>。请确认来源可信，外部网站内容不受黑卡控制。</p>
+          <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
             <button
               type="button"
+              className="apps-btn-primary"
               onClick={async () => {
                 const target = extWarningUrl;
                 setExtWarningUrl(null);
@@ -313,64 +281,232 @@ export default function AppDetailClient({ slug, returnTo }: { slug: string; retu
             >
               确认继续访问
             </button>
-            <button type="button" onClick={() => setExtWarningUrl(null)}>取消</button>
+            <button type="button" className="apps-btn-secondary" onClick={() => setExtWarningUrl(null)}>取消</button>
           </div>
         </div>
       )}
 
       {showReport && (
-        <form onSubmit={submitReport} style={{ padding: 16, borderRadius: 12, border: "1px solid var(--line, #ddd)", marginBottom: 20 }}>
-          <h3 style={{ fontWeight: 650, marginBottom: 8 }}>举报应用或失效链接</h3>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+        <form onSubmit={submitReport} className="apps-card" style={{ marginBottom: 20 }}>
+          <h3 style={{ fontWeight: 650 }}>举报应用或失效链接</h3>
+          <div className="apps-chip-row">
             {["broken_link", "malware", "copyright", "misleading", "privacy", "other"].map((code) => (
-              <button key={code} type="button" onClick={() => setReportReason(code)} style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid var(--line, #ddd)", fontWeight: reportReason === code ? 600 : 400 }}>
+              <button key={code} type="button" onClick={() => setReportReason(code)} className={`apps-chip${reportReason === code ? " is-active" : ""}`}>
                 {code}
               </button>
             ))}
           </div>
-          <textarea value={reportDetails} onChange={(e) => setReportDetails(e.target.value)} placeholder="补充说明（可选）" rows={3} style={{ width: "100%", padding: 8, marginBottom: 8 }} />
-          <button type="submit">提交举报</button>
+          <textarea value={reportDetails} onChange={(e) => setReportDetails(e.target.value)} placeholder="补充说明（可选）" rows={3} style={{ width: "100%", padding: 8 }} />
+          <button type="submit" className="apps-btn-primary" style={{ alignSelf: "flex-start" }}>提交举报</button>
         </form>
       )}
 
-      <section style={{ marginBottom: 24 }}>
-        <h2 style={{ fontSize: 18, fontWeight: 650, marginBottom: 8 }}>应用介绍</h2>
-        <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, fontSize: 14 }}>{app.description || "暂无详细介绍。"}</p>
-      </section>
+      <div className="apps-detail-grid">
+        <div style={{ display: "flex", flexDirection: "column", gap: 24, minWidth: 0 }}>
+          <section>
+            <h1 style={{ fontSize: 26, fontWeight: 700, marginBottom: 6 }}>{app.name}</h1>
+            {app.subtitle && <p style={{ fontSize: 15, color: "var(--muted, #888)", marginBottom: 10 }}>{app.subtitle}</p>}
+            <div className="apps-chip-row" style={{ fontSize: 12.5 }}>
+              <span className="apps-badge">{app.pricingMode}</span>
+              {app.isOpenSource && <span className="apps-badge">开源 {app.license || ""}</span>}
+              {compat.map((c, idx) => (
+                <span key={`${c.os}-${c.arch}-${idx}`} className="apps-badge">{c.os}/{c.arch}</span>
+              ))}
+              {data.reviewStats.average !== null && (
+                <span className="apps-badge">评分 {data.reviewStats.average}（{data.reviewStats.count} 条真实评价）</span>
+              )}
+            </div>
+          </section>
 
-      <section style={{ marginBottom: 24 }}>
-        <h2 style={{ fontSize: 18, fontWeight: 650, marginBottom: 8 }}>关联精选内容 ({data.postLinks.length})</h2>
-        {data.postLinks.length === 0 ? <p style={{ fontSize: 13, opacity: 0.7 }}>暂无关联帖子。</p> : (
-          <ul style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {data.postLinks.map((pl) => (
-              <li key={pl.id} style={{ fontSize: 13 }}>
-                <Link href={`/p/${pl.post_id}`} style={{ textDecoration: "underline" }}>查看关联文章（{pl.link_kind}）</Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          {(screenshots.length > 0 || videos.length > 0) && (
+            <section>
+              <h2 style={{ fontSize: 17, fontWeight: 650, marginBottom: 10 }}>截图与演示</h2>
+              <div className="apps-media-strip">
+                {screenshots.map((m) => {
+                  const src = m.external_url || m.storage_path || "";
+                  return (
+                    <img
+                      key={m.id}
+                      src={src}
+                      alt={`${app.name} 截图`}
+                      className="apps-media-thumb"
+                      onClick={() => setLightboxUrl(src)}
+                      onError={(e) => { e.currentTarget.style.display = "none"; }}
+                    />
+                  );
+                })}
+                {videos.map((v) => {
+                  const src = v.external_url || v.storage_path || "";
+                  return (
+                    <video key={v.id} src={src} controls muted preload="metadata" className="apps-media-thumb" />
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
-      <section>
-        <h2 style={{ fontSize: 18, fontWeight: 650, marginBottom: 10 }}>用户评价 ({data.reviews.length})</h2>
-        <form onSubmit={submitReview} style={{ marginBottom: 16 }}>
-          <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} type="button" onClick={() => setReviewRating(n)} style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid var(--line, #ddd)", fontWeight: reviewRating === n ? 700 : 400 }}>
-                {n} 星
-              </button>
+          <section>
+            <h2 style={{ fontSize: 17, fontWeight: 650, marginBottom: 8 }}>应用介绍</h2>
+            <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, fontSize: 14 }}>{app.description || "暂无详细介绍。"}</p>
+          </section>
+
+          <section>
+            <h2 style={{ fontSize: 17, fontWeight: 650, marginBottom: 8 }}>版本更新记录 ({versions.length})</h2>
+            {versions.length === 0 ? <p className="apps-state-msg">暂无公开发布版本。</p> : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {versions.map((v) => (
+                  <div key={v.id} className="apps-card">
+                    <div className="apps-card-head">
+                      <strong>v{v.version_name}</strong>
+                      <span className="apps-badge">{v.status}</span>
+                    </div>
+                    <p>{v.changelog || "常规更新"}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section>
+            <h2 style={{ fontSize: 17, fontWeight: 650, marginBottom: 8 }}>权限与隐私声明</h2>
+            <p style={{ fontSize: 13.5, color: "var(--muted, #888)", lineHeight: 1.6 }}>
+              {app.permissionsSummary || "开发者暂未填写额外权限说明。"}
+            </p>
+            {app.privacyPolicyUrl && (
+              <p style={{ fontSize: 13, marginTop: 6 }}>隐私政策：{app.privacyPolicyUrl}</p>
+            )}
+          </section>
+
+          <section>
+            <h2 style={{ fontSize: 17, fontWeight: 650, marginBottom: 8 }}>关联精选内容 ({data.postLinks.length})</h2>
+            {data.postLinks.length === 0 ? <p className="apps-state-msg">暂无关联帖子。</p> : (
+              <ul style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {data.postLinks.map((pl) => (
+                  <li key={pl.id} style={{ fontSize: 13 }}>
+                    <Link href={`/p/${pl.post_id}`} style={{ textDecoration: "underline" }}>查看关联文章（{pl.link_kind}）</Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section>
+            <h2 style={{ fontSize: 17, fontWeight: 650, marginBottom: 10 }}>用户评价 ({data.reviews.length})</h2>
+            <form onSubmit={submitReview} style={{ marginBottom: 16 }}>
+              <div className="apps-chip-row" style={{ marginBottom: 8 }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button key={n} type="button" onClick={() => setReviewRating(n)} className={`apps-chip${reviewRating === n ? " is-active" : ""}`}>
+                    {n} 星
+                  </button>
+                ))}
+              </div>
+              <textarea value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="写下您的真实使用体验…" rows={3} style={{ width: "100%", padding: 8, marginBottom: 8 }} />
+              <button type="submit" className="apps-btn-primary">发布评价</button>
+            </form>
+            {data.reviews.map((r) => (
+              <div key={r.id} className="apps-card" style={{ marginBottom: 8 }}>
+                <div style={{ fontSize: 12, color: "var(--muted, #888)" }}>{r.rating} 星 · {new Date(r.created_at).toLocaleDateString()}</div>
+                <p style={{ color: "var(--ink, inherit)" }}>{r.body}</p>
+              </div>
             ))}
+          </section>
+        </div>
+
+        <aside className="apps-detail-aside" aria-label="获取与开发者信息">
+          <div>
+            <div style={{ fontSize: 12, color: "var(--muted, #888)", marginBottom: 4 }}>开发者</div>
+            <strong>{developer?.displayName || "独立开发者"}</strong>
+            <span className="apps-badge" style={{ marginLeft: 8 }}>
+              {developer?.verificationStatus === "verified" ? "已认证" : "未认证"}
+            </span>
           </div>
-          <textarea value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="写下您的真实使用体验…" rows={3} style={{ width: "100%", padding: 8, marginBottom: 8 }} />
-          <button type="submit">发布评价</button>
-        </form>
-        {data.reviews.map((r) => (
-          <div key={r.id} style={{ padding: 12, borderRadius: 10, border: "1px solid var(--line, #eee)", marginBottom: 8 }}>
-            <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 4 }}>{r.rating} 星 · {new Date(r.created_at).toLocaleDateString()}</div>
-            <p style={{ fontSize: 14 }}>{r.body}</p>
-          </div>
-        ))}
-      </section>
+
+          {!isBlocked && (
+            <>
+              <div style={{ fontSize: 12, color: "var(--muted, #888)" }}>推荐原因：{recommendation.reason}</div>
+              {channels.length > 1 && (
+                <div>
+                  <div style={{ fontSize: 12, color: "var(--muted, #888)", marginBottom: 6 }}>选择获取渠道</div>
+                  <div className="apps-chip-row">
+                    {channels.map((ch) => (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        className={`apps-chip${activeChannel?.id === ch.id ? " is-active" : ""}`}
+                        onClick={() => setSelectedChannelId(ch.id)}
+                      >
+                        {ch.label} ({ch.os})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {needsPurchase && productLinks[0] ? (
+                <button type="button" onClick={() => void handlePurchase(productLinks[0].product_id)} className="apps-btn-primary">
+                  <ShoppingBag size={16} /> 积分购买并解锁权益
+                </button>
+              ) : activeChannel ? (
+                activeChannel.channelType === "hosted_file" ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <button type="button" onClick={() => void handleHostedDownload(activeChannel.id)} className="apps-btn-primary">
+                      <Download size={16} /> {activeChannel.label || "安全下载安装包"}
+                    </button>
+                    {downloadProgress?.active && (
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5 }}>
+                        <span>
+                          已下载 {(downloadProgress.loaded / 1024 / 1024).toFixed(2)} MB
+                          {downloadProgress.total ? ` / ${(downloadProgress.total / 1024 / 1024).toFixed(2)} MB` : ""}
+                        </span>
+                        <button type="button" className="apps-btn-secondary" onClick={() => abortRef.current?.abort()}>取消</button>
+                      </div>
+                    )}
+                  </div>
+                ) : activeChannel.channelType === "wechat_mini" ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
+                    <p>微信小程序 AppID：<b>{activeChannel.wechatAppid}</b></p>
+                    <p>路径：{activeChannel.wechatPath || "首页"}</p>
+                    <button
+                      type="button"
+                      className="apps-btn-primary"
+                      onClick={async () => {
+                        await navigator.clipboard?.writeText(activeChannel.wechatAppid || "");
+                        await fetch(`/api/v1/apps/${app.id}/acquire`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json", ...authHeader() },
+                          body: JSON.stringify({ channelId: activeChannel.id, eventKind: "wechat_qr_fallback" }),
+                        });
+                        setNotice("已复制小程序 AppID，请在微信中搜索或扫码打开。");
+                      }}
+                    >
+                      复制 AppID 前往微信
+                    </button>
+                  </div>
+                ) : activeChannel.url ? (
+                  <button
+                    type="button"
+                    className="apps-btn-primary"
+                    onClick={() => setExtWarningUrl({ url: activeChannel.url!, channelId: activeChannel.id, domain: new URL(activeChannel.url!).hostname })}
+                  >
+                    <ExternalLink size={16} /> {activeChannel.label || "前往外部渠道"}
+                  </button>
+                ) : null
+              ) : (
+                <p className="apps-state-msg">当前暂无已审核可用的获取渠道。</p>
+              )}
+            </>
+          )}
+        </aside>
+      </div>
+
+      {lightboxUrl && (
+        <div className="apps-lightbox" role="dialog" aria-modal="true" onClick={() => setLightboxUrl(null)}>
+          <button type="button" className="platform-switcher-close" aria-label="关闭大图" onClick={() => setLightboxUrl(null)} style={{ position: "absolute", top: 18, right: 18 }}>
+            <X size={18} />
+          </button>
+          <img src={lightboxUrl} alt="应用截图大图" onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
     </main>
   );
 }

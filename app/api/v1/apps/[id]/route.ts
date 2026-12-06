@@ -5,6 +5,7 @@ import { requireAppsFeature } from "@/lib/server/apps/config";
 import { ensureCanViewApp, getUserStaffRole, requireAppEditorAccess } from "@/lib/server/apps/permissions";
 import { validateExternalChannelUrl } from "@/lib/server/apps/security";
 import { recordAppAudit } from "@/lib/server/apps/audit";
+import { toDeveloperAppDto, toPublicAppDto } from "@/lib/server/apps/dto";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -42,8 +43,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     if (!app) throw new ApiError(404, "应用不存在");
     await ensureCanViewApp(app, user?.id ?? null);
 
+    const isOwnerOrStaff = Boolean(
+      user && (app.owner_user_id === user.id || staffRole === "admin" || staffRole === "reviewer" || staffRole === "content_manager"),
+    );
+
     return {
-      app,
+      app: isOwnerOrStaff
+        ? toDeveloperAppDto(app as Record<string, unknown>)
+        : toPublicAppDto(app as Record<string, unknown>),
       redirectedFrom,
     };
   });
@@ -69,6 +76,18 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (body.repoUrl !== undefined) {
       patch.repo_url = body.repoUrl ? validateExternalChannelUrl(body.repoUrl, "github_repo") : null;
     }
+    if (body.officialWebsiteUrl !== undefined) {
+      patch.official_website_url = body.officialWebsiteUrl ? validateExternalChannelUrl(body.officialWebsiteUrl, "web_app") : null;
+    }
+    if (body.privacyPolicyUrl !== undefined) {
+      patch.privacy_policy_url = body.privacyPolicyUrl ? validateExternalChannelUrl(body.privacyPolicyUrl, "web_app") : null;
+    }
+    if (typeof body.permissionsSummary === "string") {
+      patch.permissions_summary = body.permissionsSummary.trim().slice(0, 4000) || null;
+    }
+    if (typeof body.draftStep === "number" && Number.isInteger(body.draftStep) && body.draftStep >= 0) {
+      patch.draft_step = body.draftStep;
+    }
 
     const db = appsAdminDb();
     // 已上架应用不允许直接覆写线上字段，必须写入待审修订快照 (app_revisions)
@@ -79,6 +98,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           app_id: app.id,
           author_id: user!.id,
           snapshot: patch,
+          base_revision_no: Number(app.revision_no || 1),
           status: "pending_review",
         })
         .select("*")

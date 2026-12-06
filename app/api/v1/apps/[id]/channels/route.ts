@@ -4,7 +4,8 @@ import { appsAdminDb, appsRespond as respond } from "@/lib/server/apps/db";
 import { requireAppsFeature } from "@/lib/server/apps/config";
 import { selectDistributionChannel, type ChannelRecord } from "@/lib/server/apps/distribution";
 import { ensureCanViewApp, getUserStaffRole, requireAppEditorAccess } from "@/lib/server/apps/permissions";
-import { validateExternalChannelUrl } from "@/lib/server/apps/security";
+import { validateExternalChannelUrl, verifyExternalUrlRedirects } from "@/lib/server/apps/security";
+import { toPublicChannelDto } from "@/lib/server/apps/dto";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -43,11 +44,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
     const os = req.nextUrl.searchParams.get("os") || "web";
     const arch = req.nextUrl.searchParams.get("arch") || "universal";
-    const selection = selectDistributionChannel((channels || []) as ChannelRecord[], { os, arch });
+    const approvedChannels = (channels || []).filter((c) => c.review_status === "approved");
+    const selection = selectDistributionChannel(approvedChannels as ChannelRecord[], { os, arch });
 
     return {
-      channels: channels || [],
-      recommendation: selection,
+      channels: approvedChannels.map((c) => toPublicChannelDto(c as Record<string, unknown>)),
+      recommendation: {
+        recommended: selection.recommended ? toPublicChannelDto(selection.recommended as unknown as Record<string, unknown>) : null,
+        reason: selection.reason,
+        alternatives: selection.alternatives.map((c) => toPublicChannelDto(c as unknown as Record<string, unknown>)),
+      },
     };
   });
 }
@@ -84,6 +90,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       wechatPath = typeof body.wechatPath === "string" ? body.wechatPath.trim().slice(0, 300) || null : null;
     } else {
       safeUrl = validateExternalChannelUrl(body.url, channelType);
+      const redirectCheck = await verifyExternalUrlRedirects(safeUrl, channelType);
+      if (!redirectCheck.safe) {
+        throw new ApiError(400, redirectCheck.reason || "外部渠道重定向目标存在安全风险");
+      }
+      safeUrl = redirectCheck.finalUrl;
     }
 
     const db = appsAdminDb();

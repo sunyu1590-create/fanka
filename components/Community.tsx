@@ -92,6 +92,9 @@ import CommentComposer from "./CommentComposer";
 const DesktopLayout = dynamic(() => import("./DesktopLayout"));
 import { resolvePageLayout } from "../lib/page-layout";
 const DetailRecommendPanel = dynamic(() => import("./DetailRecommendPanel"));
+const LinkedAppsStrip = dynamic(() => import("./apps/LinkedAppsStrip").then((m) => m.LinkedAppsStrip));
+const PostAppPicker = dynamic(() => import("./apps/PostAppPicker").then((m) => m.PostAppPicker));
+import type { LinkedAppSummary } from "./apps/PostAppPicker";
 const EditorialArticle = dynamic(() => import("./EditorialArticle"));
 import { MarkdownContent, markdownToText } from "./MarkdownContent";
 import { ReaderTypeControls, useReaderTypePrefs } from "./ReaderTypeSettings";
@@ -895,6 +898,7 @@ export default function Community({
     /** 创作与发布系统 2.0：任务接管后立即弹出的发布选择（返回主页 / 留在此页等待）。 */
     [publishChoice, setPublishChoice] = useState<{ title: string } | null>(null),
     [composerError, setComposerError] = useState(""),
+    [composerLinkedApps, setComposerLinkedApps] = useState<LinkedAppSummary[]>([]),
     [topicSummary, setTopicSummary] = useState<TopicSummary | null>(null),
     [topicPosts, setTopicPosts] = useState<Post[]>([]),
     [topicPage, setTopicPage] = useState(1),
@@ -3352,6 +3356,7 @@ export default function Community({
     setAttachmentError("");
     setComposerValidation("");
     setComposerError("");
+    setComposerLinkedApps([]);
     setComposerOutcome(null);
     setResumeTaskKey(null);
     setPublishChoice(null);
@@ -3534,6 +3539,17 @@ export default function Community({
       if (!item) {
         if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "failed", error: "发布未获得服务端确认，请重试", step: "提交失败" });
         return;
+      }
+      if (composerLinkedApps.length && draft?.cloudId) {
+        await Promise.all(
+          composerLinkedApps.map((appItem, idx) =>
+            cloudRequest(`/api/v1/posts/${encodeURIComponent(draft.cloudId!)}/apps`, {
+              appId: appItem.id,
+              linkKind: channel === "ai" ? "review" : "mention",
+              sortOrder: idx,
+            }).catch(() => null),
+          ),
+        );
       }
       if (publishTaskKey) {
         const submittedForReview = item.status === "pending_review";
@@ -5081,6 +5097,10 @@ export default function Community({
             // 退出登录：释放上一个账号的本地封面地址，避免内存与状态串号。
             if (coverBlobUrlRef.current) { URL.revokeObjectURL(coverBlobUrlRef.current); coverBlobUrlRef.current = null; }
             coverRemoteRef.current = undefined;
+            try {
+              sessionStorage.removeItem("heika_platform_snap_apps");
+              localStorage.removeItem("heika_apps_recent_searches");
+            } catch { /* ignore */ }
             try {
               const guest = JSON.parse(
                 localStorage.getItem("heika-demo-v1") || "null",
@@ -6976,6 +6996,11 @@ export default function Community({
                       onOpenSeries={(seriesId) => openCollectionFromDetail(seriesId)}
                       onOpenTopic={(name) => void openTopic(name)}
                     />}
+                    {post.cloudId && <LinkedAppsStrip
+                      key={`linked-apps-${post.cloudId}`}
+                      postId={post.cloudId}
+                      returnTo={detail ? `/p/${post.id}` : undefined}
+                    />}
                     {post.cloudId && <DetailRecommendPanel
                       key={`detail-rec-${post.cloudId}`}
                       postId={post.cloudId}
@@ -7419,6 +7444,7 @@ export default function Community({
                 
                 <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("topics")}><span># 话题</span><small>{writeTopics.length ? writeTopics.map(topic=>`#${topic}`).join(" ") : "添加话题"}</small><ChevronRight size={16}/></button>
                 <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}><span>更多发布设置</span><small>{writeTag}{writeSeriesId ? " · 已选系列" : ""}{pollQuestion.trim() ? " · 已加投票" : ""}</small><ChevronRight size={16}/></button>
+                {accountId && <PostAppPicker selected={composerLinkedApps} onChange={setComposerLinkedApps} />}
                 {!composerEditingPublished && (composerImages.length > 0 || title || body || state.own.some((item) => item.id === editing && item.status === "draft")) && <button type="button" className="composer-discard" onClick={() => void discardComposerDraft()}>删除草稿</button>}
                 <p className="fineprint">
                   {accountId ? "草稿先保留在此设备；云端同步状态请查看底部提示。" : "草稿保存在此设备；登录后可发布并同步到云端。"}

@@ -43,12 +43,33 @@ export async function POST(req: NextRequest) {
     await requireAppEditorAccess(user!.id, appId);
 
     const db = appsAdminDb();
-    // 校验开发者总存储配额（服务端唯一可信来源）
+    const todayStart = new Date(new Date().setUTCHours(0, 0, 0, 0)).toISOString();
+    // 校验开发者总存储配额、并发上传数与当日上传流量（服务端唯一可信来源）
     const { data: existingFiles } = await db
       .from("app_hosted_files")
-      .select("actual_size_bytes,declared_size_bytes,upload_status")
+      .select("actual_size_bytes,declared_size_bytes,upload_status,created_at")
       .eq("uploader_id", user!.id)
       .in("upload_status", ["initiated", "uploading", "uploaded"]);
+
+    const activeUploads = (existingFiles || []).filter(
+      (f) => f.upload_status === "initiated" || f.upload_status === "uploading",
+    ).length;
+    if (activeUploads >= config.uploadConcurrency) {
+      throw new ApiError(429, `并发上传数量已达上限（最多 ${config.uploadConcurrency} 个进行中任务）`, {
+        code: "upload_concurrency_exceeded",
+        details: { activeUploads, limit: config.uploadConcurrency },
+      });
+    }
+
+    const dailyBytes = (existingFiles || [])
+      .filter((f) => String(f.created_at) >= todayStart)
+      .reduce((sum, f) => sum + Number(f.actual_size_bytes ?? f.declared_size_bytes ?? 0), 0);
+    if (dailyBytes + declaredSize > config.dailyUploadBytes) {
+      throw new ApiError(429, "今日上传流量已达上限", {
+        code: "daily_upload_quota_exceeded",
+        details: { dailyBytes, limitBytes: config.dailyUploadBytes },
+      });
+    }
 
     const usedBytes = (existingFiles || []).reduce(
       (sum, f) => sum + Number(f.actual_size_bytes ?? f.declared_size_bytes ?? 0),

@@ -67,6 +67,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "处置与复核", items: ["comm-messages", "comm-policy", "comm-review", "comm-appeals", "comm-audit"] },
   ],
   "business-ops": [
+    { title: "HEIKA APPS", items: ["apps-center"] },
     { title: "商城 2.0", items: ["store-overview", "store-products", "store-orders"] },
     { title: "资金与结算", items: ["store-recharges", "store-refunds", "store-withdrawals", "store-reconcile", "store-settings", "store-channels", "store-audit"] },
     { title: "创作者", items: ["store-creators"] },
@@ -87,6 +88,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
 
 export const ADMIN_TITLES: Record<string, string> = {
   overview: "控制中心",
+  "apps-center": "HEIKA APPS 管理",
   "store-overview": "商城经营总览",
   "store-products": "商品审核",
   "store-orders": "商城订单",

@@ -41,6 +41,47 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       return { action, versionId, status: "recalled" };
     }
 
+    if (action === "approve_revision") {
+      const revisionId = uuid(body.revisionId, "revisionId");
+      const expectedRevisionNo =
+        typeof body.expectedRevisionNo === "number" && Number.isInteger(body.expectedRevisionNo)
+          ? body.expectedRevisionNo
+          : null;
+      const { data: result, error: rpcErr } = await db.rpc("apps_approve_revision", {
+        p_app_id: appId,
+        p_revision_id: revisionId,
+        p_reviewer: user.id,
+        p_expected_revision_no: expectedRevisionNo,
+      });
+      dbError(rpcErr);
+      await recordAppAudit({
+        actorId: user.id,
+        action: "apps.revision.approve",
+        targetType: "revision",
+        targetId: revisionId,
+        reason,
+        afterState: result as Record<string, unknown>,
+      });
+      return { action, result };
+    }
+
+    if (action === "reject_revision") {
+      const revisionId = uuid(body.revisionId, "revisionId");
+      const { error: rejErr } = await db
+        .from("app_revisions")
+        .update({ status: "rejected", review_note: reason, reviewed_by: user.id, reviewed_at: now, updated_at: now })
+        .eq("id", revisionId)
+        .eq("app_id", appId)
+        .eq("status", "pending_review");
+      dbError(rejErr);
+      await db.from("apps").update({ pending_revision_id: null, updated_at: now }).eq("id", appId).eq("pending_revision_id", revisionId);
+      await Promise.all([
+        recordAppModeration({ appId, targetType: "revision", targetId: revisionId, decision: "rejected", actorId: user.id, reason }),
+        recordAppAudit({ actorId: user.id, action: "apps.revision.reject", targetType: "revision", targetId: revisionId, reason }),
+      ]);
+      return { action, revisionId, status: "rejected" };
+    }
+
     const actionToStatus: Record<string, { status: AppStatus; reviewStatus: "approved" | "rejected" | "none"; decision: "approved" | "rejected" | "suspended" }> = {
       approve: { status: "approved", reviewStatus: "approved", decision: "approved" },
       reject: { status: "rejected", reviewStatus: "rejected", decision: "rejected" },

@@ -11,7 +11,7 @@ const SECTIONS_BY_TAB: Record<AdminTab, readonly string[]> = {
   ai: ["ai", "review", "ai-review", "content", "decor-review", "ai-batch", "ai-classify", "review-stats", "review-policy", "ai-usage", "ai-settings", "ai-space", "ai-resource-center"],
   super: ["super", "super-center", "super-cases", "super-policy", "super-appeals", "super-audit"],
   communication: ["communication", "comm-center", "comm-events", "comm-shares", "comm-accounts", "comm-messages", "comm-policy", "comm-review", "comm-appeals", "comm-audit"],
-  "business-ops": ["business-ops", "ads", "ads-billing", "cost", "exploration-ad", "membership", "distribution", "home-banners", "cover-templates", "topic-events", "official-notices", "store-overview", "store-products", "store-orders", "store-recharges", "store-refunds", "store-creators", "store-withdrawals", "store-channels", "store-settings", "store-reconcile", "store-audit"],
+  "business-ops": ["business-ops", "ads", "ads-billing", "cost", "exploration-ad", "membership", "distribution", "home-banners", "cover-templates", "topic-events", "official-notices", "apps-center", "store-overview", "store-products", "store-orders", "store-recharges", "store-refunds", "store-creators", "store-withdrawals", "store-channels", "store-settings", "store-reconcile", "store-audit"],
   business: ["business", "reports", "messages", "appeals", "comments", "users", "community-access", "app-download"],
   logs: ["logs", "access-logs", "alerts", "alert-rules", "logs-alerts", "logs-alert-rules", "audit"],
 };

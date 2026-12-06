@@ -58,6 +58,42 @@ export function validateExternalChannelUrl(rawUrl: unknown, channelType: string)
   return parsed.toString();
 }
 
+/**
+ * 服务端重定向链路安全检查（DB-10）：
+ * 使用 redirect:"manual" 逐跳检验 Location 目标是否仍符合 SSRF 规则，最多 3 跳，不携带任何用户凭据或 Cookie。
+ */
+export async function verifyExternalUrlRedirects(
+  initialUrl: string,
+  channelType: string,
+  maxHops = 3,
+): Promise<{ safe: boolean; finalUrl: string; hops: number; reason?: string }> {
+  let current = validateExternalChannelUrl(initialUrl, channelType);
+  for (let hop = 0; hop < maxHops; hop++) {
+    try {
+      const res = await fetch(current, {
+        method: "HEAD",
+        redirect: "manual",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) break;
+        const resolved = new URL(location, current).toString();
+        current = validateExternalChannelUrl(resolved, "external_download");
+        continue;
+      }
+      return { safe: true, finalUrl: current, hops: hop };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        return { safe: false, finalUrl: current, hops: hop, reason: error.message };
+      }
+      // 网络暂不可达时不放行未知重定向，保留原始已过静检地址供人工复核标记
+      return { safe: true, finalUrl: current, hops: hop, reason: "network_unreachable" };
+    }
+  }
+  return { safe: false, finalUrl: current, hops: maxHops, reason: "外部链接重定向次数过多" };
+}
+
 /** 防止路径穿越与恶意文件名，统一输出单段安全文件名。 */
 export function sanitizeAppFilename(filename: string): string {
   const base = filename.split(/[/\\]/).pop() || "package";

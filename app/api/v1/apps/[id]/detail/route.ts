@@ -4,6 +4,7 @@ import { appsAdminDb, appsRespond } from "@/lib/server/apps/db";
 import { requireAppsFeature } from "@/lib/server/apps/config";
 import { selectDistributionChannel, type ChannelRecord } from "@/lib/server/apps/distribution";
 import { ensureCanViewApp, getUserStaffRole } from "@/lib/server/apps/permissions";
+import { toPublicAppDto, toPublicChannelDto, toPublicDeveloperDto } from "@/lib/server/apps/dto";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -81,14 +82,20 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       : null;
 
     return {
-      app,
+      app: toPublicAppDto(app),
       redirectedFrom,
-      developer,
+      developer: toPublicDeveloperDto(developer as Record<string, unknown> | null),
       compat: compat || [],
       media: media || [],
       versions: versions || [],
-      channels: channels || [],
-      recommendation,
+      channels: (channels || []).map((c) => toPublicChannelDto(c as Record<string, unknown>)),
+      recommendation: {
+        recommended: recommendation.recommended
+          ? toPublicChannelDto(recommendation.recommended as unknown as Record<string, unknown>)
+          : null,
+        reason: recommendation.reason,
+        alternatives: recommendation.alternatives.map((c) => toPublicChannelDto(c as unknown as Record<string, unknown>)),
+      },
       postLinks: postLinks || [],
       productLinks: productLinks || [],
       tags: (tags || []).map((t) => t.tag),

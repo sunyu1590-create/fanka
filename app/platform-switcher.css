@@ -233,8 +233,265 @@
 .apps-shell {
   max-width: 1020px;
   margin: 0 auto;
-  padding: 16px 16px calc(88px + env(safe-area-inset-bottom));
+  padding: 14px 16px calc(96px + env(safe-area-inset-bottom));
   overflow-x: clip;
+}
+
+.apps-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-bottom: 16px;
+}
+
+.apps-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.apps-tagline {
+  font-size: 12px;
+  color: var(--muted, #888);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apps-search-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+  background: var(--surface, transparent);
+  margin-bottom: 18px;
+}
+
+.apps-search-form input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink, inherit);
+  font-size: 14px;
+  min-height: 36px;
+  outline: none;
+}
+
+.apps-btn-primary {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ink, #111);
+  color: var(--bg, #fff);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.apps-btn-secondary {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.28));
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink, inherit);
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.apps-icon-btn {
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--ink, inherit);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.apps-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.apps-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.24));
+  background: transparent;
+  color: var(--ink, inherit);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.apps-chip.is-active {
+  background: var(--ink, #111);
+  color: var(--bg, #fff);
+  border-color: transparent;
+}
+
+.apps-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.apps-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+  background: var(--surface, transparent);
+  color: var(--ink, inherit);
+  text-decoration: none;
+}
+
+.apps-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.apps-card p {
+  font-size: 13px;
+  color: var(--muted, #888);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.apps-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+}
+
+.apps-recent-box {
+  margin-bottom: 18px;
+}
+
+.apps-recent-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted, #888);
+  margin-bottom: 8px;
+}
+
+.apps-recent-head button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.apps-state-msg {
+  font-size: 13.5px;
+  color: var(--muted, #888);
+  padding: 18px 0;
+}
+
+.apps-error-box {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(220, 60, 60, 0.45);
+  margin-bottom: 16px;
+}
+
+.apps-pagination {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 18px;
+  font-size: 13px;
+}
+
+/* 应用子平台独立底栏胶囊（4 入口 + 右侧独立搜索按钮） */
+.apps-bottom-nav-shell {
+  position: fixed;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.apps-bottom-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.24));
+  background: color-mix(in srgb, var(--bg, #111) 84%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
+  touch-action: pan-y;
+}
+
+.apps-bottom-nav button {
+  min-width: 56px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, #888);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.apps-bottom-nav button.is-active {
+  color: var(--action, #c6a55b);
+  background: color-mix(in srgb, var(--action, #c6a55b) 12%, transparent);
+}
+
+.apps-bottom-search {
+  width: 50px;
+  height: 50px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.24));
+  background: color-mix(in srgb, var(--bg, #111) 86%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: var(--ink, inherit);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
+  text-decoration: none;
 }
 
 .apps-detail-grid {
@@ -245,9 +502,60 @@
 
 @media (min-width: 960px) {
   .apps-detail-grid {
-    grid-template-columns: minmax(0, 1.5fr) minmax(300px, 0.9fr);
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.9fr);
     align-items: start;
   }
+}
+
+.apps-detail-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.24));
+  background: var(--surface, transparent);
+}
+
+@media (min-width: 960px) {
+  .apps-detail-aside {
+    position: sticky;
+    top: 20px;
+  }
+}
+
+.apps-media-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.apps-media-thumb {
+  width: 220px;
+  height: 140px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+  cursor: zoom-in;
+  flex: 0 0 auto;
+}
+
+.apps-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(0, 0, 0, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.apps-lightbox img {
+  max-width: 100%;
+  max-height: 90vh;
+  border-radius: 12px;
 }
 
 .apps-touch-target {
