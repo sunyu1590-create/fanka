@@ -1,9 +1,8 @@
 /**
- * 全局发布任务管理器（网页端）。
+ * 网页端发布会话状态记录。
  *
- * 发布与创作页面解耦：点击发布即生成不可变内容快照 + 唯一发布任务，
- * 任务挂模块级单例（不随页面卸载消失），状态持久化到 IndexedDB 并镜像到服务端
- * `publish_tasks`（服务端状态为最终事实）。全局悬浮窗与任务中心都订阅这里的事件。
+ * 发布运行仍由当前 Community 页面持有；本模块只记录快照、阶段及服务端核对信息，
+ * 不拥有上传生命周期，不在页面离开后继续执行，也不提供全局悬浮任务入口。
  */
 
 export type PublishTaskStatus =
@@ -54,9 +53,9 @@ export type PublishTask = {
   createdAt: number;
   updatedAt: number;
   finishedAt?: number | null;
-  /** 任务步骤流水（最新在后），供展开面板展示。 */
+  /** 任务步骤流水（最新在后），供全屏发布状态页展示。 */
   steps: { label: string; at: number }[];
-  /** 内容快照：离开编辑器后任务仍能继续提交。 */
+  /** 内容快照：用于当前前台流程与失败后的安全恢复，不在页面离开后继续执行。 */
   snapshot?: {
     title: string;
     body: string;
@@ -72,6 +71,8 @@ export type PublishTask = {
     draftOwner?: string | null;
     /** 图片清单（顺序即发布顺序），用于恢复排序与封面。 */
     media?: PublishTaskSnapshotMedia[];
+    /** 浏览器本地预览地址，仅用于当前页面显示，不发送到服务端。 */
+    coverPreviewUrl?: string | null;
     coverIndex?: number;
     /** 附件清单（path 为 local: 表示尚未上传）。 */
     attachments?: { path: string; name: string; size: number; mime: string }[];
@@ -79,14 +80,14 @@ export type PublishTask = {
   };
 };
 
-type Listener = (tasks: PublishTask[], active: PublishTask | null) => void;
+type Listener = (tasks: PublishTask[]) => void;
 
 const DB_NAME = "heika-publish-tasks";
 const DB_VERSION = 1;
 const STORE = "tasks";
 const HISTORY_LIMIT = 100;
 
-/** 任务已结束或已交给审核：不再占用浮窗的「进行中」位置。 */
+/** 任务已结束或已交给审核，不再标记为执行中。 */
 export const PUBLISH_SETTLED: PublishTaskStatus[] = ["published", "waiting_for_human_review", "failed", "rejected", "cancelled"];
 
 export const PUBLISH_STATUS_LABEL: Record<PublishTaskStatus, string> = {
@@ -130,42 +131,18 @@ class PublishTaskManager {
   private tasks = new Map<string, PublishTask>();
   private listeners = new Set<Listener>();
   private loaded = false;
-  /** 最小化浮窗是否隐藏（隐藏≠取消任务）。 */
-  hidden = false;
-  /** 用户手动选中的任务（多个任务并行时切换查看），结束后自动回落到最新。 */
-  private pinnedKey: string | null = null;
-
   constructor() {
     void this.ensureLoaded();
   }
 
   subscribe(listener: Listener) {
     this.listeners.add(listener);
-    listener(this.list(), this.active());
+    listener(this.list());
     return () => this.listeners.delete(listener);
   }
 
   list(): PublishTask[] {
     return [...this.tasks.values()].sort((a, b) => b.updatedAt - a.updatedAt);
-  }
-
-  running(): PublishTask[] {
-    return this.list().filter((task) => !PUBLISH_SETTLED.includes(task.status));
-  }
-
-  active(): PublishTask | null {
-    if (this.pinnedKey) {
-      const pinned = this.tasks.get(this.pinnedKey);
-      if (pinned && !PUBLISH_SETTLED.includes(pinned.status)) return pinned;
-      this.pinnedKey = null;
-    }
-    return this.running()[0] || null;
-  }
-
-  /** 切换浮窗展示的任务（不改变任务本身的状态）。 */
-  focus(taskKey: string) {
-    this.pinnedKey = taskKey;
-    this.emit();
   }
 
   get(taskKey: string) {
@@ -189,8 +166,6 @@ class PublishTaskManager {
       snapshot: input.snapshot,
     };
     this.tasks.set(task.taskKey, task);
-    this.hidden = false;
-    this.pinnedKey = task.taskKey;
     this.persist(task);
     this.emit();
     void this.syncServer(task, "create");
@@ -223,10 +198,6 @@ class PublishTaskManager {
     this.emit();
   }
 
-  cancel(taskKey: string) {
-    this.update(taskKey, { status: "cancelled", step: "用户取消发布" });
-  }
-
   clearFinished() {
     for (const [key, task] of [...this.tasks]) {
       if (["published", "cancelled"].includes(task.status)) this.tasks.delete(key);
@@ -250,7 +221,7 @@ class PublishTaskManager {
             // 刷新后不再有文件对象；进行中任务标记失败并提示恢复方式。
             if (!PUBLISH_SETTLED.includes(item.status)) {
               item.status = "failed";
-              item.error = "页面已刷新，发布任务中断；重新进入创作页发布即可继续（同名图片会复用已上传结果）";
+              item.error = "发布会话已中断，草稿仍保留；请先检查作品列表确认服务端状态，再决定是否重试。";
               item.updatedAt = Date.now();
             }
             this.tasks.set(item.taskKey, item);
@@ -289,11 +260,10 @@ class PublishTaskManager {
 
   private emit() {
     const list = this.list();
-    const active = this.active();
-    for (const listener of this.listeners) listener(list, active);
+    for (const listener of this.listeners) listener(list);
   }
 
-  /** 镜像到服务端 publish_tasks（失败不阻断；服务端用于任务中心与管理端可见性）。 */
+  /** 镜像到服务端 publish_tasks（失败不阻断；用于服务端核对与管理端可见性）。 */
   private async syncServer(task: PublishTask, mode: "create" | "update") {
     try {
       const { cloudRequest } = await import("@/lib/cloud");

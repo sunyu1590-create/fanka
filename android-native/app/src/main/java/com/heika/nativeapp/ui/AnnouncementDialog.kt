@@ -1,6 +1,7 @@
 package com.heika.nativeapp.ui
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -69,8 +71,21 @@ fun AnnouncementHost() {
 @Composable
 fun AnnouncementDialog(item: AnnouncementUi, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.widthIn(max = 340.dp).padding(vertical = 22.dp, horizontal = 22.dp)) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = .88f),
+                        MaterialTheme.colorScheme.outline.copy(alpha = .72f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = .46f),
+                    ),
+                ),
+            ),
+        ) {
+            Column(Modifier.widthIn(max = 380.dp).padding(vertical = 20.dp, horizontal = 22.dp)) {
                 Text("公告", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 1.8.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(9.dp))
                 Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)

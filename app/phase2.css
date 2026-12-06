@@ -516,6 +516,7 @@
     padding-top: var(--desktop-topbar-h, 64px);
   }
   .desktop-main .editorial-home.home-waterfall {
+    --home-deck-content-width: 1040px;
     width: min(100%, 1240px);
     max-width: 1240px;
     margin-inline: auto;
@@ -526,14 +527,16 @@
   .desktop-main .editorial-home.home-waterfall > .daily-deck-caption,
   .desktop-main .editorial-home.home-waterfall > .black-facet-card,
   .desktop-main .editorial-home.home-waterfall > .black-card-quota-meta {
-    width: min(100%, 1040px);
+    width: min(100%, var(--home-deck-content-width));
     margin-inline: auto;
   }
-  .desktop-main .editorial-home.home-waterfall > .home-banner-carousel,
+  .desktop-main .editorial-home.home-waterfall > .hb-carousel,
   .desktop-main .editorial-home.home-waterfall > .ad-slot,
-  .desktop-main .editorial-home.home-waterfall > .candidate-feed,
   .desktop-main .editorial-home.home-waterfall > .waterfall-card-feed {
-    max-width: 1040px;
+    width: min(100%, var(--home-deck-content-width));
+    max-width: var(--home-deck-content-width);
+    margin-inline: auto;
+    box-sizing: border-box;
   }
 }
 

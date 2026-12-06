@@ -21,7 +21,9 @@ async function enter(page:Page, loggedIn=false) {
   if(loggedIn) await expect(page.locator(".demo-pill")).toHaveCount(0);
   const skip=page.getByRole("button",{name:/先随便看看/});
   if(await skip.isVisible()) await skip.click();
-  await page.getByRole("button",{name:"发布内容",exact:true}).click();
+  // Desktop uses the compact label "发布"; the compact/mobile entry exposes
+  // the explicit accessible name "发布内容".
+  await page.getByRole("button",{name:/^发布(内容)?$/}).click();
   await expect(page.locator(".composer-modal")).toBeVisible();
 }
 
@@ -51,9 +53,12 @@ test("editor preserves immediate exits, Markdown preview, channel drafts and res
   await page.getByRole("textbox",{name:"标题",exact:true}).fill("退出前最后输入");
   await page.locator(".composer-back").click();
   await expect(page.locator(".composer-modal")).toHaveCount(0);
-  await page.getByRole("button",{name:"发布内容",exact:true}).click();
+  await page.getByRole("button",{name:/^发布(内容)?$/}).click();
+  await page.getByRole("button",{name:/草稿箱/}).click();
+  await expect(page.getByRole("dialog",{name:"草稿箱"})).toBeVisible();
+  await page.getByRole("button",{name:/退出前最后输入/}).click();
   await expect(page.getByRole("textbox",{name:"标题",exact:true})).toHaveValue("退出前最后输入");
-  // 发布去向改由 AI 判断，不再有手选频道与手选内容类型；重开草稿后标题必须原样保留。
+  // 发布去向改由 AI 判断，不再有手选频道与手选内容类型；从本机草稿箱恢复后标题必须原样保留。
   await expect(page.locator(".composer-route")).toBeVisible();
   await expect(page.getByRole("textbox",{name:"标题",exact:true})).toHaveValue("退出前最后输入");
   await expect(page.getByRole("combobox",{name:"AI 内容类型"})).toHaveCount(0);
@@ -89,33 +94,33 @@ test("nine images retain cover and order through preview, replace, removal and r
   await expect(page.locator(".composer-media-strip figure")).toHaveCount(8);
   await page.locator(".composer-back").click();
   await expect(page.locator(".composer-modal")).toHaveCount(0);
-  await page.getByRole("button",{name:"发布内容",exact:true}).click();
+  await page.getByRole("button",{name:/^发布(内容)?$/}).click();
+  await page.getByRole("button",{name:/草稿箱/}).click();
+  await expect(page.getByRole("dialog",{name:"草稿箱"})).toBeVisible();
+  await page.getByRole("button",{name:/未命名草稿/}).click();
   await expect(page.locator(".composer-media-strip figure")).toHaveCount(8);
 });
 
-test("cloud failure is distinct from local save, retries and serializes new snapshots",async({page})=>{
+test("new drafts stay local and can be resumed explicitly from the DraftBox",async({page})=>{
   await enter(page,true);
-  let fail=true, active=0, maxActive=0;const saved:string[]=[];
+  let cloudDraftWrites=0;
   await page.route("**/api/v1/library-state",async route=>{
-    if(route.request().method()!=="POST") return route.fallback();
-    const payload=route.request().postDataJSON();active++;maxActive=Math.max(active,maxActive);
-    await new Promise(resolve=>setTimeout(resolve,180));active--;
-    if(fail) return route.fulfill({status:503,json:{error:"同步失败，本机草稿已保留"}});
-    saved.push(payload.title);
-    return route.fulfill({json:{data:{id:201,cloudId:"22222222-2222-4222-8222-222222222222",title:payload.title,body:payload.body,status:"draft",channel:"community",tag:"生活",topics:[],author:"测试创作者",date:"2026-11-08",cover:""}}});
+    if(route.request().method()==="POST" && route.request().postDataJSON()?.action==="draft") cloudDraftWrites++;
+    return route.fallback();
   });
   await page.getByRole("textbox",{name:"标题",exact:true}).fill("离线保留");
   await page.getByRole("textbox",{name:"正文",exact:true}).fill("本机文字需要在同步失败后继续保留。");
-  await expect(page.locator(".composer-save-retry")).toBeVisible();
-  await expect.poll(()=>page.evaluate(id=>JSON.parse(localStorage.getItem(`heika-compose-community-${id}`)||"{}").title,userId)).toBe("离线保留");
-  fail=false;await page.locator(".composer-save-retry").click();
-  await expect(page.locator(".composer-footer")).toContainText("已同步至账号");
-  await page.getByRole("textbox",{name:"标题",exact:true}).fill("最新快照");
-  await expect.poll(()=>saved.at(-1)).toBe("最新快照");
-  expect(maxActive).toBe(1);
+  await expect(page.locator(".composer-footer")).toContainText("已保存到本机");
+  await page.getByRole("button",{name:/草稿箱/}).click();
+  const drafts=page.getByRole("dialog",{name:"草稿箱"});
+  await expect(drafts).toBeVisible();
+  await drafts.getByRole("button",{name:/离线保留/}).click();
+  await expect(page.getByRole("textbox",{name:"标题",exact:true})).toHaveValue("离线保留");
+  await expect(page.getByRole("textbox",{name:"正文",exact:true})).toHaveValue("本机文字需要在同步失败后继续保留。");
+  expect(cloudDraftWrites).toBe(0);
 });
 
-test("submit sends the existing review action once and never claims public publication",async({page})=>{
+test("submit sends the existing review action once and stays in the foreground result view",async({page})=>{
   await enter(page,true);
   let submits=0;
   await page.route("**/api/v1/library-state",async route=>{
@@ -127,13 +132,18 @@ test("submit sends the existing review action once and never claims public publi
   await page.getByRole("textbox",{name:"标题",exact:true}).fill("正确提交审核");
   await page.getByRole("textbox",{name:"正文",exact:true}).fill("内容提交后仍需审核，不应被标记为公开发布成功。");
   const submit=page.locator(".composer-footer>.primary-button");
-  // 点击发布先出现 AI 建议面板，确认后才真正提交；AI 失败也不能卡住发布。
+  // AI 在发布会话内自动判断去向，不额外插入二次确认弹窗。
   await submit.click();
-  await expect(page.locator(".composer-suggest")).toBeVisible();
-  await expect(page.locator(".composer-suggest-actions .primary-button")).toHaveText("确认发布");
-  await page.locator(".composer-suggest-actions .primary-button").click();
-  await expect(page.locator(".composer-modal")).toHaveCount(0);
-  await expect(page.getByText("内容已提交人工审核，通过后将公开展示",{exact:true})).toBeVisible();
+  await expect(page.locator(".fp-overlay")).toBeVisible();
+  await expect(page.locator(".fp-overlay")).toContainText("已提交审核");
+  await expect(page.locator(".fp-overlay")).toContainText("内容已安全提交至人工审核队列");
+  const fullscreenOwnsViewport = await page.locator(".fp-overlay").evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const bottomPoint = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 4);
+    return rect.top <= 0 && rect.left <= 0 && rect.right >= window.innerWidth && rect.bottom >= window.innerHeight && Boolean(bottomPoint && element.contains(bottomPoint));
+  });
+  expect(fullscreenOwnsViewport).toBe(true);
+  await expect(page.locator(".fp-overlay")).not.toContainText("发布成功");
   expect(submits).toBe(1);
 });
 
@@ -164,32 +174,54 @@ test("topics and poll remain functional behind progressive controls",async({page
   await page.getByRole("button",{name:"返回编辑，当前：内容预览"}).click();
 });
 
-test("AI 检测只在点击发布后触发，给出去向建议且不再要求资源信息",async({page})=>{
-  await enter(page);
+test("AI 检测只在点击发布后触发，给出去向结果且不再要求资源信息",async({page})=>{
+  await enter(page,true);
+  let classificationRequests = 0;
+  let submitPayload: Record<string, unknown> | null = null;
+  await page.route("**/api/v1/composer", async (route) => {
+    classificationRequests += 1;
+    await route.fulfill({json:{data:{route:{channel:"ai",contentType:"prompt",category:"AI 知识",confidence:0.92,reason:"内容包含可复用提示词模板",source:"rule"},topics:["AI 写作"]}}});
+  });
+  await page.route("**/api/v1/ai-space", async (route) => {
+    const payload = route.request().postDataJSON() as Record<string, unknown>;
+    if (payload.action === "submit") submitPayload = payload;
+    await route.fulfill({json:{data:{id:302,cloudId:"44444444-4444-4444-8444-444444444444",status:payload.action === "submit" ? "pending_review" : "draft",title:payload.title,body:payload.body,category:payload.category || "AI 知识",topics:payload.topics || [],author:"测试创作者",date:"2026-11-08",cover:"",channel:"ai",contentType:payload.contentType || "prompt"}}});
+  });
   await page.getByRole("textbox",{name:"标题",exact:true}).fill("一套可直接复用的写作提示词");
   await page.getByRole("textbox",{name:"正文",exact:true}).fill("这是我最常用的系统提示词，复制到对话框就能用：你是一位中文编辑，请保留原意，只优化结构和标点。");
-  // 输入过程中不触发 AI 检测；点击发布后才出现建议面板。
-  await expect(page.locator(".composer-suggest")).toHaveCount(0);
+  // 输入过程中不触发 AI 检测；点击发布后获取真实分类结果并进入前台会话。
+  expect(classificationRequests).toBe(0);
   await page.locator(".composer-footer>.primary-button").click();
-  await expect(page.locator(".composer-suggest")).toBeVisible();
-  // 未登录时走本地规则判断，仍然要能识别出 Prompt 类型。
-  await expect(page.locator(".composer-suggest .composer-route-copy strong")).toContainText("Prompt 提示词");
-  await expect(page.locator(".composer-suggest")).toContainText("话题建议");
+  await expect(page.locator(".fp-overlay")).toBeVisible();
+  await expect.poll(() => classificationRequests).toBe(1);
+  await expect(page.locator(".fp-work-copy small")).toContainText("AI 空间");
+  await expect.poll(() => submitPayload?.contentType).toBe("prompt");
   // 资源信息表单已全平台取消，标题 + 正文即可发布。
   await expect(page.getByRole("textbox",{name:/适用模型/})).toHaveCount(0);
   await expect(page.getByRole("textbox",{name:/应用场景/})).toHaveCount(0);
   await expect(page.getByRole("textbox",{name:/完整提示词/})).toHaveCount(0);
   await expect(page.getByRole("textbox",{name:/资源名称|资源介绍|资源地址/})).toHaveCount(0);
-  // 返回修改后面板收起，正文保留。
-  await page.locator(".composer-suggest-actions .soft-button").click();
-  await expect(page.locator(".composer-suggest")).toHaveCount(0);
-  await expect(page.getByRole("textbox",{name:"正文",exact:true})).toContainText("系统提示词");
+  // 分类判定不会要求额外资源字段。
 });
 
 test("unavailable signed previews never remove persisted media associations",async({page})=>{
   await page.addInitScript(()=>localStorage.setItem("heika-compose-community-guest",JSON.stringify({title:"保留附件关联",body:"即使无法获取预览地址，也不能丢失已上传图片路径。",tag:"生活",topics:[],images:[{id:"restored-image",path:"owner/preserved.jpg"}],coverIndex:0})));
   await enter(page);
+  await page.getByRole("button",{name:/草稿箱/}).click();
+  const drafts=page.getByRole("dialog",{name:"草稿箱"});
+  await expect(drafts).toBeVisible();
+  const migratedStoragePath=await page.evaluate(async()=>new Promise<string>((resolve,reject)=>{
+    const request=indexedDB.open("heika-local-drafts",1);
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{const tx=request.result.transaction("drafts","readonly");const get=tx.objectStore("drafts").get("legacy-heika-compose-community-guest");get.onsuccess=()=>resolve(get.result?.images?.[0]?.storagePath||"");get.onerror=()=>reject(get.error);};
+  }));
+  expect(migratedStoragePath).toBe("owner/preserved.jpg");
+  await drafts.getByRole("button",{name:/保留附件关联/}).click();
   await expect(page.locator(".composer-media-strip figure")).toHaveCount(1);
-  await expect(page.locator(".composer-footer")).toContainText("已保存至此设备");
-  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem("heika-compose-community-guest")||"{}").images[0].path)).toBe("owner/preserved.jpg");
+  const mediaPath=await page.evaluate(async()=>new Promise<string>((resolve,reject)=>{
+    const request=indexedDB.open("heika-local-drafts",1);
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{const tx=request.result.transaction("drafts","readonly");const get=tx.objectStore("drafts").get("legacy-heika-compose-community-guest");get.onsuccess=()=>resolve(get.result?.images?.[0]?.storagePath||"");get.onerror=()=>reject(get.error);};
+  }));
+  expect(mediaPath).toBe("owner/preserved.jpg");
 });

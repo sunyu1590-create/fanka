@@ -119,7 +119,8 @@ test("APP 个人中心按网页版式：通栏封面、跨封面头像与下划�
   const profile = await read(`${native}/feature/profile/ProfileScreen.kt`);
   // 方案 A：封面 260–320dp 区间（网页端移动视口同区间），零圆角、横向铺满。
   // 静止态固定 280dp；下拉时按 coverPull 向下长高（height(280.dp + ...)），两种写法都接受。
-  const cover = profile.match(/height\((\d+)\.dp \+ with\(density\)/) ||
+  const cover = profile.match(/height\((\d+)\.dp \+ coverPullDp\)/) ||
+    profile.match(/height\((\d+)\.dp \+ with\(density\)/) ||
     profile.match(/height\((\d+)\.dp\)\.background\(MaterialTheme\.colorScheme\.surfaceVariant\)/);
   assert.ok(cover, "封面高度需直接写在通栏 Box 上");
   const coverHeight = Number(cover[1]);
@@ -134,6 +135,7 @@ test("APP 个人中心按网页版式：通栏封面、跨封面头像与下划�
   assert.match(profile, /bleedHorizontal\(pageGutter\)/);
   assert.doesNotMatch(profile, /requiredWidth\(viewportWidth\)/);
   assert.match(profile, /Brush\.verticalGradient/);
+  assert.match(profile, /padding\(top = 238\.dp \+ coverPullDp/);
   assert.match(profile, /fun ProfileStat/);
   assert.match(profile, /fun ProfileTabBar/);
   assert.match(profile, /82\.dp/);

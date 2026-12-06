@@ -68,10 +68,6 @@ data class PublishState(
     val loading: Boolean = true, val saving: Boolean = false, val publishing: Boolean = false,
     val routeReason: String = "", val routeChecking: Boolean = false, val routeKey: String = "", val routeSource: String = "",
     val error: String? = null, val notice: String? = null, val showLeaveDialog: Boolean = false,
-    // 创作与发布系统 2.0：任务接管后立即弹出的发布选择（返回主页 / 留在此页等待）。
-    val publishChoice: Boolean = false,
-    /** 用户选择了「返回主页」：任务在后台继续，Screen 观察此标志执行导航。 */
-    val leaveAfterSubmit: Boolean = false,
     val publishedPost: JSONObject? = null,
     // 发布页唯一新增的轻量选项：是否加入自己的某个合集（非必填）。
     val seriesId: String = "",
@@ -834,10 +830,7 @@ class PublishViewModel @Inject constructor(
         return repository.aiWorkbench(mode, current.title, current.body, current.category, prompt, messages)
     }
 
-    /**
-     * 点击发布：只做必要的轻量本地校验，通过后立即弹出「返回主页 / 留在此页等待」选择。
-     * 不在此处等待媒体上传、内容检测或 AI 审核——任务接管后由 [doPublish] 后台执行。
-     */
+    /** 点击发布后直接建立前台发布会话，不再将上传任务交给全局浮窗。 */
     fun requestPublish() = viewModelScope.launch(HeikaCoroutineGuard) {
         val current = mutableState.value
         if (current.publishing || current.saving || current.attachmentBusy) return@launch
@@ -849,31 +842,20 @@ class PublishViewModel @Inject constructor(
             else -> null
         }
         if (problem != null) { mutableState.update { it.copy(error = problem) }; return@launch }
-        // 先把本机草稿落盘，确保用户此刻选择「返回主页」也不丢失内容。
-        persistLocalSnapshot()
-        mutableState.update { it.copy(publishChoice = true, error = null) }
-    }
-
-    /** 关闭选择弹窗（用户改主意，不发布）。 */
-    fun dismissPublishChoice() = mutableState.update { it.copy(publishChoice = false) }
-
-    /**
-     * 用户在选择弹窗中确认。leaveAfter=true 表示「返回主页」，任务继续在后台执行，
-     * Screen 监听 leaveAfterSubmit 完成导航；false 表示「留在此页等待」进度视图。
-     */
-    fun confirmPublish(leaveAfter: Boolean) {
-        mutableState.update { it.copy(publishChoice = false, leaveAfterSubmit = leaveAfter) }
+        mutableState.update { it.copy(publishing = true, error = null, notice = null) }
+        runCatching { persistLocalSnapshot() }
+            .onFailure { error ->
+                mutableState.update { it.copy(publishing = false, error = error.message ?: "本机草稿保存失败") }
+                return@launch
+            }
         doPublish()
     }
-
-    fun consumeLeaveAfterSubmit() = mutableState.update { it.copy(leaveAfterSubmit = false) }
 
     private fun doPublish() = viewModelScope.launch(HeikaCoroutineGuard) {
         if (!publishMutex.tryLock()) return@launch
         try {
             val current = mutableState.value
             saveJob?.cancel()
-            if (current.publishing) return@launch
             if (current.pendingDeletePaths.isNotEmpty()) {
                 retryPendingDeletes()
                 if (mutableState.value.pendingDeletePaths.isNotEmpty()) {

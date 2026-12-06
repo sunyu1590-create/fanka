@@ -6,11 +6,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * 全局发布任务状态（APP 内悬浮窗数据源）。
+ * 当前发布会话的内存状态，用于全屏进度页展示真实阶段和上传量。
  *
- * 发布任务不属于发布页：点击发布后可以离开编辑器，悬浮窗持续显示真实阶段
- * （等待图片/上传/校验/提交/审核），隐藏悬浮窗不取消任务。
- * 多个任务并行时保留列表，浮窗顶部可切换查看。
+ * 状态不负责后台运行或导航；发布协程属于当前 ViewModel，成功或失败后由发布页处理。
  */
 data class PublishTaskImageUi(
     val key: String,
@@ -46,27 +44,11 @@ object PublishTaskCoordinator {
     private val mutableActiveKey = MutableStateFlow<String?>(null)
     val activeKey = mutableActiveKey.asStateFlow()
 
-    /** 用户手动收起浮窗（不等于取消任务）。 */
-    private val mutableHidden = MutableStateFlow(false)
-    val hidden = mutableHidden.asStateFlow()
-
-    private val mutableExpanded = MutableStateFlow(false)
-    val expanded = mutableExpanded.asStateFlow()
-
-    /**
-     * 「返回发布页」请求序号。浮窗不持有导航能力，只发事件；
-     * 宿主监听后跳到发布页，发布页从本机草稿快照恢复现场，不会新建草稿或重复提交。
-     */
-    private val mutableResumeTick = MutableStateFlow(0L)
-    val resumeTick = mutableResumeTick.asStateFlow()
-
     fun start(title: String): String {
         val key = UUID.randomUUID().toString()
         val task = PublishTaskUi(taskKey = key, title = title.ifBlank { "未命名作品" }, stage = "正在保存内容快照")
         mutableTasks.update { list -> (list + task).takeLast(8) }
         mutableActiveKey.value = key
-        mutableHidden.value = false
-        mutableExpanded.value = false
         return key
     }
 
@@ -139,32 +121,6 @@ object PublishTaskCoordinator {
                 finishedAt = System.currentTimeMillis(),
             )
         }
-    }
-
-    fun focus(taskKey: String) {
-        mutableActiveKey.value = taskKey
-        mutableExpanded.value = true
-        mutableHidden.value = false
-    }
-
-    fun expand() {
-        mutableExpanded.value = true
-        mutableHidden.value = false
-    }
-
-    fun collapse() {
-        mutableExpanded.value = false
-    }
-
-    /** 隐藏浮窗：只收起界面，任务继续。 */
-    fun hide() {
-        mutableHidden.value = true
-        mutableExpanded.value = false
-    }
-
-    fun requestResume() {
-        mutableResumeTick.value = mutableResumeTick.value + 1
-        mutableExpanded.value = false
     }
 
     fun clearFinished() {

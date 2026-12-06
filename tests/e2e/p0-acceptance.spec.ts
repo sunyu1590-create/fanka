@@ -1,7 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 async function enterApp(page: import("@playwright/test").Page, options: { role?: "user" | "admin"; noImage?: boolean; failedImage?: boolean } = {}) {
-  await page.addInitScript(() => { Math.random = () => 0.999; });
+  await page.addInitScript(() => {
+    Math.random = () => 0.999;
+    localStorage.setItem("heika-demo-v1", JSON.stringify({ onboardingDone: true }));
+  });
   await page.route("**/api/client-config", (route) => route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -23,6 +26,9 @@ async function enterApp(page: import("@playwright/test").Page, options: { role?:
       : Array.from({ length: 24 }, (_, index) => ({ id: index + 1 }));
     await route.fulfill({ json: { data } });
   });
+  await page.route("**/api/v1/deck/candidates**", (route) => route.fulfill({
+    json: { data: Array.from({ length: 24 }, (_, index) => ({ id: index + 1 })) },
+  }));
   await page.route("**/api/v1/topics**", (route) => route.fulfill({ json: { data: [
     { id: 1, name: "生活", description: "关注日常里的细节。", postCount: 1, participantCount: 1 },
   ] } }));
@@ -65,8 +71,10 @@ async function enterApp(page: import("@playwright/test").Page, options: { role?:
 async function setDiscoverLayout(page: import("@playwright/test").Page, layout: "单列阅读" | "瀑布流") {
   await page.locator(".bottom-nav").getByRole("button", { name: "我的" }).click();
   await page.getByRole("button", { name: "打开设置" }).click();
+  await page.getByRole("button", { name: "外观与装扮" }).click();
   await page.getByRole("button", { name: /发现页布局/ }).click();
   await page.getByRole("radio", { name: new RegExp(layout) }).click();
+  await page.getByRole("button", { name: "返回，当前页面：设置" }).click();
   await page.getByRole("button", { name: "返回，当前页面：设置" }).click();
   await page.getByRole("button", { name: "返回，当前页面：我的" }).click();
 }
@@ -74,9 +82,11 @@ async function setDiscoverLayout(page: import("@playwright/test").Page, layout: 
 async function chooseDetailTransition(page: import("@playwright/test").Page, option: "连续展开" | "柔和上浮" | "留影衔接") {
   await page.getByRole("button", { name: "我的" }).click();
   await page.getByRole("button", { name: "打开设置" }).click();
+  await page.getByRole("button", { name: "外观与装扮" }).click();
   await page.getByRole("button", { name: /详情过渡效果/ }).click();
   await expect(page.getByRole("radiogroup", { name: "详情过渡效果" }).getByRole("radio")).toHaveCount(3);
   await page.getByRole("radio", { name: new RegExp(option) }).click();
+  await page.getByRole("button", { name: "返回，当前页面：设置" }).click();
   await page.getByRole("button", { name: "返回，当前页面：设置" }).click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("heika-detail-transition"))).toBe(
     option === "连续展开" ? "image-zoom" : option === "柔和上浮" ? "blur-rise" : "ghost-handoff",

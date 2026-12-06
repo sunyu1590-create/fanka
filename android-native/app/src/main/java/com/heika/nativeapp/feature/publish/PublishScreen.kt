@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,11 +109,8 @@ fun PublishScreen(
     LaunchedEffect(state.error) {
         state.error?.let { message -> HeikaNoticeBus.show(message, HeikaNoticeKind.ERROR) }
     }
+    BackHandler(enabled = state.publishing) { /* 发布中的返回由全屏状态页拦截，避免把任务留在后台。 */ }
     BackHandler(enabled = !state.loading && !state.publishing) { viewModel.saveDraft(onBack) }
-    // 创作与发布系统 2.0：发布选择弹窗中点了「返回主页」，任务已接管，立即导航离开。
-    LaunchedEffect(state.leaveAfterSubmit) {
-        if (state.leaveAfterSubmit) { viewModel.consumeLeaveAfterSubmit(); onBack() }
-    }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
         scope.launch(HeikaCoroutineGuard) {
@@ -626,6 +625,7 @@ fun PublishScreen(
             }
         }
     }
+    if (state.publishing) NativePublishProgressDialog(state)
     state.publishedPost?.let { data ->
         val post = remember(data) { runCatching { HeikaPost.from(data) }.getOrNull() }
         val underReview = data.optString("status") == "pending_review"
@@ -657,7 +657,7 @@ fun PublishScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = if (underReview) "内容已进入审核流程，通过后自动公开展示；这段时间可以直接离开。" else "作品已公开展示，可随时回到作品页继续编辑。",
+                    text = if (underReview) "内容已进入审核流程，通过后自动公开展示。" else "作品已公开展示，可在作品页继续编辑。",
                     fontSize = 12.sp,
                     lineHeight = 19.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -687,28 +687,8 @@ fun PublishScreen(
                         shape = RoundedCornerShape(11.dp),
                     ) { Text("完成", fontSize = 12.sp) }
                 }
-                Text(
-                    "发布任务可在悬浮条与任务中心查看，离开本页不会中断。",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
-    }
-    // 创作与发布系统 2.0：任务接管后立即弹出，明确「离开发布页」与「取消任务」不是一回事。
-    if (state.publishChoice) {
-        HeikaAlertDialog(
-            onDismissRequest = viewModel::dismissPublishChoice,
-            title = { Text("正在发布作品") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("你的作品正在上传和处理。你可以返回主页继续浏览，也可以留在当前页面查看发布进度。")
-                    Text("离开当前页面不会主动取消发布任务。", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = { TextButton(onClick = { viewModel.confirmPublish(leaveAfter = true) }) { Text("返回主页") } },
-            dismissButton = { TextButton(onClick = { viewModel.confirmPublish(leaveAfter = false) }) { Text("留在此页等待") } },
-        )
     }
     if (state.showLeaveDialog) {
         HeikaAlertDialog(
@@ -718,6 +698,80 @@ fun PublishScreen(
             confirmButton = { TextButton(onClick = { viewModel.leaveWithLocalCopy(onBack) }) { Text("保留本机副本并离开") } },
             dismissButton = { TextButton(onClick = viewModel::continueEditing) { Text("继续编辑") } },
         )
+    }
+}
+
+@Composable
+private fun NativePublishProgressDialog(state: PublishState) {
+    val tasks by PublishTaskCoordinator.tasks.collectAsStateWithLifecycle()
+    val task = tasks.lastOrNull()
+    val hasByteProgress = task != null && task.totalBytes > 0
+    val hasFileProgress = task != null && task.totalImages > 0
+    val progress = when {
+        hasByteProgress -> (task!!.sentBytes.toFloat() / task.totalBytes).coerceIn(0f, .99f)
+        hasFileProgress -> (task!!.readyImages.toFloat() / task.totalImages).coerceIn(0f, .99f)
+        else -> null
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().widthIn(max = 560.dp).padding(horizontal = 28.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Text("HEIKA · 发布内容", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
+                Box(
+                    Modifier.fillMaxWidth().widthIn(max = 260.dp).height(150.dp)
+                        .clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val cover = state.images.firstOrNull()?.preview
+                    if (cover != null) {
+                        AsyncImage(
+                            model = cover,
+                            contentDescription = "作品封面预览",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("HEIKA", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 3.sp)
+                            Text("${if (state.channel == "ai") "AI 空间" else "社区作品"} · ${state.category.ifBlank { "待确认分类" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        }
+                    }
+                }
+                Text(state.title.ifBlank { "未命名作品" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                if (progress == null) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 2.5.dp)
+                } else {
+                    CircularProgressIndicator(progress = { progress }, color = MaterialTheme.colorScheme.primary, strokeWidth = 2.5.dp)
+                }
+                Text(task?.stage ?: if (state.routeChecking) "正在检查内容" else "正在准备发布", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(task?.title ?: state.title.ifBlank { "未命名作品" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
+                if (hasByteProgress && task != null) {
+                    androidx.compose.material3.LinearProgressIndicator(progress = { progress ?: 0f }, modifier = Modifier.fillMaxWidth())
+                    Text("已传输 ${friendlySize(task.sentBytes)} / ${friendlySize(task.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                } else if (hasFileProgress && task != null) {
+                    Text("图片已完成 ${task.readyImages} / ${task.totalImages}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                }
+                Text(
+                    "请保持此页打开，直到收到服务端确认。审核中会明确显示为待审核。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                )
+            }
+        }
     }
 }
 

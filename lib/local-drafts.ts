@@ -164,7 +164,7 @@ export async function migrateLegacyDrafts(owner: string): Promise<number> {
     const raw = localStorage.getItem(key);
     if (!raw) continue;
     try {
-      const saved = JSON.parse(raw) as { title?: string; body?: string; tag?: string; topics?: string[]; seriesId?: string | null; poll?: { question?: string; options?: string[] }; channel?: "community" | "ai"; contentType?: string; resourceData?: Record<string, string>; attachments?: unknown[]; coverIndex?: number; images?: { id: string; path?: string; url?: string; external?: boolean }[]; video?: { id: string; name?: string; size?: number; type?: string } | null };
+      const saved = JSON.parse(raw) as { title?: string; body?: string; tag?: string; topics?: string[]; seriesId?: string | null; poll?: { question?: string; options?: string[] }; channel?: "community" | "ai"; contentType?: string; resourceData?: Record<string, string>; attachments?: unknown[]; coverIndex?: number; images?: { id: string; name?: string; path?: string; url?: string; external?: boolean }[]; video?: { id: string; name?: string; size?: number; type?: string } | null };
       const channel = saved.channel === "ai" ? "ai" : "community";
       const draft: LocalDraft = {
         id: `legacy-${key}`,
@@ -181,7 +181,12 @@ export async function migrateLegacyDrafts(owner: string): Promise<number> {
         attachments: saved.attachments || [],
         coverIndex: saved.coverIndex || 0,
         // 旧草稿的图片可能已经上传到云端，这里保留外链；本地文件需要用户重新选择。
-        images: (saved.images || []).map((image) => ({ id: image.id, externalUrl: image.url, name: image.id })),
+        images: (saved.images || []).map((image) => ({
+          id: image.id,
+          externalUrl: image.external && typeof image.url === "string" ? image.url : undefined,
+          storagePath: typeof image.path === "string" ? image.path : undefined,
+          name: typeof image.name === "string" ? image.name : image.id,
+        })),
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };

@@ -29,17 +29,29 @@ test("ChoiceSelect uses createPortal and exports ChoiceMultiSelect", () => {
   assert.match(src, /aria-multiselectable="true"/);
 });
 
-test("FullscreenPublishView enforces APP vs Web background publishing rules", () => {
+test("FullscreenPublishView keeps publication in foreground without a background choice", () => {
   const src = fs.readFileSync(path.join(root, "components/FullscreenPublishView.tsx"), "utf8");
-  assert.match(src, /!isTerminal && !isNativeApp/);
-  assert.match(src, /disabled=\{!backgroundAllowed\}/);
+  assert.doesNotMatch(src, /backgroundAllowed|后台继续发布|留在此页等待/);
   assert.match(src, /system\.back/);
 });
 
-test("PublishFloatingWindow is suppressed inside native APP host", () => {
-  const src = fs.readFileSync(path.join(root, "components/PublishFloatingWindow.tsx"), "utf8");
-  assert.match(src, /hasNativeBridge/);
-  assert.match(src, /!isNativeApp/);
+test("publication has no global floating task entry points", async () => {
+  const community = fs.readFileSync(path.join(root, "components/Community.tsx"), "utf8");
+  const native = fs.readFileSync(path.join(root, "android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaNativeApp.kt"), "utf8");
+  assert.doesNotMatch(community, /PublishFloatingWindow|发布任务中心/);
+  assert.doesNotMatch(native, /PublishTaskFloatingBanner/);
+  await assert.rejects(fs.promises.access(path.join(root, "components/PublishFloatingWindow.tsx")));
+  await assert.rejects(fs.promises.access(path.join(root, "android-native/app/src/main/java/com/heika/nativeapp/ui/PublishTaskFloatingBanner.kt")));
+});
+
+test("publish task API forces foreground-only behavior for legacy clients", () => {
+  const route = fs.readFileSync(path.join(root, "app/api/v1/publish-tasks/route.ts"), "utf8");
+  const singleRoute = fs.readFileSync(path.join(root, "app/api/v1/publish-tasks/[taskKey]/route.ts"), "utf8");
+  assert.match(route, /function foregroundOnly[\s\S]*background_allowed:\s*false/);
+  assert.match(route, /background_allowed:\s*false/);
+  assert.doesNotMatch(route, /const backgroundAllowed\s*=\s*Boolean\(body\.background_allowed\)/);
+  assert.doesNotMatch(route, /if \(typeof body\.background_allowed === "boolean"\) patch\.background_allowed/);
+  assert.match(singleRoute, /background_allowed:\s*false/);
 });
 
 test("Migration 20261205120000_publishing_admin_30.sql defines P0 rate limit fix, super_admin unlimited, membership v3, and quota policies", () => {

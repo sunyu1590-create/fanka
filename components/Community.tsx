@@ -50,6 +50,7 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import AnnouncementAdmin from "./AnnouncementAdmin";
+import NetworkAccessNotice from "./NetworkAccessNotice";
 import ProgressiveImage from "./ProgressiveImage";
 import PostAISummary from "./PostAISummary";
 import ChoiceSelect from "./ChoiceSelect";
@@ -72,9 +73,11 @@ function revisionStateText(post: Post) {
     return "修改审核中 · 当前版本正常展示";
   }
   if (revision?.status === "rejected") return "本次更新未通过安全审核 · 当前版本正常展示";
-  if (post.status === "pending_review") return "首次发布审核中";
-  if (post.status === "hidden") return "审核未通过";
-  return "已发布";
+  if (post.status === "draft") return "草稿";
+  if (post.status === "pending_review") return "待审核";
+  if (post.status === "hidden") return "审核未通过或已下架";
+  if (post.status === "published") return "已发布";
+  return "状态待确认";
 }
 
 const Messages = dynamic(() => import("./Messages"), {
@@ -135,7 +138,6 @@ import { mapWithConcurrency } from "@/lib/media-upload";
 import { isStoreDeep, parseStoreRoute, storeRoutePath, type StoreRoute } from "@/lib/store-route";
 import { uploadManager } from "@/lib/upload-manager";
 import { publishTaskManager, PUBLISH_SETTLED, type PublishTask } from "@/lib/publish-task-manager";
-import { PublishFloatingWindow } from "./PublishFloatingWindow";
 import FullscreenPublishView from "./FullscreenPublishView";
 import NoticeBanner, { type NoticeBannerItem, type NoticeKind, type NoticeOptions } from "./NoticeBanner";
 import SettingsHome, { type SettingsDetail } from "./SettingsHome";
@@ -856,7 +858,6 @@ export default function Community({
     [topicChoices, setTopicChoices] = useState<TopicSummary[]>([]),
     [creatingTopic, setCreatingTopic] = useState(false),
     [composerImages, setComposerImages] = useState<ComposerImage[]>([]),
-    [taskCenterOpen, setTaskCenterOpen] = useState(false),
     [fullscreenPublishKey, setFullscreenPublishKey] = useState<string | null>(null),
     [imageUploadProgress, setImageUploadProgress] = useState<{ percent: number; done: number; total: number; phase: "uploading" | "processing" | "done" } | null>(null),
     [composerAttachments, setComposerAttachments] = useState<PostAttachment[]>([]),
@@ -884,10 +885,8 @@ export default function Community({
     [isPublishing, setIsPublishing] = useState(false),
     /** 发布结果：留在创作页展示，不再强制跳走。 */
     [composerOutcome, setComposerOutcome] = useState<{ kind: "published" | "pending_review"; title: string; cover: string | null; imageCount: number; clientId: number | null; cloudId: string | null; at: number } | null>(null),
-    /** 从浮窗/任务中心返回创作时绑定的任务，用于避免重复提交。 */
+    /** 从失败的全屏发布会话恢复编辑时绑定任务，用于安全重试。 */
     [resumeTaskKey, setResumeTaskKey] = useState<string | null>(null),
-    /** 创作与发布系统 2.0：任务接管后立即弹出的发布选择（返回主页 / 留在此页等待）。 */
-    [publishChoice, setPublishChoice] = useState<{ title: string } | null>(null),
     [composerError, setComposerError] = useState(""),
     [topicSummary, setTopicSummary] = useState<TopicSummary | null>(null),
     [topicPosts, setTopicPosts] = useState<Post[]>([]),
@@ -901,7 +900,7 @@ export default function Community({
     [noticeLeaving, setNoticeLeaving] = useState(false),
     [noticeExpanded, setNoticeExpanded] = useState(false);
   const [modalClosing, setModalClosing] = useState(false);
-  /** 仍在进行中的发布任务（用于「返回创作」后锁定重复提交）。 */
+  /** 当前发布会话状态，用于恢复编辑后锁定重复提交。 */
   const [runningTaskKeys, setRunningTaskKeys] = useState<string[]>([]);
   useEffect(() => {
     const off = publishTaskManager.subscribe((list) => {
@@ -1902,6 +1901,9 @@ export default function Community({
     setTab("about");
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
+  const openNetworkNotice = useCallback(() => {
+    window.dispatchEvent(new Event("heika:network-notice:open"));
+  }, []);
   const closeAboutPage = () => {
     if (goBackInAppHistory()) return;
     setTab("settings");
@@ -3348,7 +3350,6 @@ export default function Community({
     setComposerError("");
     setComposerOutcome(null);
     setResumeTaskKey(null);
-    setPublishChoice(null);
     setComposerCheckPhase("idle");
     composerSuggestionRef.current = null;
     setComposerSuggestion(null);
@@ -3357,10 +3358,7 @@ export default function Community({
   };
   const finishComposerOutcome = () => { resetComposer(); setModal(null); };
   const startAnotherPost = () => { resetComposer(); void openComposer(); };
-  /**
-   * 从浮窗/任务中心回到创作页：优先用任务快照里的本机草稿恢复完整现场，
-   * 草稿缺失时退回快照文字，图片需要重新选择（不会伪造已上传结果）。
-   */
+  /** 从失败的全屏发布会话返回编辑：优先从本机草稿恢复完整现场。 */
   const resumeComposeFromTask = async (task: PublishTask) => {
     const snapshot = task.snapshot;
     const owner = snapshot?.draftOwner || accountId || "guest";
@@ -3390,6 +3388,14 @@ export default function Community({
     if (publishInFlight.current) return;
     if (!title.trim()) { setComposerValidation("title"); toast("请先填写标题"); document.querySelector<HTMLTextAreaElement>(".composer-title-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     if (!body.trim()) { setComposerValidation("body"); toast("请先填写正文"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    publishInFlight.current = true;
+    setIsPublishing(true);
+    const failPreflight = (message: string) => {
+      publishInFlight.current = false;
+      setIsPublishing(false);
+      setComposerCheckPhase("idle");
+      toast(message);
+    };
     setComposerValidation("");
     // 基础校验放在最前面：校验不过就不消耗任何模型额度（需求 6.4 第一步）。
     let channel: "community" | "ai" = writeChannel;
@@ -3417,22 +3423,19 @@ export default function Community({
       setComposerCheckPhase("idle");
     }
     const pollDraft = channel === "community" ? { question: pollQuestion.trim(), options: pollOptions.map((option) => option.trim()).filter(Boolean) } : { question:"", options:[] as string[] };
-    if ((pollDraft.question || pollDraft.options.length) && (!pollDraft.question || pollDraft.options.length < 2 || pollDraft.options.length > 4)) return toast("投票需要填写问题，并设置 2–4 个选项");
-    if (composerMediaLoadFailed) return toast("附件列表尚未恢复，请先重试读取附件");
-    if (!tag.trim()) return toast("请选择内容分类");
-    if (!accountId) { await flushComposerDraft.current().catch(()=>{}); return toast("请先在消息页面登录，当前输入会保留"); }
-    if (composerImages.some(image=>!image.external&&!image.path&&!image.file)) return toast("有图片文件未恢复，请替换后再提交");
+    if ((pollDraft.question || pollDraft.options.length) && (!pollDraft.question || pollDraft.options.length < 2 || pollDraft.options.length > 4)) return failPreflight("投票需要填写问题，并设置 2–4 个选项");
+    if (composerMediaLoadFailed) return failPreflight("附件列表尚未恢复，请先重试读取附件");
+    if (!tag.trim()) return failPreflight("请选择内容分类");
+    if (!accountId) { await flushComposerDraft.current().catch(()=>{}); return failPreflight("请先在消息页面登录，当前输入会保留"); }
+    if (composerImages.some(image=>!image.external&&!image.path&&!image.file)) return failPreflight("有图片文件未恢复，请替换后再提交");
     if (draftSaveTimer.current !== null) {
       window.clearTimeout(draftSaveTimer.current);
       draftSaveTimer.current = null;
     }
-    if (draftSaving) return toast("草稿正在同步，请稍后发布");
+    if (draftSaving) return failPreflight("草稿正在同步，请稍后发布");
     setComposerError("");
     // 先把本机草稿最新状态落盘：任务失败或页面中断后，返回创作可完整恢复现场。
-    if (publishInFlight.current) return;
     await flushComposerDraft.current().catch(() => {});
-    publishInFlight.current = true;
-    setIsPublishing(true);
     const ownerForDraft = accountId || "guest";
     const localDraftForTask = localDraftIdRef.current;
     let publishTaskKey: string | null = null;
@@ -3454,6 +3457,7 @@ export default function Community({
         topics,
         mediaPaths: [] as string[],
         coverUrl: coverImagePreview?.external ? coverImagePreview.url : null,
+        coverPreviewUrl: coverImagePreview?.url || null,
         seriesId: writeSeriesId || null,
         channel,
         contentType,
@@ -3465,18 +3469,16 @@ export default function Community({
         poll: pollDraft.question ? pollDraft : null,
       };
       const resumeTask = resumeTaskKey ? publishTaskManager.get(resumeTaskKey) : null;
-      if (resumeTask && !["published", "cancelled"].includes(resumeTask.status)) {
-        // 同一个任务的重新提交：不新建任务、不新建草稿，避免出现重复条目。
+      if (resumeTask && ["failed", "rejected", "cancelled"].includes(resumeTask.status)) {
+        // 仅失败会话可复用标识重试；状态未确认的旧请求不能直接重放。
         publishTaskKey = resumeTask.taskKey;
         publishTaskManager.update(publishTaskKey, { status: "task_created", error: null, title: snapshotBase.title, snapshot: snapshotBase, step: "重新提交发布任务" });
-        publishTaskManager.hidden = true;
         setFullscreenPublishKey(publishTaskKey);
       } else {
-        // 点击发布即创建全局发布任务（含内容快照），离开页面任务继续，浮窗实时可见。
+        // 点击发布后创建本次全屏前台会话，并保存恢复快照。
         const snapshotTask = await publishTaskManager.create({ title: snapshotBase.title, coverUrl: snapshotBase.coverUrl, snapshot: snapshotBase });
         publishTaskKey = snapshotTask.taskKey;
         publishTaskManager.update(publishTaskKey, { status: "task_created", step: "发布任务已创建" });
-        publishTaskManager.hidden = true;
         setFullscreenPublishKey(publishTaskKey);
       }
       const resourceData = Object.fromEntries(Object.entries(aiResourceFields).map(([key, value]) => [key, value.trim()]).filter(([, value]) => Boolean(value)));
@@ -3536,7 +3538,7 @@ export default function Community({
           step: submittedForReview ? "已提交人工审核" : item.status === "published" ? "发布成功" : "进入审核流程",
           postId: item.cloudId ?? null,
           clientId: item.id ?? null,
-          snapshot: { title: title.trim(), body, tag, topics, mediaPaths, coverUrl: cover?.external ? cover.url : null, seriesId: writeSeriesId || null },
+          snapshot: { title: title.trim(), body, tag, topics, mediaPaths, coverUrl: cover?.external ? cover.url : null, coverPreviewUrl: cover?.url || null, seriesId: writeSeriesId || null, channel, contentType },
         });
       }
       update((s) => ({
@@ -3725,7 +3727,7 @@ export default function Community({
       accountId: accountId || null,
     });
     setComposerPanel(null); setComposerMediaId(null); setDraftSyncError(""); setDraftCloudSynced(false); setDraftSaving(false); setComposerMediaLoadFailed(false); setImageUploadProgress(null);
-    setComposerOutcome(null); setResumeTaskKey(null); setPublishChoice(null); setComposerError("");
+    setComposerOutcome(null); setResumeTaskKey(null); setComposerError("");
     // 正常入口一律从空白开始；只有主动从草稿箱选择才会恢复内容。
     const initialPost = post;
     composerDraftRef.current = initialPost || null;
@@ -3818,6 +3820,11 @@ export default function Community({
           else restoredImages.push({ id: image.id, url: "/image-not-loaded.svg", status: "failed", path: image.storagePath });
         } else if (image.externalUrl) {
           restoredImages.push({ id: image.id, url: image.externalUrl, status: "ready", external: true });
+        } else if (image.storagePath) {
+          // 旧版草稿可能只保存已上传图片的对象存储路径，没有本地文件副本。
+          // 签名预览获取失败时仍显示降级缩略图并保留 path，后续发布可继续挂接原图。
+          const url = await composerMediaUrl(image.storagePath);
+          restoredImages.push({ id: image.id, url: url || "/image-not-loaded.svg", status: "ready", path: image.storagePath });
         }
       }
       // 恢复草稿时可能已经在恢复过程中又选了新图：合并而不是覆盖，避免把新图清掉。
@@ -3915,11 +3922,9 @@ export default function Community({
   const changeComposerTitle = useCallback((value: string) => { setTitle(value); setDraftSaved(false); setDraftCloudSynced(false); if(value.trim()) setComposerValidation(""); }, []);
   const changeComposerBody = useCallback((value: string) => { setBody(value); setDraftSaved(false); setDraftCloudSynced(false); if(value.trim()) setComposerValidation(""); }, []);
   const closeComposer = async () => {
-    // 发布进行中允许离开：任务在后台继续，浮窗与任务中心仍可查看进度。
-    if (isPublishing) {
-      const leave = await confirmInApp("发布任务会在后台继续，离开后可在悬浮窗查看进度。要现在离开吗？", { title: "发布进行中", confirmLabel: "离开" });
-      if (!leave) return;
-      setComposerPanel(null); setComposerMediaId(null); setModal(null);
+    // 发布是前台会话；上传/提交期间留在全屏流程，避免误触后静默转为后台任务。
+    if (publishInFlight.current || isPublishing) {
+      toast("发布正在进行，请在发布状态页等待结果");
       return;
     }
     try { await flushComposerDraft.current(); }
@@ -3945,10 +3950,11 @@ export default function Community({
     const back = (event: PopStateEvent) => {
       event.stopImmediatePropagation();
       if (composerOverlayRef.current.panel || composerOverlayRef.current.media) { setComposerPanel(null); setComposerMediaId(null); history.pushState({...history.state,heikaComposer:true},""); return; }
+      if (publishInFlight.current) { history.pushState({...history.state,heikaComposer:true},""); return; }
       consumed = true; void composerCloseRef.current();
     };
-    const escape = (event: KeyboardEvent) => { if(event.key === "Escape" && !composerOverlayRef.current.panel && !composerOverlayRef.current.media) void composerCloseRef.current(); };
-    const beforeUnload = (event: BeforeUnloadEvent) => { if (draftSaveTimer.current !== null || draftMediaBusy.current.size) { void flushComposerDraft.current(); event.preventDefault(); event.returnValue = ""; } };
+    const escape = (event: KeyboardEvent) => { if(event.key === "Escape" && !composerOverlayRef.current.panel && !composerOverlayRef.current.media && !publishInFlight.current) void composerCloseRef.current(); };
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (publishInFlight.current || draftSaveTimer.current !== null || draftMediaBusy.current.size) { void flushComposerDraft.current(); event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("popstate",back,true); window.addEventListener("keydown",escape); window.addEventListener("beforeunload",beforeUnload);
     return () => {
       document.body.style.overflow = previousOverflow; document.documentElement.classList.remove("is-composing"); document.documentElement.style.removeProperty("--composer-height"); document.documentElement.style.removeProperty("--composer-top");
@@ -4006,8 +4012,7 @@ export default function Community({
     }
   };
   const handlePublishClick = () => {
-    // 创作与发布系统 2.0：轻量本地校验后立即弹「返回主页 / 留在此页等待」。
-    // 媒体上传、内容检测与 AI 审核全部交给后台发布任务，不阻塞用户离开。
+    // 本地校验通过后直接进入前台发布会话；发布期间不提供浏览其他页面的入口。
     if (publishInFlight.current || isPublishing) return;
     if (!title.trim()) { setComposerValidation("title"); toast("请先填写标题"); document.querySelector<HTMLTextAreaElement>(".composer-title-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     if (!body.trim()) { setComposerValidation("body"); toast("请先填写正文"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
@@ -4015,31 +4020,10 @@ export default function Community({
     if (!accountId) { void flushComposerDraft.current().catch(()=>{}); toast("请先在消息页面登录，当前输入会保留"); return; }
     if (composerMediaLoadFailed) { toast("附件列表尚未恢复，请先重试读取附件"); return; }
     if (composerImages.some(image=>!image.external&&!image.path&&!image.file)) { toast("有图片文件未恢复，请替换后再提交"); return; }
-    // 先把当前内容落盘，确保选择「返回主页」时不丢失任何已完成的创作。
+    // 先保存当前草稿，失败时仍可从设备恢复。
     void flushComposerDraft.current().catch(()=>{});
     setComposerError("");
-    setPublishChoice({ title: title.trim() || "未命名作品" });
-  };
-
-  /** 用户在发布选择弹窗中确认：立即关闭弹窗并把任务交给后台执行。 */
-  const confirmPublishChoice = () => {
-    const choice = publishChoice;
-    setPublishChoice(null);
-    if (!choice) return;
-    // publish() 内部负责创建全局任务并异步执行；「返回主页」由调用方另行导航。
     void publish();
-  };
-
-  /** 「返回主页」：先启动后台任务，再立即关闭创作面板并切到首页，不等待上传/审核。 */
-  const publishAndLeave = () => {
-    const choice = publishChoice;
-    setPublishChoice(null);
-    if (!choice) return;
-    void publish();
-    resetComposer();
-    setModal(null);
-    setTab("home");
-    toast("作品正在后台发布，可到悬浮窗或「发布任务」查看进度");
   };
   const reorderComposerImages = (from: number, to: number) => {
     if (isPublishing || from === to || from < 0 || to < 0 || to >= composerImages.length) return;
@@ -4877,10 +4861,10 @@ export default function Community({
       }
     });
   };
-  const postCard = (p: Post, source: "today" | "discover" = "discover", own = false, discoveryFeed = false, priority = false) => {
+  const postCard = (p: Post, source: "today" | "discover" = "discover", own = false, discoveryFeed = false, priority = false, hideOwnStatus = false) => {
     const rating = communityRatings[p.id];
     const statusLabel = own
-      ? p.status === "draft" ? "编辑草稿" : p.status === "pending_review" ? "审核中" : p.status === "hidden" ? "审核未通过" : "已发布"
+      ? hideOwnStatus ? undefined : p.status === "draft" ? "编辑草稿" : p.status === "pending_review" ? "审核中" : p.status === "hidden" ? "审核未通过" : p.status === "published" ? "已发布" : "状态待确认"
       : state.saved.includes(p.id) ? "已收藏" : state.liked?.includes(p.id) ? "已点赞" : undefined;
     return <DiscoveryPostCard
       key={p.id}
@@ -4895,7 +4879,8 @@ export default function Community({
       onLike={() => void toggleDiscoveryLike(p.id)}
       onOpen={(element) => {
         if (own && p.status === "draft") void openComposer(p);
-        else openPost(p.id, source, element);
+        // 卡片自身已经持有完整内容对象，直接传入可避免 all 派生列表更新间隙的旧闭包拦截点击。
+        else openPost(p.id, source, element, p);
       }}
       onAuthorOpen={setAuthorProfile}
     />;
@@ -5819,6 +5804,7 @@ export default function Community({
       </header>
       </>
       )}
+      {!isPublishing && !fullscreenPublishKey && !announcement && <NetworkAccessNotice />}
       {/* 列表与详情独立：桌面进入详情时列表只隐藏不卸载，返回后频道、筛选、分页与滚动位置都还在。 */}
       <div className="app-views" hidden={detailPageMode || detailRouteState !== null}>
       {tab === "today" && (
@@ -6106,6 +6092,7 @@ export default function Community({
           onOpenContent={() => openMyContent("settings")}
           onOpenCreator={() => openCreatorCenter("settings")}
           onOpenFeedbackAdmin={() => openSettingsDetail("feedbackAdmin")}
+          onNetworkCheck={openNetworkNotice}
           onOpenModeration={() => { setTab("moderation"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); }}
           onCenterChange={setSettingsPersonalOpen}
           onBack={() => {
@@ -6318,11 +6305,11 @@ export default function Community({
           <div id="mine-category-panel" className="mine-category-panel" role="tabpanel" aria-labelledby={`mine-tab-${mineSection}`} key={mineSection}>
             {mineSection === "works" && (
               <div className="mine-tab-content">
-                <div className="mine-works-heading"><div><span>共 {visibleOwnWorks.length} 篇作品</span></div><button type="button" className="mine-works-manage-button" onClick={() => setTaskCenterOpen(true)}>发布任务 <ChevronRight size={15}/></button><button type="button" className="mine-works-manage-button" onClick={() => openMyContent("mine")}>作品管理 <ChevronRight size={15}/></button></div>
+                <div className="mine-works-heading"><div><span>共 {visibleOwnWorks.length} 篇作品</span></div><button type="button" className="mine-works-manage-button" onClick={() => openMyContent("mine")}>作品管理 <ChevronRight size={15}/></button></div>
                 {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
                 {visibleOwnWorks.length ? <MasonryFeed items={visibleOwnWorks} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} responsive columns={2} ariaLabel="我的作品" className="mine-works-masonry" render={(post) => <article className="mine-work-card" key={post.id}>
-                  {postCard(post, "discover", true)}
-                  <div className="mine-work-actions"><span>{revisionStateText(post)}</span><button type="button" aria-label={`编辑${post.title || "未命名内容"}`} onClick={() => void openComposer(post)}><PenLine size={14}/><span>{post.pendingRevision?.status === "rejected" ? "重新修改" : post.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑"}</span></button><button type="button" aria-label={`删除${post.title || "未命名内容"}`} onClick={() => void deleteOwn(post)}><Trash2 size={14}/><span>删除</span></button></div>
+                  {postCard(post, "discover", true, false, false, true)}
+                  <div className="mine-work-actions"><span className="mine-work-status">{revisionStateText(post)}</span><button type="button" aria-label={`编辑${post.title || "未命名内容"}`} onClick={() => void openComposer(post)}><PenLine size={14}/><span>{post.pendingRevision?.status === "rejected" ? "重新修改" : post.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑"}</span></button><button type="button" aria-label={`删除${post.title || "未命名内容"}`} onClick={() => void deleteOwn(post)}><Trash2 size={14}/><span>删除</span></button></div>
                   {post.pendingRevision && (post.pendingRevision.status === "rejected" || post.pendingRevision.review?.status === "error") ? <p className="mine-work-reason" role="status">
                     {post.pendingRevision.status === "rejected"
                       ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，可直接重新编辑提交。</>
@@ -7354,7 +7341,7 @@ export default function Community({
                   <span className="composer-status-icon" aria-hidden="true">{composerError ? "!" : <RefreshCw size={14} className="composer-check-spinner"/>}</span>
                   <div>
                     <strong>{composerError ? "上次发布没有完成" : "这份内容正在发布中"}</strong>
-                    <small>{composerError ? `${composerError}。标题、正文和图片都还在，可以直接重新发布。` : "任务在后台继续，可在悬浮窗查看进度；完成前不会重复提交。"}</small>
+                    <small>{composerError ? `${composerError}。标题、正文和图片都还在，可以检查后重新提交。` : "内容已恢复到编辑区，请确认状态后再重新提交。"}</small>
                   </div>
                 </section>}
                 {!composerEditingPublished && <section className="composer-route" aria-label="发布状态">
@@ -7396,7 +7383,7 @@ export default function Community({
                       <span className="composer-media-choice-mark">{composerImages.length ? `${composerImages.length}/9` : "选择"}</span>
                     </label>
                   </div>
-                  <p className="composer-media-hint">选图后立即在后台上传（尚未发布）· 3 张并发 · 每张显示真实进度，失败可单张重试</p>
+                  <p className="composer-media-hint">选图后自动上传（尚未提交作品）· 3 张并发 · 每张显示真实进度，失败可单张重试</p>
                 </section>
                 {composerImages.length > 0 && <><ComposerMediaStrip images={composerImages} coverIndex={coverIndex} busy={isPublishing} onSelect={setComposerMediaId} onRetry={(id) => void retryComposerImage(id)} onMove={reorderComposerImages} onAdd={(files) => void chooseComposerImages(files)}/><p className="composer-media-tip">长按或拖动排序 · 点击图片管理封面</p></>}
                 {imageUploadProgress && imageUploadProgress.phase !== "done" && <div className="composer-upload-progress" role="status" aria-live="polite">
@@ -7465,21 +7452,6 @@ export default function Community({
             </ComposerSheet>}
             {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title="图片管理" full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview"><img src={image.url} alt={`第 ${index+1} 张图片预览`}/><div className="composer-media-actions"><button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button><label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label><button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
             {modal === "write" && markdownPreviousBody !== null && <div className="composer-markdown-applied" role="status"><span>已应用 Markdown 优化</span><button type="button" onClick={undoMarkdownOptimize}>撤回</button></div>}
-            {modal === "write" && publishChoice && <div className="composer-outcome" role="dialog" aria-modal="true" aria-label="发布选择">
-              <div className="composer-outcome-card">
-                <span className="composer-outcome-icon is-pending" aria-hidden="true">⌛</span>
-                <h2>正在发布作品</h2>
-                <p>你的作品正在上传和处理。你可以返回主页继续浏览，也可以留在当前页面查看发布进度。</p>
-                <div className="composer-outcome-summary">
-                  <div><strong>{publishChoice.title}</strong><small>任务已接管，离开本页不会取消发布</small></div>
-                </div>
-                <div className="composer-outcome-actions">
-                  <button type="button" className="primary-button" onClick={publishAndLeave}>返回主页</button>
-                  <button type="button" className="soft-button" onClick={confirmPublishChoice}>留在此页等待</button>
-                </div>
-                <p className="composer-outcome-hint">离开当前页面不会主动取消发布任务。</p>
-              </div>
-            </div>}
             {modal === "write" && composerOutcome && <div className="composer-outcome" role="dialog" aria-modal="true" aria-label="发布结果">
               <div className="composer-outcome-card">
                 <span className={`composer-outcome-icon is-${composerOutcome.kind}`} aria-hidden="true">{composerOutcome.kind === "published" ? "✓" : "⌛"}</span>
@@ -7497,7 +7469,7 @@ export default function Community({
                   <button type="button" className={composerOutcome.clientId ? "soft-button" : "primary-button"} onClick={startAnotherPost}>再写一篇</button>
                   <button type="button" className="soft-button" onClick={finishComposerOutcome}>完成</button>
                 </div>
-                <p className="composer-outcome-hint">发布任务可在悬浮窗与「发布任务」里查看，离开本页不会中断。</p>
+                <p className="composer-outcome-hint">{composerOutcome.kind === "pending_review" ? "审核完成后会通过站内通知告知你。" : "作品现在已对读者公开。"}</p>
               </div>
             </div>}
             {modal === "write" && <footer className="composer-footer"><span><strong role="status">{composerMediaLoadFailed ? "附件列表读取失败" : draftSyncError || (draftLocalState === "saving" ? "正在保存到本机…" : draftLocalState === "saved" ? "已保存到本机" : draftLocalState === "error" ? "本机保存失败" : "自动保存草稿")}</strong>{composerMediaLoadFailed && <button type="button" className="composer-save-retry" disabled={uploadingImages} onClick={()=>void reloadComposerMedia()}>重试读取附件</button>}{draftSyncError && <button type="button" className="composer-save-retry" onClick={()=>setDraftRetry(value=>value+1)}>重试保存</button>}<small>提交后进入人工审核</small></span><button type="button" className="composer-markdown-optimize" onClick={() => void optimizeMarkdown()} disabled={markdownOptimizeBusy || isPublishing || !body.trim()}><Wand2 size={15} aria-hidden="true"/>{markdownOptimizeBusy ? "优化中…" : "Markdown 优化"}</button><button className="primary-button composer-publish-button" disabled={isPublishing || draftSaving || (!!resumeTaskKey && runningTaskKeys.includes(resumeTaskKey))} onClick={handlePublishClick}><ArrowUpRight size={15} aria-hidden="true"/>{composerSuggestion?.checking ? "正在检查内容…" : isPublishing ? "正在提交…" : resumeTaskKey && runningTaskKeys.includes(resumeTaskKey) ? "正在发布…" : resumeTaskKey ? "重新发布" : composerEditingPublished ? "保存修改" : "发布内容"}</button></footer>}
@@ -7522,25 +7494,23 @@ export default function Community({
         onNotice={toast}
       />
       {notice && <NoticeBanner key={notice.id} notice={notice} leaving={noticeLeaving} expanded={noticeExpanded} onExpand={expandNotice} onDismiss={dismissNotice} />}
+      {isPublishing && !fullscreenPublishKey && <div className="fp-overlay fp-preparing-overlay" role="status" aria-live="polite" aria-label="正在准备发布">
+        <div className="fp-preparing-card">
+          <span className="fp-brand">HEIKA · 发布内容</span>
+          <span className="fp-preparing-spinner" aria-hidden="true" />
+          <h2>正在检查并准备提交</h2>
+          <p>请保持此页面打开。检查完成后会显示真实上传和服务端处理状态。</p>
+          <strong>{title.trim() || "未命名作品"}</strong>
+        </div>
+      </div>}
       {fullscreenPublishKey && (() => {
         const fsTask = publishTaskManager.get(fullscreenPublishKey);
         if (!fsTask) return null;
         const isNativeHost = typeof window !== "undefined" && Boolean(window.HeikaNative?.postMessage);
-        const bgAllowed = !isNativeHost && !["draft_snapshot_saved", "task_created", "waiting_for_media", "uploading_media"].includes(fsTask.status);
         return (
           <FullscreenPublishView
             task={fsTask}
             isNativeApp={isNativeHost}
-            backgroundAllowed={bgAllowed}
-            onContinueBackground={() => {
-              setFullscreenPublishKey(null);
-              publishTaskManager.hidden = false;
-              setModal(null);
-            }}
-            onCancelTask={(key) => {
-              publishTaskManager.cancel(key);
-              setFullscreenPublishKey(null);
-            }}
             onReturnToEdit={(task) => {
               setFullscreenPublishKey(null);
               void resumeComposeFromTask(task);
@@ -7561,17 +7531,6 @@ export default function Community({
           />
         );
       })()}
-      <PublishFloatingWindow
-        taskCenterOpen={taskCenterOpen}
-        onOpenTaskCenter={() => setTaskCenterOpen(true)}
-        onCloseTaskCenter={() => setTaskCenterOpen(false)}
-        onOpenPost={(task: PublishTask) => {
-          if (task.clientId) openPost(task.clientId, "discover");
-          else toast("作品已发布，可在「我的作品」中查看");
-        }}
-        onRetryPublish={(task: PublishTask) => { setTaskCenterOpen(false); void resumeComposeFromTask(task); }}
-        onResumeCompose={(task: PublishTask) => { setTaskCenterOpen(false); void resumeComposeFromTask(task); }}
-      />
       {announcement && <div className="announcement-backdrop" role="dialog" aria-modal="true" aria-labelledby="announcement-title" onClick={dismissAnnouncement}>
         <div className="announcement-card" onClick={(event) => event.stopPropagation()}>
           <span className="announcement-kicker"><Megaphone size={14}/> 公告</span>

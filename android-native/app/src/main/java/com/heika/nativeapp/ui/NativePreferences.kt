@@ -41,6 +41,8 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val readingProgressVisibleKey = booleanPreferencesKey("reading_progress_visible")
     private val searchHistoryKey = stringPreferencesKey("search_history")
     private val networkNoticeVersionKey = stringPreferencesKey("network_notice_seen_version")
+    private val networkNoticeLastShownKey = longPreferencesKey("network_notice_last_shown_at")
+    private val networkNoticeDisabledVersionKey = intPreferencesKey("network_notice_disabled_version")
     private val skippedUpdateCodeKey = intPreferencesKey("skipped_update_code")
     private val decorKey = stringPreferencesKey("decor_config")
     private val decorDraftKey = stringPreferencesKey("decor_working_draft")
@@ -174,10 +176,23 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             prefs[chatDecorKey] = root.toString()
         }
     }
-    suspend fun hasSeenNetworkNotice(version: String): Boolean =
-        dataStore.data.map { it[networkNoticeVersionKey] == version }.first()
-    suspend fun markNetworkNoticeSeen(version: String) {
-        dataStore.edit { it[networkNoticeVersionKey] = version }
+    suspend fun hasSeenNetworkNotice(version: String): Boolean = dataStore.data.map { it[networkNoticeVersionKey] == version }.first()
+    suspend fun markNetworkNoticeSeen(version: String) { dataStore.edit { it[networkNoticeVersionKey] = version } }
+    suspend fun networkNoticePreferences(): NetworkNoticePreferences = dataStore.data.map { values ->
+        NetworkNoticePreferences(values[networkNoticeLastShownKey] ?: 0L, values[networkNoticeDisabledVersionKey] ?: 0)
+    }.first()
+    suspend fun markNetworkNoticeSeen(version: Int, at: Long) {
+        dataStore.edit { values ->
+            values[networkNoticeLastShownKey] = at
+            values[networkNoticeVersionKey] = version.toString()
+        }
+    }
+    suspend fun disableNetworkNotice(version: Int, at: Long) {
+        dataStore.edit { values ->
+            values[networkNoticeDisabledVersionKey] = version
+            values[networkNoticeLastShownKey] = at
+            values[networkNoticeVersionKey] = version.toString()
+        }
     }
 
     /** 用户点过「稍后」的版本号，避免同一版本反复提示。 */
@@ -228,3 +243,5 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }
 
 }
+
+data class NetworkNoticePreferences(val lastShownAt: Long = 0L, val disabledVersion: Int = 0)

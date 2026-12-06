@@ -32,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,7 +105,7 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
         val motionSettings = LocalHeikaMotion.current
         val sharedEnabled = pageTransition == "shared" && motionSettings.mode != "reduce"
         val networkRegionNoticeViewModel: NetworkRegionNoticeViewModel = hiltViewModel()
-        val networkRegionWarning by networkRegionNoticeViewModel.warning.collectAsState()
+        val networkNotice by networkRegionNoticeViewModel.notice.collectAsState()
         val appUpdateViewModel: AppUpdateViewModel = hiltViewModel()
         val decorViewModel: DecorViewModel = hiltViewModel()
         val appUpdate by appUpdateViewModel.update.collectAsState()
@@ -126,18 +125,8 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
         val topLevelRoute = route in setOf("home", "discovery", "messages", "profile")
         val mainTabRoutes = setOf("home", "discovery", "messages", "profile")
         var mainTabSwitchActive by remember { mutableStateOf(false) }
-        var networkNoticeCountdown by remember { mutableIntStateOf(2) }
-        LaunchedEffect(networkRegionNoticeViewModel) { networkRegionNoticeViewModel.checkNetworkRegion() }
+        LaunchedEffect(networkRegionNoticeViewModel) { networkRegionNoticeViewModel.checkNetworkNotice() }
         LaunchedEffect(appUpdateViewModel) { appUpdateViewModel.checkForUpdate() }
-        LaunchedEffect(networkRegionWarning) {
-            if (networkRegionWarning != null) {
-                networkNoticeCountdown = 2
-                delay(1_000)
-                networkNoticeCountdown = 1
-                delay(1_000)
-                networkNoticeCountdown = 0
-            }
-        }
         LaunchedEffect(mainTabSwitchActive, route) {
             if (mainTabSwitchActive && route in mainTabRoutes) {
                 delay((HeikaMotion.transition + 60).toLong())
@@ -535,6 +524,7 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                         onSection = { section ->
                             when (section) {
                                 "about" -> nav.navigate("about")
+                                "network-access" -> networkRegionNoticeViewModel.openManual()
                                 // 管理员中心统一指向网页端：APP 不再维护原生管理界面。
                                 "admin" -> nav.navigate("admin/web")
                                 // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
@@ -815,14 +805,6 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                     modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
                 )
             }
-            // 全局发布任务悬浮条：不属于发布页，页面切换期间保持可见；点击展开，关闭只收起不取消任务。
-            PublishTaskFloatingBanner(
-                onResume = { openDestination(HeikaDestination.Publish) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = if (showBottomBar) 88.dp else 16.dp),
-            )
             ForegroundNoticeHost(
                 // 根容器在「我的」页不再扣状态栏，通知条自己补，避免盖住时间与电池。
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -835,26 +817,13 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                     }
                 },
             )
-            if (networkRegionWarning != null) {
-                HeikaAlertDialog(
-                    onDismissRequest = {},
-                    properties = DialogProperties(
-                        dismissOnBackPress = false,
-                        dismissOnClickOutside = false,
-                        usePlatformDefaultWidth = true,
-                    ),
-                    title = { Text("网络环境提示") },
-                    text = {
-                        Text("检测到您当前的网络可能位于中国大陆。黑卡服务器位于新加坡，跨境连接可能不稳定，造成登录状态异常、内容加载失败或数据更新不同步。\n\n建议切换到能够稳定连接新加坡地区的网络后重新打开 App，访问速度通常会更快、更稳定。您也可以继续访问，但部分功能可能无法正常使用。")
-                    },
-                    confirmButton = {
-                        TextButton(
-                            enabled = networkNoticeCountdown == 0,
-                            onClick = networkRegionNoticeViewModel::continueIntoApp,
-                        ) {
-                            Text(if (networkNoticeCountdown > 0) "继续访问（$networkNoticeCountdown）" else "继续访问")
-                        }
-                    },
+            networkNotice?.let { notice ->
+                NetworkAccessNoticeBanner(
+                    state = notice,
+                    onRecheck = networkRegionNoticeViewModel::recheck,
+                    onDismiss = networkRegionNoticeViewModel::dismissForNow,
+                    onDisable = networkRegionNoticeViewModel::doNotRemind,
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
                 )
             }
             appUpdate?.let { update ->

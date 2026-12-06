@@ -44,7 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
     NativeRelease(111, "2026.12.06", listOf(
-        "全屏发布页改为上传完成后才开放「后台继续发布」，APP 端不显示后台发布入口。",
+        "发布流程统一进入全屏前台状态页，发布期间不再提供后台发布入口。",
         "全局单选、多选选择器统一：桌面居中弹层、手机底部弹出，修复选项竖排与裁切。",
         "管理后台新增用户管理工作台，支持按天数、指定日期或永久授权会员。",
         "新增统一额度与权益中心，超级管理员在个人中心、编辑器与会员中心显示无限额度。",

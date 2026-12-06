@@ -24,6 +24,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ task
       .maybeSingle();
     dbError(error);
     if (!data) throw new ApiError(404, "发布任务不存在");
-    return { task: data };
+    // Legacy records may still carry background_allowed=true. The field stays
+    // available for old schemas, but no active client should be told that a
+    // publish can continue after leaving the foreground screen.
+    return {
+      task: Object.assign({}, data as unknown as Record<string, unknown>, { background_allowed: false }),
+    };
   });
 }

@@ -33,7 +33,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "告警", items: ["monitor-alerts", "monitor-alert-rules"] },
   ],
   network: [
-    { title: "连接", items: ["tcp", "ips"] },
+    { title: "连接", items: ["tcp", "ips", "network-notice"] },
     { title: "流量", items: ["network-traffic", "network-media-service"] },
   ],
   access: [
@@ -144,6 +144,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   process: "进程监控",
   tcp: "TCP 连接",
   ips: "IP 访问分析",
+  "network-notice": "网络提示配置",
   traffic: "流量分析",
   "ip-rules": "IP 规则",
   "account-limits": "账号限制",

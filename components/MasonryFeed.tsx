@@ -25,7 +25,7 @@ type Layout = {
   positions: Record<string, Position>;
   height: number;
 };
-type ScrollAnchor = { candidates: { key: string; top: number }[]; host: HTMLElement | Window };
+type ScrollAnchor = { candidates: { key: string; top: number; element: HTMLElement }[]; host: HTMLElement | Window };
 
 function numberFromCss(value: string, fallback: number) {
   const parsed = Number.parseFloat(value);
@@ -42,17 +42,20 @@ function getScrollHost(element: HTMLElement): HTMLElement | Window {
   return window;
 }
 
-function captureScrollAnchor(container: HTMLElement): ScrollAnchor | null {
+function captureScrollAnchor(container: HTMLElement, visibleElements?: Map<string, HTMLElement>): ScrollAnchor | null {
   const host = getScrollHost(container);
   const hostTop = host instanceof HTMLElement ? host.getBoundingClientRect().top : 0;
   const hostBottom = host instanceof HTMLElement ? hostTop + host.clientHeight : window.innerHeight;
-  const visible = [...container.querySelectorAll<HTMLElement>("[data-masonry-key]")]
+  const elements = visibleElements?.size
+    ? [...visibleElements.values()]
+    : [...container.querySelectorAll<HTMLElement>("[data-masonry-key]")];
+  const visible = elements
     .map((element) => ({ element, rect: element.getBoundingClientRect() }))
     .filter(({ rect }) => rect.bottom > hostTop && rect.top < hostBottom)
     .sort((left, right) => left.rect.top - right.rect.top);
   const candidates = visible.flatMap(({ element, rect }) => {
     const key = element.dataset.masonryKey;
-    return key ? [{ key, top: rect.top }] : [];
+    return key ? [{ key, top: rect.top, element }] : [];
   });
   return candidates.length ? { candidates, host } : null;
 }
@@ -60,11 +63,9 @@ function captureScrollAnchor(container: HTMLElement): ScrollAnchor | null {
 function restoreScrollAnchor(container: HTMLElement, anchor: ScrollAnchor | null) {
   if (!anchor) return;
   requestAnimationFrame(() => {
-    const currentItems = new Map([...container.querySelectorAll<HTMLElement>("[data-masonry-key]")]
-      .flatMap((element) => element.dataset.masonryKey ? [[element.dataset.masonryKey, element] as const] : []));
     const currentAnchor = anchor.candidates
-      .map((candidate) => ({ candidate, element: currentItems.get(candidate.key) }))
-      .find((entry): entry is { candidate: { key: string; top: number }; element: HTMLElement } => Boolean(entry.element));
+      .map((candidate) => ({ candidate, element: candidate.element }))
+      .find((entry) => entry.element.isConnected && entry.element.dataset.masonryKey === entry.candidate.key);
     if (!currentAnchor) return;
     const delta = currentAnchor.element.getBoundingClientRect().top - currentAnchor.candidate.top;
     if (Math.abs(delta) < 1) return;
@@ -91,6 +92,7 @@ export default function MasonryFeed<T>({
 }: Props<T>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const measuredHeights = useRef(new Map<string, number>());
+  const visibleElements = useRef(new Map<string, HTMLElement>());
   const layoutRef = useRef<Layout>({ keys: [], columns: [], count: 0, width: 0, gap: 14, positions: {}, height: 0 });
   const sourceRef = useRef({ items, getKey, estimateHeight });
   sourceRef.current = { items, getKey, estimateHeight };
@@ -215,14 +217,13 @@ export default function MasonryFeed<T>({
     if (container) restoreScrollAnchor(container, anchor);
   }, [buildLayout, columnCount, columnGap, commitLayout, containerWidth, keySignature]);
 
-  const measureCards = useCallback(() => {
+  const measureCards = useCallback((changedElements: HTMLElement[]) => {
     const container = containerRef.current;
     if (!container) return;
     const before = layoutRef.current;
-    const visible = [...container.querySelectorAll<HTMLElement>("[data-masonry-key]")];
-    const oldAnchor = captureScrollAnchor(container);
+    const oldAnchor = captureScrollAnchor(container, visibleElements.current);
     let changed = false;
-    for (const element of visible) {
+    for (const element of changedElements) {
       const key = element.dataset.masonryKey;
       const height = element.offsetHeight;
       if (key && height > 0 && Math.abs((measuredHeights.current.get(key) ?? 0) - height) > 1) {
@@ -240,19 +241,42 @@ export default function MasonryFeed<T>({
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container || !ready) return;
-    const schedule = () => {
+    const observedElements = visibleElements.current;
+    const pending = new Set<HTMLElement>();
+    const schedule = (elements: HTMLElement[]) => {
+      elements.forEach((element) => pending.add(element));
       cancelAnimationFrame(frame.current);
-      frame.current = requestAnimationFrame(measureCards);
+      frame.current = requestAnimationFrame(() => {
+        const changed = [...pending];
+        pending.clear();
+        measureCards(changed);
+      });
     };
-    const observer = new ResizeObserver(schedule);
-    observer.observe(container);
-    container.querySelectorAll<HTMLElement>("[data-masonry-key]").forEach((element) => observer.observe(element));
-    schedule();
+    const observer = new ResizeObserver((entries) => {
+      schedule(entries.map((entry) => entry.target as HTMLElement).filter((element) => Boolean(element.dataset.masonryKey)));
+    });
+    const intersection = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            const element = entry.target as HTMLElement;
+            const key = element.dataset.masonryKey;
+            if (!key) continue;
+            if (entry.isIntersecting) observedElements.set(key, element);
+            else observedElements.delete(key);
+          }
+        }, { rootMargin: "120px 0px" })
+      : null;
+    container.querySelectorAll<HTMLElement>("[data-masonry-key]").forEach((element) => {
+      observer.observe(element);
+      intersection?.observe(element);
+    });
     return () => {
       observer.disconnect();
+      intersection?.disconnect();
+      observedElements.clear();
       cancelAnimationFrame(frame.current);
     };
-  }, [keySignature, layout.columns, measureCards, ready]);
+  }, [keySignature, measureCards, ready]);
 
   const fallbackPositions = !ready;
   const containerStyle: CSSProperties = ready ? { height: layout.height } : {};

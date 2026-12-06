@@ -15,8 +15,90 @@ type IpItem = {
 };
 
 /** 网络与连接：TCP 实时快照 + IP 访问分析，全部来自真实采集。 */
-export default function AdminNetwork({ view }: { view: "tcp" | "ips" }) {
+export default function AdminNetwork({ view }: { view: "tcp" | "ips" | "network-notice" }) {
+  if (view === "network-notice") return <NetworkNoticePanel />;
   return view === "tcp" ? <TcpPanel /> : <IpPanel />;
+}
+
+type NetworkNoticeSettings = {
+  enabled: boolean; region: string; message: string; version: number;
+  cooldown_days: number; latency_threshold_ms: number; sample_count: number;
+  sample_interval_ms: number; timeout_ms: number;
+};
+
+const NETWORK_NOTICE_DEFAULTS: NetworkNoticeSettings = {
+  enabled: false, region: "", message: "", version: 1, cooldown_days: 7,
+  latency_threshold_ms: 1800, sample_count: 3, sample_interval_ms: 250, timeout_ms: 3500,
+};
+
+function NetworkNoticePanel() {
+  const [form, setForm] = useState<NetworkNoticeSettings>(NETWORK_NOTICE_DEFAULTS);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true); setMessage("");
+    try {
+      const result = await cloudRequest("/api/v1/admin/network/notice");
+      if (result) setForm({ ...NETWORK_NOTICE_DEFAULTS, ...(result as Partial<NetworkNoticeSettings>) });
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "读取网络提示配置失败"); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const save = async () => {
+    setSaving(true); setMessage("");
+    try {
+      const result = await cloudRequest("/api/v1/admin/network/notice", form) as Partial<NetworkNoticeSettings> | null;
+      if (result) setForm((current) => ({ ...current, ...result }));
+      setMessage("网络提示配置已保存");
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "保存失败，请重试"); }
+    finally { setSaving(false); }
+  };
+
+  const numeric = (key: "cooldown_days" | "latency_threshold_ms" | "sample_count" | "sample_interval_ms" | "timeout_ms", value: string) =>
+    setForm((current) => ({ ...current, [key]: Number(value) }));
+
+  return (
+    <div className="cc-stack">
+      <Group>
+        {loading ? <Empty title="正在读取网络提示配置" /> : <>
+          <div className="ab-card__head" style={{ marginBottom: 14 }}>
+            <span className="ab-card__title">网络访问提示</span>
+            <span className="ab-card__badge">版本 {form.version}</span>
+          </div>
+          <label className="announcement-admin-switch">
+            <input type="checkbox" checked={form.enabled} onChange={(event) => setForm((current) => ({ ...current, enabled: event.target.checked }))} />
+            <span>启用首次访问说明与弱网提醒</span>
+          </label>
+          <label className="announcement-admin-field">
+            <span>真实服务区域</span>
+            <input maxLength={40} value={form.region} onChange={(event) => setForm((current) => ({ ...current, region: event.target.value }))} placeholder="请填写当前实际部署区域" />
+          </label>
+          <label className="announcement-admin-field">
+            <span>提示文案</span>
+            <textarea rows={5} maxLength={1000} value={form.message} onChange={(event) => setForm((current) => ({ ...current, message: event.target.value }))} placeholder="说明可能的访问延迟和可选建议；不要承诺线路效果。" />
+            <small>{form.message.length}/1000</small>
+          </label>
+          <div className="cc2-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12 }}>
+            <label className="announcement-admin-field"><span>重复提示周期（天）</span><input type="number" min={1} max={60} value={form.cooldown_days} onChange={(event) => numeric("cooldown_days", event.target.value)} /></label>
+            <label className="announcement-admin-field"><span>慢网阈值（毫秒）</span><input type="number" min={300} max={10000} step={100} value={form.latency_threshold_ms} onChange={(event) => numeric("latency_threshold_ms", event.target.value)} /></label>
+            <label className="announcement-admin-field"><span>采样次数</span><input type="number" min={1} max={5} value={form.sample_count} onChange={(event) => numeric("sample_count", event.target.value)} /></label>
+            <label className="announcement-admin-field"><span>采样间隔（毫秒）</span><input type="number" min={100} max={1000} step={50} value={form.sample_interval_ms} onChange={(event) => numeric("sample_interval_ms", event.target.value)} /></label>
+            <label className="announcement-admin-field"><span>单次超时（毫秒）</span><input type="number" min={1000} max={10000} step={250} value={form.timeout_ms} onChange={(event) => numeric("timeout_ms", event.target.value)} /></label>
+          </div>
+          <div className="announcement-admin-actions">
+            <button type="button" className="primary-button" onClick={() => void save()} disabled={saving}>{saving ? "保存中…" : "保存配置"}</button>
+            <button type="button" className="soft-button" onClick={() => void load()} disabled={saving}><RefreshCw size={14} />重新读取</button>
+          </div>
+          <p className="cc-note">检测只测量本站轻量接口的应用层响应耗时，不读取 IP 归属、SIM 卡地区或 VPN 状态。配置变更会递增版本并允许客户端重新显示说明。</p>
+        </>}
+      </Group>
+      {message ? <div className={`cc-notice ${message.includes("失败") ? "warn" : ""}`} role="status">{message}</div> : null}
+    </div>
+  );
 }
 
 function TcpPanel() {

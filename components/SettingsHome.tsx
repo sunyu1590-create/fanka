@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BadgeCheck, Bell, BookOpen, ChevronRight, Database, FileText, Hash, Inbox,
+  Activity, BadgeCheck, Bell, BookOpen, ChevronRight, Database, FileText, Hash, Inbox,
   Info, Layers, LayoutGrid, Megaphone, MessageSquare, Moon, Palette, PenLine, Save, Search,
   Shield, ShieldCheck, Sparkles, Type, UserRound, UserSquare,
 } from "lucide-react";
@@ -32,6 +32,7 @@ type Props = {
   onOpenContent: () => void;
   onOpenCreator: () => void;
   onOpenFeedbackAdmin: () => void;
+  onNetworkCheck: () => void;
   onOpenModeration: () => void;
   onCenterChange?: (open: boolean) => void;
   onBack: () => void;
@@ -49,7 +50,7 @@ type Center = { id: CenterId; title: string; icon: typeof Moon; groups: Group[] 
  * 每组独立轻量容器 + 简短标题，组间留白，不再共用一个贯穿全页的大容器。
  * 当前值放右侧；文案只保留真实当前值与本地保存提示，不重复解释功能。
  */
-function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransition, motionMode, motionSpeed, motionGlass, discoverLayout, profileLayout, messagesEnabled, accountId, isStaff, onOpenDetail, onOpenDecor, onOpenDrafts, onOpenAbout, onOpenContent, onOpenCreator, onOpenFeedbackAdmin, onOpenModeration, onCenterChange, onBack }: Props) {
+function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransition, motionMode, motionSpeed, motionGlass, discoverLayout, profileLayout, messagesEnabled, accountId, isStaff, onOpenDetail, onOpenDecor, onOpenDrafts, onOpenAbout, onOpenContent, onOpenCreator, onOpenFeedbackAdmin, onNetworkCheck, onOpenModeration, onCenterChange, onBack }: Props) {
   const [center, setCenter] = useState<CenterId | null>(null);
   const [query, setQuery] = useState("");
   const listScroll = useRef(0);
@@ -177,6 +178,7 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
           {
             rows: [
               { label: "缓存与存储", icon: Database, action: () => onOpenDetail("cache") },
+              { label: "网络访问检测", icon: Activity, action: onNetworkCheck },
               { label: "意见反馈", icon: MessageSquare, action: () => onOpenDetail("feedback") },
               { label: "关于黑卡", value: `版本 ${APP_VERSION}`, icon: Info, action: onOpenAbout },
             ],
@@ -196,7 +198,7 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
       ],
     });
     return list;
-  }, [theme, fontChoice, homeMode, discoverLayout, detailTransition, motionMode, motionSpeed, motionGlass, readingMode, profileLayout, messagesEnabled, isStaff, onOpenDetail, onOpenDecor, onOpenDrafts, onOpenAbout, onOpenContent, onOpenCreator, onOpenFeedbackAdmin, onOpenModeration]);
+  }, [theme, fontChoice, homeMode, discoverLayout, detailTransition, motionMode, motionSpeed, motionGlass, readingMode, profileLayout, messagesEnabled, isStaff, onOpenDetail, onOpenDecor, onOpenDrafts, onOpenAbout, onOpenContent, onOpenCreator, onOpenFeedbackAdmin, onNetworkCheck, onOpenModeration]);
 
   const results = useMemo(() => {
     const term = query.trim().toLowerCase();

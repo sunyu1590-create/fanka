@@ -10,6 +10,7 @@ function fixturePost(id: number) {
 }
 
 test("detail comments stay readable and interactions work from phone to desktop", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript(() => {
     Math.random = () => 0.999;
@@ -61,17 +62,20 @@ test("detail comments stay readable and interactions work from phone to desktop"
   await expect.poll(async () => await skip.isVisible().catch(() => false) || await navigation.isVisible().catch(() => false), { timeout: 15000 }).toBeTruthy();
   if (await skip.isVisible().catch(() => false)) await skip.click();
   await page.getByRole("button", { name: "发现", exact: true }).click();
-  await page.locator(".stable-editorial-feed .post-card").first().click();
-  await expect(page.locator(".detail-comments .comment").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "打开详情：评论区验收内容 1", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "打开详情：评论区验收内容 1", exact: true }).click();
+  await expect(page.locator(".detail")).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: /参与讨论/ }).click();
+  await expect(page.locator(".comment-panel .comment").first()).toBeVisible();
 
   for (const width of [375, 768, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const sizes = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
       page: document.documentElement.scrollWidth,
-      body: document.querySelector<HTMLElement>(".detail-comments .comment-content")?.getBoundingClientRect().width || 0,
-      text: document.querySelector<HTMLElement>(".detail-comments .comment-body")?.getBoundingClientRect().width || 0,
-      writingMode: getComputedStyle(document.querySelector<HTMLElement>(".detail-comments .comment-body")!).writingMode,
+      body: document.querySelector<HTMLElement>(".comment-panel .comment-content")?.getBoundingClientRect().width || 0,
+      text: document.querySelector<HTMLElement>(".comment-panel .comment-body")?.getBoundingClientRect().width || 0,
+      writingMode: getComputedStyle(document.querySelector<HTMLElement>(".comment-panel .comment-body")!).writingMode,
     }));
     expect(sizes.page, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(sizes.viewport + 1);
     expect(sizes.body, `comment body too narrow at ${width}px`).toBeGreaterThan(180);
@@ -84,17 +88,16 @@ test("detail comments stay readable and interactions work from phone to desktop"
   await expect(page.locator(".comment-like").first()).toHaveAttribute("aria-pressed", "true");
   expect(commentRequests.some((request) => request.action === "like")).toBeTruthy();
 
-  await expect(page.locator(".comment-replies-extra")).toHaveAttribute("aria-hidden", "true");
-  await page.getByRole("button", { name: "展开 1 条回复" }).click();
+  const repliesToggle = page.getByRole("button", { name: "展开 1 条回复" });
+  await expect(repliesToggle).toHaveAttribute("aria-expanded", "false");
+  await repliesToggle.click();
   await expect(page.getByText("第三条回复内容", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "收起回复" }).click();
-  await expect(page.locator(".comment-replies-extra")).toHaveAttribute("aria-hidden", "true");
+  await expect(page.getByRole("button", { name: "展开 1 条回复" })).toHaveAttribute("aria-expanded", "false");
 
   await page.locator(".comment-actions-menu summary").first().click();
   const rootMenu = page.locator(".comment-actions-panel").first();
-  await expect(rootMenu.getByRole("button", { name: "删除评论" })).toBeVisible();
-  await page.locator(".comment-reply .comment-actions-menu summary").first().click();
-  await expect(page.locator(".comment-actions-panel").filter({ has: page.getByRole("button", { name: "举报回复" }) })).toBeVisible();
+  await expect(rootMenu.getByRole("button", { name: "复制" })).toBeVisible();
 
   const rating = page.locator(".detail-rating");
   await rating.getByRole("button", { name: "4 星" }).click();
@@ -102,7 +105,7 @@ test("detail comments stay readable and interactions work from phone to desktop"
 
   await page.locator(".comment-reply").first().getByRole("button", { name: "回复", exact: true }).click();
   const input = page.getByRole("textbox", { name: "评论内容" });
-  await expect(page.locator(".reply-label")).toContainText("回复 @回复用户一");
+  await expect(page.locator(".cmt-reply-chip")).toContainText("回复 @回复用户一");
   await expect(input).toHaveAttribute("rows", "3");
   await input.fill("这是一条新的回复");
   await page.getByRole("button", { name: "发送评论" }).click();

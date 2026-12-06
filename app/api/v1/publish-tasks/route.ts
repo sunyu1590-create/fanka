@@ -16,7 +16,13 @@ const TASK_FIELDS = [
   "client_type", "idempotency_key", "content_hash", "created_at", "updated_at", "finished_at",
 ].join(",");
 
-/** 我的发布任务列表（任务中心 & 断线恢复权威快照）。 */
+function foregroundOnly<T extends Record<string, unknown>>(task: T): T & { background_allowed: false } {
+  // Keep the legacy DB column readable while making it impossible for current
+  // or older clients to opt into publishing after leaving the active screen.
+  return { ...task, background_allowed: false };
+}
+
+/** Current-user foreground publishing records for result and recovery views. */
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { db, user } = await context(req);
@@ -30,7 +36,7 @@ export async function GET(req: NextRequest) {
         .maybeSingle();
       dbError(error);
       if (!data) throw new ApiError(404, "发布任务不存在");
-      return { task: data };
+      return { task: foregroundOnly(data as unknown as Record<string, unknown>) };
     }
     const { data, error } = await db
       .from("publish_tasks")
@@ -39,7 +45,7 @@ export async function GET(req: NextRequest) {
       .order("updated_at", { ascending: false })
       .limit(100);
     dbError(error);
-    return { tasks: data || [] };
+    return { tasks: (data || []).map((task) => foregroundOnly(task as unknown as Record<string, unknown>)) };
   });
 }
 
@@ -64,7 +70,6 @@ export async function POST(req: NextRequest) {
     const progressPercent = body.progress_percent === null || body.progress_percent === undefined ? null : Math.max(0, Math.min(100, Math.round(Number(body.progress_percent))));
     const stage = typeof body.stage === "string" ? body.stage.slice(0, 64) : status;
     const stageStatus = typeof body.stage_status === "string" ? body.stage_status.slice(0, 32) : "running";
-    const backgroundAllowed = Boolean(body.background_allowed);
 
     if (idempotencyKey) {
       const { data: existing } = await db
@@ -78,7 +83,7 @@ export async function POST(req: NextRequest) {
         if (contentHash && existingHash && existingHash !== contentHash) {
           throw new ApiError(409, "该发布请求的内容已发生变化，请使用新的发布请求");
         }
-        return { task: existing, replay: true };
+        return { task: foregroundOnly(existing as unknown as Record<string, unknown>), replay: true };
       }
     }
 
@@ -100,13 +105,13 @@ export async function POST(req: NextRequest) {
         client_type: clientType,
         idempotency_key: idempotencyKey,
         content_hash: contentHash,
-        background_allowed: backgroundAllowed,
+        background_allowed: false,
         updated_at: new Date().toISOString(),
       }, { onConflict: "user_id,task_key" })
       .select(TASK_FIELDS)
       .single();
     dbError(error);
-    return { task: data };
+    return { task: foregroundOnly(data as unknown as Record<string, unknown>) };
   });
 }
 
@@ -147,7 +152,7 @@ export async function PATCH(req: NextRequest) {
     if (typeof body.error_code === "string") patch.error_code = body.error_code.slice(0, 64) || null;
     if (typeof body.retryable === "boolean") patch.retryable = body.retryable;
     if (typeof body.visibility === "string") patch.visibility = body.visibility.slice(0, 32);
-    if (typeof body.background_allowed === "boolean") patch.background_allowed = body.background_allowed;
+    // Deliberately ignore the legacy background_allowed field.
     if (body.uploaded_bytes !== undefined) patch.uploaded_bytes = Math.max(0, Math.floor(Number(body.uploaded_bytes) || 0));
     if (body.total_bytes !== undefined) patch.total_bytes = Math.max(0, Math.floor(Number(body.total_bytes) || 0));
     if (body.progress_percent !== undefined) {
@@ -163,7 +168,7 @@ export async function PATCH(req: NextRequest) {
       .maybeSingle();
     dbError(error);
     if (!data) throw new ApiError(404, "发布任务不存在");
-    return { task: data };
+    return { task: foregroundOnly(data as unknown as Record<string, unknown>) };
   });
 }
 

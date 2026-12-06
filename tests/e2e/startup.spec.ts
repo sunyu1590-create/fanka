@@ -37,11 +37,11 @@ test("signed-in cache is restored before cloud data and repeated auth focus does
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect.poll(() => libraryReads).toBe(1);
   await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "我的" }).click();
-  await expect(page.locator(".mine-profile-card h2")).toHaveText("缓存用户");
+  await expect(page.getByRole("region", { name: "个人资料" }).getByRole("heading", { name: "缓存用户" })).toBeVisible();
   await page.evaluate(() => {
     for (let index = 0; index < 3; index++) document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(page.locator(".mine-profile-card h2")).toHaveText("缓存用户");
+  await expect(page.getByRole("region", { name: "个人资料" }).getByRole("heading", { name: "缓存用户" })).toBeVisible();
   expect(libraryReads).toBe(1);
   await page.getByRole("button", { name: "打开设置", exact: true }).click();
   await page.getByRole("button", { name: /隐私与安全.*作品可见范围/ }).click();
@@ -55,6 +55,6 @@ test("signed-in cache is restored before cloud data and repeated auth focus does
   await expect(page.locator(".messaging-preferences-empty")).toBeVisible();
   await page.getByRole("button", { name: "返回，当前页面：设置" }).click();
   await page.getByRole("button", { name: "返回，当前页面：我的" }).click();
-  await expect(page.locator(".mine-profile-card h2")).toHaveText("探索者");
+  await expect(page.getByRole("region", { name: "个人资料" }).getByRole("heading", { name: "探索者" })).toBeVisible();
   await expect(page.getByText("迟到旧账号", { exact: true })).toHaveCount(0);
 });

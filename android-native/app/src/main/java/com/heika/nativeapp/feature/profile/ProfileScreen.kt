@@ -205,6 +205,7 @@ fun ProfileScreen(
     // 不再交给 LazyGrid 做 overscroll，松手后由 spring 收回去。
     var coverPull by remember { mutableFloatStateOf(0f) }
     val maxCoverPull = with(density) { 220.dp.toPx() }
+    val coverPullDp = with(density) { coverPull.toDp() }
     val pullConnection = remember(gridState) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -269,7 +270,7 @@ fun ProfileScreen(
                             // 既不会横向溢出到屏幕外，也不会缩放后盖住头像与正文。
                             Box(
                                 Modifier.fillMaxWidth()
-                                    .height(280.dp + with(density) { coverPull.toDp() })
+                                    .height(280.dp + coverPullDp)
                                     .clipToBounds()
                                     .background(MaterialTheme.colorScheme.surfaceVariant),
                             ) {
@@ -328,7 +329,7 @@ fun ProfileScreen(
                                     ),
                                 )
                             }
-                            Column(Modifier.fillMaxWidth().padding(top = 238.dp, start = 18.dp, end = 18.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(top = 238.dp + coverPullDp, start = 18.dp, end = 18.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         Modifier.clip(CircleShape)

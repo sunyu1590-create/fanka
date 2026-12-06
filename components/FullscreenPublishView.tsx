@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { ArrowLeft, Check, CheckCircle2, Clock, RefreshCw, XCircle } from "lucide-react";
 import {
   PUBLISH_STATUS_LABEL,
@@ -47,9 +47,6 @@ function verifiablePercent(task: PublishTask): number | null {
 export default function FullscreenPublishView({
   task,
   isNativeApp,
-  backgroundAllowed,
-  onContinueBackground,
-  onCancelTask,
   onReturnToEdit,
   onRetry,
   onViewPost,
@@ -57,46 +54,29 @@ export default function FullscreenPublishView({
 }: {
   task: PublishTask;
   isNativeApp: boolean;
-  backgroundAllowed: boolean;
-  onContinueBackground: () => void;
-  onCancelTask: (taskKey: string) => void;
   onReturnToEdit: (task: PublishTask) => void;
   onRetry: (task: PublishTask) => void;
   onViewPost: (task: PublishTask) => void;
   onClose: () => void;
 }) {
-  const [cancelling, setCancelling] = useState(false);
-
   const isTerminal = ["published", "waiting_for_human_review", "failed", "rejected", "cancelled"].includes(task.status);
   const isSuccess = task.status === "published";
   const isPendingReview = task.status === "waiting_for_human_review";
   const isError = task.status === "failed" || task.status === "rejected";
-  const canCancelLocally = ["draft_snapshot_saved", "task_created", "waiting_for_media", "uploading_media"].includes(task.status);
 
   const percent = useMemo(() => verifiablePercent(task), [task]);
   const activeStageIdx = useMemo(() => stageIndexOf(task.status), [task.status]);
+  const previewUrl = task.coverUrl || task.snapshot?.coverPreviewUrl || null;
+  const channelLabel = task.snapshot?.channel === "ai" ? "AI 空间" : "社区作品";
 
   const handleBack = async () => {
     if (isTerminal) {
       onClose();
       return;
     }
-    if (canCancelLocally) {
-      const ok = await confirmInApp("作品尚未提交到服务端，取消后将保留您的编辑内容与本地草稿。", {
-        title: "取消当前发布？",
-        confirmLabel: "确认取消并返回",
-        cancelLabel: "继续等待",
-      });
-      if (ok) {
-        setCancelling(true);
-        onCancelTask(task.taskKey);
-      }
-      return;
-    }
-    // 已经提交服务端：不得假装取消，提示实际状态。
-    await confirmInApp(`当前处于「${PUBLISH_STATUS_LABEL[task.status]}」阶段，服务端会继续完成后续处理，无法在本地直接撤销。`, {
-      title: "内容已提交服务端处理",
-      confirmLabel: "留在此页查看",
+    await confirmInApp("发布会话仍在前台执行。请保持此页打开，直到服务端确认结果；如果网络中断，失败状态会保留草稿并提供重试。", {
+      title: "发布尚未完成",
+      confirmLabel: "继续等待",
       cancelLabel: "知道了",
     });
   };
@@ -127,15 +107,27 @@ export default function FullscreenPublishView({
   return (
     <div className="fp-overlay" role="dialog" aria-modal="true" aria-label="发布进度">
       <header className="fp-header">
-        <button type="button" className="fp-back-btn" onClick={() => void handleBack()} disabled={cancelling}>
+        <button type="button" className="fp-back-btn" onClick={() => void handleBack()}>
           <ArrowLeft size={16} />
-          <span>{isTerminal ? "返回" : canCancelLocally ? "取消" : "状态说明"}</span>
+          <span>{isTerminal ? "返回" : "发布中"}</span>
         </button>
         <span className="fp-brand">HEIKA · 发布任务</span>
         <span style={{ width: 56 }} aria-hidden="true" />
       </header>
 
       <main className="fp-main">
+        <section className="fp-work-preview" aria-label="正在提交的作品">
+          <div className="fp-work-cover">
+            <div className="fp-work-cover-placeholder" aria-hidden="true"><span>HEIKA</span><small>探索 · 阅读 · 分享</small></div>
+            {previewUrl && <img src={previewUrl} alt="作品封面预览" onError={(event) => { event.currentTarget.style.display = "none"; }} />}
+          </div>
+          <div className="fp-work-copy">
+            <small>{channelLabel}{task.snapshot?.tag ? ` · ${task.snapshot.tag}` : ""}</small>
+            <strong>{task.title || "未命名作品"}</strong>
+            <span>{(task.snapshot?.media?.length || task.media.total) > 0 ? `${task.snapshot?.media?.length || task.media.total} 项图片资源` : "文字作品"}</span>
+          </div>
+        </section>
+        <section className="fp-progress" aria-label="发布进度">
         <div className="fp-ring-wrap">
           <svg
             className={`fp-ring-svg${percent === null && !isTerminal ? " is-indeterminate" : ""}${isSuccess || isPendingReview ? " is-success" : ""}${isError ? " is-error" : ""}`}
@@ -198,27 +190,10 @@ export default function FullscreenPublishView({
             );
           })}
         </ol>
+        </section>
       </main>
 
       <footer className="fp-footer">
-        {!isTerminal && !isNativeApp && (
-          <>
-            {!backgroundAllowed && (
-              <p className="fp-bg-hint">
-                正在上传本地图片或附件，暂不可转入后台，避免离开页面中断传输。
-              </p>
-            )}
-            <button
-              type="button"
-              className="soft-button"
-              disabled={!backgroundAllowed}
-              onClick={onContinueBackground}
-            >
-              后台继续发布
-            </button>
-          </>
-        )}
-
         {isSuccess && (
           <>
             <button type="button" className="primary-button" onClick={() => onViewPost(task)}>

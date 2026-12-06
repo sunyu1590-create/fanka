@@ -39,6 +39,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "cover-templates": "官方封面模板与历史补齐",
   tcp: "连接状态、端口与进程归属",
   ips: "独立 IP、请求量与归属分析",
+  "network-notice": "服务区域说明、网络检测阈值与提醒周期",
   traffic: "资源类型、接口与网络层流量",
   "ip-rules": "黑白名单、封禁与限速",
   "account-limits": "账号级能力限制，避免误封共享 IP",
