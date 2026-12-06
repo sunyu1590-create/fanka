@@ -1,5 +1,7 @@
 "use client";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
+import { PlatformBrandSwitch, useBottomCapsuleSwipe } from "./platform/PlatformBrandSwitch";
 import AppLoginGate from "./AppLoginGate";
 import HomeBannerCarousel from "./HomeBannerCarousel";
 import AdSlot from "./AdSlot";
@@ -490,6 +492,10 @@ export default function Community({
   /** 地址里的原始片段，用于把无效地址也留在原页面提示 */
   detailPath?: string;
 } = {}) {
+  const router = useRouter();
+  const { handlers: capsuleSwipeHandlers, showHint: showCapsuleSwipeHint, dismissHint: dismissCapsuleSwipeHint } = useBottomCapsuleSwipe((target) => {
+    if (target === "heika-apps") router.push("/apps");
+  });
   const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
   const [themeReady, setThemeReady] = useState(false);
   // 桌面（≥1024）用独立详情页；窄屏与 APP 内嵌继续用原有详情浮层。
@@ -5761,9 +5767,9 @@ export default function Community({
               <ArrowLeft size={18} /><strong>{topbarTitle}</strong>
             </button>
           ) : (
-            <button type="button" className="dtb-brand" onClick={() => leaveDetailThen(() => { setTab("today"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); })}>
-              <span className="brand"><span>黑卡</span><i>HEIKA</i></span>
-            </button>
+            <div className="dtb-brand">
+              <PlatformBrandSwitch currentPlatformId="heika-read" />
+            </div>
           )}
           <nav className="dtb-nav" aria-label="主入口">
             <button type="button" className={tab === "today" ? "active" : ""} aria-current={tab === "today" ? "page" : undefined} onClick={() => leaveDetailThen(() => { setTab("today"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); })}>首页</button>
@@ -5802,7 +5808,7 @@ export default function Community({
         </div>
       </header>
       <header className={`topline${secondaryTitle ? " secondary-topline" : ""}${tab === "mine" && !secondaryTitle ? " mine-topline" : ""}${tab === "discover" && !secondaryTitle ? " is-discover-topline" : ""}${tab === "discover" && discoverNavCollapsed ? " is-nav-collapsed" : ""}`}>
-        {secondaryTitle ? <button type="button" className="topline-back" onClick={handleSecondaryBack} aria-label={`返回，当前页面：${secondaryTitle}`}><ArrowLeft size={19}/><strong>{secondaryTitle}</strong></button> : <><span className="brand"><span>黑卡</span><i>HEIKA</i></span>
+        {secondaryTitle ? <button type="button" className="topline-back" onClick={handleSecondaryBack} aria-label={`返回，当前页面：${secondaryTitle}`}><ArrowLeft size={19}/><strong>{secondaryTitle}</strong></button> : <><PlatformBrandSwitch currentPlatformId="heika-read" />
         {tab === "discover" && !secondaryTitle ? <div className="discover-channel-tabs topline-channel-tabs" role="tablist" aria-label="发现频道">
             <button type="button" role="tab" aria-selected={discoverChannel === "community"} className={discoverChannel === "community" ? "selected" : ""} onClick={() => switchDiscoverChannel("community")}><span>精选</span></button>
             <button type="button" role="tab" aria-selected={discoverChannel === "ai"} className={discoverChannel === "ai" ? "selected ai-channel-active" : ""} onClick={() => switchDiscoverChannel("ai")}><span><Sparkles size={13} aria-hidden="true"/>AI</span></button>
@@ -6601,8 +6607,14 @@ export default function Community({
           </span>
         </div>
       )}
+      {showCapsuleSwipeHint && !secondaryTitle && !detailPageMode && (
+        <div className="platform-gesture-hint" role="status">
+          <span>左滑底栏胶囊可切换至 HEIKA APPS</span>
+          <button type="button" onClick={dismissCapsuleSwipeHint} aria-label="关闭手势提示">知道了</button>
+        </div>
+      )}
       <div className="bottom-nav-shell floating-glass">
-        <nav className="bottom-nav" aria-label="主导航">
+        <nav className="bottom-nav" aria-label="主导航" {...capsuleSwipeHandlers}>
           {nav.slice(0, 2).map(renderNavButton)}
           {nav.slice(2).map(renderNavButton)}
         </nav>

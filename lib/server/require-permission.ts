@@ -10,7 +10,9 @@ export type StaffPermission =
   | "monitor.read" | "network.read" | "network.manage" | "server.read" | "server.manage"
   | "resources.manage" | "logs.read" | "security.manage" | "policy.manage"
   // 商城 2.0：经营、资金与审计权限分离，查看/审核/入账互不继承。
-  | "store.read" | "store.manage" | "store.funds" | "store.audit";
+  | "store.read" | "store.manage" | "store.funds" | "store.audit"
+  // HEIKA APPS：应用审核、运营管理与系统配置权限分离。
+  | "apps.read" | "apps.review" | "apps.manage" | "apps.config";
 
 const permissions: Record<StaffRole, ReadonlySet<StaffPermission>> = {
   admin: new Set([
@@ -19,13 +21,15 @@ const permissions: Record<StaffRole, ReadonlySet<StaffPermission>> = {
     "monitor.read", "network.read", "network.manage", "server.read", "server.manage",
     "resources.manage", "logs.read", "security.manage", "policy.manage",
     "store.read", "store.manage", "store.funds", "store.audit",
+    "apps.read", "apps.review", "apps.manage", "apps.config",
   ]),
   content_manager: new Set([
     "content.read", "content.review", "content.manage", "ai.read", "ai.review", "ai.manage",
     "category.manage", "reports.manage", "appeals.manage", "comments.manage", "keywords.manage", "audit.read",
     "monitor.read", "network.read", "logs.read", "store.read",
+    "apps.read", "apps.review", "apps.manage",
   ]),
-  reviewer: new Set(["content.read", "content.review", "ai.read", "ai.review", "reports.manage", "appeals.manage", "comments.manage", "audit.read"]),
+  reviewer: new Set(["content.read", "content.review", "ai.read", "ai.review", "reports.manage", "appeals.manage", "comments.manage", "audit.read", "apps.read", "apps.review"]),
 };
 
 export function isStaffRole(role: unknown): role is StaffRole {

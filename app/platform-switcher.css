@@ -1,0 +1,278 @@
+/* HEIKA APPS Phase 3: 平台切换器、玻璃菜单、全屏选择器与跨端响应式样式 */
+
+.platform-brand-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.platform-brand-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 6px 0 2px;
+  margin: -6px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.platform-brand-chevron {
+  opacity: 0.55;
+  transition: transform 200ms ease, opacity 200ms ease;
+}
+
+.platform-brand-trigger[aria-expanded="true"] .platform-brand-chevron {
+  transform: rotate(180deg);
+  opacity: 0.9;
+}
+
+.platform-menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1190;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.platform-glass-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 1200;
+  width: min(300px, calc(100vw - 24px));
+  padding: 8px;
+  border-radius: 16px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+  background: color-mix(in srgb, var(--bg, #ffffff) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+}
+
+.platform-menu-item {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink, inherit);
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.platform-menu-item:hover,
+.platform-menu-item:focus-visible {
+  background: color-mix(in srgb, var(--ink, #111) 6%, transparent);
+  outline: none;
+}
+
+.platform-menu-item strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.platform-menu-item small {
+  display: block;
+  font-size: 12px;
+  opacity: 0.68;
+}
+
+.platform-menu-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--line, rgba(128, 128, 128, 0.18));
+}
+
+.platform-menu-all {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink, inherit);
+  font-size: 13px;
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.platform-menu-all:hover {
+  background: color-mix(in srgb, var(--ink, #111) 6%, transparent);
+}
+
+/* 全屏多任务风格平台选择器 */
+.platform-switcher-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--bg, #0d0d0f) 90%, transparent);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+  animation: platformFadeIn 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.platform-switcher-head {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.platform-switcher-close {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.28));
+  background: transparent;
+  color: var(--ink, inherit);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.platform-switcher-grid {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.platform-card {
+  padding: 18px;
+  border-radius: 18px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.24));
+  background: var(--surface, var(--bg, #fff));
+  color: var(--ink, inherit);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  cursor: pointer;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+}
+
+.platform-card.is-active {
+  border-color: var(--action, #c6a55b);
+}
+
+.platform-card:hover {
+  transform: translateY(-2px);
+}
+
+.platform-card-preview {
+  height: 84px;
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px dashed var(--line, rgba(128, 128, 128, 0.25));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+/* 450-650ms 平台切换过渡层 */
+.platform-transition-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1350;
+  pointer-events: all;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg, #111) 76%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  animation: platformSwitchPulse 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.platform-gesture-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(82px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 1180;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+  background: color-mix(in srgb, var(--bg, #111) 92%, transparent);
+  color: var(--ink, inherit);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+/* 应用中心与详情响应式容器（320px ~ 桌面双栏） */
+.apps-shell {
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 16px 16px calc(88px + env(safe-area-inset-bottom));
+  overflow-x: clip;
+}
+
+.apps-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+}
+
+@media (min-width: 960px) {
+  .apps-detail-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(300px, 0.9fr);
+    align-items: start;
+  }
+}
+
+.apps-touch-target {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+@keyframes platformFadeIn {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes platformSwitchPulse {
+  0% { opacity: 0; transform: scale(0.97); }
+  35% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0.96; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .platform-switcher-overlay,
+  .platform-transition-veil,
+  .platform-card,
+  .platform-brand-chevron {
+    animation: none !important;
+    transition: opacity 140ms linear !important;
+  }
+}
