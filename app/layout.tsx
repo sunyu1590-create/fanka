@@ -26,6 +26,7 @@ import './home-banners.css';
 import './nexus.css';
 import './series-cover.css';
 import './reader.css';
+import './platform-switcher.css';
 import './lite.css';
 import './phase2.css';
 import './ads.css';

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bookmark, ExternalLink, Flag, ShieldAlert, ShoppingBag, Download } from "lucide-react";
+import { PlatformBrandSwitch } from "@/components/platform/PlatformBrandSwitch";
 
 type DetailPayload = {
   app: {
@@ -209,11 +210,14 @@ export default function AppDetailClient({ slug, returnTo }: { slug: string; retu
   const needsPurchase = app.pricing_mode === "paid_once" && !viewer.hasEntitlement;
 
   return (
-    <main style={{ maxWidth: 920, margin: "0 auto", padding: "20px 16px 80px" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <Link href={returnTo || "/apps"} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 14 }}>
-          <ArrowLeft size={16} /> {returnTo ? "返回来源页面" : "返回应用中心"}
-        </Link>
+    <main className="apps-shell">
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <PlatformBrandSwitch currentPlatformId="heika-apps" variant="apps" />
+          <Link href={returnTo || "/apps"} className="apps-touch-target" style={{ gap: 6, fontSize: 14 }}>
+            <ArrowLeft size={16} /> {returnTo ? "返回来源页面" : "应用中心"}
+          </Link>
+        </div>
         <div style={{ display: "flex", gap: 10 }}>
           <button type="button" onClick={() => void toggleFavorite()} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 8, border: "1px solid var(--line, #ddd)" }}>
             <Bookmark size={14} /> {viewer.isFavorited ? "已收藏" : "收藏"}

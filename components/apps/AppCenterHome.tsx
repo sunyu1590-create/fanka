@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Compass, Download, Home, Search, Sparkles, UserRound } from "lucide-react";
+import { PlatformBrandSwitch } from "@/components/platform/PlatformBrandSwitch";
 
 type AppSummary = {
   id: string;
@@ -120,11 +121,11 @@ export default function AppCenterHome() {
   }, [tab, loadHome, loadDiscover, loadAcquisitions]);
 
   return (
-    <div style={{ maxWidth: 960, margin: "0 auto", padding: "20px 16px 88px" }}>
+    <div className="apps-shell">
       <header style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <div>
-          <strong style={{ fontSize: 20 }}>HEIKA APPS</strong>
-          <span style={{ marginLeft: 8, fontSize: 12, opacity: 0.65 }}>独立开发者 · AI Agent · 开源创新</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <PlatformBrandSwitch currentPlatformId="heika-apps" variant="apps" />
+          <span style={{ fontSize: 12, opacity: 0.65 }}>独立开发者 · AI Agent · 开源创新</span>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <Link href="/apps/developer" style={{ fontSize: 13, padding: "6px 12px", border: "1px solid var(--line, #ddd)", borderRadius: 8 }}>
