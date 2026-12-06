@@ -43,6 +43,12 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(112, "2026.12.06", listOf(
+        "全局瀑布流按首图真实宽高比排版，首帧预留正确高度，长图与横图不再跳动或裁切。",
+        "统一探索、AI 专区与公共主页的瀑布流列宽、间距和断点，桌面端列数自适应。",
+        "修复封面在极端比例下被拉伸、竖图被裁切的问题，图片可完整展示。",
+        "原生发现页同步真实图片比例，图片改为完整显示。",
+    )),
     NativeRelease(111, "2026.12.06", listOf(
         "全屏发布页改为上传完成后才开放「后台继续发布」，APP 端不显示后台发布入口。",
         "全局单选、多选选择器统一：桌面居中弹层、手机底部弹出，修复选项竖排与裁切。",
