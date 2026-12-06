@@ -21,9 +21,12 @@ type Props = {
   height?: number | null;
   /** 没有尺寸元数据时的统一临时比例（宽 / 高）。 */
   fallbackRatio?: number;
+  /** Explicit feed preview ratio (may be bounded for unusually panoramic images). */
+  displayRatio?: number;
   /** 首屏图用 eager + 高优先级，其余交给浏览器懒加载。 */
   priority?: boolean;
   onHighReady?: () => void;
+  onHighDimensions?: (width: number, height: number) => void;
   onHighError?: () => void;
   className?: string;
 };
@@ -44,8 +47,10 @@ export default function ProgressiveImage({
   width,
   height,
   fallbackRatio = 4 / 5,
+  displayRatio,
   priority = true,
   onHighReady,
+  onHighDimensions,
   onHighError,
   className,
 }: Props) {
@@ -60,7 +65,7 @@ export default function ProgressiveImage({
   // 没有独立缩略图时不要拿原图冒充低清：那会绕过高清的重试与失败提示，
   // 一旦原图 500，占位会永远停在「正在加载」。此时直接走高清单级路径。
   const lowSource = useMemo(() => (lowSrc && lowSrc !== src ? withRetry(lowSrc, 0) : ""), [lowSrc, src]);
-  const ratio = width && height && width > 0 && height > 0 ? width / height : fallbackRatio;
+  const ratio = displayRatio || (width && height && width > 0 && height > 0 ? width / height : fallbackRatio);
   const highSource = useMemo(() => withRetry(src, attempt), [src, attempt]);
 
   useEffect(() => {
@@ -89,8 +94,9 @@ export default function ProgressiveImage({
     if (!alive.current) return;
     setHighReady(true);
     setFailed(false);
+    if (element.naturalWidth > 0 && element.naturalHeight > 0) onHighDimensions?.(element.naturalWidth, element.naturalHeight);
     onHighReady?.();
-  }, [onHighReady]);
+  }, [onHighDimensions, onHighReady]);
 
   const handleHighError = useCallback(() => {
     if (!alive.current) return;

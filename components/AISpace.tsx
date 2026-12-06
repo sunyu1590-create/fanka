@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { ArrowLeft, Blocks, Bookmark, Bot, BrainCircuit, ChevronRight, Code2, Compass, ExternalLink, FileText, Search, SlidersHorizontal, Sparkles, Terminal, Wrench } from "lucide-react";
+import { ArrowLeft, ArrowRight, Blocks, Bookmark, Bot, BrainCircuit, ChevronRight, Code2, Compass, ExternalLink, FileText, Search, SlidersHorizontal, Sparkles, Terminal, Wrench } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import type { Post } from "@/lib/content";
 import { ProfileBadgeMarks } from "./ProfileBadgeList";
@@ -9,6 +9,7 @@ import MasonryFeed from "./MasonryFeed";
 import AIHotSections from "./AIHotSections";
 import CardCover from "./CardCover";
 import { plainText } from "@/lib/text";
+import { estimateContentCardHeight } from "@/lib/masonry";
 
 type Category = { id: number; name: string; description: string; sort_order: number; is_featured: boolean; parent_id: number | null };
 type FeedResult = { items: Post[]; total: number; page: number; limit: number };
@@ -52,18 +53,18 @@ function ResultsSection({ heading, eyebrow, total, error, loading, items, card, 
   error: string;
   loading: boolean;
   items: Post[];
-  card: (post: Post) => ReactNode;
+  card: (post: Post, index: number) => ReactNode;
   hasMore: boolean;
   onMore: () => void;
 }) {
   return <section className="ai-space-section ai-space-results">
     <div className="ai-space-section-head"><div><small>{eyebrow}</small><h2>{heading}</h2></div><span>{total} 项</span></div>
-    {error ? <div className="ai-space-empty">{error}</div> : items.length ? <MasonryFeed items={items} getKey={(post) => String(post.id)} render={(post) => card(post)} responsive /> : loading ? <div className="ai-space-empty">正在加载 AI 内容…</div> : <div className="ai-space-empty">还没有相关内容，欢迎发布第一篇。</div>}
+    {error ? <div className="ai-space-empty">{error}</div> : items.length ? <MasonryFeed items={items} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} ariaLabel={heading} render={(post, index) => card(post, index)} responsive /> : loading ? <div className="ai-space-empty">正在加载 AI 内容…</div> : <div className="ai-space-empty">还没有相关内容，欢迎发布第一篇。</div>}
     {hasMore && <button type="button" className="ai-space-more" disabled={loading} onClick={onMore}>{loading ? "正在加载…" : "加载更多"}</button>}
   </section>;
 }
 
-/** 单张 AI 资源卡：数字杂志排版，封面自适应原始比例，分类标签位于封面下方。 */
+/** AI 专区与精选共用同一张封面卡片；仅保留资源类型与收藏行为差异。 */
 function ResourceCard({ post, saved, onOpen, onToggleSave }: {
   post: Post;
   saved: boolean;
@@ -74,43 +75,45 @@ function ResourceCard({ post, saved, onOpen, onToggleSave }: {
   const typeLabel = typeLabels[post.contentType || "knowledge_article"] || "AI 内容";
   const excerpt = plainText(post.body, 160);
   const size = post.imageSizes?.[0];
+  const hasVisual = Boolean(post.image || post.images?.[0] || post.video || post.videos?.[0]);
+  const label = <span className="discovery-cover-labels ai-cover-labels" aria-hidden="true">
+    <span className="discovery-glass-label discovery-category-label"><Icon size={11} aria-hidden="true" />{typeLabel}</span>
+  </span>;
   return (
-    <article className={`ai-resource-card${!post.image && !post.video ? " is-text-only" : ""}`}>
+    <article className={`post-card editorial-post discover-content-card heika-discovery-card ai-resource-card${hasVisual ? "" : " is-text-only"}`} data-discover-id={post.id}>
       <CardCover
-        image={post.image}
+        image={post.image || post.images?.[0]}
         thumbnail={post.thumbnailImages?.[0]}
         video={post.video || post.videos?.[0]}
         imageWidth={size?.width ?? null}
         imageHeight={size?.height ?? null}
         title={post.title}
         excerpt={excerpt}
+        overlay={label}
         href={`/p/${post.id}`}
         ariaLabel={`阅读：${post.title}`}
         onOpen={(source) => onOpen(post, source)}
-        className="ai-unified-card"
+        className="discovery-unified-card ai-unified-card"
+        coverClassName="discovery-unified-cover ai-unified-cover"
+        borderRadius={10}
       >
-        {/* 分类标签移至封面下方 */}
-        <div className="ai-card-meta">
-          <span className="ai-card-type"><Icon size={13} />{typeLabel}</span>
-          <span className="ai-card-author">
-            {post.author || "创作者"}
+        <div className="discovery-post-meta ai-discovery-post-meta">
+          <span className="discovery-author discovery-author-static">
+            <span className="discovery-author-name">{post.author || "创作者"}</span>
             <ProfileBadgeMarks badges={post.authorBadges || []} compact />
           </span>
+          <span className="discovery-post-actions">
+            <button type="button" className={`discovery-like${saved ? " is-liked" : ""}`} aria-label={saved ? "取消收藏" : "收藏资源"} aria-pressed={saved} onClick={(event) => onToggleSave(post, event)}>
+              <Bookmark size={15} fill={saved ? "currentColor" : "none"} aria-hidden="true" />
+            </button>
+            <span className="discovery-like-count ai-resource-views">{post.viewCount || 0} 阅读</span>
+            <a className="discovery-read" href={`/p/${post.id}`} aria-label={`打开详情：${post.title}`} onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              event.preventDefault();
+              onOpen(post, event.currentTarget);
+            }}><ArrowRight size={15} aria-hidden="true" /></a>
+          </span>
         </div>
-        {/* 标题与摘要 */}
-        <div className="ai-card-copy">
-          <strong>{post.title}</strong>
-          <i>{post.date} · {post.viewCount || 0} 阅读</i>
-        </div>
-        {/* 收藏按钮 */}
-        <button
-          type="button"
-          className={`ai-resource-save${saved ? " saved" : ""}`}
-          aria-label={saved ? "取消收藏" : "收藏资源"}
-          onClick={(event) => onToggleSave(post, event)}
-        >
-          <Bookmark size={16} fill={saved ? "currentColor" : "none"} />
-        </button>
       </CardCover>
     </article>
   );

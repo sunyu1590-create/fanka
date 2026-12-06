@@ -16,7 +16,6 @@ import {
   Heart,
   Star,
   RefreshCw,
-  ArrowUp,
   ArrowUpRight,
   Trash2,
   PenLine,
@@ -46,7 +45,6 @@ import {
   List,
   Smartphone,
   Megaphone,
-  ShoppingBag,
   FileText,
   ListTree,
 } from "lucide-react";
@@ -86,6 +84,7 @@ const AdminModeration = dynamic(() => import("./AdminModeration"), {
   loading: () => <div className="empty">正在加载审核队列…</div>,
 });
 import DiscoveryPostCard from "./DiscoveryPostCard";
+import MasonryFeed from "./MasonryFeed";
 import SharePanel, { type SharePayload } from "./SharePanel";
 import CommentComposer from "./CommentComposer";
 const DesktopLayout = dynamic(() => import("./DesktopLayout"));
@@ -129,10 +128,11 @@ import { rankRecommendations, type CommunityRating } from "@/lib/recommendations
 import { cardRarity, cardRarityLabel, cardRarityTier, EXPERIENCE_LEVELS, experienceProgress, type CardRarityTier } from "@/lib/progression";
 import { REPORT_REASONS } from "@/lib/report-validation";
 import { feedImageSource } from "@/lib/feed-images";
+import { displayedMediaRatio, estimateContentCardHeight } from "@/lib/masonry";
 import { userMessage } from "@/lib/user-message";
 import { mediaBucketForPath, isVideoMediaPath } from "@/lib/media-path";
 import { mapWithConcurrency } from "@/lib/media-upload";
-import { isStoreDeep, parseStoreRoute, storeParent, storeRoutePath, type StoreRoute } from "@/lib/store-route";
+import { isStoreDeep, parseStoreRoute, storeRoutePath, type StoreRoute } from "@/lib/store-route";
 import { uploadManager } from "@/lib/upload-manager";
 import { publishTaskManager, PUBLISH_SETTLED, type PublishTask } from "@/lib/publish-task-manager";
 import { PublishFloatingWindow } from "./PublishFloatingWindow";
@@ -211,12 +211,6 @@ const FLIP_RAIN_STAGGER_WINDOW_MS = 900;
 const FLIP_RAIN_JITTER_MS = 90;
 const FLIP_RAIN_CLEANUP_MS = FLIP_RAIN_LEAD_MS + FLIP_RAIN_STAGGER_WINDOW_MS + FLIP_RAIN_JITTER_MS + FLIP_RAIN_DURATION_MIN_MS + FLIP_RAIN_DURATION_SPREAD_MS + 180;
 const RATING_COLORS = ["#ff5d78", "#ff9452", "#edbd36", "#65b95e", "#34aeb5"];
-function discoverCoverRatio(postId: number) {
-  const shape = Math.abs(postId) % 8;
-  if (shape === 0) return "1 / 1.45";
-  if (shape === 1 || shape === 2) return "1 / 1.18";
-  return "4 / 5";
-}
 
 type CommentAttachment = { path: string; width?: number; height?: number };
 
@@ -731,7 +725,6 @@ export default function Community({
     detailPostCache = useRef(new Map<number, { post: Post; at: number }>()),
     detailSource = useRef<"today" | "discover">("today");
   const [feedLoadedSort, setFeedLoadedSort] = useState<string | null>(null);
-  const [discoverColumnCount, setDiscoverColumnCount] = useState(2);
   const [favoriteSource, setFavoriteSource] = useState("全部"),
     [mineSection, setMineSection] = useState<"works" | "favorites" | "liked" | "collections">("works"),
     [settingsDetail, setSettingsDetailState] = useState<SettingsDetail | "feedbackAdmin" | null>(null),
@@ -745,6 +738,7 @@ export default function Community({
       "default" | "granted" | "denied" | "unsupported"
     >("default");
   const [recentExperienceOpen, setRecentExperienceOpen] = useState(false);
+  const [recentFlipsExpanded, setRecentFlipsExpanded] = useState(false);
   const [explorationHistoryOpen, setExplorationHistoryOpen] = useState(false);
   // 历史按天分页：先展示最近 5 天，避免一次性渲染全部记录。
   const [explorationHistoryLimit, setExplorationHistoryLimit] = useState(5);
@@ -1282,7 +1276,7 @@ export default function Community({
   };
   const [detailSort, setDetailSort] = useState<"热度" | "最新">("最新");
   const [commentSending, setCommentSending] = useState(false);
-  const [commentInputExpanded, setCommentInputExpanded] = useState(false);
+  const [, setCommentInputExpanded] = useState(false);
   const [commentTotal, setCommentTotal] = useState(0);
   const [commentOffset, setCommentOffset] = useState(0);
   const [commentHasMore, setCommentHasMore] = useState(false);
@@ -1479,16 +1473,23 @@ export default function Community({
     const missing = openedEverKey.filter((id) => !state.revealed[id] && !revealRepair[id]);
     if (missing.length) void repairRevealed(missing.slice(0, 24));
   }, [ready, openedEverKey, state.revealed, revealRepair, repairRevealed]);
-  const latestOpenedDay = Object.keys(state.opened)
-    .filter((day) => state.opened[day]?.length)
-    .sort()
-    .at(-1);
-  const latestOpenedId = latestOpenedDay
-    ? state.opened[latestOpenedDay]?.at(-1)
-    : undefined;
-  const latestOpenedPost = latestOpenedId === undefined
-    ? null
-    : state.revealed[latestOpenedId] || null;
+  const openedHistoryIds = useMemo(() => {
+    const seen = new Set<number>();
+    return Object.entries(state.opened || {})
+      .sort(([left], [right]) => right.localeCompare(left))
+      .flatMap(([, ids]) => [...(ids || [])].reverse())
+      .filter((id) => {
+        if (!Number.isSafeInteger(id) || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .slice(0, 30);
+  }, [state.opened]);
+  const recentOpenedPosts = useMemo(
+    () => openedHistoryIds.map((id) => state.revealed[id]).filter((post): post is Post => Boolean(post)),
+    [openedHistoryIds, state.revealed],
+  );
+  const recentHistoryLoading = openedHistoryIds.some((id) => !state.revealed[id] && revealRepair[id] !== "failed");
   const luckyBonusToday = Math.min(10, state.luckyBonus?.[today] || 0);
   const membershipTier = experienceSummary.membershipTier || "free";
   const memberFlipAllowance = baseDailyFlipAllowance(membershipTier);
@@ -1761,30 +1762,6 @@ export default function Community({
     }).catch(() => {});
     return () => { active = false; };
   }, [ready]);
-  // 列数按「内容容器」的实际可用宽度算，而不是整屏宽度：
-  // 桌面有内边距与最大宽度限制时，按屏幕宽度取列会把卡片压窄。
-  useEffect(() => {
-    if (!ready) return;
-    let observer: ResizeObserver | null = null;
-    const updateColumns = () => {
-      const feed = document.querySelector<HTMLElement>(".discover-page .stable-editorial-feed");
-      const width = feed?.clientWidth || Math.max(280, Math.min(window.innerWidth, 1120) - 64);
-      setDiscoverColumnCount(width >= 1180 ? 5 : width >= 880 ? 4 : width >= 600 ? 3 : 2);
-    };
-    updateColumns();
-    const timer = window.setTimeout(() => {
-      const host = document.querySelector<HTMLElement>(".discover-page .stable-editorial-feed") || document.querySelector<HTMLElement>(".discover-page");
-      if (!host || typeof ResizeObserver === "undefined") return;
-      observer = new ResizeObserver(updateColumns);
-      observer.observe(host);
-    }, 260);
-    window.addEventListener("resize", updateColumns, { passive: true });
-    return () => {
-      window.clearTimeout(timer);
-      observer?.disconnect();
-      window.removeEventListener("resize", updateColumns);
-    };
-  }, [ready, tab, discoverChannel]);
   useEffect(() => {
     if (!ready || tab !== "discover" || discoverChannel !== "community") return;
     const wantedTag = category;
@@ -4682,23 +4659,6 @@ export default function Community({
     [publicFeed, feedPostIds, category, state.dismissed],
   );
   const list = filtered.slice(0, page);
-  const discoverColumns = useMemo(() => {
-    const columnCount = state.discoverLayout === "single" ? 1 : discoverColumnCount;
-    const columns = Array.from({ length: columnCount }, () => [] as Post[]);
-    const heights = Array.from({ length: columnCount }, () => 0);
-    for (const post of filtered.slice(0, page)) {
-      let target = 0;
-      for (let index = 1; index < heights.length; index += 1) {
-        if (heights[index] < heights[target]) target = index;
-      }
-      columns[target].push(post);
-      const coverRatio = discoverCoverRatio(post.id).split("/").map(Number);
-      const coverHeight = coverRatio.length === 2 ? (coverRatio[1] / coverRatio[0]) * 100 : 125;
-      const textHeight = 48;
-      heights[target] += coverHeight + textHeight;
-    }
-    return columns;
-  }, [filtered, page, discoverColumnCount, state.discoverLayout]);
   useEffect(() => {
     if (
       !ready ||
@@ -4919,85 +4879,26 @@ export default function Community({
   };
   const postCard = (p: Post, source: "today" | "discover" = "discover", own = false, discoveryFeed = false, priority = false) => {
     const rating = communityRatings[p.id];
-    if (discoveryFeed) return <DiscoveryPostCard
+    const statusLabel = own
+      ? p.status === "draft" ? "编辑草稿" : p.status === "pending_review" ? "审核中" : p.status === "hidden" ? "审核未通过" : "已发布"
+      : state.saved.includes(p.id) ? "已收藏" : state.liked?.includes(p.id) ? "已点赞" : undefined;
+    return <DiscoveryPostCard
       key={p.id}
       post={p}
       rating={rating}
       liked={Boolean(state.liked?.includes(p.id))}
       likeBusy={Boolean(discoveryLikeBusy[p.id])}
+      priority={priority}
+      showLike={discoveryFeed}
+      statusLabel={discoveryFeed ? undefined : statusLabel}
+      href={own && p.status === "draft" ? null : undefined}
       onLike={() => void toggleDiscoveryLike(p.id)}
-      onOpen={(element) => openPost(p.id, source, element)}
+      onOpen={(element) => {
+        if (own && p.status === "draft") void openComposer(p);
+        else openPost(p.id, source, element);
+      }}
       onAuthorOpen={setAuthorProfile}
     />;
-    const rarityTier = p.rarityTier || (rating ? cardRarityTier(rating.average, rating.count) : "pending");
-    const rarityLabel = rarityTier === "ordinary" ? "普通" : rarityTier === "pending" ? "待评级" : rarityTier;
-    const coverImage = p.image || p.images?.find(Boolean);
-    const coverVideo = p.video || p.videos?.[0];
-    // 用真实链接承载「打开作品」：右键、新标签页、复制地址都是浏览器原生行为；
-    // 普通左键仍走站内切换，不整页刷新。草稿没有公开地址，退回按钮语义。
-    const isDraftCard = own && p.status === "draft";
-    return <a
-      className={`post-card editorial-post${discoveryFeed ? " discover-content-card" : ""}`}
-      key={p.id}
-      data-discover-id={p.id}
-      href={isDraftCard ? undefined : `/p/${p.id}`}
-      role={isDraftCard ? "button" : undefined}
-      tabIndex={isDraftCard ? 0 : undefined}
-      onClick={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-        event.preventDefault();
-        if (isDraftCard) void openComposer(p);
-        else openPost(p.id, source, event.currentTarget);
-      }}
-    >
-      {(coverImage || coverVideo || discoveryFeed) && <div
-        className={`post-cover editorial-cover${discoveryFeed ? ` discover-post-cover${coverImage || coverVideo ? "" : " is-placeholder"}` : ""}`}
-        style={{ background: discoveryFeed && !coverImage && !coverVideo ? "linear-gradient(145deg,#30383d,#13171a)" : coverColor(p.tag), ...(own ? { aspectRatio: "3 / 4" } : source === "discover" ? { aspectRatio: discoverCoverRatio(p.id) } : {}) }}
-      >
-        {coverImage && <img
-            src={discoveryFeed ? feedImageSource(coverImage) : coverImage}
-            srcSet={!discoveryFeed && coverImage === p.image && p.imageRetina ? `${coverImage} 480w, ${p.imageRetina} 960w` : undefined}
-            sizes={state.discoverLayout === "single" ? "100vw" : "(min-width: 1600px) 20vw, (min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw"}
-            alt={discoveryFeed ? p.title : ""}
-            loading={priority ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : "low"}
-            decoding="async"
-            onError={(e) => {
-              if (!e.currentTarget.dataset.fallback) { e.currentTarget.dataset.fallback = "true"; e.currentTarget.src = "/image-not-loaded.svg"; }
-            }}
-          />}
-        {!coverImage && coverVideo && <video src={coverVideo} muted playsInline preload="metadata" aria-label="视频作品封面" />}
-        {discoveryFeed ? <>
-          <span className="post-cover-tag">{p.tag}</span>
-          <i className={`post-cover-rarity rarity-tier-${rarityTier}`} aria-label={`评级：${rarityLabel}`}>{rarityLabel}</i>
-          <strong className="post-cover-title">{p.title}</strong>
-        </> : <>
-          <i className={`post-cover-rarity rarity-tier-${rarityTier}`} aria-label={`${rarityLabel}稀有度`}>{rarityLabel}</i>
-          {p.cover && <span>{p.cover}</span>}
-        </>}
-      </div>}
-      <div className={`post-meta${discoveryFeed ? " discover-post-meta" : ""}`}>
-        {discoveryFeed ? <>
-          <span className="discover-post-author">{p.author}</span>
-          <span className="post-card-footer-trailing">
-            <span className={`post-card-like-count${state.liked?.includes(p.id) ? " is-liked" : ""}`} aria-label={`${p.likeCount ?? 0} 个赞`}><Heart size={12} fill={state.liked?.includes(p.id) ? "currentColor" : "none"} /> {p.likeCount ?? 0}</span>
-            <span className="post-read-action">阅读 ↗</span>
-          </span>
-        </> : <>
-        <small>{p.tag}</small>
-        <b>{p.title}</b>
-        <p className="post-summary">{markdownToText(p.body).slice(0, 100)}</p>
-        {communityRatings[p.id]?.count ? <span className={`post-card-rarity rarity-${cardRarity(communityRatings[p.id].average, communityRatings[p.id].count).replaceAll(" ", "")}`}><Star size={11} fill="currentColor"/> {cardRarity(communityRatings[p.id].average, communityRatings[p.id].count)} · {communityRatings[p.id].average.toFixed(1)}</span> : null}
-        <div className="post-card-footer">
-          <span>{p.author}</span>
-          <span className="post-card-footer-trailing">
-            {typeof p.likeCount === "number" && <span className={`post-card-like-count${state.liked?.includes(p.id) ? " is-liked" : ""}`} aria-label={`${p.likeCount} 个赞`}><Heart size={12} fill={state.liked?.includes(p.id) ? "currentColor" : "none"} /> {p.likeCount}</span>}
-            <span>{own && p.status === "draft" ? "编辑草稿" : own && p.status === "pending_review" ? "审核中" : own && p.status === "hidden" ? "审核未通过" : state.saved.includes(p.id) ? "♥ 已收藏" : "阅读 ↗"}</span>
-          </span>
-        </div>
-        </>}
-      </div>
-    </a>;
   };
   const feed = (items: Post[]) => (
     <>
@@ -5008,16 +4909,19 @@ export default function Community({
         </div>
       )}
       {items.length ? (
-        <div className={`stable-editorial-feed${state.discoverLayout === "single" ? " single-column" : ""}`} style={{ "--masonry-columns": state.discoverLayout === "single" ? 1 : discoverColumnCount } as CSSProperties}>
-          {discoverColumns.map((column, index) => <div className="stable-editorial-column" key={`discover-column-${index}`}>
-            {column.map((item, itemIndex) => (
-              <Fragment key={item.id}>
-                {itemIndex === 5 ? <AdSlot slot="AD-03" surface="web" variant="native-card" /> : null}
-                {postCard(item, "discover", false, true, itemIndex === 0)}
-              </Fragment>
-            ))}
-          </div>)}
-        </div>
+        <MasonryFeed
+          items={items}
+          getKey={(post) => String(post.id)}
+          estimateHeight={estimateContentCardHeight}
+          columns={state.discoverLayout === "single" ? 1 : 2}
+          responsive={state.discoverLayout !== "single"}
+          ariaLabel="发现内容"
+          className={`stable-editorial-feed${state.discoverLayout === "single" ? " single-column" : ""}`}
+          render={(item, index) => <Fragment>
+            {index === 5 ? <AdSlot slot="AD-03" surface="web" variant="native-card" /> : null}
+            {postCard(item, "discover", false, true, index < 2)}
+          </Fragment>}
+        />
       ) : feedLoading || (tab === "discover" && feedLoadedTag !== category && !feedError) ? (
         <div className="discover-loading" role="status" aria-live="polite">
           <span>正在整理发现内容…</span>
@@ -6072,13 +5976,36 @@ export default function Community({
         </div>
           </div>
         </div>
-          {sort === "精选" && category === "全部" && latestOpenedPost && (
+          {sort === "精选" && category === "全部" && (recentOpenedPosts.length > 0 || recentHistoryLoading) && (
             <section className="recent-flip-section" aria-labelledby="recent-flip-title">
               <div className="recent-flip-heading">
-                <div><h2 id="recent-flip-title">最近翻开的卡</h2></div>
-                <span>随时回来继续阅读</span>
+                <div><h2 id="recent-flip-title">最近翻开的卡</h2><span>随时回来继续阅读</span></div>
+                {recentOpenedPosts.length > 4 && <button type="button" className="recent-flip-view-all" aria-expanded={recentFlipsExpanded} onClick={() => setRecentFlipsExpanded((expanded) => !expanded)}>{recentFlipsExpanded ? "收起" : `查看全部 ${recentOpenedPosts.length}`}<ChevronRight size={14} aria-hidden="true"/></button>}
               </div>
-              {renderCandidate(latestOpenedPost, -1, true)}
+              {recentOpenedPosts.length ? <div className={`recent-flip-list${recentOpenedPosts.length === 1 ? " is-single" : ""}${recentFlipsExpanded ? " is-expanded" : ""}`}>
+                {(recentFlipsExpanded ? recentOpenedPosts : recentOpenedPosts.slice(0, 6)).map((recentPost) => {
+                  const recentImage = recentPost.thumbnailImages?.[0] || recentPost.image || recentPost.images?.[0];
+                  const recentVideo = recentPost.video || recentPost.videos?.[0];
+                  return <button
+                    type="button"
+                    className="recent-flip-item"
+                    key={recentPost.id}
+                    data-card-id={recentPost.id}
+                    aria-label={`继续阅读：${recentPost.title || "已翻开的内容"}`}
+                    onClick={(event) => openPost(recentPost.id, "today", event.currentTarget, recentPost)}
+                  >
+                    <span className={`recent-flip-cover${!recentImage && !recentVideo ? " is-text-only" : ""}${recentImage ? " has-image" : ""}`} style={recentImage ? { aspectRatio: String(displayedMediaRatio(recentPost)) } : undefined}>
+                      {recentImage ? <img src={feedImageSource(recentImage)} alt="" loading="lazy" decoding="async" onError={(event) => event.currentTarget.closest(".recent-flip-cover")?.classList.add("is-failed")}/> : recentVideo ? <video src={recentVideo} muted playsInline preload="metadata" aria-hidden="true"/> : <span aria-hidden="true">HEIKA</span>}
+                    </span>
+                    <span className="recent-flip-copy">
+                      <small>{recentPost.tag || "黑卡精选"}{recentPost.date ? ` · ${recentPost.date.slice(0, 10)}` : ""}</small>
+                      <strong>{recentPost.title || "未命名内容"}</strong>
+                      <span>{markdownToText(recentPost.body || "").replace(/\s+/g, " ").slice(0, 92)}</span>
+                      <i>继续阅读 <ArrowRight size={13} aria-hidden="true"/></i>
+                    </span>
+                  </button>;
+                })}
+              </div> : <div className="recent-flip-skeleton" role="status" aria-label="正在恢复最近翻开的内容"><i/><span><b/><b/><b/></span></div>}
             </section>
           )}
           
@@ -6137,7 +6064,7 @@ export default function Community({
             <span><strong>{topicSummary.participantCount}</strong> 位创作者</span>
             <TopicFollowButton topicId={topicSummary.id} accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} />
           </div>
-          {topicPosts.length ? <div className={`masonry${state.discoverLayout === "single" ? " single-column" : ""}`}>{topicPosts.map((item) => postCard(item, "discover"))}</div> : <p className="topic-empty-state">这个话题还没有公开内容，来分享你的第一篇发现。</p>}
+          {topicPosts.length ? <MasonryFeed items={topicPosts} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} columns={state.discoverLayout === "single" ? 1 : 2} responsive={state.discoverLayout !== "single"} ariaLabel="话题作品" className={`topic-post-masonry${state.discoverLayout === "single" ? " single-column" : ""}`} render={(item) => postCard(item, "discover")} /> : <p className="topic-empty-state">这个话题还没有公开内容，来分享你的第一篇发现。</p>}
           {topicPosts.length < topicTotal && <button className="feed-refresh" disabled={topicLoading} onClick={() => void loadMoreTopicPosts()}>{topicLoading ? "正在加载…" : "加载更多"}</button>}
         </section>
       )}
@@ -6393,7 +6320,7 @@ export default function Community({
               <div className="mine-tab-content">
                 <div className="mine-works-heading"><div><span>共 {visibleOwnWorks.length} 篇作品</span></div><button type="button" className="mine-works-manage-button" onClick={() => setTaskCenterOpen(true)}>发布任务 <ChevronRight size={15}/></button><button type="button" className="mine-works-manage-button" onClick={() => openMyContent("mine")}>作品管理 <ChevronRight size={15}/></button></div>
                 {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
-                {visibleOwnWorks.length ? <div className="masonry mine-works-masonry">{visibleOwnWorks.map((post) => <article className="mine-work-card" key={post.id}>
+                {visibleOwnWorks.length ? <MasonryFeed items={visibleOwnWorks} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} responsive columns={2} ariaLabel="我的作品" className="mine-works-masonry" render={(post) => <article className="mine-work-card" key={post.id}>
                   {postCard(post, "discover", true)}
                   <div className="mine-work-actions"><span>{revisionStateText(post)}</span><button type="button" aria-label={`编辑${post.title || "未命名内容"}`} onClick={() => void openComposer(post)}><PenLine size={14}/><span>{post.pendingRevision?.status === "rejected" ? "重新修改" : post.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑"}</span></button><button type="button" aria-label={`删除${post.title || "未命名内容"}`} onClick={() => void deleteOwn(post)}><Trash2 size={14}/><span>删除</span></button></div>
                   {post.pendingRevision && (post.pendingRevision.status === "rejected" || post.pendingRevision.review?.status === "error") ? <p className="mine-work-reason" role="status">
@@ -6401,7 +6328,7 @@ export default function Community({
                       ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，可直接重新编辑提交。</>
                       : <>审核服务暂时异常，系统将自动重试；原有作品不受影响。</>}
                   </p> : null}
-                </article>)}</div> : <div className="empty">{selectedSeriesId ? "这个系列还没有内容，发布时可以从系列菜单加入。" : "你发布的内容会以瀑布流卡片显示在这里。"}</div>}
+                </article>} /> : <div className="empty">{selectedSeriesId ? "这个系列还没有内容，发布时可以从系列菜单加入。" : "你发布的内容会以瀑布流卡片显示在这里。"}</div>}
               </div>
             )}
             {mineSection === "favorites" && (
@@ -6422,7 +6349,7 @@ export default function Community({
                   <button type="button" className={favoriteCollection === "uncategorized" ? "selected" : ""} onClick={() => setFavoriteCollection("uncategorized")}>未分类</button>
                   {bookmarkCollections.map((collection) => <span className="collection-chip" key={collection.id}>{editingCollection === collection.id ? <><input aria-label="收藏夹新名称" maxLength={24} value={editingCollectionName} onChange={(event) => setEditingCollectionName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void renameBookmarkCollection(collection); if (event.key === "Escape") setEditingCollection(null); }}/><button type="button" className="collection-delete" aria-label="保存收藏夹名称" onClick={() => void renameBookmarkCollection(collection)}><Check size={13}/></button><button type="button" className="collection-delete" aria-label="取消重命名" onClick={() => setEditingCollection(null)}><X size={12}/></button></> : <><button type="button" className={favoriteCollection === collection.id ? "selected" : ""} onClick={() => setFavoriteCollection(collection.id)}>{collection.name}{collection.role === "collaborator" ? " · 协作" : ""}</button>{collection.role !== "collaborator" && <><button type="button" className="collection-delete" aria-label={`分享收藏夹 ${collection.name}`} onClick={() => void shareBookmarkCollection(collection)}><Share2 size={12}/></button><button type="button" className="collection-delete" aria-label={`重命名收藏夹 ${collection.name}`} onClick={() => { setEditingCollection(collection.id); setEditingCollectionName(collection.name); }}><PenLine size={12}/></button><button type="button" className="collection-delete" aria-label={`删除收藏夹 ${collection.name}`} onClick={() => void deleteBookmarkCollection(collection)}><X size={12}/></button></>}</>}</span>)}
                 </div>
-                {organizedFavoritePosts.length ? <div className={`masonry${state.discoverLayout === "single" ? " single-column" : ""}`}>{organizedFavoritePosts.map((post) => <div className="organized-favorite-card" key={post.id}>{postCard(post, state.revealed[post.id] ? "today" : "discover")}{state.saved.includes(post.id) ? <label className="collection-assignment">整理到<ChoiceSelect label={`整理《${post.title}》到收藏夹`} value={bookmarkMembership[post.cloudId || ""] || ""} disabled={!accountId || !post.cloudId} onChange={(value) => void assignBookmarkCollection(post, value)} placeholder="未分类" options={[{value:"",label:"未分类"},...bookmarkCollections.map((collection) => ({value:collection.id,label:collection.name}))]}/></label> : <small className="collection-assignment shared-bookmark-note">朋友也收藏了这份灵感</small>}</div>)}</div> : <div className="empty">{favoritePostsForView.length ? "没有符合搜索条件的收藏。" : favoriteCollection !== "all" && favoriteCollection !== "uncategorized" ? "这个协作收藏夹还没有内容。" : "收藏的内容会集中保存在这里。"}</div>}
+                {organizedFavoritePosts.length ? <MasonryFeed items={organizedFavoritePosts} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} columns={state.discoverLayout === "single" ? 1 : 2} responsive={state.discoverLayout !== "single"} ariaLabel="我的收藏" className={`mine-saved-masonry${state.discoverLayout === "single" ? " single-column" : ""}`} render={(post) => <div className="organized-favorite-card" key={post.id}>{postCard(post, state.revealed[post.id] ? "today" : "discover")}{state.saved.includes(post.id) ? <label className="collection-assignment">整理到<ChoiceSelect label={`整理《${post.title}》到收藏夹`} value={bookmarkMembership[post.cloudId || ""] || ""} disabled={!accountId || !post.cloudId} onChange={(value) => void assignBookmarkCollection(post, value)} placeholder="未分类" options={[{value:"",label:"未分类"},...bookmarkCollections.map((collection) => ({value:collection.id,label:collection.name}))]}/></label> : <small className="collection-assignment shared-bookmark-note">朋友也收藏了这份灵感</small>}</div>} /> : <div className="empty">{favoritePostsForView.length ? "没有符合搜索条件的收藏。" : favoriteCollection !== "all" && favoriteCollection !== "uncategorized" ? "这个协作收藏夹还没有内容。" : "收藏的内容会集中保存在这里。"}</div>}
               </div>
             )}
             {mineSection === "collections" && (
@@ -6450,7 +6377,7 @@ export default function Community({
             {mineSection === "liked" && (
               <div className="mine-tab-content">
                 <div className="mine-works-heading mine-panel-heading"><div><span>共 {likedPosts.length} 篇点赞</span></div></div>
-                {likedPosts.length ? <div className={`masonry${state.discoverLayout === "single" ? " single-column" : ""}`}>{likedPosts.map((post) => postCard(post, state.revealed[post.id] ? "today" : "discover"))}</div> : <div className="empty">点过赞的内容会显示在这里。</div>}
+                {likedPosts.length ? <MasonryFeed items={likedPosts} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} columns={state.discoverLayout === "single" ? 1 : 2} responsive={state.discoverLayout !== "single"} ariaLabel="我点赞的内容" className={`mine-liked-masonry${state.discoverLayout === "single" ? " single-column" : ""}`} render={(post) => postCard(post, state.revealed[post.id] ? "today" : "discover")} /> : <div className="empty">点过赞的内容会显示在这里。</div>}
               </div>
             )}
           </div>
@@ -7659,6 +7586,7 @@ export default function Community({
   const pageLayout = resolvePageLayout({ tab, discoverChannel, detailOpen: detail !== null });
   return desktopLayout && !appEmbed ? (
     <DesktopLayout
+      rightPanelVisible={tab !== "today" && tab !== "home"}
       rightRailEnabled={pageLayout.rightRailEnabled}
       rightRailTabs={pageLayout.rightRailTabs}
     >

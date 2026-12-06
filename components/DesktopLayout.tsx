@@ -1,9 +1,10 @@
 "use client";
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { RightRailTab } from "../lib/page-layout";
 const BriefingPanel = lazy(() => import("./BriefingPanel"));
 const TrendingPanel = lazy(() => import("./TrendingPanel"));
+const RIGHT_RAIL_STORAGE_KEY = "heika.desktop-right-rail-open";
 interface DesktopLayoutProps {
   leftNav?: React.ReactNode;
   children: React.ReactNode;
@@ -30,12 +31,26 @@ export default function DesktopLayout({
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(initialRight);
   const [rightTab, setRightTab] = useState<RightRailTab>("briefing");
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(RIGHT_RAIL_STORAGE_KEY);
+      if (saved === "open" || saved === "closed") setRightOpen(saved === "open");
+      else setRightOpen(initialRight);
+    } catch {
+      setRightOpen(initialRight);
+    }
+  }, [initialRight]);
   // 没有传入左侧导航时不能声明 left-open：否则栅格会留出 220px 空轨，
   // 主内容被 auto-placement 塞进第一列，桌面端整页被压成一条窄栏。
   const leftVisible = Boolean(leftNav) && leftOpen;
   // PageLayoutRegistry：默认拒绝附加侧栏，仅注册授权的页面才挂载右栏
   const railAvailable = rightRailEnabled && rightRailTabs.length > 0;
   const rightVisible = railAvailable && rightOpen;
+  const setRightRailOpen = (open: boolean) => {
+    setRightOpen(open);
+    try { window.localStorage.setItem(RIGHT_RAIL_STORAGE_KEY, open ? "open" : "closed"); } catch {}
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(open ? ".desktop-right-close" : ".desktop-right-toggle")?.focus());
+  };
   // 当前页签不在授权列表时回退到第一个可用页签（例如页面切换后配置变化）
   const activeTab: RightRailTab = railAvailable && rightRailTabs.includes(rightTab) ? rightTab : rightRailTabs[0];
   return (
@@ -61,7 +76,7 @@ export default function DesktopLayout({
       </main>
       {/* 右侧面板：简报 / 趋势（仅注册授权的页面挂载） */}
       {railAvailable && (
-        <aside className={`desktop-right ${rightVisible ? "" : "collapsed"}`}>
+        <aside id="desktop-right-rail" className={`desktop-right ${rightVisible ? "" : "collapsed"}`}>
           {rightVisible && (
             <>
               <div className="desktop-right-tabs">
@@ -81,6 +96,15 @@ export default function DesktopLayout({
                     流行
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="desktop-right-close"
+                  onClick={() => setRightRailOpen(false)}
+                  aria-label="关闭简报与流行侧栏"
+                  title="关闭侧栏"
+                >
+                  <PanelRightClose size={16} />
+                </button>
               </div>
               <div className="desktop-right-content">
                 <Suspense fallback={<div className="p-4 text-xs text-muted">加载中…</div>}>
@@ -94,8 +118,11 @@ export default function DesktopLayout({
       {railAvailable && (
         <button
           className="desktop-right-toggle"
-          onClick={() => setRightOpen(!rightOpen)}
-          aria-label={rightVisible ? "收起右侧" : "展开右侧"}
+          onClick={() => setRightRailOpen(!rightOpen)}
+          aria-label={rightVisible ? "收起简报与流行侧栏" : "展开简报与流行侧栏"}
+          aria-controls="desktop-right-rail"
+          aria-expanded={rightVisible}
+          title={rightVisible ? "收起侧栏" : "展开简报与流行"}
         >
           {rightVisible ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
         </button>

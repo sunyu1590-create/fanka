@@ -16,6 +16,11 @@ type DiscoveryPostCardProps = {
   onOpen: (sourceElement: Element) => void;
   onAuthorOpen: (authorId: string) => void;
   onPointerDown?: (sourceElement: HTMLElement) => void;
+  priority?: boolean;
+  showLike?: boolean;
+  statusLabel?: string;
+  /** Null marks a private draft that opens the composer rather than a public route. */
+  href?: string | null;
 };
 
 export default function DiscoveryPostCard({
@@ -27,12 +32,16 @@ export default function DiscoveryPostCard({
   onOpen,
   onAuthorOpen,
   onPointerDown,
+  priority = false,
+  showLike = true,
+  statusLabel,
+  href,
 }: DiscoveryPostCardProps) {
   const textExcerpt = useMemo(
     () => markdownToText(post.body || "").replace(/\s+/g, " ").trim().slice(0, 300),
     [post.body]
   );
-  const detailHref = `/p/${post.id}`;
+  const detailHref = href === undefined ? `/p/${post.id}` : href || undefined;
   const size = post.imageSizes?.[0];
 
   /** 精选专区严格保护：分类标签（左上）+ 评分标识（右上），通过 overlay 注入 CardCover */
@@ -83,6 +92,7 @@ export default function DiscoveryPostCard({
         ariaLabel={`阅读：${post.title}`}
         onOpen={handleOpen}
         onPointerDown={onPointerDown}
+        priority={priority}
         className="discovery-unified-card"
         coverClassName="discovery-unified-cover"
         borderRadius={9}
@@ -110,7 +120,7 @@ export default function DiscoveryPostCard({
             </span>
           )}
           <span className="discovery-post-actions">
-            <button
+            {showLike && <button
               type="button"
               className={`discovery-like${liked ? " is-liked" : ""}`}
               aria-label={liked ? "取消点赞" : "点赞"}
@@ -123,7 +133,7 @@ export default function DiscoveryPostCard({
                 fill={liked ? "currentColor" : "none"}
                 aria-hidden="true"
               />
-            </button>
+            </button>}
             {typeof post.likeCount === "number" && (
               <span
                 className="discovery-like-count"
@@ -132,7 +142,8 @@ export default function DiscoveryPostCard({
                 {post.likeCount}
               </span>
             )}
-            <a
+            {statusLabel && <span className="discovery-card-status">{statusLabel}</span>}
+            {detailHref ? <a
               className="discovery-read"
               href={detailHref}
               aria-label={`打开详情：${post.title}`}
@@ -143,14 +154,16 @@ export default function DiscoveryPostCard({
                   event.shiftKey ||
                   event.altKey ||
                   event.button !== 0
-                )
-                  return;
+                ) return;
                 event.preventDefault();
                 onOpen(event.currentTarget);
               }}
-            >
-              <ArrowRight size={15} aria-hidden="true" />
-            </a>
+            ><ArrowRight size={15} aria-hidden="true" /></a> : <button
+              type="button"
+              className="discovery-read"
+              aria-label={`编辑草稿：${post.title}`}
+              onClick={(event) => onOpen(event.currentTarget)}
+            ><ArrowRight size={15} aria-hidden="true" /></button>}
           </span>
         </div>
       </CardCover>

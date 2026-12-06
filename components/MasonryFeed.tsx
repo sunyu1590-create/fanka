@@ -1,132 +1,283 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 type Props<T> = {
   items: T[];
   getKey: (item: T) => string;
   render: (item: T, index: number) => ReactNode;
-  /** 移动端列数（默认双列）。 */
+  /** Mobile default column count; desktop increases only when responsive is enabled. */
   columns?: number;
-  /** 桌面按容器宽度自适应更多列，避免把移动端双列拉伸到全宽。 */
   responsive?: boolean;
+  /** Stable initial card height estimate in CSS pixels, based on the actual column width. */
+  estimateHeight?: (item: T, columnWidth: number) => number;
+  ariaLabel?: string;
   className?: string;
 };
 
+type Position = { left: number; top: number; width: number };
+type Layout = {
+  keys: string[];
+  columns: string[][];
+  count: number;
+  width: number;
+  gap: number;
+  positions: Record<string, Position>;
+  height: number;
+};
+type ScrollAnchor = { candidates: { key: string; top: number }[]; host: HTMLElement | Window };
+
+function numberFromCss(value: string, fallback: number) {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function getScrollHost(element: HTMLElement): HTMLElement | Window {
+  let parent = element.parentElement;
+  while (parent) {
+    const style = window.getComputedStyle(parent);
+    if (/(auto|scroll)/.test(style.overflowY) && parent.scrollHeight > parent.clientHeight + 1) return parent;
+    parent = parent.parentElement;
+  }
+  return window;
+}
+
+function captureScrollAnchor(container: HTMLElement): ScrollAnchor | null {
+  const host = getScrollHost(container);
+  const hostTop = host instanceof HTMLElement ? host.getBoundingClientRect().top : 0;
+  const hostBottom = host instanceof HTMLElement ? hostTop + host.clientHeight : window.innerHeight;
+  const visible = [...container.querySelectorAll<HTMLElement>("[data-masonry-key]")]
+    .map((element) => ({ element, rect: element.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.bottom > hostTop && rect.top < hostBottom)
+    .sort((left, right) => left.rect.top - right.rect.top);
+  const candidates = visible.flatMap(({ element, rect }) => {
+    const key = element.dataset.masonryKey;
+    return key ? [{ key, top: rect.top }] : [];
+  });
+  return candidates.length ? { candidates, host } : null;
+}
+
+function restoreScrollAnchor(container: HTMLElement, anchor: ScrollAnchor | null) {
+  if (!anchor) return;
+  requestAnimationFrame(() => {
+    const currentItems = new Map([...container.querySelectorAll<HTMLElement>("[data-masonry-key]")]
+      .flatMap((element) => element.dataset.masonryKey ? [[element.dataset.masonryKey, element] as const] : []));
+    const currentAnchor = anchor.candidates
+      .map((candidate) => ({ candidate, element: currentItems.get(candidate.key) }))
+      .find((entry): entry is { candidate: { key: string; top: number }; element: HTMLElement } => Boolean(entry.element));
+    if (!currentAnchor) return;
+    const delta = currentAnchor.element.getBoundingClientRect().top - currentAnchor.candidate.top;
+    if (Math.abs(delta) < 1) return;
+    if (anchor.host instanceof HTMLElement) anchor.host.scrollTop += delta;
+    else window.scrollBy(0, delta);
+  });
+}
+
 /**
- * 真正的双列瀑布流：按「当前列高」把下一张卡片放进最短的一列，
- * 不用会被同行最高卡片撑开的普通 grid。
- *
- * 高度先按估算值分配，挂载后用 ResizeObserver 逐张测量再纠正一次；
- * 因为列宽一致，纠正不会改变卡片自身高度，所以只会收敛一次，不会来回抖。
+ * Measured masonry with source-order DOM.
+ * Items are positioned into the shortest column, but stay in their original DOM order so
+ * keyboard and assistive-technology traversal follows the feed order. Appends retain the
+ * existing column assignment; only a filter/sort or a column-count change redistributes it.
  */
-export default function MasonryFeed<T>({ items, getKey, render, columns = 2, responsive = false, className = "" }: Props<T>) {
+export default function MasonryFeed<T>({
+  items,
+  getKey,
+  render,
+  columns = 2,
+  responsive = false,
+  estimateHeight,
+  ariaLabel,
+  className = "",
+}: Props<T>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const heights = useRef(new Map<string, number>());
+  const measuredHeights = useRef(new Map<string, number>());
+  const layoutRef = useRef<Layout>({ keys: [], columns: [], count: 0, width: 0, gap: 14, positions: {}, height: 0 });
+  const sourceRef = useRef({ items, getKey, estimateHeight });
+  sourceRef.current = { items, getKey, estimateHeight };
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [columnGap, setColumnGap] = useState(14);
+  const [layout, setLayout] = useState<Layout>(layoutRef.current);
+  const [ready, setReady] = useState(false);
   const frame = useRef(0);
-  const [columnCount, setColumnCount] = useState(Math.max(1, columns));
-  const [assignment, setAssignment] = useState<string[][]>([]);
 
-  const indexByKey = useMemo(() => {
-    const map = new Map<string, number>();
-    items.forEach((item, index) => map.set(getKey(item), index));
-    return map;
-  }, [items, getKey]);
+  const keys = useMemo(() => items.map(getKey), [items, getKey]);
+  const keySignature = useMemo(() => JSON.stringify(keys), [keys]);
+  const columnCount = responsive
+    ? containerWidth >= 1280 ? Math.max(columns, 5)
+      : containerWidth >= 960 ? Math.max(columns, 4)
+        : containerWidth >= 640 ? Math.max(columns, 3) : Math.max(1, columns)
+    : Math.max(1, columns);
 
-  const distribute = useCallback(() => {
-    const count = Math.max(1, columnCount);
-    const next: string[][] = Array.from({ length: count }, () => []);
-    const totals = new Array(count).fill(0);
-    for (const item of items) {
-      const key = getKey(item);
-      let target = 0;
-      for (let index = 1; index < count; index += 1) {
-        if (totals[index] < totals[target] - 1) target = index;
+  const buildLayout = useCallback((
+    assignedColumns: string[][],
+    count: number,
+    width: number,
+    gap: number,
+    keysInOrder: string[],
+  ): Layout => {
+    const widthPerColumn = Math.max(0, (width - gap * (count - 1)) / count);
+    const positions: Record<string, Position> = {};
+    const totals = new Array(count).fill(0) as number[];
+    const { items: currentItems, getKey: currentGetKey, estimateHeight: currentEstimate } = sourceRef.current;
+    const currentIndex = new Map(currentItems.map((item, index) => [currentGetKey(item), index]));
+    assignedColumns.forEach((column, columnIndex) => {
+      const left = columnIndex * (widthPerColumn + gap);
+      for (const key of column) {
+        positions[key] = { left, top: totals[columnIndex], width: widthPerColumn };
+        const index = currentIndex.get(key);
+        const item = index === undefined ? undefined : currentItems[index];
+        const measured = measuredHeights.current.get(key);
+        const estimate = item && currentEstimate ? currentEstimate(item, widthPerColumn) : 300;
+        const height = measured ?? Math.max(1, Number.isFinite(estimate) ? estimate : 300);
+        totals[columnIndex] += height + gap;
       }
-      next[target].push(key);
-      totals[target] += heights.current.get(key) ?? 260;
-    }
-    return next;
-  }, [items, getKey, columnCount]);
+    });
+    const height = Math.max(0, ...totals.map((total) => Math.max(0, total - (assignedColumns.some((column) => column.length) ? gap : 0))));
+    return { keys: [...keysInOrder], columns: assignedColumns, count, width, gap, positions, height };
+  }, []);
 
-  // 只按容器宽度决定列数，不拉伸移动端双列；单列模式始终保留一列。
+  const commitLayout = useCallback((next: Layout) => {
+    layoutRef.current = next;
+    setLayout(next);
+    setReady(true);
+  }, []);
+
+  // Width and responsive spacing are measured from the component container, not the viewport.
   useEffect(() => {
-    const base = Math.max(1, columns);
-    if (!responsive) {
-      setColumnCount((current) => (current === base ? current : base));
-      return;
-    }
     const container = containerRef.current;
     if (!container) return;
     const measure = () => {
       const width = container.clientWidth;
-      const next = width >= 1024 ? Math.max(base, 4) : width >= 768 ? Math.max(base, 3) : base;
-      setColumnCount((current) => (current === next ? current : next));
+      if (width <= 0) return; // hidden detail routes temporarily collapse the retained feed to zero width
+      const gap = numberFromCss(window.getComputedStyle(container).getPropertyValue("--masonry-gap"), 14);
+      setContainerWidth((current) => Math.abs(current - width) < 1 ? current : width);
+      setColumnGap((current) => Math.abs(current - gap) < 0.1 ? current : gap);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [responsive, columns]);
+  }, []);
 
-  useEffect(() => {
-    setAssignment(distribute());
-  }, [distribute]);
+  // Rebalance only on a new ordering/filter or a responsive column-count change.
+  useLayoutEffect(() => {
+    if (containerWidth <= 0) return;
+    const currentItems = sourceRef.current.items;
+    const currentGetKey = sourceRef.current.getKey;
+    const currentEstimate = sourceRef.current.estimateHeight;
+    const currentKeys = currentItems.map(currentGetKey);
+    const itemByKey = new Map(currentItems.map((item) => [currentGetKey(item), item]));
+    const previous = layoutRef.current;
+    const count = columnCount;
+    const widthChanged = previous.width > 0 && Math.abs(previous.width - containerWidth) > 2;
+    const columnCountChanged = previous.count > 0 && previous.count !== count;
+    const canAppend = previous.count === count
+      && previous.keys.length <= currentKeys.length
+      && previous.keys.every((key, index) => key === currentKeys[index]);
+    const orderingChanged = previous.keys.length > 0 && !canAppend;
+    const needsReflow = widthChanged || columnCountChanged || orderingChanged;
+    const container = containerRef.current;
+    const anchor = needsReflow && container ? captureScrollAnchor(container) : null;
+    if (columnCountChanged) measuredHeights.current.clear();
+    let assignedColumns: string[][];
+    if (canAppend) {
+      assignedColumns = previous.columns.map((column) => [...column]);
+      const totals = assignedColumns.map((column) => column.reduce((sum, key) => {
+        const item = itemByKey.get(key);
+        const fallback = item && currentEstimate ? currentEstimate(item, Math.max(1, (containerWidth - columnGap * (count - 1)) / count)) : 300;
+        return sum + (measuredHeights.current.get(key) ?? fallback) + columnGap;
+      }, 0));
+      for (let index = previous.keys.length; index < currentKeys.length; index += 1) {
+        let target = 0;
+        for (let column = 1; column < count; column += 1) if (totals[column] < totals[target]) target = column;
+        const key = currentKeys[index];
+        assignedColumns[target].push(key);
+        const item = currentItems[index];
+        const fallback = currentEstimate ? currentEstimate(item, Math.max(1, (containerWidth - columnGap * (count - 1)) / count)) : 300;
+        totals[target] += (measuredHeights.current.get(key) ?? fallback) + columnGap;
+      }
+    } else {
+      assignedColumns = Array.from({ length: count }, () => [] as string[]);
+      const totals = new Array(count).fill(0) as number[];
+      const widthPerColumn = Math.max(1, (containerWidth - columnGap * (count - 1)) / count);
+      currentKeys.forEach((key, index) => {
+        let target = 0;
+        for (let column = 1; column < count; column += 1) if (totals[column] < totals[target]) target = column;
+        assignedColumns[target].push(key);
+        const item = currentItems[index];
+        const fallback = currentEstimate ? currentEstimate(item, widthPerColumn) : 300;
+        totals[target] += (measuredHeights.current.get(key) ?? fallback) + columnGap;
+      });
+    }
+    const keep = new Set(currentKeys);
+    for (const key of measuredHeights.current.keys()) if (!keep.has(key)) measuredHeights.current.delete(key);
+    commitLayout(buildLayout(assignedColumns, count, containerWidth, columnGap, currentKeys));
+    if (container) restoreScrollAnchor(container, anchor);
+  }, [buildLayout, columnCount, columnGap, commitLayout, containerWidth, keySignature]);
 
-  const remeasure = useCallback(() => {
+  const measureCards = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
+    const before = layoutRef.current;
+    const visible = [...container.querySelectorAll<HTMLElement>("[data-masonry-key]")];
+    const oldAnchor = captureScrollAnchor(container);
     let changed = false;
-    container.querySelectorAll<HTMLElement>("[data-masonry-key]").forEach((element) => {
+    for (const element of visible) {
       const key = element.dataset.masonryKey;
-      if (!key) return;
       const height = element.offsetHeight;
-      if (height > 0 && heights.current.get(key) !== height) {
-        heights.current.set(key, height);
+      if (key && height > 0 && Math.abs((measuredHeights.current.get(key) ?? 0) - height) > 1) {
+        measuredHeights.current.set(key, height);
         changed = true;
       }
-    });
-    if (!changed) return;
-    const next = distribute();
-    setAssignment((current) => {
-      const same = current.length === next.length && current.every((column, index) => column.length === next[index].length && column.every((key, position) => key === next[index][position]));
-      return same ? current : next;
-    });
-  }, [distribute]);
+    }
+    if (!changed || !before.columns.length) return;
+    const next = buildLayout(before.columns, before.count, before.width, before.gap, before.keys);
+    commitLayout(next);
+    // Keep the first visible card in place when an image or decoded text changes a card above it.
+    restoreScrollAnchor(container, oldAnchor);
+  }, [buildLayout, commitLayout]);
 
-  const signature = assignment.map((column) => column.join(",")).join("|");
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !ready) return;
     const schedule = () => {
       cancelAnimationFrame(frame.current);
-      frame.current = requestAnimationFrame(remeasure);
+      frame.current = requestAnimationFrame(measureCards);
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(container);
     container.querySelectorAll<HTMLElement>("[data-masonry-key]").forEach((element) => observer.observe(element));
-    window.addEventListener("resize", schedule);
-    const timer = window.setTimeout(schedule, 420);
+    schedule();
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", schedule);
-      window.clearTimeout(timer);
       cancelAnimationFrame(frame.current);
     };
-  }, [remeasure, signature, items.length]);
+  }, [keySignature, layout.columns, measureCards, ready]);
 
+  const fallbackPositions = !ready;
+  const containerStyle: CSSProperties = ready ? { height: layout.height } : {};
   return <div
     ref={containerRef}
-    className={`heika-masonry ${className}`.trim()}
-    style={{ gridTemplateColumns: `repeat(${Math.max(1, columnCount)}, minmax(0, 1fr))` }}
+    className={`heika-masonry${ready ? " is-ready" : " is-measuring"} ${className}`.trim()}
+    style={containerStyle}
+    role="list"
+    aria-label={ariaLabel}
   >
-    {assignment.map((column, columnIndex) => <div className="heika-masonry-column" key={`masonry-${columnIndex}`}>
-      {column.map((key) => {
-        const index = indexByKey.get(key);
-        if (index === undefined) return null;
-        return <div className="heika-masonry-item" data-masonry-key={key} key={key}>{render(items[index], index)}</div>;
-      })}
-    </div>)}
+    {items.map((item, index) => {
+      const key = keys[index];
+      const position = layout.positions[key];
+      const style: CSSProperties = fallbackPositions || !position
+        ? { position: "relative", width: "100%" }
+        : { left: 0, top: 0, width: position.width, transform: `translate3d(${position.left}px, ${position.top}px, 0)` };
+      return <div
+        className="heika-masonry-item"
+        data-masonry-key={key}
+        role="listitem"
+        aria-posinset={index + 1}
+        aria-setsize={items.length}
+        style={style}
+        key={key}
+      >{render(item, index)}</div>;
+    })}
   </div>;
 }

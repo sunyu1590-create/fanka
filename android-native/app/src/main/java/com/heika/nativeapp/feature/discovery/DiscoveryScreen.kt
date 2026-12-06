@@ -689,7 +689,9 @@ internal fun FeedCard(
         if (image != null) {
             var imageFailed by remember(image, post.cloudId) { mutableStateOf(false) }
             var imageRetry by remember(image, post.cloudId) { mutableStateOf(0) }
-            val ratio = remember(post.id) { listOf(.78f, .88f, 1.02f)[Math.floorMod(post.id, 3)] }
+            var ratio by remember(post.cloudId, image, post.imageRatio) {
+                mutableFloatStateOf((HeikaImageRatioCache.get(post.cloudId) ?: post.imageRatio ?: .8f).coerceIn(.45f, 2.4f))
+            }
             val sharedImageModifier = if (sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) {
                 with(sharedTransitionScope) {
                     Modifier.heikaSharedPostImage(
@@ -722,12 +724,15 @@ internal fun FeedCard(
                         contentDescription = post.title,
                         imageLoader = LocalHeikaImageLoader.current,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         onState = { state ->
                             imageFailed = state is AsyncImagePainter.State.Error
                             if (state is AsyncImagePainter.State.Success) {
                                 val size = state.painter.intrinsicSize
-                                HeikaImageRatioCache.remember(post.cloudId, size.width, size.height)
+                                if (size.width.isFinite() && size.height.isFinite() && size.width > 0f && size.height > 0f) {
+                                    HeikaImageRatioCache.remember(post.cloudId, size.width, size.height)
+                                    ratio = (size.width / size.height).coerceIn(.45f, 2.4f)
+                                }
                             }
                         },
                     )

@@ -8258,8 +8258,21 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   color: var(--muted);
   transition: color 150ms ease, background-color 150ms ease, transform 150ms ease;
 }
+.discovery-post-actions button.discovery-read {
+  width: 36px; height: 36px;
+  display: grid; place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, transform 150ms ease;
+}
 .discovery-post-actions a.discovery-read:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.discovery-post-actions button.discovery-read:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .discovery-post-actions a.discovery-read:active { transform: scale(.92); }
+.discovery-post-actions button.discovery-read:active { transform: scale(.92); }
 
 /* ── 已翻开卡片：图片 / 文字 / 骨架 / 失败四种卡面 ────────────────────
    视觉基准来自 APP 首页：图片铺满、标题压图、分类在上、评分在左下。
@@ -8613,8 +8626,10 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .heika-discovery-card .profile-badge-marks.is-compact svg { width: 11px; height: 11px; }
 .heika-discovery-card .discovery-post-actions { flex: 0 0 auto; gap: 2px; }
 .heika-discovery-card .discovery-post-actions button,
-.heika-discovery-card .discovery-post-actions a.discovery-read { width: 28px; height: 28px; }
-.heika-discovery-card .discovery-post-actions a.discovery-read svg { width: 14px; height: 14px; }
+.heika-discovery-card .discovery-post-actions a.discovery-read,
+.heika-discovery-card .discovery-post-actions button.discovery-read { width: 28px; height: 28px; }
+.heika-discovery-card .discovery-post-actions a.discovery-read svg,
+.heika-discovery-card .discovery-post-actions button.discovery-read svg { width: 14px; height: 14px; }
 .heika-discovery-card .discovery-like-count { font-size: 10px; color: var(--muted); }
 
 /* 无图作品：没有图片容器与占位高度，标题 + 摘要自然展开 */

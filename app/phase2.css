@@ -439,14 +439,302 @@
   }
 }
 
-/* 桌面顶栏是 fixed 覆盖层：主区靠 .app 的 padding-top 让位，
-   两侧 aside 不在 .app 内，必须自己让出同样的高度，
-   否则「简报 / 流行」标签会被顶栏压住看不见。 */
+/* Global right-rail preference controls. Closed rails have no grid track or divider. */
+.desktop-layout { transition: grid-template-columns 240ms cubic-bezier(.2,0,0,1); }
+.desktop-right-tabs { min-height: 48px; align-items: center; }
+.desktop-right-tabs .dr-tab { min-width: 0; }
+.desktop-right-close {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted, #888);
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+.desktop-right-close:hover,
+.desktop-right-close:focus-visible {
+  border-color: var(--border-subtle, #34363b);
+  background: var(--bg-hover, #22242d);
+  color: var(--text-primary, #f3f3f4);
+}
+.desktop-right-close:focus-visible,
+.desktop-right-toggle:focus-visible { outline: 2px solid var(--brand-accent, #c9a961); outline-offset: 2px; }
+.desktop-right-toggle {
+  top: calc(var(--desktop-topbar-h, 64px) + 14px);
+  right: 0;
+  bottom: auto;
+  min-width: 38px;
+  min-height: 40px;
+  border-radius: 8px 0 0 8px;
+  border-right: 0;
+  box-shadow: 0 3px 14px rgba(0,0,0,.12);
+}
+.desktop-layout.right-open .desktop-right-toggle { visibility: hidden; pointer-events: none; }
+.desktop-layout.right-closed .desktop-right { display: none; border: 0; }
+@media (max-width: 1024px) {
+  .desktop-right-close { display: none; }
+}
+
+/* Measured shared masonry. The component keeps source-order DOM for keyboard navigation. */
+.heika-masonry {
+  --masonry-gap: 12px;
+  position: relative;
+  display: block !important;
+  width: 100%;
+  min-width: 0;
+  gap: 0 !important;
+  columns: initial !important;
+}
+.heika-masonry.is-measuring { display: flex !important; flex-direction: column; gap: var(--masonry-gap) !important; }
+.heika-masonry-item { box-sizing: border-box; min-width: 0; }
+.heika-masonry.is-ready > .heika-masonry-item { position: absolute; margin: 0 !important; }
+.heika-masonry .heika-masonry-item > * { width: 100%; min-width: 0; }
+.heika-masonry.stable-editorial-feed { margin: 0; align-items: initial; }
+.heika-masonry.stable-editorial-feed .discover-content-card { width: 100%; margin: 0 !important; }
+.heika-masonry.mine-works-masonry { width: 100%; max-width: none !important; }
+.heika-masonry.mine-works-masonry .mine-work-card { display: block; width: 100%; min-width: 0; margin: 0 !important; }
+.heika-masonry.mine-saved-masonry,
+.heika-masonry.mine-liked-masonry,
+.heika-masonry.topic-post-masonry { width: 100%; }
+.ai-space .heika-masonry { --masonry-gap: 12px; }
+.public-profile-grid.profile-layout-masonry.heika-masonry { display: block !important; width: 100%; max-width: none; gap: 0 !important; }
+.public-profile-grid.profile-layout-masonry.heika-masonry > .heika-masonry-item { margin: 0 !important; }
+@media (min-width: 640px) { .heika-masonry { --masonry-gap: 14px; } }
+@media (min-width: 1024px) { .heika-masonry { --masonry-gap: 16px; } }
+@media (min-width: 1440px) { .heika-masonry { --masonry-gap: 18px; } }
+@media (prefers-reduced-motion: reduce) { .desktop-layout { transition: none; } }
+
+/* The home flip deck is its own card system; center it on the full available main column. */
 @media (min-width: 1025px) {
   .desktop-left,
   .desktop-right {
     padding-top: var(--desktop-topbar-h, 64px);
   }
+  .desktop-main .editorial-home.home-waterfall {
+    width: min(100%, 1240px);
+    max-width: 1240px;
+    margin-inline: auto;
+  }
+  .desktop-main .editorial-home.home-waterfall > .today-heading,
+  .desktop-main .editorial-home.home-waterfall > .daily-quota-summary,
+  .desktop-main .editorial-home.home-waterfall > .candidate-feed,
+  .desktop-main .editorial-home.home-waterfall > .daily-deck-caption,
+  .desktop-main .editorial-home.home-waterfall > .black-facet-card,
+  .desktop-main .editorial-home.home-waterfall > .black-card-quota-meta {
+    width: min(100%, 1040px);
+    margin-inline: auto;
+  }
+  .desktop-main .editorial-home.home-waterfall > .home-banner-carousel,
+  .desktop-main .editorial-home.home-waterfall > .ad-slot,
+  .desktop-main .editorial-home.home-waterfall > .candidate-feed,
+  .desktop-main .editorial-home.home-waterfall > .waterfall-card-feed {
+    max-width: 1040px;
+  }
+}
+
+/* Recent flips are a compact horizontal reading shelf, not a second flip-card deck. */
+.recent-flip-section {
+  margin: 22px 0 26px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+.recent-flip-heading { align-items: center !important; margin-bottom: 10px !important; }
+.recent-flip-heading > div { gap: 3px !important; }
+.recent-flip-heading h2 { font-size: 15px !important; }
+.recent-flip-heading > div > span { color: var(--muted); font-size: 10px; }
+.recent-flip-view-all {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.recent-flip-list {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding: 1px 1px 5px;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+}
+.recent-flip-list.is-expanded { display: flex; flex-wrap: wrap; overflow: visible; }
+.recent-flip-item {
+  flex: 0 0 clamp(220px, 25vw, 270px);
+  min-width: 0;
+  min-height: 106px;
+  display: flex;
+  align-items: stretch;
+  gap: 11px;
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--card-border, var(--line));
+  border-radius: 11px;
+  background: var(--card-bg, var(--surface));
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+}
+.recent-flip-item:hover { border-color: color-mix(in srgb, var(--action) 32%, var(--line)); }
+.recent-flip-item:active { transform: scale(.99); }
+.recent-flip-list.is-single .recent-flip-item { flex-basis: 100%; min-height: 124px; max-width: 740px; }
+.recent-flip-cover {
+  position: relative;
+  flex: 0 0 74px;
+  min-height: 88px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--card-sunken, var(--surface));
+  color: var(--muted);
+  font: 9px ui-monospace, monospace;
+  letter-spacing: .1em;
+}
+.recent-flip-list.is-single .recent-flip-cover { flex-basis: 112px; min-height: 106px; }
+.recent-flip-cover img,.recent-flip-cover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.recent-flip-cover.is-failed::after { position: absolute; inset: 0; display: grid; place-items: center; content: "图片暂不可用"; color: var(--muted); font-size: 9px; }
+.recent-flip-cover.is-failed img { display: none; }
+.recent-flip-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.recent-flip-copy small { overflow: hidden; max-width: 100%; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.recent-flip-copy strong { display: -webkit-box; overflow: hidden; color: var(--ink); font-size: 12px; font-weight: 650; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.recent-flip-copy > span { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 10px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.recent-flip-copy i { display: inline-flex; align-items: center; gap: 3px; margin-top: auto; color: var(--action); font-size: 10px; font-style: normal; }
+.recent-flip-skeleton { min-height: 106px; display: flex; gap: 11px; padding: 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.recent-flip-skeleton > i { width: 74px; min-height: 88px; flex: none; border-radius: 7px; background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.recent-flip-skeleton > span { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.recent-flip-skeleton b { display: block; width: min(100%, 240px); height: 8px; border-radius: 5px; background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.recent-flip-skeleton b:nth-child(2) { width: 80%; }
+.recent-flip-skeleton b:nth-child(3) { width: 55%; }
+@media (max-width: 520px) {
+  .recent-flip-section { margin: 18px 0 22px !important; }
+  .recent-flip-item { flex-basis: min(82vw, 280px); min-height: 96px; }
+  .recent-flip-list.is-single .recent-flip-item { min-height: 112px; }
+  .recent-flip-list.is-single .recent-flip-cover { flex-basis: 88px; min-height: 94px; }
+}
+@media (prefers-reduced-motion: reduce) { .recent-flip-item { transition: none; } }
+
+/* Same complete card shell and natural-media rules for featured, AI, and profile feeds. */
+.heika-discovery-card {
+  display: block;
+  width: 100%;
+  margin: 0 !important;
+  overflow: hidden;
+  border: 1px solid var(--card-border, var(--line)) !important;
+  border-radius: 11px !important;
+  background: var(--card-bg, var(--surface)) !important;
+  box-shadow: var(--card-shadow, none) !important;
+}
+.heika-discovery-card .unified-card,
+.heika-discovery-card .discovery-unified-card,
+.heika-discovery-card .ai-unified-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.heika-discovery-card .unified-cover,
+.heika-discovery-card .discovery-unified-cover {
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0 !important;
+  background: var(--card-sunken, var(--surface));
+}
+.heika-discovery-card .unified-cover:not(.is-text-only) { border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.heika-discovery-card .unified-cover.is-failed { min-height: 0; }
+.heika-discovery-card .unified-cover-link { min-height: 0; }
+.heika-discovery-card .progressive-image-stack { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
+.heika-discovery-card .unified-cover.is-extreme-ratio .progressive-image-high,
+.heika-discovery-card .unified-cover.is-extreme-ratio .progressive-image-low,
+.heika-discovery-card .unified-cover.is-extreme-ratio > .unified-cover-link > img,
+.heika-discovery-card .unified-cover.is-extreme-ratio > .unified-cover-link > video { object-fit: contain; background: var(--card-sunken, var(--surface)); }
+.heika-discovery-card .discovery-post-meta {
+  min-height: 38px;
+  gap: 7px;
+  padding: 5px 9px 6px !important;
+  background: var(--card-bg, var(--surface)) !important;
+}
+.heika-discovery-card .discovery-author-name { max-width: min(42vw, 170px); }
+.heika-discovery-card .discovery-post-actions { gap: 2px; }
+.heika-discovery-card .discovery-like { min-width: 30px; min-height: 30px; display: grid; place-items: center; }
+.heika-discovery-card .discovery-read { min-width: 30px; min-height: 30px; display: grid; place-items: center; }
+.heika-discovery-card .discovery-cover-title { -webkit-line-clamp: 2; }
+.heika-discovery-card .unified-cover.is-text-only { min-height: 0; aspect-ratio: auto; }
+.heika-discovery-card .unified-cover.is-text-only .unified-cover-link { min-height: 0; padding: 12px 12px 13px; }
+.heika-discovery-card .unified-cover.is-text-only .unified-text-copy { gap: 6px; }
+.heika-discovery-card .unified-cover.is-text-only .unified-text-copy strong { font-size: 15px; line-height: 1.46; -webkit-line-clamp: 3; }
+.heika-discovery-card .unified-cover.is-text-only .unified-text-copy > span { font-size: 11px; line-height: 1.6; -webkit-line-clamp: 4; }
+.heika-discovery-card .unified-cover.is-text-only .discovery-cover-labels { margin-bottom: 9px; }
+.heika-discovery-card .ai-cover-labels .discovery-category-label { display: inline-flex; align-items: center; gap: 4px; }
+.heika-discovery-card .ai-resource-views { white-space: nowrap; }
+.heika-discovery-card .ai-resource-save { position: static; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
+.heika-discovery-card .ai-resource-save.saved { color: var(--action); }
+.heika-discovery-card .discovery-unified-cover .discovery-glass-label { min-height: 24px; padding-inline: 8px; border-radius: 999px; }
+.heika-discovery-card:focus-within { outline: 2px solid color-mix(in srgb, var(--action) 64%, transparent); outline-offset: 2px; }
+.heika-discovery-card .unified-cover-retry { z-index: 4; }
+.heika-discovery-card .post-cover { aspect-ratio: var(--post-cover-ratio, 4/5); height: auto !important; min-height: 0 !important; padding: 0; overflow: hidden; }
+.heika-discovery-card .post-cover > img,
+.heika-discovery-card .post-cover > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.heika-discovery-card .post-cover.is-extreme-ratio > img,
+.heika-discovery-card .post-cover.is-extreme-ratio > video { object-fit: contain; background: var(--card-sunken, var(--surface)); }
+.mine-page .mine-works-masonry .post-cover { aspect-ratio: var(--post-cover-ratio, 4/5) !important; }
+.public-profile-content { width: min(100%, 1080px); }
+.public-profile-grid.profile-layout-masonry.heika-masonry .public-profile-post {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 0 2px;
+  overflow: hidden;
+  border: 1px solid var(--card-border, var(--line));
+  border-radius: 11px;
+  background: var(--card-bg, var(--surface));
+  box-shadow: var(--card-shadow, none);
+}
+.public-profile-cover {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--card-sunken, var(--surface));
+}
+.public-profile-cover-skeleton { position: absolute; inset: 0; background: color-mix(in srgb, var(--muted) 11%, var(--surface)); }
+.public-profile-cover img,.public-profile-cover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.public-profile-cover.is-extreme-ratio img,.public-profile-cover.is-extreme-ratio video { object-fit: contain; background: var(--card-sunken, var(--surface)); }
+.public-profile-cover-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 10px; color: var(--muted); font-size: 10px; text-align: center; }
+.public-profile-grid.profile-layout-masonry.heika-masonry .public-profile-post-copy { display: grid; gap: 5px; min-height: 0; padding: 8px 10px 9px; }
+.public-profile-grid.profile-layout-masonry.heika-masonry .public-profile-post-title { min-height: 0; font-size: 12px; line-height: 1.5; -webkit-line-clamp: 2; }
+.public-profile-grid.profile-layout-masonry.heika-masonry .public-profile-post.is-text-only { min-height: 0; padding-top: 1px; }
+.public-profile-grid.profile-layout-masonry.heika-masonry .public-profile-post.is-text-only .public-profile-post-copy { padding-top: 13px; }
+.public-profile-grid.profile-layout-list .public-profile-cover { grid-column: 1; grid-row: 1/3; width: 68px; height: 58px; border-radius: 7px; }
+.public-profile-grid.profile-layout-list .public-profile-post-copy { grid-column: 2; grid-row: 1/3; }
+.public-profile-grid.profile-layout-list .public-profile-post.is-text-only .public-profile-post-copy { grid-column: 1/3; }
+@media (min-width: 1024px) { .public-profile-content { width: min(100%, 1120px); padding-inline: 48px; } }
+@media (max-width: 639px) {
+  .heika-masonry { --masonry-gap: 10px; }
+  .recent-flip-list.is-expanded { flex-direction: column; }
+  .recent-flip-list.is-expanded .recent-flip-item { flex: 0 0 auto; width: 100%; }
+  .heika-discovery-card .discovery-post-meta { padding-inline: 7px !important; }
+  .public-profile-content { width: 100%; }
 }
 
 /* --- 推荐理由高亮 --- */

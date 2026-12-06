@@ -35,6 +35,8 @@ data class HeikaPost(
     val seriesId: String? = null,
     val seriesTitle: String? = null,
     val seriesOrder: Int? = null,
+    /** 首图真实宽高比（宽/高），供列表首帧预留比例。 */
+    val imageRatio: Float? = null,
 ) {
     val thumbnail: String? get() = thumbnails.firstOrNull() ?: images.firstOrNull()
     val hasRating: Boolean get() = ratingCount > 0 && ratingAverage != null
@@ -45,6 +47,11 @@ data class HeikaPost(
             val thumbnails = json.stringList("thumbnailImages").ifEmpty {
                 listOfNotNull(json.optString("image").takeIf(String::isNotBlank))
             }
+            val imageSizes = json.optJSONArray("imageSizes") ?: json.optJSONArray("image_sizes")
+            val firstImageSize = imageSizes?.optJSONObject(0)
+            val imageWidth = firstImageSize?.optDouble("width", 0.0) ?: 0.0
+            val imageHeight = firstImageSize?.optDouble("height", 0.0) ?: 0.0
+            val imageRatio = if (imageWidth > 0.0 && imageHeight > 0.0) (imageWidth / imageHeight).toFloat() else null
             val clientId = PostIdMapping.clientId(json.opt("clientId"), json.opt("client_id"), json.opt("id"))
             return HeikaPost(
                 // Detail API responses include both the UUID `id` and numeric `client_id`.
@@ -86,6 +93,7 @@ data class HeikaPost(
                 seriesId = (json.optString("seriesId").takeIf(String::isNotBlank) ?: json.optString("series_id").takeIf(String::isNotBlank)),
                 seriesTitle = json.optString("seriesTitle").takeIf(String::isNotBlank),
                 seriesOrder = json.optInt("seriesOrder").takeIf { it > 0 } ?: json.optInt("series_order").takeIf { it > 0 },
+                imageRatio = imageRatio,
             )
         }
     }

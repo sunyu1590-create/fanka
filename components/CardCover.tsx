@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import ProgressiveImage from "./ProgressiveImage";
 import { feedImageSource } from "@/lib/feed-images";
 
@@ -40,6 +40,8 @@ export type CardCoverProps = {
   /** 封面圆角 */
   /** 最小封面高度 */
   minHeight?: number;
+  /** Only above-the-fold feed cards should opt into eager decoding. */
+  priority?: boolean;
 };
 
 /** 统一封面组件：真实宽高比例计算、渐进式加载、无图纯文字、错误重试。 */
@@ -61,11 +63,13 @@ export default function CardCover({
   coverClassName = "",
   borderRadius = 7,
   minHeight = 108,
+  priority = false,
 }: CardCoverProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const [retryAttempt, setRetryAttempt] = useState(0);
-  const [naturalRatio, _setNaturalRatio] = useState<number | null>(
-    imageWidth && imageHeight ? imageWidth / imageHeight : null
+  const initialRatio = imageWidth && imageHeight ? imageWidth / imageHeight : null;
+  const [naturalRatio, setNaturalRatio] = useState<number | null>(
+    initialRatio
   );
   const [layoutReady, setLayoutReady] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -80,11 +84,22 @@ export default function CardCover({
   const textOnly = !source && !video;
   const hasVisual = !!source || !!video;
 
+  useEffect(() => {
+    setNaturalRatio(initialRatio);
+    setImgFailed(false);
+    setRetryAttempt(0);
+    setLayoutReady(false);
+  }, [image, thumbnail, video, imageWidth, imageHeight, initialRatio]);
+
   // 图片加载完成后获取真实宽高比
 
   const onHighReady = useCallback(() => {
     setImgFailed(false);
     setLayoutReady(true);
+  }, []);
+
+  const onHighDimensions = useCallback((width: number, height: number) => {
+    if (width > 0 && height > 0) setNaturalRatio(width / height);
   }, []);
 
   const onHighError = useCallback(() => {
@@ -98,11 +113,13 @@ export default function CardCover({
 
   // 封面容器样式：优先真实比例，否则使用预设或回退值
   const coverStyle: CSSProperties = {};
-  if (hasVisual && naturalRatio) {
-    coverStyle.aspectRatio = String(Math.max(0.4, Math.min(naturalRatio, 2.5)));
+  const displayRatio = naturalRatio ? Math.max(0.45, Math.min(naturalRatio, 2.4)) : null;
+  const extremeRatio = Boolean(naturalRatio && (naturalRatio < 0.45 || naturalRatio > 2.4));
+  if (hasVisual && displayRatio) {
+    coverStyle.aspectRatio = String(displayRatio);
   } else if (hasVisual && !naturalRatio) {
     // 加载中：使用估算比例作为占位，防止布局抖动
-    coverStyle.aspectRatio = "4/3";
+    coverStyle.aspectRatio = "4/5";
     coverStyle.minHeight = minHeight;
   }
   if (!layoutReady && hasVisual) {
@@ -114,6 +131,7 @@ export default function CardCover({
     event.preventDefault();
     onOpen?.(event.currentTarget);
   };
+  const openWithoutRoute = (event: React.MouseEvent<HTMLButtonElement>) => onOpen?.(event.currentTarget);
 
   return (
     <div
@@ -123,7 +141,7 @@ export default function CardCover({
     >
       {/* 封面区域 */}
       <div
-        className={`unified-cover${textOnly ? " is-text-only" : ""}${imgFailed ? " is-failed" : ""} ${coverClassName}`.trim()}
+        className={`unified-cover${textOnly ? " is-text-only" : ""}${imgFailed ? " is-failed" : ""}${extremeRatio ? " is-extreme-ratio" : ""} ${coverClassName}`.trim()}
         style={coverStyle}
       >
         {href ? (
@@ -140,14 +158,21 @@ export default function CardCover({
                 src={retrySource || source || ""}
                 lowSrc={lowSrc}
                 alt=""
-                fallbackRatio={naturalRatio || 4 / 3}
-                priority={false}
+                width={imageWidth}
+                height={imageHeight}
+                fallbackRatio={displayRatio || 4 / 5}
+                displayRatio={displayRatio || 4 / 5}
+                priority={priority}
                 onHighReady={onHighReady}
+                onHighDimensions={onHighDimensions}
                 onHighError={onHighError}
               />
             )}
             {!source && video && (
-              <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" />
+              <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" onLoadedMetadata={(event) => {
+                const { videoWidth, videoHeight } = event.currentTarget;
+                if (videoWidth > 0 && videoHeight > 0) setNaturalRatio(videoWidth / videoHeight);
+              }} />
             )}
             {imgFailed && hasVisual && (
               <span className="unified-cover-error">图片暂时无法加载</span>
@@ -163,21 +188,28 @@ export default function CardCover({
             )}
           </a>
         ) : (
-          <>
+          <button type="button" className="unified-cover-link" aria-label={ariaLabel || `打开${title || "内容"}`} onPointerDown={(event) => onPointerDown?.(event.currentTarget)} onClick={openWithoutRoute}>
             {hasVisual && !imgFailed && (
               <ProgressiveImage
                 key={retryAttempt}
                 src={retrySource || source || ""}
                 lowSrc={lowSrc}
                 alt=""
-                fallbackRatio={naturalRatio || 4 / 3}
-                priority={false}
+                width={imageWidth}
+                height={imageHeight}
+                fallbackRatio={displayRatio || 4 / 5}
+                displayRatio={displayRatio || 4 / 5}
+                priority={priority}
                 onHighReady={onHighReady}
+                onHighDimensions={onHighDimensions}
                 onHighError={onHighError}
               />
             )}
             {!source && video && (
-              <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" />
+              <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" onLoadedMetadata={(event) => {
+                const { videoWidth, videoHeight } = event.currentTarget;
+                if (videoWidth > 0 && videoHeight > 0) setNaturalRatio(videoWidth / videoHeight);
+              }} />
             )}
             {imgFailed && hasVisual && (
               <span className="unified-cover-error">图片暂时无法加载</span>
@@ -189,7 +221,7 @@ export default function CardCover({
                 {excerpt && <span>{excerpt}</span>}
               </span>
             )}
-          </>
+          </button>
         )}
         {imgFailed && hasVisual && (
           <button type="button" className="unified-cover-retry" onClick={retryImage}>

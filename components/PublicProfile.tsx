@@ -6,7 +6,9 @@ import AnimatedNotice from "./AnimatedNotice";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import ProfileBadgeList, { type ProfileBadge } from "./ProfileBadgeList";
 import ProfileHeader from "./ProfileHeader";
+import MasonryFeed from "./MasonryFeed";
 import type { CoverMeta } from "./CoverEditor";
+import { estimateContentCardHeight } from "@/lib/masonry";
 
 type PublicInfo = {
   nickname: string | null;
@@ -25,6 +27,7 @@ type ApiPost = {
   image?: string;
   imageRetina?: string;
   thumbnailImages?: string[];
+  imageSizes?: ({ width: number; height: number } | null)[];
   video?: string;
   date?: string;
   likedAt?: string | null;
@@ -48,13 +51,15 @@ function ProfileMedia({ post, layout }: { post: ApiPost; layout: ProfileLayout }
   const src = gridMedia(post);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState(4 / 5);
+  const knownSize = post.imageSizes?.[0];
+  const knownRatio = knownSize && knownSize.width > 0 && knownSize.height > 0 ? knownSize.width / knownSize.height : null;
+  const [aspectRatio, setAspectRatio] = useState(knownRatio || 4 / 5);
 
   useEffect(() => {
     setLoaded(false);
     setFailed(false);
-    setAspectRatio(4 / 5);
-  }, [src, post.video]);
+    setAspectRatio(knownRatio || 4 / 5);
+  }, [src, post.video, knownRatio]);
 
   const setNaturalRatio = (width: number, height: number) => {
     if (width > 0 && height > 0) setAspectRatio(width / height);
@@ -62,7 +67,7 @@ function ProfileMedia({ post, layout }: { post: ApiPost; layout: ProfileLayout }
   };
 
   return (
-    <span className={`public-profile-cover${loaded ? " is-loaded" : " is-loading"}${failed ? " is-failed" : ""}`} style={layout === "masonry" ? { aspectRatio: String(aspectRatio) } : undefined}>
+    <span className={`public-profile-cover${loaded ? " is-loaded" : " is-loading"}${failed ? " is-failed" : ""}${aspectRatio < 0.45 || aspectRatio > 2.4 ? " is-extreme-ratio" : ""}`} style={layout === "masonry" ? { aspectRatio: String(Math.max(0.45, Math.min(aspectRatio, 2.4))) } : undefined}>
       {!loaded && !failed && <span className="public-profile-cover-skeleton" aria-hidden="true" />}
       {src ? <img
         src={src}
@@ -257,6 +262,18 @@ export default function PublicProfile({
     : section === "bookmarks" ? "还没有公开收藏。"
     : section === "likes" ? "还没有公开点赞。" : "还没有创建合集。";
 
+  const renderProfilePost = (post: ApiPost) => <button type="button" className={`public-profile-post${gridMedia(post) || post.video ? " has-image" : " is-text-only"}`} key={`${section}-${post.id}`} onClick={() => onSelectPost(post.id)}>
+    {(gridMedia(post) || post.video) && <ProfileMedia post={post} layout={layout} />}
+    <span className="public-profile-post-copy">
+      <span className="public-profile-post-title">{post.title || "未命名内容"}</span>
+      <small>
+        {section === "bookmarks" ? "收藏于 " : section === "likes" ? "点赞于 " : "发布于 "}
+        {shortDate(section === "likes" ? post.likedAt : post.date)}
+      </small>
+    </span>
+    {section === "likes" && <Heart size={12} aria-hidden="true" />}
+  </button>;
+
   const facts = attributes.filter((item) => item.value).length ? (
     <div className="profile-hero-facts" aria-label="公开资料">
       {attributes.filter((item) => item.value).flatMap((item) => {
@@ -354,18 +371,17 @@ export default function PublicProfile({
                     </div>
                   ) : <div className="public-profile-empty">{emptyText}</div>
                 ) : currentList.length ? (
-                  <div className={`public-profile-grid profile-layout-${layout}`}>
-                    {currentList.map((post) => <button type="button" className={`public-profile-post${gridMedia(post) || post.video ? " has-image" : " is-text-only"}`} key={`${section}-${post.id}`} onClick={() => onSelectPost(post.id)}>
-                      {(gridMedia(post) || post.video) && <ProfileMedia post={post} layout={layout} />}
-                      <span className="public-profile-post-copy">
-                        <span className="public-profile-post-title">{post.title || "未命名内容"}</span>
-                        <small>
-                          {section === "bookmarks" ? "收藏于 " : section === "likes" ? "点赞于 " : "发布于 "}
-                          {shortDate(section === "likes" ? post.likedAt : post.date)}
-                        </small>
-                      </span>
-                      {section === "likes" && <span className="public-profile-like-mark" aria-hidden="true"><Heart size={12} /></span>}
-                    </button>)}
+                  layout === "masonry" ? <MasonryFeed
+                    items={currentList}
+                    getKey={(post) => `${section}-${post.id}`}
+                    estimateHeight={estimateContentCardHeight}
+                    responsive
+                    columns={2}
+                    ariaLabel={`${profile.nickname || "用户"}的${section === "posts" ? "作品" : section === "bookmarks" ? "收藏" : "点赞"}`}
+                    className="public-profile-grid profile-layout-masonry"
+                    render={renderProfilePost}
+                  /> : <div className="public-profile-grid profile-layout-list">
+                    {currentList.map(renderProfilePost)}
                   </div>
                 ) : <div className="public-profile-empty">{emptyText}</div>}
               </div>
