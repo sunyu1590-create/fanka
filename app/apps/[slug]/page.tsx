@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { getAppCenterConfig } from "@/lib/server/apps/config";
+import AppDetailClient from "@/components/apps/AppDetailClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function HeikaAppDetailRoute({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ returnTo?: string }>;
 }) {
-  const { slug } = await params;
-  const config = await getAppCenterConfig();
+  const [{ slug }, sp, config] = await Promise.all([params, searchParams, getAppCenterConfig()]);
 
   if (!config.appsEnabled) {
     return (
@@ -25,17 +27,5 @@ export default async function HeikaAppDetailRoute({
     );
   }
 
-  return (
-    <main style={{ maxWidth: 880, margin: "48px auto", padding: "0 20px" }}>
-      <header style={{ marginBottom: 24 }}>
-        <Link href="/apps" style={{ fontSize: 14, textDecoration: "underline" }}>
-          返回 HEIKA APPS
-        </Link>
-      </header>
-      <h1 style={{ fontSize: 22, fontWeight: 650, marginBottom: 8 }}>应用详情：{slug}</h1>
-      <p style={{ opacity: 0.72, fontSize: 14 }}>
-        独立路由与深链接解析已就绪，完整详情展示将在第二阶段接入真实业务接口。
-      </p>
-    </main>
-  );
+  return <AppDetailClient slug={slug} returnTo={sp.returnTo} />;
 }
