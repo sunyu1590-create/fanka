@@ -14,6 +14,7 @@ export type StoreRoute =
   | { view: "me" }
   | { view: "owned" }
   | { view: "orders" }
+  | { view: "order"; id: string }
   | { view: "recharges" }
   | { view: "favorites" }
   | { view: "wallet" }
@@ -32,6 +33,8 @@ export function storeParent(route: StoreRoute): StoreRoute | null {
     case "category":
     case "search":
       return { view: "home" };
+    case "order":
+      return { view: "orders" };
     case "me":
       return { view: "home" };
     default:
@@ -60,6 +63,8 @@ export function storeRoutePath(route: StoreRoute): string {
     }
     case "category":
       return `/store/c/${encodeURIComponent(route.slug)}`;
+    case "order":
+      return `/store/order/${route.id}`;
     case "search":
       return `/store/search${route.q ? `?q=${encodeURIComponent(route.q)}` : ""}`;
     case "recharge": {
@@ -96,6 +101,9 @@ export function parseStoreRoute(pathname: string, search = ""): StoreRoute | nul
   }
   if (head === "search") {
     return { view: "search", q: (params.get("q") || "").slice(0, 40) };
+  }
+  if (head === "order" && parts[2] && UUID_RE.test(parts[2])) {
+    return { view: "order", id: parts[2].toLowerCase() };
   }
   if (head === "recharge") {
     const need = Number(params.get("need")) || 0;

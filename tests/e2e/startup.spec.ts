@@ -1,6 +1,7 @@
 import { expect, test, type Route } from "@playwright/test";
 
 test("cached navigation starts while configuration and card requests are stalled", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
     localStorage.setItem("heika-demo-v1", JSON.stringify({ onboardingDone: true, opened: { "2026-11-01": [1] }, revealed: {} }));
   });
@@ -11,10 +12,11 @@ test("cached navigation starts while configuration and card requests are stalled
   await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible({ timeout: 3000 });
   await expect(page.locator(".editorial-skeleton")).toHaveCount(0);
   await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "我的" }).click();
-  await expect(page.locator(".mine-profile-hero")).toBeVisible();
+  await expect(page.getByRole("region", { name: "个人资料" })).toBeVisible();
 });
 
 test("signed-in cache is restored before cloud data and repeated auth focus does not reload it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   let libraryReads = 0;
   let pendingLibrary: Route | undefined;
   await page.addInitScript(() => {
@@ -44,7 +46,8 @@ test("signed-in cache is restored before cloud data and repeated auth focus does
   await expect(page.getByRole("region", { name: "个人资料" }).getByRole("heading", { name: "缓存用户" })).toBeVisible();
   expect(libraryReads).toBe(1);
   await page.getByRole("button", { name: "打开设置", exact: true }).click();
-  await page.getByRole("button", { name: /隐私与安全.*作品可见范围/ }).click();
+  await page.getByRole("button", { name: "账号与内容" }).click();
+  await page.getByRole("button", { name: "隐私与安全" }).click();
   await page.getByRole("button", { name: "退出账号" }).click();
   await page.getByRole("alertdialog", { name: "退出账号" }).getByRole("button", { name: "退出登录" }).click();
   await expect(page.locator(".messaging-preferences-empty")).toBeVisible();
@@ -53,6 +56,7 @@ test("signed-in cache is restored before cloud data and repeated auth focus does
     bookmarks: [], interactions: [], interests: [], own: [], profileDetails: [], prefs: null,
   } } });
   await expect(page.locator(".messaging-preferences-empty")).toBeVisible();
+  await page.getByRole("button", { name: "返回，当前页面：设置" }).click();
   await page.getByRole("button", { name: "返回，当前页面：设置" }).click();
   await page.getByRole("button", { name: "返回，当前页面：我的" }).click();
   await expect(page.getByRole("region", { name: "个人资料" }).getByRole("heading", { name: "探索者" })).toBeVisible();

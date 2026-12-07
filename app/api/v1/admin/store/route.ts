@@ -1,15 +1,19 @@
 import { NextRequest } from "next/server";
 import {
-  ApiError, context, dbError, jsonBody, respond, textField, uuid,
+  ApiError, dbError, jsonBody, respond, textField, uuid,
 } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { requirePermission } from "@/lib/server/require-permission";
 import { requireReauth } from "@/lib/server/reauth";
 import { recordModerationAudit } from "@/lib/server/moderation-audit";
-import { publicProduct, storeSettings, setStoreSetting } from "@/lib/server/store";
+import { storeSettings, setStoreSetting } from "@/lib/server/store";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+function storeErrorText(message: string) {
+  return message.replaceAll("积分", "黑卡币");
+}
 
 function intField(value: unknown, name: string, min: number, max: number) {
   const parsed = typeof value === "number" ? value : Number(value);
@@ -34,13 +38,14 @@ export async function GET(req: NextRequest) {
 
     if (view === "overview") {
       const since = new Date(Date.now() - 7 * 86400_000).toISOString();
-      const [{ data: orders }, { data: wallets }, { data: earnings }, { data: recharges }, { data: refunds }, { data: withdrawals }, settings] = await Promise.all([
+      const [{ data: orders }, { data: wallets }, { data: earnings }, { data: recharges }, { data: refunds }, { data: withdrawals }, { count: pendingStoreReports }, settings] = await Promise.all([
         db.from("store_orders").select("id,buyer_id,status,total_points,created_at,paid_at").gte("created_at", since).order("created_at", { ascending: false }).limit(500),
         db.from("store_wallet_accounts").select("paid_points,gift_points"),
         db.from("store_creator_earnings").select("amount_points,status"),
         db.from("store_recharge_orders").select("amount_cents,points,status,created_at").order("created_at", { ascending: false }).limit(500),
         db.from("store_refunds").select("id,status").in("status", ["pending", "approved"]),
         db.from("store_withdrawals").select("points,net_points,status").in("status", ["pending", "approved", "paying", "unknown"]),
+        db.from("store_product_reports").select("id", { count: "exact", head: true }).in("status", ["pending", "reviewing"]),
         storeSettings(),
       ]);
       const paidOrders = (orders ?? []).filter((row) => ["paid", "delivering", "delivered", "delivery_failed", "refunding", "refunded"].includes(row.status));
@@ -80,13 +85,14 @@ export async function GET(req: NextRequest) {
           platformFee: paidOrders.reduce((sum, row) => sum + Math.floor(Number(row.total_points || 0) * settings.platformFeeBps / 10000), 0),
           pendingRecharges: (recharges ?? []).filter((row) => ["submitted", "need_more"].includes(row.status)).length,
           pendingRefunds: (refunds ?? []).length,
+          pendingStoreReports: pendingStoreReports ?? 0,
           pendingWithdrawals: (withdrawals ?? []).length,
           pendingWithdrawalPoints: (withdrawals ?? []).reduce((sum, row) => sum + Number(row.points || 0), 0),
           earnings: earning,
         },
         days,
         recentOrders: recent.map((row) => ({ id: row.id, status: row.status, points: row.total_points, createdAt: row.created_at, buyer: recentProfiles.get(row.buyer_id)?.nickname ?? row.buyer_id.slice(0, 8) })),
-        notice: "统计口径：points 为站内积分，cashCents 为已确认充值金额（分）；测试模式不代表真实现金收入。",
+        notice: "统计口径：黑卡币为站内商品计价单位，cashCents 为已确认充值金额（分）；测试模式不代表真实现金收入。",
       };
     }
 
@@ -142,14 +148,60 @@ export async function GET(req: NextRequest) {
     }
 
     if (view === "refunds") {
-      const { data, error } = await db.from("store_refunds").select("id,refund_no,order_id,user_id,amount_points,reason,status,reviewed_at,review_note,created_at,completed_at").order("created_at", { ascending: false }).limit(100);
+      const { data, error } = await db.from("store_refunds").select("id,refund_no,order_id,user_id,amount_points,paid_points,gift_points,request_type,reason,status,reviewed_at,review_note,created_at,completed_at").order("created_at", { ascending: false }).limit(100);
       dbError(error);
-      const profiles = await profileMap((data ?? []).map((row) => row.user_id));
-      const orders = await Promise.all((data ?? []).map(async (row) => {
-        const { data: order } = await db.from("store_orders").select("order_no,total_points,status").eq("id", row.order_id).maybeSingle();
-        return { id: row.id, orderNo: order?.order_no ?? null, orderStatus: order?.status ?? null };
+      const orderIds = [...new Set((data ?? []).map((row) => row.order_id))];
+      const [profiles, { data: orders }] = await Promise.all([
+        profileMap((data ?? []).map((row) => row.user_id)),
+        orderIds.length ? db.from("store_orders").select("id,order_no,total_points,status").in("id", orderIds) : Promise.resolve({ data: [] }),
+      ]);
+      const orderMap = new Map((orders ?? []).map((row) => [row.id, row]));
+      return { items: (data ?? []).map((row) => ({
+        ...row,
+        user: profiles.get(row.user_id)?.nickname ?? row.user_id.slice(0, 8),
+        order: orderMap.get(row.order_id) ? {
+          id: row.order_id, orderNo: orderMap.get(row.order_id)?.order_no,
+          orderStatus: orderMap.get(row.order_id)?.status, totalPoints: orderMap.get(row.order_id)?.total_points,
+        } : null,
+      })) };
+    }
+
+    if (view === "reviews") {
+      const status = ["pending", "visible", "hidden"].includes(p.get("status") || "") ? p.get("status")! : "pending";
+      const { data, count, error } = await db.from("store_product_reviews")
+        .select("id,product_id,user_id,rating,body,status,review_note,created_at,reviewed_at", { count: "exact" })
+        .eq("status", status).order("created_at", { ascending: false }).limit(100);
+      dbError(error);
+      const productIds = [...new Set((data ?? []).map((row) => row.product_id))];
+      const [profiles, { data: products }] = await Promise.all([
+        profileMap((data ?? []).map((row) => row.user_id)),
+        productIds.length ? db.from("store_products").select("id,title,status").in("id", productIds) : Promise.resolve({ data: [] }),
+      ]);
+      const productMap = new Map((products ?? []).map((row) => [row.id, row]));
+      return { items: (data ?? []).map((row) => ({ ...row, user: profiles.get(row.user_id)?.nickname ?? row.user_id.slice(0, 8), product: productMap.get(row.product_id) ?? null })), total: count ?? 0 };
+    }
+
+    if (view === "reports") {
+      const status = ["pending", "reviewing", "resolved", "dismissed"].includes(p.get("status") || "") ? p.get("status")! : "pending";
+      const { data, count, error } = await db.from("store_product_reports")
+        .select("id,product_id,user_id,reason,body,evidence_paths,status,resolution,created_at,reviewed_at", { count: "exact" })
+        .eq("status", status).order("created_at", { ascending: false }).limit(100);
+      dbError(error);
+      const productIds = [...new Set((data ?? []).map((row) => row.product_id))];
+      const [profiles, { data: products }] = await Promise.all([
+        profileMap((data ?? []).map((row) => row.user_id)),
+        productIds.length ? db.from("store_products").select("id,title,status,creator_id").in("id", productIds) : Promise.resolve({ data: [] }),
+      ]);
+      const productMap = new Map((products ?? []).map((row) => [row.id, row]));
+      const items = await Promise.all((data ?? []).map(async (row) => {
+        const paths = Array.isArray(row.evidence_paths) ? row.evidence_paths.filter((path): path is string => typeof path === "string" && path.startsWith(`${row.user_id}/report-`)).slice(0, 4) : [];
+        const evidence = await Promise.all(paths.map(async (path) => {
+          const { data: signed } = await db.storage.from("store-proofs").createSignedUrl(path, 600);
+          return signed?.signedUrl ? { name: path.split("/").at(-1) || "图片凭证", url: signed.signedUrl } : null;
+        }));
+        return { ...row, evidence_paths: undefined, evidence: evidence.filter(Boolean), user: profiles.get(row.user_id)?.nickname ?? row.user_id.slice(0, 8), product: productMap.get(row.product_id) ?? null };
       }));
-      return { items: (data ?? []).map((row, index) => ({ ...row, user: profiles.get(row.user_id)?.nickname ?? row.user_id.slice(0, 8), order: orders[index] })) };
+      return { items, total: count ?? 0 };
     }
 
     if (view === "creators") {
@@ -246,6 +298,34 @@ export async function POST(req: NextRequest) {
       return { status: decision };
     }
 
+    if (action === "product_review_moderate") {
+      const id = uuid(body.id, "商品评价");
+      const decision = String(body.decision || "");
+      if (!['visible', 'hidden'].includes(decision)) throw new ApiError(400, "评价处理动作无效");
+      const note = textField(body.note, "处理说明", 2, 500);
+      const { data: updated, error } = await db.from("store_product_reviews")
+        .update({ status: decision, review_note: note, reviewed_by: me, reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", id).in("status", ["pending", "visible", "hidden"]).select("id").maybeSingle();
+      dbError(error);
+      if (!updated) throw new ApiError(409, "评价状态已变化，请刷新后重新处理");
+      await audit("store_product_review", id, note, { decision });
+      return { status: decision };
+    }
+
+    if (action === "product_report_resolve") {
+      const id = uuid(body.id, "商品举报");
+      const decision = String(body.decision || "");
+      if (!['reviewing', 'resolved', 'dismissed'].includes(decision)) throw new ApiError(400, "举报处理动作无效");
+      const note = textField(body.note, "处理说明", 2, 500);
+      const { data: updated, error } = await db.from("store_product_reports")
+        .update({ status: decision, resolution: note, reviewed_by: me, reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", id).in("status", ["pending", "reviewing"]).select("id").maybeSingle();
+      dbError(error);
+      if (!updated) throw new ApiError(409, "举报状态已变化，请刷新后重新处理");
+      await audit("store_product_report", id, note, { decision });
+      return { status: decision };
+    }
+
     if (action === "product_feature") {
       const id = uuid(body.id, "商品");
       const { error } = await db.from("store_products").update({ featured: Boolean(body.value), featured_sort: Number(body.sort || 0) }).eq("id", id);
@@ -261,14 +341,17 @@ export async function POST(req: NextRequest) {
       const note = textField(body.note, "审核说明", 2, 500);
       if (decision === "approve") {
         const { error } = await db.rpc("store_recharge_approve", { p_id: id, p_admin: me, p_note: note });
-        if (error) throw new ApiError(400, error.message.replace(/^.*?:\s*/, ""));
+        if (error) throw new ApiError(400, storeErrorText(error.message.replace(/^.*?:\s*/, "")));
       } else if (["reject", "need_more", "amount_mismatch", "refund"].includes(decision)) {
         const status = decision === "reject" ? "rejected" : decision === "need_more" ? "need_more" : decision === "amount_mismatch" ? "amount_mismatch" : "refund_pending";
         const { data: row } = await db.from("store_recharge_orders").select("status").eq("id", id).maybeSingle();
         if (!row) throw new ApiError(404, "充值单不存在");
         if (row.status === "approved") throw new ApiError(409, "已入账充值单不能直接驳回，请走退款流程");
-        const { error } = await db.from("store_recharge_orders").update({ status, reviewed_by: me, reviewed_at: new Date().toISOString(), review_note: note }).eq("id", id);
+        const { data: updated, error } = await db.from("store_recharge_orders")
+          .update({ status, reviewed_by: me, reviewed_at: new Date().toISOString(), review_note: note })
+          .eq("id", id).in("status", ["submitted", "need_more"]).select("id").maybeSingle();
         dbError(error);
+        if (!updated) throw new ApiError(409, "充值单状态已变化，请刷新后重新处理");
       } else throw new ApiError(400, "审核动作无效");
       await audit("store_recharge", id, note, { decision });
       return { ok: true };
@@ -281,21 +364,21 @@ export async function POST(req: NextRequest) {
       const channel = textField(body.channel, "收款渠道", 2, 40);
       const externalTxnId = textField(body.externalTxnId, "外部交易号", 3, 80);
       const reason = textField(body.reason, "补录原因", 3, 300);
-      const settings = await storeSettings();
-      const points = Math.floor(amountCents * settings.pointsPerYuan / 100);
       const orderNo = `MR${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
-      const { data: created, error } = await db.from("store_recharge_orders").insert({
-        order_no: orderNo, user_id: userId, amount_cents: amountCents, points,
-        exchange_version: settings.exchangeVersion, points_per_yuan: settings.pointsPerYuan,
-        channel_snapshot: { name: channel, kind: "manual", source: "manual" },
-        status: "submitted", external_txn_id: externalTxnId, submitted_at: new Date().toISOString(),
-        review_note: reason,
-      }).select("id").single();
-      dbError(error);
-      const { error: approveError } = await db.rpc("store_recharge_approve", { p_id: created!.id, p_admin: me, p_note: reason });
-      if (approveError) throw new ApiError(400, approveError.message.replace(/^.*?:\s*/, ""));
-      await audit("store_recharge", created!.id, reason, { userId, amountCents, points, channel, externalTxnId });
-      return { rechargeId: created!.id, points };
+      const { data: created, error } = await db.rpc("store_manual_recharge_approve", {
+        p_user: userId,
+        p_admin: me,
+        p_amount_cents: amountCents,
+        p_external_txn_id: externalTxnId,
+        p_channel: channel,
+        p_reason: reason,
+        p_order_no: orderNo,
+      });
+      if (error) throw new ApiError(400, storeErrorText(error.message.replace(/^.*?:\s*/, "")));
+      const result = Array.isArray(created) ? created[0] : created;
+      if (!result?.recharge_id) throw new ApiError(500, "人工充值结果未返回，请查询交易号后再重试");
+      await audit("store_recharge", result.recharge_id, reason, { userId, amountCents, points: Number(result.points), channel, externalTxnId });
+      return { rechargeId: result.recharge_id, points: Number(result.points) };
     }
 
     if (action === "refund_review") {
@@ -305,10 +388,13 @@ export async function POST(req: NextRequest) {
       const note = textField(body.note, "处理说明", 2, 500);
       if (decision === "approve") {
         const { error } = await db.rpc("store_refund_complete", { p_refund: id, p_admin: me, p_note: note });
-        if (error) throw new ApiError(400, error.message.replace(/^.*?:\s*/, ""));
+        if (error) throw new ApiError(400, storeErrorText(error.message.replace(/^.*?:\s*/, "")));
       } else if (decision === "reject") {
-        const { error } = await db.from("store_refunds").update({ status: "rejected", reviewed_by: me, reviewed_at: new Date().toISOString(), review_note: note }).eq("id", id).eq("status", "pending");
+        const { data: updated, error } = await db.from("store_refunds")
+          .update({ status: "rejected", reviewed_by: me, reviewed_at: new Date().toISOString(), review_note: note })
+          .eq("id", id).eq("status", "pending").select("id").maybeSingle();
         dbError(error);
+        if (!updated) throw new ApiError(409, "退款单状态已变化，请刷新后重新处理");
       } else throw new ApiError(400, "审核动作无效");
       await audit("store_refund", id, note, { decision });
       return { ok: true };
@@ -341,7 +427,7 @@ export async function POST(req: NextRequest) {
         throw new ApiError(400, "请先审核通过，再确认已付款");
       }
       const { error } = await db.rpc("store_withdraw_settle", { p_id: id, p_admin: me, p_status: decision, p_txn: txn, p_note: note });
-      if (error) throw new ApiError(400, error.message.replace(/^.*?:\s*/, ""));
+      if (error) throw new ApiError(400, storeErrorText(error.message.replace(/^.*?:\s*/, "")));
       await audit("store_withdrawal", id, note, { decision, txn });
       return { status: decision };
     }
@@ -351,6 +437,9 @@ export async function POST(req: NextRequest) {
       const key = String(body.key || "");
       const raw = body.value;
       const settings = await storeSettings();
+      if (["points_per_yuan", "pointsPerYuan", "exchange_version", "exchangeVersion"].includes(key)) {
+        throw new ApiError(400, "黑卡币兑换比例为固定规则，不能在此修改");
+      }
       let value: unknown = raw;
       const realFundsApproved = process.env.STORE_REAL_FUNDS_APPROVED === "true";
       if (key === "mode") {
@@ -361,10 +450,9 @@ export async function POST(req: NextRequest) {
         if (raw === true && !realFundsApproved) throw new ApiError(403, "真实资金需完成合规授权并在服务端开启 STORE_REAL_FUNDS_APPROVED");
         value = Boolean(raw);
       }
-      if (["points_per_yuan", "platform_fee_bps", "settlement_days", "min_withdraw_points", "min_recharge_cents", "max_recharge_cents", "exchange_version"].includes(key)) {
+      if (["platform_fee_bps", "settlement_days", "min_withdraw_points", "min_recharge_cents", "max_recharge_cents"].includes(key)) {
         const parsed = Number(raw);
         if (!Number.isInteger(parsed) || parsed < 0) throw new ApiError(400, "配置值必须为整数");
-        if (key === "points_per_yuan" && parsed <= 0) throw new ApiError(400, "兑换比例必须大于 0");
         if (key === "platform_fee_bps" && parsed > 10000) throw new ApiError(400, "服务费率不能超过 100%");
         value = parsed;
       }
@@ -407,15 +495,15 @@ export async function POST(req: NextRequest) {
       requireReauth(req, me);
       const userId = uuid(body.userId, "用户");
       const bucket = body.bucket === "gift" ? "gift" : "paid";
-      const delta = intField(body.delta, "调整积分", -1_000_000_000, 1_000_000_000);
-      if (!delta) throw new ApiError(400, "调整积分不能为 0");
+      const delta = intField(body.delta, "调整黑卡币", -1_000_000_000, 1_000_000_000);
+      if (!delta) throw new ApiError(400, "调整黑卡币不能为 0");
       const reason = textField(body.reason, "调整原因", 3, 300);
       const idem = `adjust:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`;
       const { data: balance, error } = await db.rpc("store_wallet_apply", {
         p_user: userId, p_bucket: bucket, p_delta: delta, p_kind: "adjust",
         p_ref_type: "manual", p_ref_id: me, p_idem: idem, p_note: reason, p_actor: me,
       });
-      if (error) throw new ApiError(400, error.message.replace(/^.*?:\s*/, ""));
+      if (error) throw new ApiError(400, storeErrorText(error.message.replace(/^.*?:\s*/, "")));
       await audit("store_wallet", userId, reason, { bucket, delta, balance });
       return { balance };
     }

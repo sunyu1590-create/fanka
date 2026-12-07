@@ -5,6 +5,7 @@ import { Check, Loader2, RefreshCw, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { ensureReauth } from "@/lib/reauth-client";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
+import { parseYuanToCents, StoreCurrencyError } from "@/lib/store-currency";
 import ChoiceSelect from "../ChoiceSelect";
 
 type Row = Record<string, unknown>;
@@ -16,6 +17,8 @@ const TABS: Array<{ key: string; label: string }> = [
   { key: "store-orders", label: "订单" },
   { key: "store-recharges", label: "充值审核" },
   { key: "store-refunds", label: "退款" },
+  { key: "store-reviews", label: "商品评价" },
+  { key: "store-reports", label: "商品举报" },
   { key: "store-creators", label: "创作者" },
   { key: "store-withdrawals", label: "提现审核" },
   { key: "store-channels", label: "支付配置" },
@@ -30,6 +33,20 @@ const STATUS: Record<string, string> = {
   paid: "已付款", refunded: "已退款", completed: "已完成", refunding: "退款中", delivering: "交付中",
   delivered: "已交付", delivery_failed: "交付失败", on_sale: "在售", off_sale: "已下架", draft: "草稿",
   pending_review: "待审核", paying: "付款中", failed: "付款失败", unknown: "结果未知", frozen: "已冻结",
+  visible: "已公开", hidden: "已隐藏", reviewing: "处理中", resolved: "已处理", dismissed: "已驳回", partially_refunded: "部分退款",
+};
+const REFUND_TYPES: Record<string, string> = { refund: "退款", delivery_issue: "交付问题", billing_issue: "计费问题", other: "其他售后" };
+
+const SETTING_API_KEYS: Record<string, string> = {
+  mode: "mode",
+  realFundsEnabled: "real_funds_enabled",
+  pointsPerYuan: "points_per_yuan",
+  exchangeVersion: "exchange_version",
+  platformFeeBps: "platform_fee_bps",
+  settlementDays: "settlement_days",
+  minWithdrawPoints: "min_withdraw_points",
+  minRechargeCents: "min_recharge_cents",
+  maxRechargeCents: "max_recharge_cents",
 };
 
 function num(value: unknown) {
@@ -54,18 +71,19 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState("");
+  const [, setBusy] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [query, setQuery] = useState("");
 
   const kind = useMemo(() => view.replace(/^store-/, ""), [view]);
+  const configuredSettings = (data?.settings as Row) || {};
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       const params = new URLSearchParams({ view: kind === "overview" ? "overview" : kind });
-      if (["products", "orders", "recharges"].includes(kind) && statusFilter !== "all") params.set("status", statusFilter);
+      if (["products", "orders", "recharges", "reviews", "reports"].includes(kind) && statusFilter !== "all") params.set("status", statusFilter);
       if (["products", "orders"].includes(kind) && query.trim()) params.set("q", query.trim());
       const result = await cloudRequest(`/api/v1/admin/store?${params.toString()}`) as Payload;
       setData(result);
@@ -106,7 +124,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
     const note = await promptInApp("填写核实说明（至少 2 个字，记录实际到账依据）", "", { title: "充值审核", confirmLabel: "提交" });
     if (!note || note.trim().length < 2) return;
     if (decision === "approve") {
-      const ok = await confirmInApp(`确认已通过真实渠道账单核实：${row.user} 到账 ¥${(num(row.amount_cents) / 100).toFixed(2)}，将入账 ${row.points} 积分。`, { title: "确认入账", confirmLabel: "确认入账" });
+      const ok = await confirmInApp(`确认已通过真实渠道账单核实：${row.user} 到账 ¥${(num(row.amount_cents) / 100).toFixed(2)}，将入账 ${row.points} 黑卡币。`, { title: "确认入账", confirmLabel: "确认入账" });
       if (!ok) return;
     }
     await ensure("recharge_review", { id: row.id, decision, note: note.trim() }, true);
@@ -116,6 +134,18 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
     const note = await promptInApp("填写退款处理说明", "", { title: approve ? "通过退款" : "拒绝退款", confirmLabel: "提交" });
     if (!note || note.trim().length < 2) return;
     await ensure("refund_review", { id: row.id, decision: approve ? "approve" : "reject", note: note.trim() }, true);
+  };
+
+  const moderateReview = async (row: Row, visible: boolean) => {
+    const note = await promptInApp("填写处理说明（至少 2 个字）", "", { title: visible ? "公开商品评价" : "隐藏商品评价", confirmLabel: "提交" });
+    if (!note || note.trim().length < 2) return;
+    await ensure("product_review_moderate", { id: row.id, decision: visible ? "visible" : "hidden", note: note.trim() });
+  };
+
+  const resolveReport = async (row: Row, decision: "reviewing" | "resolved" | "dismissed") => {
+    const note = await promptInApp("填写审核结论（至少 2 个字）", "", { title: "处理商品举报", confirmLabel: "提交" });
+    if (!note || note.trim().length < 2) return;
+    await ensure("product_report_resolve", { id: row.id, decision, note: note.trim() });
   };
 
   const reviewWithdrawal = async (row: Row, decision: string) => {
@@ -134,13 +164,20 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
     if (!uid) return;
     const amount = await promptInApp("输入实际到账人民币金额（元）", "", { title: "人工充值", confirmLabel: "下一步" });
     if (!amount || !Number(amount)) return;
+    let amountCents: number;
+    try {
+      amountCents = parseYuanToCents(amount);
+    } catch (cause) {
+      onNotice(cause instanceof StoreCurrencyError ? cause.message : "请输入有效金额");
+      return;
+    }
     const channel = await promptInApp("输入收款渠道（如 微信经营账户）", "", { title: "人工充值", confirmLabel: "下一步" });
     if (!channel) return;
     const txn = await promptInApp("输入外部交易号（必须唯一）", "", { title: "人工充值", confirmLabel: "下一步" });
     if (!txn) return;
     const reason = await promptInApp("填写补录原因（将写入审计）", "", { title: "人工充值", confirmLabel: "确认入账" });
     if (!reason) return;
-    await ensure("manual_recharge", { userId: uid.trim(), amountCents: Math.round(Number(amount) * 100), channel: channel.trim(), externalTxnId: txn.trim(), reason: reason.trim() }, true);
+    await ensure("manual_recharge", { userId: uid.trim(), amountCents, channel: channel.trim(), externalTxnId: txn.trim(), reason: reason.trim() }, true);
   };
 
   const saveSetting = async (key: string, current: unknown, type: "number" | "boolean" | "text") => {
@@ -151,7 +188,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
       if (raw === null) return;
       next = type === "number" ? Number(raw) : raw;
     }
-    await ensure("settings_update", { key, value: next }, true);
+    await ensure("settings_update", { key: SETTING_API_KEYS[key] || key, value: next }, true);
   };
 
   const saveChannel = async (row?: Row) => {
@@ -181,17 +218,18 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
           <div className="store-admin-metrics">
             {[
               ["7 日订单", num(overview.metrics.orders7d)],
-              ["7 日消费积分", num(overview.metrics.revenuePoints).toLocaleString("zh-CN")],
+              ["7 日消费黑卡币", num(overview.metrics.revenuePoints).toLocaleString("zh-CN")],
               ["已确认充值", `¥${(num(overview.metrics.cashCents) / 100).toFixed(2)}`],
-              ["充值积分", num(overview.metrics.rechargePoints).toLocaleString("zh-CN")],
-              ["购物积分余额", num(overview.metrics.totalLiability).toLocaleString("zh-CN")],
-              ["赠送积分", num(overview.metrics.walletGift).toLocaleString("zh-CN")],
+              ["充值黑卡币", num(overview.metrics.rechargePoints).toLocaleString("zh-CN")],
+              ["购物黑卡币余额", num(overview.metrics.totalLiability).toLocaleString("zh-CN")],
+              ["赠送黑卡币", num(overview.metrics.walletGift).toLocaleString("zh-CN")],
               ["待结算收益", num((overview.metrics.earnings as Row)?.pending).toLocaleString("zh-CN")],
               ["可结算收益", num((overview.metrics.earnings as Row)?.available).toLocaleString("zh-CN")],
               ["待审核充值", num(overview.metrics.pendingRecharges)],
               ["待处理退款", num(overview.metrics.pendingRefunds)],
+              ["待核商品举报", num(overview.metrics.pendingStoreReports)],
               ["待处理提现", num(overview.metrics.pendingWithdrawals)],
-              ["待付款积分", num(overview.metrics.pendingWithdrawalPoints).toLocaleString("zh-CN")],
+              ["待付款黑卡币", num(overview.metrics.pendingWithdrawalPoints).toLocaleString("zh-CN")],
             ].map(([title, value]) => <div key={String(title)}><span>{title}</span><strong>{value}</strong></div>)}
           </div>
           <div className="store-admin-note">{String(overview.notice || "")}</div>
@@ -200,7 +238,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
             {(overview.days || []).map((day) => <div key={day.date}><span>{day.date.slice(5)}</span><i style={{ height: `${Math.min(100, (day.points / Math.max(1, ...(overview.days || []).map((item) => item.points))) * 100)}%` }}/><strong>{day.points}</strong><small>{day.orders} 单</small></div>)}
           </div>
           <h3 className="store-admin-h3">最近订单</h3>
-          <table className="sc-table"><thead><tr><th>订单</th><th>买家</th><th>状态</th><th>积分</th><th>时间</th></tr></thead><tbody>
+          <table className="sc-table"><thead><tr><th>订单</th><th>买家</th><th>状态</th><th>黑卡币</th><th>时间</th></tr></thead><tbody>
             {(overview.recentOrders || []).map((row) => <tr key={String(row.id)}><td>{String(row.id).slice(0, 8)}</td><td>{String(row.buyer || "")}</td><td>{label(row.status)}</td><td>{num(row.points)}</td><td>{date(row.createdAt)}</td></tr>)}
           </tbody></table>
           {!(overview.recentOrders || []).length && <p className="moderation-empty">还没有订单。</p>}
@@ -213,7 +251,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
             <ChoiceSelect label="商品状态" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"全部状态"},{value:"pending",label:"待审核"},{value:"on_sale",label:"在售"},{value:"off_sale",label:"已下架"},{value:"rejected",label:"已驳回"},{value:"draft",label:"草稿"}]}/>
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索商品标题"/><button type="button" onClick={() => void load()}>刷新</button>
           </div>
-          <table className="sc-table"><thead><tr><th>商品</th><th>创作者</th><th>积分</th><th>状态</th><th>精选</th><th>操作</th></tr></thead><tbody>
+          <table className="sc-table"><thead><tr><th>商品</th><th>创作者</th><th>黑卡币</th><th>状态</th><th>精选</th><th>操作</th></tr></thead><tbody>
             {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>
               <td>{String(row.title)}<br/><small>{String(row.id).slice(0, 8)}</small></td>
               <td>{String(row.creator || "")}</td><td>{num(row.price_points)}</td><td>{label(row.status)}</td>
@@ -230,7 +268,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
       {!loading && kind === "orders" && (
         <>
           <div className="store-admin-filters"><ChoiceSelect label="订单状态" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"全部状态"},{value:"paid",label:"已支付"},{value:"delivered",label:"已交付"},{value:"refunding",label:"退款中"},{value:"refunded",label:"已退款"}]}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索订单号"/><button type="button" onClick={() => void load()}>刷新</button></div>
-          <table className="sc-table"><thead><tr><th>订单号</th><th>买家</th><th>商品</th><th>积分</th><th>状态</th><th>时间</th></tr></thead><tbody>
+          <table className="sc-table"><thead><tr><th>订单号</th><th>买家</th><th>商品</th><th>黑卡币</th><th>状态</th><th>时间</th></tr></thead><tbody>
             {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>
               <td>{String(row.order_no)}</td><td>{String(row.buyer || "")}</td>
               <td>{((row.items as Row[]) || []).map((item) => String(item.title)).join("、")}</td>
@@ -245,7 +283,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
         <>
           <div className="store-admin-filters"><ChoiceSelect label="充值状态" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"全部状态"},{value:"submitted",label:"待核实"},{value:"approved",label:"已入账"},{value:"need_more",label:"需补充"},{value:"rejected",label:"已拒绝"}]}/>
             <button type="button" className="sc-btn" onClick={() => void manualRecharge()}>人工补录充值</button></div>
-          <table className="sc-table"><thead><tr><th>充值单</th><th>用户</th><th>金额</th><th>积分</th><th>交易号</th><th>状态</th><th>凭证</th><th>操作</th></tr></thead><tbody>
+          <table className="sc-table"><thead><tr><th>充值单</th><th>用户</th><th>金额</th><th>黑卡币</th><th>交易号</th><th>状态</th><th>凭证</th><th>操作</th></tr></thead><tbody>
             {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>
               <td>{String(row.order_no)}<br/><small>{String(row.id).slice(0, 8)}</small></td>
               <td>{String(row.user || "")}<br/><small>{String(row.uid || "").slice(0, 8)}</small></td>
@@ -262,12 +300,38 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
       )}
 
       {!loading && kind === "refunds" && (
-        <table className="sc-table"><thead><tr><th>退款单</th><th>用户</th><th>订单</th><th>积分</th><th>原因</th><th>状态</th><th>操作</th></tr></thead><tbody>
+        <><table className="sc-table"><thead><tr><th>售后单</th><th>用户</th><th>订单</th><th>申请 / 原金额</th><th>类型与原因</th><th>状态</th><th>操作</th></tr></thead><tbody>
           {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>
-            <td>{String(row.refund_no)}</td><td>{String(row.user || "")}</td><td>{String((row.order as Row)?.orderNo || "")}</td><td>{num(row.amount_points)}</td><td>{String(row.reason || "")}</td><td>{label(row.status)}</td>
+            <td>{String(row.refund_no)}<br/><small>{REFUND_TYPES[String(row.request_type)] || "退款"}</small></td><td>{String(row.user || "")}</td><td>{String((row.order as Row)?.orderNo || "")}</td><td>{num(row.amount_points)} / {num((row.order as Row)?.totalPoints)} 黑卡币{row.status === "completed" && <small>实付退 {num(row.paid_points)} · 赠币退 {num(row.gift_points)}</small>}</td><td>{String(row.reason || "")}{typeof row.review_note === "string" && <small>处理记录：{row.review_note}</small>}</td><td>{label(row.status)}</td>
             <td className="store-admin-actions">{row.status === "pending" && <><button type="button" className="sc-btn primary" onClick={() => void reviewRefund(row, true)}>同意并退款</button><button type="button" className="sc-btn" onClick={() => void reviewRefund(row, false)}>拒绝</button></>}</td>
           </tr>)}
-        </tbody></table>
+        </tbody></table><p className="store-admin-note">按申请金额原路退回；涉及已冻结或已付款的创作者收益时，数据库事务会拒绝自动处理并要求先人工核对。</p></>
+      )}
+
+      {!loading && kind === "reviews" && (
+        <>
+          <div className="store-admin-filters"><ChoiceSelect label="评价状态" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"待审核"},{value:"visible",label:"已公开"},{value:"hidden",label:"已隐藏"},{value:"pending",label:"待审核"}]}/><button type="button" className="sc-btn" onClick={() => void load()}>刷新</button></div>
+          <table className="sc-table"><thead><tr><th>商品</th><th>评价人</th><th>评分</th><th>评价内容</th><th>状态</th><th>操作</th></tr></thead><tbody>
+            {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>
+              <td>{String((row.product as Row)?.title || "商品已删除")}</td><td>{String(row.user || "")}</td><td>{"★".repeat(Math.max(0, Math.min(5, num(row.rating))) )}</td><td>{String(row.body || "")}</td><td>{label(row.status)}</td>
+              <td className="store-admin-actions">{row.status !== "visible" && <button type="button" className="sc-btn primary" onClick={() => void moderateReview(row, true)}>公开</button>}{row.status !== "hidden" && <button type="button" className="sc-btn" onClick={() => void moderateReview(row, false)}>隐藏</button>}</td>
+            </tr>)}
+          </tbody></table>
+          {!((data?.items as Row[]) || []).length && <p className="moderation-empty">当前没有待处理评价。</p>}
+        </>
+      )}
+
+      {!loading && kind === "reports" && (
+        <>
+          <div className="store-admin-filters"><ChoiceSelect label="举报状态" value={statusFilter} onChange={setStatusFilter} options={[{value:"all",label:"待处理"},{value:"pending",label:"待处理"},{value:"reviewing",label:"处理中"},{value:"resolved",label:"已处理"},{value:"dismissed",label:"已驳回"}]}/><button type="button" className="sc-btn" onClick={() => void load()}>刷新</button></div>
+          <table className="sc-table"><thead><tr><th>商品</th><th>举报人</th><th>原因</th><th>说明</th><th>状态</th><th>操作</th></tr></thead><tbody>
+            {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>
+              <td>{String((row.product as Row)?.title || "商品已删除")}</td><td>{String(row.user || "")}</td><td>{{ misleading: "描述不实", infringement: "疑似侵权", unsafe: "安全风险", scam: "疑似欺诈", other: "其他问题" }[String(row.reason)] || String(row.reason || "")}</td><td>{String(row.body || "")}<div className="store-report-evidence-links">{((row.evidence as Array<{ name: string; url: string }>) || []).map((item) => <a key={item.url} href={item.url} target="_blank" rel="noreferrer">查看凭证</a>)}</div></td><td>{label(row.status)}</td>
+              <td className="store-admin-actions">{["pending", "reviewing"].includes(String(row.status)) && <><button type="button" className="sc-btn" onClick={() => void resolveReport(row, "reviewing")}>标记处理中</button><button type="button" className="sc-btn primary" onClick={() => void resolveReport(row, "resolved")}>处理完成</button><button type="button" className="sc-btn" onClick={() => void resolveReport(row, "dismissed")}>驳回</button></>}</td>
+            </tr>)}
+          </tbody></table>
+          {!((data?.items as Row[]) || []).length && <p className="moderation-empty">当前没有商品举报。</p>}
+        </>
       )}
 
       {!loading && kind === "creators" && (
@@ -281,7 +345,7 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
       )}
 
       {!loading && kind === "withdrawals" && (
-        <table className="sc-table"><thead><tr><th>提现单</th><th>创作者</th><th>积分</th><th>预计到账</th><th>收款账户</th><th>状态</th><th>操作</th></tr></thead><tbody>
+        <table className="sc-table"><thead><tr><th>提现单</th><th>创作者</th><th>黑卡币</th><th>预计到账</th><th>收款账户</th><th>状态</th><th>操作</th></tr></thead><tbody>
           {((data?.items as Row[]) || []).map((row) => <tr key={String(row.id)}>
             <td>{String(row.withdrawal_no)}</td><td>{String(row.creator || "")}</td><td>{num(row.points)}</td><td>¥{(num(row.cny_cents) / 100).toFixed(2)}</td>
             <td>{String((row.account_snapshot as Row)?.masked || "")}</td><td>{label(row.status)}</td>
@@ -308,10 +372,10 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
 
       {!loading && kind === "settings" && (
         <table className="sc-table"><thead><tr><th>配置项</th><th>当前值</th><th>说明</th><th>操作</th></tr></thead><tbody>
-          {Object.entries((data?.settings as Row) || {}).map(([key, value]) => <tr key={key}>
+          {Object.entries((data?.settings as Row) || {}).filter(([key]) => key !== "exchangeVersion").map(([key, value]) => <tr key={key}>
             <td>{key}</td><td>{String(value)}</td>
-            <td>{key === "mode" ? "test 仅模拟；self/creator 需服务端合规开关" : key === "real_funds_enabled" ? "真实资金总开关，默认关闭" : key === "points_per_yuan" ? "100 积分 = 1 元（版本化）" : key === "platform_fee_bps" ? "万分比服务费" : ""}</td>
-            <td>{["mode", "real_funds_enabled"].includes(key) ? <button type="button" className="sc-btn" onClick={() => void saveSetting(key, value, key === "real_funds_enabled" ? "boolean" : "text")}>修改</button> : <button type="button" className="sc-btn" onClick={() => void saveSetting(key, value, "number")}>修改</button>}</td>
+            <td>{key === "mode" ? "test 仅模拟；self/creator 需服务端合规开关" : key === "realFundsEnabled" ? "真实资金总开关，默认关闭" : key === "pointsPerYuan" ? `当前规则 v${num(configuredSettings.exchangeVersion) || 1}：¥1 = ${num(value)} 黑卡币；升级币值规则前必须核对历史资产` : key === "platformFeeBps" ? "万分比服务费" : ""}</td>
+            <td>{key === "pointsPerYuan" ? <span className="store-admin-note">固定</span> : <button type="button" className="sc-btn" onClick={() => void saveSetting(key, value, key === "realFundsEnabled" ? "boolean" : key === "mode" ? "text" : "number")}>修改</button>}</td>
           </tr>)}
         </tbody></table>
       )}

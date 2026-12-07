@@ -446,6 +446,8 @@ export function CommentPanel({
   onPin,
   onNotice: _onNotice,
   focusToken,
+  expandedThreads,
+  onToggleThread,
 }: {
   open: boolean;
   total: number;
@@ -471,6 +473,8 @@ export function CommentPanel({
   onPin: (comment: ReaderComment) => void;
   onNotice: (message: string) => void;
   focusToken: number;
+  expandedThreads: Record<number, boolean>;
+  onToggleThread: (commentId: number) => void;
 }) {
   // 移动端抽屉三档：0 半屏（约 50%）、1 大屏（约 80%）、2 全屏；桌面端忽略档位。
   const [stage, setStage] = useState(0);
@@ -481,7 +485,6 @@ export function CommentPanel({
   // 入场动画结束后停掉 animation，避免拖动改内联样式后动画重播造成跳动。
   const [settled, setSettled] = useState(false);
   const [expandedBodies, setExpandedBodies] = useState<Record<number, boolean>>({});
-  const [expandedThreads, setExpandedThreads] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     if (!open) { setDragging(0); setStage(0); setSettled(false); return; }
@@ -687,7 +690,7 @@ export function CommentPanel({
                         </div>
                       ))}
                       {replies.length > 2 && (
-                        <button type="button" className="expand-replies" aria-expanded={threadOpen} onClick={() => setExpandedThreads((current) => ({ ...current, [comment.id]: !current[comment.id] }))}>
+                          <button type="button" className="expand-replies" aria-expanded={threadOpen} onClick={() => onToggleThread(comment.id)}>
                           {threadOpen ? "收起回复" : `展开 ${replies.length - 2} 条回复`}
                         </button>
                       )}

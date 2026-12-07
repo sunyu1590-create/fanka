@@ -10,6 +10,7 @@ import AIHotSections from "./AIHotSections";
 import CardCover from "./CardCover";
 import { plainText } from "@/lib/text";
 import { estimateContentCardHeight } from "@/lib/masonry";
+import { ensureHistoryEntryId, isStalePopState, pushHistoryEntry } from "@/lib/app-page-history";
 
 type Category = { id: number; name: string; description: string; sort_order: number; is_featured: boolean; parent_id: number | null };
 type FeedResult = { items: Post[]; total: number; page: number; limit: number };
@@ -142,6 +143,7 @@ export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden =
   const historySeq = useRef(0);
 
   useEffect(() => {
+    ensureHistoryEntryId(window.history);
     let active = true;
     void cloudFetch("/api/v1/categories?channel=ai&kind=category", { cache: "no-store" }).then((response) => response.json()).then((result) => {
       if (!active || !Array.isArray(result.data?.items)) return;
@@ -158,11 +160,12 @@ export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden =
   const pushHistory = useCallback((next: AISpaceView, extra: { categoryId?: number | null; contentType?: string; searchTerm?: string; returnView?: "home" | "categories" } = {}) => {
     historySeq.current += 1;
     const state: Exclude<AiHistoryState, null> = { heikaAiView: next, categoryId, contentType, searchTerm, returnView: feedReturnView, ...extra };
-    try { history.pushState(state, ""); } catch { /* 历史栈满时忽略 */ }
+    try { pushHistoryEntry(history, state); } catch { /* 历史栈满时忽略 */ }
   }, [categoryId, contentType, searchTerm, feedReturnView]);
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
+      if (isStalePopState(event.state, history.state)) return;
       const state = (event.state || {}) as Exclude<AiHistoryState, null>;
       const next: AISpaceView = state.heikaAiView === "categories" || state.heikaAiView === "feed" ? state.heikaAiView : "home";
       setView(next);

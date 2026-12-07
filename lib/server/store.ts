@@ -1,5 +1,6 @@
 import { ApiError } from "./api";
 import { adminClient } from "./admin-client";
+export { pointsToYuanCents, yuanCentsToPoints } from "../store-currency";
 
 /**
  * 商城服务端公共能力。
@@ -23,11 +24,11 @@ export type StoreSettings = {
 const DEFAULTS: StoreSettings = {
   mode: "test",
   realFundsEnabled: false,
-  pointsPerYuan: 100,
-  exchangeVersion: 1,
+  pointsPerYuan: 1,
+  exchangeVersion: 2,
   platformFeeBps: 1000,
   settlementDays: 7,
-  minWithdrawPoints: 1000,
+  minWithdrawPoints: 10,
   minRechargeCents: 500,
   maxRechargeCents: 100000,
 };
@@ -62,23 +63,13 @@ export async function storeSettings(): Promise<StoreSettings> {
 
 export async function setStoreSetting(key: string, value: unknown, actor: string) {
   const allowed = new Set([
-    "mode", "real_funds_enabled", "points_per_yuan", "exchange_version", "platform_fee_bps",
+    "mode", "real_funds_enabled", "platform_fee_bps",
     "settlement_days", "min_withdraw_points", "min_recharge_cents", "max_recharge_cents",
   ]);
   if (!allowed.has(key)) throw new ApiError(400, "不支持该配置项");
   const db = adminClient();
   const { error } = await db.from("store_settings").upsert({ key, value, updated_at: new Date().toISOString(), updated_by: actor });
   if (error) throw new ApiError(400, error.message);
-}
-
-export function pointsToYuanCents(points: number, perYuan: number) {
-  if (!Number.isFinite(points) || !Number.isFinite(perYuan) || perYuan <= 0) return 0;
-  return Math.round((points * 100) / perYuan);
-}
-
-export function yuanCentsToPoints(cents: number, perYuan: number) {
-  if (!Number.isFinite(cents) || cents <= 0 || perYuan <= 0) return 0;
-  return Math.floor((cents * perYuan) / 100);
 }
 
 /** 商品文件只在有权益时签发；返回的对象不包含 bucket 之外的私有路径。 */
@@ -146,7 +137,8 @@ export function orderView(row: Record<string, unknown>) {
     subtotalPoints: Number(row.subtotal_points || 0),
     discountPoints: Number(row.discount_points || 0),
     totalPoints: Number(row.total_points || 0),
-    pointsPerYuan: Number(row.points_per_yuan || 100),
+    refundedPoints: Number(row.refunded_paid || 0) + Number(row.refunded_gift || 0),
+    pointsPerYuan: Number(row.points_per_yuan || 1),
     createdAt: row.created_at,
     paidAt: row.paid_at,
     deliveredAt: row.delivered_at,

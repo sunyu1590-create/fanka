@@ -30,6 +30,10 @@ test("detail comments stay readable and interactions work from phone to desktop"
     profile: { nickname: "验收用户", bio: "", avatar_url: null, role: "user" }, prefs: null, bookmarks: [], interactions: [], interests: [], own: [],
   } } }));
   await page.route("**/api/v1/progression", (route) => route.fulfill({ json: { data: { total: 0, membershipTier: "free", events: [], claimedLevels: [] } } }));
+  await page.route("**/api/v1/categories**", (route) => route.fulfill({ json: { data: [] } }));
+  await page.route("**/api/v1/ratings**", (route) => route.fulfill({ json: { data: {} } }));
+  await page.route("**/api/v1/topic-events**", (route) => route.fulfill({ json: { data: [] } }));
+  await page.route("**/api/v1/ads/serve**", (route) => route.fulfill({ json: { data: [] } }));
   await page.route("**/api/demo/cards**", async (route) => {
     if (route.request().method() === "POST") {
       const body = route.request().postDataJSON() as { id?: number };
@@ -65,6 +69,9 @@ test("detail comments stay readable and interactions work from phone to desktop"
   await expect(page.getByRole("link", { name: "打开详情：评论区验收内容 1", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "打开详情：评论区验收内容 1", exact: true }).click();
   await expect(page.locator(".detail")).toBeVisible({ timeout: 15000 });
+  const rating = page.locator(".detail-rating");
+  await rating.getByRole("button", { name: "4 星" }).click();
+  await expect(page.locator(".detail-rating-current")).toHaveText("4 星");
   await page.getByRole("button", { name: /参与讨论/ }).click();
   await expect(page.locator(".comment-panel .comment").first()).toBeVisible();
 
@@ -99,16 +106,14 @@ test("detail comments stay readable and interactions work from phone to desktop"
   const rootMenu = page.locator(".comment-actions-panel").first();
   await expect(rootMenu.getByRole("button", { name: "复制" })).toBeVisible();
 
-  const rating = page.locator(".detail-rating");
-  await rating.getByRole("button", { name: "4 星" }).click();
-  await expect(page.locator(".detail-rating-current")).toHaveText("4 星");
-
   await page.locator(".comment-reply").first().getByRole("button", { name: "回复", exact: true }).click();
   const input = page.getByRole("textbox", { name: "评论内容" });
   await expect(page.locator(".cmt-reply-chip")).toContainText("回复 @回复用户一");
-  await expect(input).toHaveAttribute("rows", "3");
+  await expect(input).toHaveAttribute("rows", "1");
   await input.fill("这是一条新的回复");
   await page.getByRole("button", { name: "发送评论" }).click();
+  // A successful reply to a nested reply opens its root thread so the new content is immediately visible.
+  await expect(page.getByRole("button", { name: "收起回复" })).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByText("这是一条新的回复", { exact: true })).toBeVisible();
   expect(commentRequests.some((request) => request.parent === 102 && request.body === "这是一条新的回复")).toBeTruthy();
 });

@@ -208,7 +208,21 @@ export default function MasonryFeed<T>({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(container);
-    return () => observer.disconnect();
+    // Some desktop layout changes resize an ancestor while the masonry root's
+    // own scroll/content box is temporarily unchanged. A viewport resize sample
+    // keeps responsive column thresholds in sync in that case; unchanged widths
+    // are ignored above, so this does not create redundant layouts.
+    let resizeFrame = 0;
+    const measureAfterViewportResize = () => {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(measure);
+    };
+    window.addEventListener("resize", measureAfterViewportResize, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measureAfterViewportResize);
+      cancelAnimationFrame(resizeFrame);
+    };
   }, []);
 
   // Rebalance only on a new ordering/filter or a responsive column-count change.
@@ -269,10 +283,43 @@ export default function MasonryFeed<T>({
     if (container) scheduleAnchorRestore(container, anchor);
   }, [buildLayout, columnCount, columnGap, commitLayout, containerWidth, keySignature, scheduleAnchorRestore]);
 
+  // During a resize, render the target column geometry immediately from the
+  // current width. The measured state commit follows in the layout effect; this
+  // avoids painting one frame with old columns while that commit is pending.
+  const renderedLayout = useMemo(() => {
+    if (layout.count === columnCount && Math.abs(layout.width - containerWidth) <= 2 && Math.abs(layout.gap - columnGap) <= 0.1) return layout;
+    const count = columnCount;
+    const currentItems = items;
+    const currentGetKey = getKey;
+    const currentEstimate = estimateHeight;
+    const currentKeys = currentItems.map(currentGetKey);
+    const itemByKey = new Map(currentItems.map((item) => [currentGetKey(item), item]));
+    const columnsForLayout = Array.from({ length: count }, () => [] as string[]);
+    const totals = new Array(count).fill(0) as number[];
+    const widthPerColumn = Math.max(1, (containerWidth - columnGap * (count - 1)) / count);
+    const measurementsMatch = layoutRef.current.count === count
+      && Math.abs(layoutRef.current.width - containerWidth) <= 2
+      && Math.abs(layoutRef.current.gap - columnGap) <= 0.1;
+    currentKeys.forEach((key) => {
+      let target = 0;
+      for (let column = 1; column < count; column += 1) if (totals[column] < totals[target]) target = column;
+      columnsForLayout[target].push(key);
+      const item = itemByKey.get(key);
+      const estimate = item && currentEstimate ? currentEstimate(item, widthPerColumn) : 300;
+      const measured = measurementsMatch ? measuredHeights.current.get(key) : undefined;
+      totals[target] += (measured ?? Math.max(1, Number.isFinite(estimate) ? estimate : 300)) + columnGap;
+    });
+    return buildLayout(columnsForLayout, count, containerWidth, columnGap, currentKeys);
+  }, [buildLayout, columnCount, columnGap, containerWidth, estimateHeight, getKey, items, layout]);
+
   const measureCards = useCallback((changedElements: HTMLElement[]) => {
     const container = containerRef.current;
     if (!container) return;
     const before = layoutRef.current;
+    // ResizeObserver callbacks can be queued for the old card geometry while a
+    // responsive reflow is committing. Do not let those stale measurements
+    // rebuild the previous column count after the wider layout has rendered.
+    if (before.count !== columnCount || Math.abs(before.width - containerWidth) > 2 || Math.abs(before.gap - columnGap) > 0.1) return;
     const oldAnchor = captureScrollAnchor(container, visibleElements.current);
     let changed = false;
     for (const element of changedElements) {
@@ -288,7 +335,7 @@ export default function MasonryFeed<T>({
     commitLayout(next);
     // Keep the first visible card in place when an image or decoded text changes a card above it.
     scheduleAnchorRestore(container, oldAnchor);
-  }, [buildLayout, commitLayout, scheduleAnchorRestore]);
+  }, [buildLayout, columnCount, columnGap, commitLayout, containerWidth, scheduleAnchorRestore]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -331,17 +378,18 @@ export default function MasonryFeed<T>({
   }, [keySignature, measureCards, ready]);
 
   const fallbackPositions = !ready;
-  const containerStyle: CSSProperties = ready ? { height: layout.height } : {};
+  const containerStyle: CSSProperties = ready ? { height: renderedLayout.height } : {};
   return <div
     ref={containerRef}
     className={`heika-masonry${ready ? " is-ready" : " is-measuring"} ${className}`.trim()}
     style={containerStyle}
+    data-masonry-columns={ready ? renderedLayout.count : columnCount}
     role="list"
     aria-label={ariaLabel}
   >
     {items.map((item, index) => {
       const key = keys[index];
-      const position = layout.positions[key];
+      const position = renderedLayout.positions[key];
       const style: CSSProperties = fallbackPositions || !position
         ? { position: "relative", width: "100%" }
         : { left: 0, top: 0, width: position.width, transform: `translate3d(${position.left}px, ${position.top}px, 0)` };

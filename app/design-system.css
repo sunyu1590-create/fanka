@@ -5842,6 +5842,12 @@ img, video, canvas, iframe { max-width:100%; }
 ::view-transition-old(root) { animation: heika-crossfade-out var(--motion-page) var(--ease-in-out) both; }
 ::view-transition-new(root) { animation: heika-crossfade-in var(--motion-page) var(--ease-in-out) both; }
 ::view-transition-group(root) { animation-duration: var(--motion-page); }
+/* The captured page is visual-only; keep fast taps on the live page actionable. */
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) { pointer-events:none; }
 .heika-page-fallback .app>.page { animation: heika-crossfade-in var(--motion-page) var(--ease-in-out) both; }
 .settings-detail-page { animation: none; }
 
@@ -9893,4 +9899,13 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
+}
+
+/* Narrow phones: let the compact Discover channel selector share the top bar. */
+@media (max-width: 390px) {
+  .topline { gap: 7px; padding-inline: 12px; }
+  .topline-channel-tabs { min-width: 0; max-width: none; flex: 1 1 0; margin-left: 0; }
+  .topline-channel-tabs > button { min-width: 0; flex: 1 1 0; padding-inline: 3px; }
+  .topline-channel-tabs > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .detail-scroll { overflow-x: hidden; }
 }

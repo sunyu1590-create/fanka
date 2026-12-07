@@ -7,6 +7,7 @@ import {
   Shield, ShieldCheck, Sparkles, Type, UserRound, UserSquare,
 } from "lucide-react";
 import { APP_VERSION } from "@/lib/version";
+import { ensureHistoryEntryId, isStalePopState, pushHistoryEntry, replaceHistoryEntry } from "@/lib/app-page-history";
 
 export type SettingsDetail = "theme" | "font" | "motion" | "discoverLayout" | "profileLayout" | "homeMode" | "reading" | "detailTransition" | "notifications" | "profile" | "interests" | "security" | "membership" | "progression" | "creator" | "cache" | "feedback" | "announcement" | "certification";
 type Row = { label: string; value?: string; icon: typeof Moon; action: () => void };
@@ -58,6 +59,7 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
   onCenterChangeRef.current = onCenterChange;
 
   useEffect(() => {
+    ensureHistoryEntryId(window.history);
     let scrollFrame = 0;
     const readCenter = () => {
       const value = window.history.state?.heikaSettingsCenter;
@@ -73,7 +75,8 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
     const initialCenter = readCenter();
     setCenter(initialCenter);
     onCenterChangeRef.current?.(initialCenter !== null);
-    const onPop = () => {
+    const onPop = (event: PopStateEvent) => {
+      if (isStalePopState(event.state, window.history.state)) return;
       const next = readCenter();
       setCenter(next);
       onCenterChangeRef.current?.(next !== null);
@@ -89,10 +92,10 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
         scrollFrame = 0;
         if (!window.history.state?.heikaSettingsCenter) return;
         listScroll.current = window.scrollY;
-        window.history.replaceState({
+        replaceHistoryEntry(window.history, {
           ...(window.history.state || {}),
           heikaSettingsCenterScroll: listScroll.current,
-        }, "", window.location.href);
+        }, window.location.href);
       });
     };
     window.addEventListener("popstate", onPop);
@@ -228,8 +231,8 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
           return <button type="button" className="settings-center-card" key={item.id} onClick={() => {
             listScroll.current = window.scrollY;
             const current = { ...(window.history.state || {}), heikaSettingsCenterScroll: listScroll.current };
-            window.history.replaceState({ ...current, heikaSettingsCenter: null }, "", window.location.href);
-            window.history.pushState({ ...current, heikaSettingsCenter: item.id }, "", window.location.href);
+            replaceHistoryEntry(window.history, { ...current, heikaSettingsCenter: null }, window.location.href);
+            pushHistoryEntry(window.history, { ...current, heikaSettingsCenter: item.id }, window.location.href);
             setCenter(item.id);
             onCenterChangeRef.current?.(true);
           }}>

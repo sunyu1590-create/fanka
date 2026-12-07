@@ -58,10 +58,15 @@ import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import { announcementCategory, ANNOUNCEMENT_CATEGORY_LABELS, type AnnouncementCategory } from "@/lib/announcement";
 import { ensureReauth } from "@/lib/reauth-client";
 import {
+  ensureHistoryEntryId,
   getAppPageHistorySnapshot,
+  isStalePopState,
   isSecondaryAppTab,
+  pushHistoryEntry,
   pushAppPageHistorySnapshot,
+  replaceHistoryEntry,
   replaceAppPageHistorySnapshot,
+  withHistoryEntryId,
   type AppPageHistorySnapshot,
 } from "@/lib/app-page-history";
 /** 已发布作品的版本状态：AI 自动审核，不再出现「等待管理员审核」。 */
@@ -576,6 +581,9 @@ export default function Community({
     transitionBusy = useRef(false),
     pageTransition = useRef<PageTransitionHandle | null>(null),
     pageTransitionQueue = useRef<Array<() => void>>([]),
+    historyBackPending = useRef(false),
+    historyBackActions = useRef<Array<() => void>>([]),
+    historyBackTimer = useRef<number | null>(null),
     fallbackPageTimer = useRef<number | null>(null),
     viewerStageRef = useRef<HTMLDivElement | null>(null),
     loadMoreRef = useRef<HTMLDivElement | null>(null),
@@ -997,6 +1005,7 @@ export default function Community({
   useEffect(() => () => {
     if (modalCloseTimer.current !== null) window.clearTimeout(modalCloseTimer.current);
     if (fallbackPageTimer.current !== null) window.clearTimeout(fallbackPageTimer.current);
+    if (historyBackTimer.current !== null) window.clearTimeout(historyBackTimer.current);
     document.documentElement.classList.remove("heika-page-fallback");
   }, []);
   const [messagesTabVisited, setMessagesTabVisited] = useState(false);
@@ -1011,7 +1020,7 @@ export default function Community({
     else if (params.get("store")) {
       const id = String(params.get("store")).trim();
       const base = window.location.pathname === "/" ? "/store" : window.location.pathname.replace(/\/$/, "");
-      window.history.replaceState({ ...(window.history.state || {}), heikaStore: true }, "", `${base}/${id}`);
+      replaceHistoryEntry(window.history, { ...(window.history.state || {}), heikaStore: true }, `${base}/${id}`);
       applyStoreRoute({ view: "product", id }, { replace: true });
     }
     else if (params.get("post") || params.get("aiPost")) {
@@ -1056,6 +1065,22 @@ export default function Community({
   };
   const startPageTransitionRef = useRef(startPageTransition);
   startPageTransitionRef.current = startPageTransition;
+  const runPendingHistoryActionsRef = useRef<() => void>(() => {});
+  const runPendingHistoryActions = () => {
+    const activeTransition = pageTransition.current;
+    if (activeTransition) {
+      void activeTransition.finished.catch(() => {}).then(() => runPendingHistoryActionsRef.current());
+      return;
+    }
+    const queuedTransition = pageTransitionQueue.current.shift();
+    if (queuedTransition) {
+      startPageTransition(queuedTransition);
+      runPendingHistoryActions();
+      return;
+    }
+    historyBackActions.current.splice(0).forEach((action) => action());
+  };
+  runPendingHistoryActionsRef.current = runPendingHistoryActions;
   const captureAppPageHistorySnapshot = (overrides: Partial<AppPageHistorySnapshot> = {}): AppPageHistorySnapshot => ({
     tab,
     settingsDetail: settingsDetail ?? null,
@@ -1074,7 +1099,12 @@ export default function Community({
     scrollY: window.scrollY,
     ...overrides,
   });
+  const setTabRef = useRef<(next: string, historyOverrides?: Partial<AppPageHistorySnapshot>) => void>(() => {});
   const setTab = (next: string, historyOverrides: Partial<AppPageHistorySnapshot> = {}) => {
+    if (historyBackPending.current) {
+      historyBackActions.current.push(() => setTabRef.current(next, historyOverrides));
+      return;
+    }
     if (next === tab) return;
     scrollPositions.current[tab] = window.scrollY;
     if (next === "messages") setMessagesTabVisited(true);
@@ -1090,7 +1120,7 @@ export default function Community({
       const state = { ...(window.history.state || {}) } as Record<string, unknown>;
       delete state.heikaSettingsCenter;
       delete state.heikaSettingsCenterScroll;
-      window.history.replaceState(state, "", window.location.href);
+      replaceHistoryEntry(window.history, state, window.location.href);
     }
     if (enteringSecondary) {
       pushAppPageHistorySnapshot(
@@ -1105,11 +1135,20 @@ export default function Community({
     }
     startPageTransition(() => setTabState(next));
   };
+  setTabRef.current = setTab;
 
   useEffect(() => {
+    ensureHistoryEntryId(window.history);
     const onAppPagePop = (event: PopStateEvent) => {
+      if (isStalePopState(event.state, window.history.state)) return;
+      if (historyBackTimer.current !== null) window.clearTimeout(historyBackTimer.current);
+      historyBackTimer.current = null;
+      historyBackPending.current = false;
       const snapshot = getAppPageHistorySnapshot(event.state);
-      if (!snapshot) return;
+      if (!snapshot) {
+        requestAnimationFrame(() => runPendingHistoryActionsRef.current());
+        return;
+      }
       startPageTransitionRef.current(() => {
         setTabState(snapshot.tab);
         setSettingsDetailState(snapshot.settingsDetail as SettingsDetail | "feedbackAdmin" | null);
@@ -1129,6 +1168,7 @@ export default function Community({
       });
       scrollPositions.current[snapshot.tab] = snapshot.scrollY;
       requestAnimationFrame(() => window.scrollTo({ top: snapshot.scrollY, behavior: "instant" }));
+      requestAnimationFrame(() => runPendingHistoryActionsRef.current());
     };
     window.addEventListener("popstate", onAppPagePop);
     return () => window.removeEventListener("popstate", onAppPagePop);
@@ -1148,17 +1188,17 @@ export default function Community({
     let wroteHistory = false;
     if (options.replace) {
       if (path !== current) {
-        window.history.replaceState({ ...(window.history.state || {}), heikaStore: true }, "", path);
+        replaceHistoryEntry(window.history, { ...(window.history.state || {}), heikaStore: true }, path);
         wroteHistory = true;
       }
     } else if (path !== current) {
       const depth = Number(window.history.state?.heikaStoreDepth || 0) + 1;
-      window.history.pushState({ ...(window.history.state || {}), heikaStore: true, heikaStoreDepth: depth }, "", path);
+      pushHistoryEntry(window.history, { ...(window.history.state || {}), heikaStore: true, heikaStoreDepth: depth }, path);
       wroteHistory = true;
     }
     // App Router 只在浏览器事件里同步地址；手动写入后补一个 popstate，
     // 让它把内部路由树对齐到新地址，避免下一次交互被重置回 /。
-    if (wroteHistory) window.dispatchEvent(new PopStateEvent("popstate"));
+    if (wroteHistory) window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
     setStoreRoute(next);
     setDiscoverChannel("mall");
     setTabState("discover");
@@ -1167,7 +1207,7 @@ export default function Community({
 
   /** 退出商城回到进入前的页面（目前支持私信会话）。 */
   const leaveStoreToOrigin = useCallback((origin: { tab: "messages" | "discover"; peerId?: string } | null) => {
-    window.history.replaceState({ ...(window.history.state || {}), heikaStore: undefined, heikaStoreDepth: 0 }, "", "/");
+    replaceHistoryEntry(window.history, { ...(window.history.state || {}), heikaStore: undefined, heikaStoreDepth: 0 }, "/");
     setStoreRoute({ view: "home" });
     if (origin?.tab === "messages") {
       setTabState("messages");
@@ -1177,7 +1217,8 @@ export default function Community({
 
   // 浏览器前进/后退：/store 下的地址直接映射回商城路由；离开商城时恢复来源页。
   useEffect(() => {
-    const onStorePop = () => {
+    const onStorePop = (event: PopStateEvent) => {
+      if (isStalePopState(event.state, window.history.state)) return;
       if (window.location.pathname.startsWith("/store")) {
         const next = parseStoreRoute(window.location.pathname, window.location.search) ?? { view: "home" };
         setStoreRoute(next);
@@ -1204,12 +1245,12 @@ export default function Community({
     const inStore = tab === "discover" && discoverChannel === "mall";
     if (inStore) {
       if (storeRoute.view === "home" && window.location.pathname !== "/store") {
-        window.history.replaceState({ ...(window.history.state || {}), heikaStore: true }, "", "/store");
+        replaceHistoryEntry(window.history, { ...(window.history.state || {}), heikaStore: true }, "/store");
       }
       return;
     }
     if (window.location.pathname.startsWith("/store")) {
-      window.history.replaceState({ ...(window.history.state || {}), heikaStore: undefined, heikaStoreDepth: 0 }, "", "/");
+      replaceHistoryEntry(window.history, { ...(window.history.state || {}), heikaStore: undefined, heikaStoreDepth: 0 }, "/");
     }
     if (storeRoute.view !== "home") setStoreRoute({ view: "home" });
   }, [tab, discoverChannel, storeRoute.view, detail, detailRouteState]);
@@ -1219,6 +1260,13 @@ export default function Community({
   const openNotifications = (returnTab = "messages") => { setSecondaryReturnTab(returnTab); setTab("notifications", { secondaryReturnTab: returnTab }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
   const goBackInAppHistory = () => {
     if (!getAppPageHistorySnapshot(window.history.state)) return false;
+    if (historyBackPending.current) return true;
+    historyBackPending.current = true;
+    historyBackTimer.current = window.setTimeout(() => {
+      historyBackTimer.current = null;
+      historyBackPending.current = false;
+      runPendingHistoryActionsRef.current();
+    }, 2500);
     window.history.back();
     return true;
   };
@@ -1233,7 +1281,7 @@ export default function Community({
     const url = new URL(window.location.href);
     if (!url.searchParams.has("profile")) return;
     url.searchParams.delete("profile");
-    window.history.replaceState(window.history.state, "", url);
+    replaceHistoryEntry(window.history, window.history.state, url);
   };
   const openMyContent = (returnTab: "mine" | "settings" = "mine") => {
     scrollPositions.current[returnTab] = window.scrollY;
@@ -1303,7 +1351,7 @@ export default function Community({
   const imageSwitchSequence = useRef(0);
   const imageTouchStart = useRef<{ x: number; y: number } | null>(null);
   const imageSwipeTriggered = useRef(false);
-  const [, setExpandedReplies] = useState<Record<number, boolean>>({});
+  const [expandedReplies, setExpandedReplies] = useState<Record<number, boolean>>({});
   const [replyTargetName, setReplyTargetName] = useState<string | undefined>();
   const [detailMoreOpen, setDetailMoreOpen] = useState(false);
   // 阅读字号是设备级偏好：标题与正文独立无极调节，进度条默认关闭。
@@ -2255,6 +2303,15 @@ export default function Community({
       ? rect
       : null;
   };
+  // Keep reader history local to the app shell. Next's patched History methods
+  // dispatch an App Router restore for every pushState call; that can race the
+  // detail state when opening a post immediately after restoring a nested page.
+  const writeReaderHistory = (method: "pushState" | "replaceState", state: Record<string, unknown>, url?: string) => {
+    const historyPrototype = Object.getPrototypeOf(window.history) as History;
+    const nativeMethod = historyPrototype[method] as (data: unknown, unused: string, url?: string | URL | null) => void;
+    const currentEntry = method === "replaceState" ? ensureHistoryEntryId(window.history) : undefined;
+    nativeMethod.call(window.history, withHistoryEntryId(state, currentEntry), "", url ?? window.location.href);
+  };
   const openPost = (
     id: number,
     source?: "today" | "discover",
@@ -2262,6 +2319,10 @@ export default function Community({
     resolvedPost?: Post,
     options?: { instant?: boolean; fromRoute?: boolean },
   ) => {
+    if (historyBackPending.current) {
+      historyBackActions.current.push(() => openPostRef.current(id, source, sourceElement, resolvedPost, options));
+      return;
+    }
     if (source) detailSource.current = source;
     if (
       transitionBusy.current ||
@@ -2269,13 +2330,25 @@ export default function Community({
       (!resolvedPost && !all.some((p) => p.id === id))
     )
       return;
-    if (pageTransition.current) {
-      const activeTransition = pageTransition.current;
-      const resume = () => {
-        if (pageTransition.current === activeTransition) pageTransition.current = null;
-        openPost(id, source, sourceElement, resolvedPost);
+    if (pageTransition.current || pageTransitionQueue.current.length) {
+      // Keep a card click made during stacked page transitions. The transition
+      // completion callback drains queued navigation first; resume only after the
+      // last one, otherwise an older tab snapshot can immediately replace detail.
+      const resumeAfterTransitions = () => {
+        const activeTransition = pageTransition.current;
+        if (activeTransition) {
+          void activeTransition.finished.catch(() => {}).then(resumeAfterTransitions);
+          return;
+        }
+        const queuedTransition = pageTransitionQueue.current.shift();
+        if (queuedTransition) {
+          startPageTransition(queuedTransition);
+          resumeAfterTransitions();
+          return;
+        }
+        openPost(id, source, sourceElement, resolvedPost, options);
       };
-      void activeTransition.finished.then(resume, resume);
+      resumeAfterTransitions();
       return;
     }
     const explicitSource = sourceElement?.closest<HTMLElement>(
@@ -2316,14 +2389,13 @@ export default function Community({
     setImageLoading(false);
     setPreviewImage(false);
     const cachedDetail = detailPostCache.current.get(id);
-    setDetailPostOverride(cachedDetail && Date.now() - cachedDetail.at < 45 * 60 * 1000
+    const nextDetailPost = cachedDetail && Date.now() - cachedDetail.at < 45 * 60 * 1000
       ? cachedDetail.post
-      : all.find((post) => post.id === id) || resolvedPost || null);
-    setDetailImageTransition(
+      : resolvedPost || all.find((post) => post.id === id) || null;
+    const nextImageTransition =
       detailTransition === "image-zoom" && sourceImage && sourceRect && sourceImageUrl && sourceRect.width && sourceRect.height
         ? { rect: sourceRect, src: sourceImageUrl, sourceImage }
-        : null,
-    );
+        : null;
     if (viewerId === id) {
       cancelFlipRain(id);
       if (rarityRevealTimer.current !== null) window.clearTimeout(rarityRevealTimer.current);
@@ -2337,22 +2409,26 @@ export default function Community({
     );
     const instant = options?.instant === true;
     transitionBusy.current = !instant;
+    // Write the reader URL before local state. Next patches History API calls to
+    // notify its router; a route restore after setDetail could otherwise reapply
+    // an older snapshot and discard the reader opened just after browser Back.
+    if (options?.fromRoute) {
+      detailNoHistory.current = true;
+      writeReaderHistory("replaceState", { ...history.state, heikaDetail: undefined }, location.pathname + location.search);
+    } else if (desktopLayout && !appEmbed) {
+      detailNoHistory.current = false;
+      writeReaderHistory("pushState", { ...history.state, heikaDetail: id }, `/p/${id}`);
+    } else {
+      detailNoHistory.current = false;
+      writeReaderHistory("pushState", { ...history.state, heikaDetail: id });
+    }
+    // Commit synchronously after the history snapshot is in place so the reader
+    // shell is ready even when the opening click follows a transition restore.
+    setDetailPostOverride(nextDetailPost);
+    setDetailImageTransition(nextImageTransition);
     setDetailReady(instant);
     setDetail(id);
     setTransitionPhase(instant ? null : "opening");
-    // 详情地址：桌面用独立页面 /p/<id>，可以刷新、复制、新标签页打开；
-    // 窄屏与 APP 内嵌仍保持浮层，只记录一条历史用于返回。
-    if (options?.fromRoute) {
-      // 从 /p/<id> 直接进来：地址已就位，关闭时用 replaceState 回列表，不再压栈。
-      detailNoHistory.current = true;
-      history.replaceState({ ...history.state, heikaDetail: undefined }, "", location.pathname + location.search);
-    } else if (desktopLayout && !appEmbed) {
-      detailNoHistory.current = false;
-      history.pushState({ ...history.state, heikaDetail: id }, "", `/p/${id}`);
-    } else {
-      detailNoHistory.current = false;
-      history.pushState({ ...history.state, heikaDetail: id }, "");
-    }
     update((s) => ({
       ...s,
       viewed: [id, ...s.viewed.filter((x) => x !== id)].slice(0, 50),
@@ -2476,7 +2552,7 @@ export default function Community({
     if (detail === null || transitionPhase === "closing") return;
     if (!fromHistory && detailNoHistory.current) {
       detailNoHistory.current = false;
-      history.replaceState({ ...history.state, heikaDetail: undefined }, "", "/");
+      writeReaderHistory("replaceState", { ...history.state, heikaDetail: undefined }, "/");
       closeDetail(true);
       return;
     }
@@ -2498,7 +2574,7 @@ export default function Community({
   const leaveDetailThen = (run: () => void) => {
     if (detailPageMode) {
       detailNoHistory.current = false;
-      history.replaceState({ ...history.state, heikaDetail: undefined }, "", "/");
+      writeReaderHistory("replaceState", { ...history.state, heikaDetail: undefined }, "/");
       closeDetail(true);
     } else if (detailRouteState !== null) {
       // 直达内容还在路上就被切走：清掉加载/错误态，列表马上可见。
@@ -2532,7 +2608,8 @@ export default function Community({
     };
   }, [detail, desktopLayout, appEmbed]);
   useEffect(() => {
-    const onBack = () => {
+    const onBack = (event: PopStateEvent) => {
+      if (isStalePopState(event.state, window.history.state)) return;
       if (detail !== null) closeDetail(true);
     };
     window.addEventListener("popstate", onBack);
@@ -3953,12 +4030,13 @@ export default function Community({
     const measureFooter=()=>document.documentElement.style.setProperty("--composer-footer-height",`${footer?.offsetHeight || 76}px`);
     const footerObserver=typeof ResizeObserver!=="undefined"?new ResizeObserver(measureFooter):null;
     if(footer)footerObserver?.observe(footer);measureFooter();
-    history.pushState({...history.state, heikaComposer:true}, "");
+    pushHistoryEntry(history, {...history.state, heikaComposer:true});
     let consumed = false;
     const back = (event: PopStateEvent) => {
+      if (isStalePopState(event.state, history.state)) return;
       event.stopImmediatePropagation();
-      if (composerOverlayRef.current.panel || composerOverlayRef.current.media) { setComposerPanel(null); setComposerMediaId(null); history.pushState({...history.state,heikaComposer:true},""); return; }
-      if (publishInFlight.current) { history.pushState({...history.state,heikaComposer:true},""); return; }
+      if (composerOverlayRef.current.panel || composerOverlayRef.current.media) { setComposerPanel(null); setComposerMediaId(null); pushHistoryEntry(history, {...history.state,heikaComposer:true}); return; }
+      if (publishInFlight.current) { pushHistoryEntry(history, {...history.state,heikaComposer:true}); return; }
       consumed = true; void composerCloseRef.current();
     };
     const escape = (event: KeyboardEvent) => { if(event.key === "Escape" && !composerOverlayRef.current.panel && !composerOverlayRef.current.media && !publishInFlight.current) void composerCloseRef.current(); };
@@ -4286,7 +4364,7 @@ export default function Community({
     setTransitionPhase(null);
     transitionBusy.current = false;
     if (history.state?.heikaDetail != null) {
-      history.replaceState({ ...history.state, heikaDetail: null }, "");
+      writeReaderHistory("replaceState", { ...history.state, heikaDetail: null });
     }
     openCollection(seriesId, { detail: null });
   };
@@ -4304,10 +4382,10 @@ export default function Community({
     transitionBusy.current = false;
     setDetail(post.id);
     if (desktopLayout && !appEmbed) {
-      history.replaceState({ ...history.state, heikaDetail: post.id }, "", `/p/${post.id}`);
+      writeReaderHistory("replaceState", { ...history.state, heikaDetail: post.id }, `/p/${post.id}`);
       window.scrollTo({ top: 0, behavior: "instant" });
     } else {
-      history.replaceState({ ...history.state, heikaDetail: post.id }, "");
+      writeReaderHistory("replaceState", { ...history.state, heikaDetail: post.id });
       requestAnimationFrame(() => {
         const scroller = document.querySelector<HTMLElement>(".overlay .detail");
         if (scroller) scroller.scrollTop = 0;
@@ -4607,6 +4685,9 @@ export default function Community({
     } catch { setCommentsError(true); }
     finally { setCommentsLoading(false); }
   };
+  useEffect(() => {
+    setExpandedReplies({});
+  }, [detail]);
   const refreshFeed = async () => {
     if (tab === "today") {
       try {
@@ -6757,7 +6838,7 @@ export default function Community({
                   type="button"
                   className="soft-button"
                   onClick={() => {
-                    history.replaceState({}, "", "/");
+                    replaceHistoryEntry(history, {}, "/");
                     routePostHandled.current = false;
                     setDetailRouteState(null);
                     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -6959,21 +7040,23 @@ export default function Community({
                       onOpenSeries={(seriesId) => openCollectionFromDetail(seriesId)}
                       onOpenTopic={(name) => void openTopic(name)}
                     />}
-                    {post.cloudId && <DetailRecommendPanel
+                    {post.cloudId && <Suspense fallback={null}><DetailRecommendPanel
                       key={`detail-rec-${post.cloudId}`}
                       postId={post.cloudId}
-                    />}
+                    /></Suspense>}
                     </div>
-                    <DetailAside
-                      post={post}
-                      accountId={accountId}
-                      related={detailRelated}
-                      onOpenAuthor={(id) => setAuthorProfile(id)}
-                      onOpenPost={(item) => { if (detail !== null) switchDetailChapter(item); else void openPost(item.id, "discover"); }}
-                  pageMode={detailPageMode}
-                      onMessage={(id) => { setMessagePeer(id); setTab("messages"); }}
-                      onNotice={toast}
-                    />
+                    <Suspense fallback={<aside className="detail-aside-loading" aria-hidden="true" />}>
+                      <DetailAside
+                        post={post}
+                        accountId={accountId}
+                        related={detailRelated}
+                        onOpenAuthor={(id) => setAuthorProfile(id)}
+                        onOpenPost={(item) => { if (detail !== null) switchDetailChapter(item); else void openPost(item.id, "discover"); }}
+                        pageMode={detailPageMode}
+                        onMessage={(id) => { setMessagePeer(id); setTab("messages"); }}
+                        onNotice={toast}
+                      />
+                    </Suspense>
                   </div>
                   {!detailPageMode && <div className="detail-dock" role="group" aria-label="作品操作">
                   <button type="button" className="detail-dock-comment detail-dock-comment-entry" onClick={() => { setCommentPanelFocus((value) => value + 1); setCommentPanelOpen(true); }}>
@@ -7021,6 +7104,8 @@ export default function Community({
                   postAuthorId={post.authorId}
                   composer={commentComposerForm}
                   focusToken={commentPanelFocus}
+                  expandedThreads={expandedReplies}
+                  onToggleThread={(commentId) => setExpandedReplies((current) => ({ ...current, [commentId]: !current[commentId] }))}
                   onClose={() => setCommentPanelOpen(false)}
                   onSort={(next) => {
                     const label = next === "hot" ? "热度" : "最新";

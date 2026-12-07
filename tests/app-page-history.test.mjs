@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   getAppPageHistorySnapshot,
+  isStalePopState,
   isSecondaryAppTab,
   pushAppPageHistorySnapshot,
   replaceAppPageHistorySnapshot,
@@ -61,4 +62,24 @@ test("secondary route registry covers settings and app-level detail pages only",
   for (const tab of ["today", "discover", "messages", "mine"]) {
     assert.equal(isSecondaryAppTab(tab), false, `${tab} is a primary tab`);
   }
+});
+
+test("history entries have identities so delayed popstate cannot restore an older page over newer navigation", () => {
+  const history = new MemoryHistory();
+  pushAppPageHistorySnapshot(history, page("mine"), page("settings"), "/");
+  const settingsEntry = history.state.heikaHistoryEntry;
+  assert.ok(settingsEntry);
+
+  history.back();
+  const backState = history.state;
+  assert.equal(isStalePopState(backState, history.state), false);
+
+  pushAppPageHistorySnapshot(history, page("mine"), page("settings"), "/");
+  const newerEntry = history.state.heikaHistoryEntry;
+  assert.notEqual(newerEntry, settingsEntry);
+  assert.equal(isStalePopState(backState, history.state), true);
+
+  replaceAppPageHistorySnapshot(history, page("settings", 42), "/");
+  assert.equal(history.state.heikaHistoryEntry, newerEntry);
+  assert.equal(history.state.__NA, true);
 });

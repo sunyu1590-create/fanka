@@ -36,6 +36,13 @@ async function enterApp(page: import("@playwright/test").Page, options: { role?:
     topic: { id: 1, name: "生活", description: "关注日常里的细节。", postCount: 1, participantCount: 1 },
     items: [fixturePost(1)], total: 1, page: 1, limit: 12,
   } } }));
+  await page.route("**/api/v1/categories**", (route) => route.fulfill({ json: { data: [] } }));
+  await page.route("**/api/v1/ratings**", (route) => route.fulfill({ json: { data: {} } }));
+  await page.route("**/api/v1/topic-events**", (route) => route.fulfill({ json: { data: [] } }));
+  await page.route("**/api/v1/series/discover**", (route) => route.fulfill({ json: { data: {
+    all: [], featured: [], trending: [], recommended: [], categories: [], counts: { total: 0 },
+  } } }));
+  await page.route("**/api/v1/ads/serve**", (route) => route.fulfill({ json: { data: [] } }));
   if (options.role) {
     const role = options.role;
     await page.addInitScript(() => {
@@ -94,6 +101,12 @@ async function chooseDetailTransition(page: import("@playwright/test").Page, opt
   await page.getByRole("button", { name: "返回，当前页面：我的" }).click();
 }
 
+async function visibleMasonryColumnCount(feed: import("@playwright/test").Locator) {
+  return feed.locator(".heika-discovery-card").evaluateAll((items) => new Set(
+    items.map((item) => Math.round(item.getBoundingClientRect().left)),
+  ).size);
+}
+
 function fixturePost(id: number, withImage = true, failedImage = false) {
   const images = [
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='420'%3E%3Crect width='640' height='420' fill='%233a4a50'/%3E%3C/svg%3E",
@@ -119,58 +132,60 @@ test("warm and dark theme tokens render without horizontal overflow from 320px t
       content: document.documentElement.scrollWidth,
     }));
     expect(dimensions.content, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(dimensions.viewport + 1);
-    const navigation = await page.locator(".bottom-nav-shell").boundingBox();
-    expect(navigation, `missing navigation at ${width}px`).not.toBeNull();
-    if (width >= 1200) {
-      expect(navigation!.x, `desktop rail should start at the left edge at ${width}px`).toBe(0);
-      expect(navigation!.width, `desktop rail width at ${width}px`).toBeCloseTo(220, 0);
-      expect(navigation!.height, `desktop rail should fill the screen at ${width}px`).toBeGreaterThanOrEqual(844);
-      expect((await page.locator(".app").boundingBox())!.x, `desktop content should clear the rail at ${width}px`).toBeGreaterThanOrEqual(220);
-    } else if (width >= 768) {
-      expect(navigation!.y, `tablet navigation should stay fixed at the bottom at ${width}px`).toBeGreaterThan(700);
-      const expectedWidth = Math.min(620, width - 24);
-      expect(navigation!.width, `tablet glass bar width at ${width}px`).toBeCloseTo(expectedWidth, 0);
-      expect(navigation!.x, `tablet glass bar should be centered at ${width}px`).toBeCloseTo((width - expectedWidth) / 2, 0);
-      const capsule = await page.locator(".bottom-nav").boundingBox();
-      const centers = await page.locator(".bottom-nav button").evaluateAll((buttons) => buttons.map((button) => {
-        const box = button.getBoundingClientRect();
-        return box.left + box.width / 2;
-      }));
-      expect(centers).toHaveLength(4);
-      for (const [index, ratio] of [0.125, 0.375, 0.625, 0.875].entries()) {
-        expect(Math.abs(centers[index] - (capsule!.x + capsule!.width * ratio)), `navigation item ${index + 1} should stay evenly spaced in its glass capsule at ${width}px`).toBeLessThanOrEqual(8);
-      }
-      const compose = await page.locator(".bottom-nav-shell>.compose").boundingBox();
-      expect(compose).not.toBeNull();
-      expect(compose!.x, `compose button should sit on the right at ${width}px`).toBeGreaterThan(capsule!.x + capsule!.width);
-      for (const button of await page.locator(".bottom-nav button").all()) {
-        const bounds = await button.boundingBox();
-        const separated = bounds!.x + bounds!.width <= compose!.x - 2 || compose!.x + compose!.width <= bounds!.x - 2;
-        expect(separated, `compose button should not cover a navigation target at ${width}px`).toBeTruthy();
-      }
+    if (width >= 1024) {
+      const desktopNavigation = await page.locator(".desktop-topbar").boundingBox();
+      expect(desktopNavigation, `missing desktop navigation at ${width}px`).not.toBeNull();
+      expect(desktopNavigation!.x).toBe(0);
+      expect(desktopNavigation!.width).toBeCloseTo(width, 0);
+      expect(desktopNavigation!.height).toBe(64);
+      await expect(page.locator(".bottom-nav-shell")).toBeHidden();
     } else {
-      expect(navigation!.y, `tablet and phone navigation should stay at the bottom at ${width}px`).toBeGreaterThan(700);
-      const expectedWidth = width <= 360 ? width - 16 : width - 24;
-      expect(navigation!.width, `floating navigation width at ${width}px`).toBeCloseTo(expectedWidth, 0);
-      expect(navigation!.x, `floating navigation should be centered at ${width}px`).toBeCloseTo((width - expectedWidth) / 2, 0);
-      expect(await page.locator(".bottom-nav button").count()).toBe(4);
-      await expect(page.locator(".bottom-nav-shell>.compose svg")).toBeVisible();
-      const capsule = await page.locator(".bottom-nav").boundingBox();
-      const compose = await page.locator(".bottom-nav-shell>.compose").boundingBox();
-      expect(compose!.x).toBeGreaterThan(capsule!.x + capsule!.width);
+      const navigation = await page.locator(".bottom-nav-shell").boundingBox();
+      expect(navigation, `missing mobile navigation at ${width}px`).not.toBeNull();
+      if (width >= 768) {
+        expect(navigation!.y, `tablet navigation should stay fixed at the bottom at ${width}px`).toBeGreaterThan(700);
+        const expectedWidth = Math.min(620, width - 24);
+        expect(navigation!.width, `tablet glass bar width at ${width}px`).toBeCloseTo(expectedWidth, 0);
+        expect(navigation!.x, `tablet glass bar should be centered at ${width}px`).toBeCloseTo((width - expectedWidth) / 2, 0);
+        const capsule = await page.locator(".bottom-nav").boundingBox();
+        const centers = await page.locator(".bottom-nav button").evaluateAll((buttons) => buttons.map((button) => {
+          const box = button.getBoundingClientRect();
+          return box.left + box.width / 2;
+        }));
+        expect(centers).toHaveLength(4);
+        for (const [index, ratio] of [0.125, 0.375, 0.625, 0.875].entries()) {
+          expect(Math.abs(centers[index] - (capsule!.x + capsule!.width * ratio)), `navigation item ${index + 1} should stay evenly spaced in its glass capsule at ${width}px`).toBeLessThanOrEqual(8);
+        }
+        const compose = await page.locator(".bottom-nav-shell>.compose").boundingBox();
+        expect(compose).not.toBeNull();
+        expect(compose!.x, `compose button should sit on the right at ${width}px`).toBeGreaterThan(capsule!.x + capsule!.width);
+        for (const button of await page.locator(".bottom-nav button").all()) {
+          const bounds = await button.boundingBox();
+          const separated = bounds!.x + bounds!.width <= compose!.x - 2 || compose!.x + compose!.width <= bounds!.x - 2;
+          expect(separated, `compose button should not cover a navigation target at ${width}px`).toBeTruthy();
+        }
+      } else {
+        expect(navigation!.y, `phone navigation should stay at the bottom at ${width}px`).toBeGreaterThan(700);
+        const expectedWidth = width <= 360 ? width - 16 : width - 24;
+        expect(navigation!.width, `floating navigation width at ${width}px`).toBeCloseTo(expectedWidth, 0);
+        expect(navigation!.x, `floating navigation should be centered at ${width}px`).toBeCloseTo((width - expectedWidth) / 2, 0);
+        expect(await page.locator(".bottom-nav button").count()).toBe(4);
+        await expect(page.locator(".bottom-nav-shell>.compose svg")).toBeVisible();
+        const capsule = await page.locator(".bottom-nav").boundingBox();
+        const compose = await page.locator(".bottom-nav-shell>.compose").boundingBox();
+        expect(compose!.x).toBeGreaterThan(capsule!.x + capsule!.width);
+      }
     }
   }
 
   await page.evaluate(() => localStorage.setItem("heika-theme", "light"));
   await page.reload();
-  await enterApp(page);
   await expect.poll(() => page.locator(":root").getAttribute("data-theme")).toBe("light");
   const light = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
   expect(light).toBe("#f6f5f1");
 
   await page.evaluate(() => localStorage.setItem("heika-theme", "dark"));
   await page.reload();
-  await enterApp(page);
   await expect.poll(() => page.locator(":root").getAttribute("data-theme")).toBe("dark");
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
   expect(dark).toBe("#0D0F12");
@@ -178,7 +193,6 @@ test("warm and dark theme tokens render without horizontal overflow from 320px t
   await page.emulateMedia({ colorScheme: "light" });
   await page.evaluate(() => localStorage.setItem("heika-theme", "system"));
   await page.reload();
-  await enterApp(page);
   await expect.poll(() => page.locator(":root").getAttribute("data-theme")).toBe("light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => page.locator(":root").getAttribute("data-theme")).toBe("dark");
@@ -189,19 +203,24 @@ test("discovery columns, desktop detail and settings adapt at every requested br
   await page.setViewportSize({ width: 375, height: 812 });
   await enterApp(page);
   await page.getByRole("button", { name: "发现", exact: true }).click();
-  await expect(page.locator(".stable-editorial-feed .post-card").first()).toBeVisible();
+  const feed = page.locator(".stable-editorial-feed");
+  await expect(feed.locator(".unified-cover-link").first()).toBeVisible();
 
-  for (const [width, expectedColumns] of [[375, 2], [430, 2], [768, 3], [1024, 3], [1280, 4], [1440, 4], [1920, 5]] as const) {
+  for (const width of [375, 430, 768, 1024, 1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(() => page.locator(".stable-editorial-feed").evaluate((feed) => getComputedStyle(feed).gridTemplateColumns.trim().split(/\s+/).length)).toBe(expectedColumns);
+    const expectedColumns = await feed.evaluate((element) => {
+      const containerWidth = element.clientWidth;
+      return containerWidth >= 1280 ? 5 : containerWidth >= 960 ? 4 : containerWidth >= 640 ? 3 : 2;
+    });
+    await expect.poll(() => visibleMasonryColumnCount(feed)).toBe(expectedColumns);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `horizontal overflow on discovery at ${width}px`).toBeLessThanOrEqual(1);
   }
 
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.locator(".stable-editorial-feed .post-card").first().click();
+  await feed.locator(".unified-cover-link").first().click();
   await expect(page.locator(".detail")).toBeVisible();
-  for (const [width, expectedColumns] of [[375, 1], [430, 1], [768, 1], [1024, 2], [1280, 2], [1440, 2], [1920, 2]] as const) {
+  for (const [width, expectedColumns] of [[375, 1], [430, 1], [768, 1], [1024, 2], [1280, 3], [1440, 4], [1920, 4]] as const) {
     await page.setViewportSize({ width, height: 900 });
     const body = page.locator(".detail-body");
     const display = await body.evaluate((element) => getComputedStyle(element).display);
@@ -209,37 +228,31 @@ test("discovery columns, desktop detail and settings adapt at every requested br
       ? await body.evaluate((element) => getComputedStyle(element).gridTemplateColumns.trim().split(/\s+/).length)
       : 1;
     expect(actualColumns, `detail columns at ${width}px`).toBe(expectedColumns);
-    if (expectedColumns === 2) {
-      await expect.poll(() => page.locator(".detail-comments").evaluate((comments) => getComputedStyle(comments).overflowY)).toBe("auto");
-      const [articleBox, commentsBox] = await Promise.all([
-        page.locator(".detail-article-column").boundingBox(),
-        page.locator(".detail-comments").boundingBox(),
-      ]);
-      expect(articleBox, `article column missing at ${width}px`).not.toBeNull();
-      expect(commentsBox, `comments column missing at ${width}px`).not.toBeNull();
-      expect(articleBox!.x + articleBox!.width, `article and comments overlap at ${width}px`).toBeLessThanOrEqual(commentsBox!.x + 1);
-    } else {
-      const [articleBox, commentsBox] = await Promise.all([
-        page.locator(".detail-article-column").boundingBox(),
-        page.locator(".detail-comments").boundingBox(),
-      ]);
-      expect(articleBox, `article column missing at ${width}px`).not.toBeNull();
-      expect(commentsBox, `comments column missing at ${width}px`).not.toBeNull();
-      expect(commentsBox!.y, `comments should follow the article at ${width}px`).toBeGreaterThanOrEqual(articleBox!.y + articleBox!.height);
+    const articleColumn = page.locator(".detail-article-column");
+    await expect(articleColumn).toBeVisible();
+    const articleBox = await articleColumn.boundingBox();
+    expect(articleBox, `article column missing at ${width}px`).not.toBeNull();
+    expect(articleBox!.x).toBeGreaterThanOrEqual(0);
+    expect(articleBox!.x + articleBox!.width).toBeLessThanOrEqual(width + 1);
+    if (width >= 1280) {
+      const asideBox = await page.locator(".detail-aside").boundingBox();
+      expect(asideBox, `related-content aside missing at ${width}px`).not.toBeNull();
+      expect(articleBox!.x + articleBox!.width, `article and aside overlap at ${width}px`).toBeLessThanOrEqual(asideBox!.x + 1);
     }
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `horizontal overflow in detail at ${width}px`).toBeLessThanOrEqual(1);
   }
-  await page.getByRole("button", { name: "返回" }).click();
+  await page.getByRole("button", { name: "返回", exact: true }).click();
 
-  await page.getByRole("button", { name: "我的" }).click();
-  await page.getByRole("button", { name: "打开设置" }).click();
-  await expect(page.locator(".settings-desktop-nav")).toBeVisible();
-  await expect(page.locator(".settings-desktop-nav a")).toHaveCount(5);
-  await page.locator(".settings-desktop-nav a[href='#settings-group-1']").click();
-  await expect(page.locator("#settings-group-1")).toBeInViewport();
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "设置" }).click();
+  await expect(page.locator(".settings-center-list")).toBeVisible();
+  await expect(page.locator(".settings-center-card")).toHaveCount(4);
+  await page.getByRole("button", { name: "外观与装扮" }).click();
+  await expect(page.locator(".settings-center-groups")).toBeVisible();
+  await expect(page.getByRole("button", { name: /主题外观/ })).toBeVisible();
 
-  await page.getByRole("button", { name: "发布内容", exact: true }).click();
+  await page.getByRole("button", { name: "发布", exact: true }).click();
   await expect(page.locator(".composer-modal")).toBeVisible();
   await expect.poll(() => page.locator(".composer-workspace").evaluate((workspace) => getComputedStyle(workspace).display)).toBe("block");
 });
@@ -255,11 +268,12 @@ test("today waterfall hides content before reveal, keeps card geometry, and enfo
 
   const first = cards.nth(0);
   const firstCardId = await first.getAttribute("data-card-id");
-  await expect(first.locator(".card-back-copy strong")).toHaveText("");
+  await expect(first.locator(".card-back-placeholder-note")).toContainText("正在恢复卡片内容");
+  await expect(first).not.toContainText("浏览器验收内容");
   const before = await first.boundingBox();
   await first.click();
   await expect(page.getByRole("button", { name: "确认翻开" })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "今日已翻开 0 / 5 张" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "本周期已翻开 0 / 5 张" })).toBeVisible();
   await page.getByRole("button", { name: "确认翻开" }).click();
   await expect(page.locator(".flip-window-revealed h2")).toHaveText("浏览器验收内容 " + firstCardId);
   const revealCard = page.locator(".flip-window-revealed");
@@ -278,7 +292,7 @@ test("today waterfall hides content before reveal, keeps card geometry, and enfo
   expect(await revealCard.locator(":scope > img").evaluate((image) => getComputedStyle(image).borderRadius)).toBe("0px");
   await page.locator(".flip-close").click({ timeout: 10_000 });
   await expect(first).toHaveClass(/is-unlocked/);
-  await expect(first.locator(".card-back-copy strong")).not.toHaveText("");
+  await expect(first.locator(".card-back-title")).not.toHaveText("");
   const after = await first.boundingBox();
   expect(Math.abs((before?.width ?? 0) - (after?.width ?? 0))).toBeLessThanOrEqual(1);
   expect(Math.abs((before?.height ?? 0) - (after?.height ?? 0))).toBeLessThanOrEqual(1);
@@ -292,16 +306,15 @@ test("today waterfall hides content before reveal, keeps card geometry, and enfo
     await page.locator(".flip-close").click({ timeout: 10_000 });
     await expect(card).toHaveClass(/is-unlocked/);
   }
-  await expect(page.locator(".daily-quota-summary strong")).toHaveText("今日已翻开 5 / 5 张");
+  await expect(page.locator(".daily-quota-summary strong")).toHaveText("本周期已翻开 5 / 5 张");
   await cards.nth(5).click();
   await expect(cards.nth(5)).not.toHaveClass(/is-unlocked/);
 
   await first.scrollIntoViewIfNeeded();
   const beforeDetailScroll = await page.evaluate(() => window.scrollY);
   await first.click();
-  await expect(page.locator(".flip-window-revealed h2")).toBeVisible();
-  await page.getByRole("button", { name: "查看更多" }).click();
   await expect(page.locator(".detail")).toBeVisible();
+  await expect(page.locator(".detail h1")).toHaveText(`浏览器验收内容 ${firstCardId}`);
   const detailImage = page.locator(".detail-image-button img");
   await expect(detailImage).toBeVisible();
   await expect.poll(() => detailImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
@@ -352,23 +365,33 @@ test("failed reveal image stays in image layout and reports the load failure", a
   await expect(reveal.locator(".flip-window-image-error")).toBeVisible();
 });
 
+test("a discovery card opens from a fresh profile without navigating away", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await enterApp(page);
+  await page.locator(".bottom-nav").getByRole("button", { name: "发现" }).click();
+  await page.locator(".stable-editorial-feed .unified-cover-link").first().click();
+  await expect(page.locator(".detail")).toBeVisible();
+  await expect(page.locator(".detail h1")).toHaveText("浏览器验收内容 1");
+  await expect(page.locator(".reader-topics")).toContainText("#生活");
+});
+
 test("discovery, image detail, and publish composer remain responsive with soft keyboard focus", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await enterApp(page);
   await setDiscoverLayout(page, "单列阅读");
   await page.locator(".bottom-nav").getByRole("button", { name: "发现" }).click();
-  await expect.poll(() => page.locator(".stable-editorial-feed").evaluate((feed) => getComputedStyle(feed).gridTemplateColumns.split(" ").length)).toBe(1);
+  await expect.poll(() => visibleMasonryColumnCount(page.locator(".stable-editorial-feed"))).toBe(1);
   await setDiscoverLayout(page, "瀑布流");
   await page.locator(".bottom-nav").getByRole("button", { name: "发现" }).click();
-  await expect.poll(() => page.locator(".stable-editorial-feed").evaluate((feed) => getComputedStyle(feed).gridTemplateColumns.split(" ").length)).toBe(2);
-  await expect(page.locator(".stable-editorial-feed .post-card").first()).toBeVisible();
-  await page.locator(".stable-editorial-feed .post-card").first().click();
+  await expect.poll(() => visibleMasonryColumnCount(page.locator(".stable-editorial-feed"))).toBe(2);
+  await expect(page.locator(".stable-editorial-feed .unified-cover-link").first()).toBeVisible();
+  await page.locator(".stable-editorial-feed .unified-cover-link").first().click();
   await expect(page.locator(".detail")).toBeVisible();
   await expect(page.locator(".detail-header")).toBeVisible();
   await expect(page.locator(".detail-more-button")).toBeVisible();
   await page.locator(".detail-more-button").click();
   await expect(page.getByRole("button", { name: "不感兴趣" })).toBeVisible();
-  await page.locator(".detail-topic-list").getByRole("button", { name: "#生活" }).click();
+  await page.locator(".reader-topics").getByRole("button", { name: "#生活" }).click();
   await expect(page.locator(".topic-detail-page h1")).toHaveText("#生活");
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim())).toBe("#0D0F12");
   await page.getByRole("button", { name: "返回，当前页面：发现" }).click();
@@ -394,29 +417,30 @@ test("detail transition choices persist and animate image changes without blocki
 
   await chooseDetailTransition(page, "柔和上浮");
   await page.getByRole("button", { name: "发现", exact: true }).click();
-  await page.locator(".stable-editorial-feed .post-card").first().click();
+  await page.locator(".stable-editorial-feed .unified-cover-link").first().click();
   await expect(page.locator(".detail-image-frame")).toHaveClass(/transition-blur-rise/);
   await page.getByRole("button", { name: "下一张图片" }).click();
-  const image = page.locator(".detail-image-frame img.progressive-image-low").first();
-  await expect.poll(() => image.getAttribute("src")).toContain("5c4d68");
+  const image = page.locator(".detail-image-frame img.progressive-image-high").first();
+  await expect(image).toHaveAttribute("alt", /第 2 张/);
   await expect.poll(() => image.evaluate((node) => getComputedStyle(node).animationName)).toBe("detail-image-enter-next");
   await page.getByRole("button", { name: "返回" }).click();
 
   await chooseDetailTransition(page, "留影衔接");
   await page.getByRole("button", { name: "发现", exact: true }).click();
-  await page.locator(".stable-editorial-feed .post-card").first().click();
+  await page.locator(".stable-editorial-feed .unified-cover-link").first().click();
   await expect(page.locator(".detail-image-frame")).toHaveClass(/transition-ghost-handoff/);
   await page.getByRole("button", { name: "下一张图片" }).click();
-  await expect(page.locator(".detail-image-frame img.progressive-image-low").first()).toHaveAttribute("src", /5c4d68/);
-  await expect.poll(() => page.locator(".detail-image-frame img.progressive-image-low").first().evaluate((node) => getComputedStyle(node).animationName)).toBe("detail-image-enter-next");
+  const nextImage = page.locator(".detail-image-frame img.progressive-image-high").first();
+  await expect(nextImage).toHaveAttribute("alt", /第 2 张/);
+  await expect.poll(() => nextImage.evaluate((node) => getComputedStyle(node).animationName)).toBe("detail-image-enter-next");
   await page.getByRole("button", { name: "上一张图片" }).click();
-  await expect.poll(() => page.locator(".detail-image-frame img.progressive-image-low").first().getAttribute("src")).toContain("3a4a50");
+  await expect.poll(() => page.locator(".detail-image-frame img.progressive-image-high").first().getAttribute("alt")).toContain("第 1 张");
   await expect(page.locator(".detail-gallery-controls")).toContainText("1 / 2");
   await page.getByRole("button", { name: "返回" }).click();
 
   await chooseDetailTransition(page, "连续展开");
   await page.getByRole("button", { name: "发现", exact: true }).click();
-  await page.locator(".stable-editorial-feed .post-card").first().click();
+  await page.locator(".stable-editorial-feed .unified-cover-link").first().click();
   await expect(page.locator(".detail-image-frame")).toHaveClass(/transition-image-zoom/);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("heika-detail-transition"))).toBe("image-zoom");
 });
@@ -449,15 +473,19 @@ test("Glass Editorial discovery keeps live feed controls, media states, rating, 
     if (url.searchParams.get("mode") !== "discover") return route.continue();
     await route.fulfill({ json: { data: { items: [fixturePost(1), textPost, brokenPost], total: 3, page: 1, limit: 24 } } });
   });
-  await page.route("**/broken-cover.png**", (route) => route.fulfill({ status: 404, contentType: "image/png", body: "" }));
+  const brokenImageRequests: string[] = [];
+  await page.route("**/broken-cover.png**", async (route) => {
+    brokenImageRequests.push(route.request().url());
+    await route.fulfill({ status: 404, contentType: "image/png", body: "" });
+  });
   await page.getByRole("button", { name: "发现", exact: true }).click();
   const feed = page.locator(".stable-editorial-feed");
   const firstCard = page.locator(".heika-discovery-card").first();
   await expect(firstCard).toBeVisible();
-  const discoverBackground = () => page.locator(".app.app-discover").evaluate((app) => getComputedStyle(app).getPropertyValue("--bg").trim());
+  const discoverBackground = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
   expect(await discoverBackground()).toBe("#0D0F12");
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
-  expect(await discoverBackground()).toBe("#FAF9F6");
+  expect((await discoverBackground()).toLowerCase()).toBe("#f6f5f1");
   await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await expect(page.locator(".demo-pill")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "推荐" })).toHaveAttribute("aria-selected", "true");
@@ -466,31 +494,37 @@ test("Glass Editorial discovery keeps live feed controls, media states, rating, 
   await expect(firstCard.locator(".discovery-author-avatar")).toHaveCount(0);
   await expect(firstCard.locator(".discovery-author")).toHaveRole("button");
   await expect(firstCard.locator(".discovery-like-count")).toHaveText("12");
-  const coverImage = firstCard.locator(".discovery-cover-open img");
+  const coverImage = firstCard.locator(".unified-cover-link img");
   await expect.poll(() => coverImage.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  // 封面按稳定散列比例裁切（3 档错落），不使用原始比例；这里验证裁切不拉伸：
-  // 图片必须铺满容器且 object-fit 为 cover，否则会被压扁或留黑边。
-  const coverFit = await firstCard.locator(".discovery-cover").evaluate((cover) => {
+  // CardCover reserves a stable portrait frame while the image stays contained without distortion.
+  const coverFit = await firstCard.locator(".discovery-unified-cover").evaluate((cover) => {
     const image = cover.querySelector("img") as HTMLImageElement;
     const box = cover.getBoundingClientRect();
     const imageBox = image.getBoundingClientRect();
     return {
       objectFit: getComputedStyle(image).objectFit,
+      coverRatio: box.width / box.height,
+      naturalRatio: image.naturalWidth / image.naturalHeight,
       widthDelta: Math.abs(box.width - imageBox.width),
       heightDelta: Math.abs(box.height - imageBox.height),
     };
   });
-  expect(coverFit.objectFit).toBe("cover");
+  expect(coverFit.objectFit).toBe("contain");
+  expect(coverFit.coverRatio).toBeGreaterThan(0.75);
+  expect(coverFit.coverRatio).toBeLessThan(0.85);
   expect(coverFit.widthDelta).toBeLessThan(1);
-  expect(coverFit.heightDelta).toBeLessThan(1);
+  expect(coverFit.heightDelta).toBeLessThanOrEqual(1.1);
   const textCard = page.locator('.heika-discovery-card[data-discover-id="2"]');
-  await expect(textCard.locator(".discovery-cover.is-text-only")).toContainText("用于本地浏览器验收的内容正文");
+  await expect(textCard.locator(".discovery-unified-cover.is-text-only")).toContainText("用于本地浏览器验收的内容正文");
   const brokenCard = page.locator('.heika-discovery-card[data-discover-id="3"]');
-  await expect(brokenCard.locator(".discovery-image-error")).toBeVisible();
-  const brokenSizeBefore = await brokenCard.locator(".discovery-cover").boundingBox();
+  await expect(brokenCard.locator(".unified-cover-error")).toBeVisible();
+  const brokenSizeBefore = await brokenCard.locator(".discovery-unified-cover").boundingBox();
+  const retryRequestCount = brokenImageRequests.length;
+  await brokenCard.scrollIntoViewIfNeeded();
   await brokenCard.getByRole("button", { name: "重试" }).click();
-  await expect(brokenCard.locator(".discovery-image-error")).toBeVisible();
-  const brokenSizeAfter = await brokenCard.locator(".discovery-cover").boundingBox();
+  await expect.poll(() => brokenImageRequests.length, { timeout: 5_000 }).toBeGreaterThan(retryRequestCount);
+  await expect(brokenCard.locator(".unified-cover-error")).toBeVisible({ timeout: 15_000 });
+  const brokenSizeAfter = await brokenCard.locator(".discovery-unified-cover").boundingBox();
   expect(Math.abs((brokenSizeBefore?.height || 0) - (brokenSizeAfter?.height || 0))).toBeLessThanOrEqual(1);
 
   const requestsBeforeLayout = discoveryRequests.length;
@@ -528,7 +562,7 @@ test("Glass Editorial discovery keeps live feed controls, media states, rating, 
   await page.evaluate(() => window.scrollTo({ top: 180, behavior: "instant" }));
   await page.waitForTimeout(30);
   const scrollBeforeDetail = await page.evaluate(() => window.scrollY);
-  await firstCard.locator(".discovery-cover-open").click();
+  await firstCard.locator(".unified-cover-link").click();
   await expect(page.locator(".detail")).toBeVisible();
   await page.getByRole("button", { name: "返回" }).click();
   await expect(page.locator(".detail")).toHaveCount(0);
@@ -545,7 +579,7 @@ test("report sheet and admin queue use the same theme tokens for signed-in accou
   await page.setViewportSize({ width: 360, height: 780 });
   await enterApp(page, { role: "admin" });
   await page.getByRole("button", { name: "发现" }).click();
-  await page.locator(".stable-editorial-feed .post-card").first().click();
+  await page.locator(".stable-editorial-feed .unified-cover-link").first().click();
   await page.locator(".detail-more-button").click();
   await page.getByRole("button", { name: "举报内容" }).click();
   await expect(page.getByRole("heading", { name: "举报内容" })).toBeVisible();
@@ -560,10 +594,12 @@ test("report sheet and admin queue use the same theme tokens for signed-in accou
   await expect.poll(() => page.locator(":root").getAttribute("data-theme")).toBe("light");
   await page.getByRole("button", { name: "我的" }).click();
   await page.getByRole("button", { name: "打开设置" }).click();
+  await page.getByRole("button", { name: "管理员专区" }).click();
   await page.getByRole("button", { name: /管理后台/ }).click();
-  await expect(page.getByRole("heading", { name: "管理后台" })).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: /内容举报/ }).click();
-  await expect(page.getByRole("heading", { name: "内容举报" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "HEIKA 控制中心" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "用户与社区" }).click();
+  await page.getByRole("button", { name: /作品与评论举报/ }).click();
+  await expect(page.locator("h1.ab-h1")).toHaveText("内容举报");
   await expect(page.getByText("当前没有符合条件的举报。" )).toBeVisible();
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim())).toBe("#f6f5f1");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

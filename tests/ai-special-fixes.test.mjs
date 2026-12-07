@@ -73,7 +73,7 @@ test("网页 AI 分类中心与 APP 端同名同图标，并接入浏览器历�
 
   assert.match(space, /RESOURCE_TYPE_PRESENTATION/);
   assert.match(space, /resource_type/);
-  assert.match(space, /pushState/);
+  assert.match(space, /pushHistoryEntry\(history, state\)/);
   assert.match(space, /popstate/);
   for (const label of ["Agent", "Skills", "Prompt", "AI 工具", "AI 知识", "案例实践"]) {
     assert.ok(space.includes(label), `分类中心应包含「${label}」`);

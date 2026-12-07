@@ -9,7 +9,11 @@ import {
 import { cloudFetch } from "@/lib/cloud";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import SharePanel, { type SharePayload } from "@/components/SharePanel";
-import { promptInApp } from "@/lib/in-app-dialog";
+import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
+import { parseYuanToCents, pointsToYuanCents, StoreCurrencyError, yuanCentsToPoints } from "@/lib/store-currency";
+import ProductMediaGallery from "@/components/store/ProductMediaGallery";
+import ProductReviews from "@/components/store/ProductReviews";
+import ProductReport from "@/components/store/ProductReport";
 import { storeParent, storeRoutePath, type StoreRoute } from "@/lib/store-route";
 import ChoiceSelect from "../ChoiceSelect";
 
@@ -19,17 +23,24 @@ import ChoiceSelect from "../ChoiceSelect";
 
 type Product = {
   id: string; creatorId: string; categoryId: string | null; title: string;
-  summary: string | null; description: string | null; coverUrl: string | null;
+  creatorName?: string;
+  summary: string | null; description: string | null; coverUrl: string | null; coverPath?: string | null;
   kind: string; pricePoints: number; comparePoints: number | null;
   deliveryType: string; status: string; featured: boolean; stock: number | null;
   purchaseLimit: number; version: number; license: string | null;
   afterSales: string | null; updateNotes: string | null; externalUrl: string | null;
   preview: { text: string | null; images: string[] };
+  content?: string | null;
+  files?: Array<{ name: string; size: number; mime: string; path: string }>;
+  gallery?: Array<{ path?: string; type: "image" | "video"; name?: string; url?: string }>;
+  variants?: Array<{ id: string; name: string; pricePoints: number; stock: number | null; active: boolean }>;
   fileCount: number; createdAt: string; publishedAt: string | null;
 };
+type ProductVariant = { id: string; name: string; pricePoints: number; stock: number | null; active: boolean };
+type ProductGalleryItem = { path: string; type: "image" | "video"; name: string; url?: string };
 type Category = { id: string; slug: string; name: string; description?: string | null; sort: number };
 type Settings = {
-  mode: string; realFundsEnabled: boolean; pointsPerYuan: number;
+  mode: string; realFundsEnabled: boolean; pointsPerYuan: number; exchangeVersion: number;
   minRechargeCents: number; maxRechargeCents: number; settlementDays?: number;
 };
 type WalletData = {
@@ -37,9 +48,10 @@ type WalletData = {
   ledger: Array<{ id: number; bucket: string; delta: number; balanceAfter: number; kind: string; note: string | null; createdAt: string }>;
 };
 type Order = {
-  id: string; orderNo: string; status: string; totalPoints: number; createdAt: string;
+  id: string; orderNo: string; status: string; totalPoints: number; refundedPoints?: number; createdAt: string;
   items: Array<{ id: string; productId: string; title: string; pricePoints: number; quantity: number; deliveryStatus: string | null }>;
 };
+type OrderDetailData = { order: Order; refunds: Array<{ id: string; refund_no: string; status: string; amount_points: number; paid_points: number; gift_points: number; request_type: string; reason: string; review_note: string | null; created_at: string; completed_at: string | null }> };
 type Entitlement = {
   id: string; productId: string; grantedAt: string;
   product: { id: string; title: string; coverUrl: string | null; kind: string; deliveryType: string; content: string | null } | null;
@@ -60,6 +72,12 @@ type DetailData = {
   owned: boolean;
   entitlement: { id: string; download_count: number } | null;
   favorited: boolean;
+  gallery: Array<{ type: "image" | "video"; name: string; url: string }>;
+  variants: ProductVariant[];
+  reviewSummary: { average: number; count: number };
+  reviews: Array<{ id: string; nickname: string; rating: number; body: string; createdAt: string }>;
+  myReview: { id: string; rating: number; body: string; status: string; created_at: string } | null;
+  canReview: boolean;
   files: Array<{ name: string; size: number; mime: string }>;
   content: string | null;
   related: Product[];
@@ -71,16 +89,25 @@ type CreatorData = {
   earnings: { pending: number; available: number; frozen: number; paid: number; refunded: number };
   withdrawals: Array<{ id: string; withdrawal_no: string; points: number; net_points: number; cny_cents: number; status: string; created_at: string }>;
   accounts: Array<{ id: string; kind: string; account_name: string; account_masked: string }>;
-  settings: { pointsPerYuan: number; minWithdrawPoints: number; platformFeeBps: number; settlementDays: number; realFundsEnabled: boolean; mode: string };
+  settings: { pointsPerYuan: number; exchangeVersion: number; minWithdrawPoints: number; platformFeeBps: number; settlementDays: number; realFundsEnabled: boolean; mode: string };
 };
 
 const KIND_LABEL: Record<string, string> = { digital: "数字资源", tool: "工具", membership: "会员", free: "免费", third_party: "第三方" };
-const ORDER_STATUS: Record<string, string> = { pending: "待支付", paid: "已支付", delivering: "交付中", delivered: "已交付", delivery_failed: "交付失败", canceled: "已取消", refunding: "退款中", refunded: "已退款" };
+const ORDER_STATUS: Record<string, string> = { pending: "待支付", paid: "已支付", delivering: "交付中", delivered: "已交付", delivery_failed: "交付失败", canceled: "已取消", refunding: "退款中", partially_refunded: "部分退款", refunded: "已退款" };
+const REFUND_STATUS: Record<string, string> = { pending: "待处理", approved: "处理中", rejected: "已拒绝", completed: "已完成", canceled: "已取消" };
+const DELIVERY_STATUS: Record<string, string> = { pending: "待交付", running: "交付中", succeeded: "已交付", failed: "交付失败" };
 const RECHARGE_STATUS: Record<string, string> = { pending_payment: "待付款", submitted: "待核实", need_more: "需补充材料", approved: "已入账", rejected: "已拒绝", canceled: "已取消", expired: "已过期", amount_mismatch: "金额不符", refund_pending: "待退款", refunded: "已退款" };
 const PRODUCT_STATUS: Record<string, string> = { draft: "草稿", pending: "审核中", on_sale: "在售", rejected: "已驳回", off_sale: "已下架", banned: "已封禁" };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const yuan = (cents: number) => (cents / 100).toFixed(2);
+function exchangeRuleText(settings: Pick<Settings, "pointsPerYuan" | "exchangeVersion"> | null | undefined) {
+  if (!settings) return "正在读取兑换规则";
+  const rate = Number.isSafeInteger(settings.pointsPerYuan) && settings.pointsPerYuan > 0 ? settings.pointsPerYuan : 1;
+  return settings.exchangeVersion >= 2
+    ? `固定兑换规则 ¥1 = ${rate} 黑卡币`
+    : `当前历史规则 v${settings.exchangeVersion || 1}：¥1 = ${rate} 黑卡币`;
+}
 function sizeText(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -125,9 +152,10 @@ function ProductCard({ product, categoryName, onOpen }: { product: Product; cate
         </span>
         <strong>{product.title}</strong>
         {summary && <small>{summary}</small>}
+        {product.creatorName && <small className="store-card-author">{product.creatorName}</small>}
         <span className="store-card-price">
           {product.pricePoints > 0
-            ? <><b>{product.pricePoints.toLocaleString("zh-CN")}</b> 积分</>
+            ? <><b>{product.pricePoints.toLocaleString("zh-CN")}</b> 黑卡币</>
             : <em>免费</em>}
           {product.stock === 0 && <i>已售罄</i>}
           <ArrowUpRight size={13} aria-hidden="true" />
@@ -178,11 +206,13 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
 }) {
   const notify = useCallback((message: string) => onNotice(message), [onNotice]);
   const go = useCallback((next: StoreRoute, options?: { replace?: boolean; keepScroll?: boolean }) => onRouteChange(next, options), [onRouteChange]);
+  const orderDetailId = route.view === "order" ? route.id : "";
 
   /* -------- 首页 -------- */
   const [settings, setSettings] = useState<Settings | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [featured, setFeatured] = useState<Product[]>([]);
+  const [recommendations, setRecommendations] = useState<Product[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -190,6 +220,10 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   const [homeCategory, setHomeCategory] = useState("all");
   const [sort, setSort] = useState("featured");
   const [searchDraft, setSearchDraft] = useState("");
+  const [filterKind, setFilterKind] = useState("all");
+  const [filterMinPrice, setFilterMinPrice] = useState("");
+  const [filterMaxPrice, setFilterMaxPrice] = useState("");
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -198,12 +232,24 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   const [detail, setDetail] = useState<DetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [selectedVariantId, setSelectedVariantId] = useState("");
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [busy, setBusy] = useState(false);
+  const [purchaseConfirmOpen, setPurchaseConfirmOpen] = useState(false);
   const purchaseKey = useRef<string | null>(null);
+  const homeRequestSeq = useRef(0);
+  const ordersRequestSeq = useRef(0);
 
   /* -------- 个人 -------- */
   const [orders, setOrders] = useState<Order[]>([]);
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
+  const [orderPage, setOrderPage] = useState(1);
+  const [ordersHasMore, setOrdersHasMore] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState("");
+  const [orderDetail, setOrderDetail] = useState<OrderDetailData | null>(null);
+  const [orderDetailLoading, setOrderDetailLoading] = useState(false);
+  const [orderDetailError, setOrderDetailError] = useState("");
   const [entitlements, setEntitlements] = useState<Entitlement[]>([]);
   const [recharges, setRecharges] = useState<Recharge[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -219,7 +265,6 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   const [createdRecharge, setCreatedRecharge] = useState<Recharge | null>(null);
   const [txnId, setTxnId] = useState("");
   const [proofFile, setProofFile] = useState<File | null>(null);
-  const [rechargeLoading, setRechargeLoading] = useState(false);
   const [rechargeError, setRechargeError] = useState("");
   const [rechargeLoaded, setRechargeLoaded] = useState(false);
   const proofRef = useRef<HTMLInputElement>(null);
@@ -233,22 +278,36 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [form, setForm] = useState({ title: "", summary: "", description: "", content: "", pricePoints: 0, kind: "digital", deliveryType: "text", categoryId: "", coverUrl: "", license: "", afterSales: "", updateNotes: "", stock: "", purchaseLimit: 1 });
   const [formFiles, setFormFiles] = useState<Array<{ name: string; size: number; mime: string; path: string }>>([]);
+  const [formGallery, setFormGallery] = useState<ProductGalleryItem[]>([]);
+  const [formCoverPreviewUrl, setFormCoverPreviewUrl] = useState("");
+  const [formVariants, setFormVariants] = useState<ProductVariant[]>([]);
   const [withdrawPoints, setWithdrawPoints] = useState(0);
   const [payout, setPayout] = useState({ kind: "wechat", accountName: "", accountNo: "" });
   const coverRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
 
   /* -------- 分享 -------- */
   const [shareOpen, setShareOpen] = useState(false);
 
   const categoryName = useMemo(() => new Map(categories.map((item) => [item.id, item.name])), [categories]);
-  const pointsPerYuan = settings?.pointsPerYuan || wallet?.pointsPerYuan || 100;
+  const pointsPerYuan = settings?.pointsPerYuan || wallet?.pointsPerYuan || 1;
+  const rechargeEstimate = useMemo(() => {
+    try {
+      return yuanCentsToPoints(parseYuanToCents(customAmount || rechargeAmount), pointsPerYuan);
+    } catch {
+      return null;
+    }
+  }, [customAmount, pointsPerYuan, rechargeAmount]);
 
   /* ------------------------------------------------------------------ */
   /* 数据加载                                                            */
   /* ------------------------------------------------------------------ */
 
-  const loadHome = useCallback(async (nextPage = 1, append = false, override?: { category?: string; q?: string; sort?: string }) => {
+  const loadHome = useCallback(async (nextPage = 1, append = false, override?: {
+    category?: string; q?: string; sort?: string; kind?: string; minPrice?: string; maxPrice?: string;
+  }) => {
+    const requestId = ++homeRequestSeq.current;
     const cat = override?.category ?? homeCategory;
     const q = override?.q ?? "";
     const nextSort = override?.sort ?? sort;
@@ -258,20 +317,35 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
       const params = new URLSearchParams({ view: "home", page: String(nextPage), limit: "12", sort: nextSort });
       if (cat !== "all") params.set("category", cat);
       if (q) params.set("q", q);
-      const data = await api<{ settings: Settings; categories: Category[]; featured: Product[]; products: { items: Product[]; total: number; page: number; hasMore: boolean }; wallet: WalletData | null }>(`/api/v1/store?${params.toString()}`);
+      const nextKind = override?.kind ?? "all";
+      const minPrice = override?.minPrice ?? "";
+      const maxPrice = override?.maxPrice ?? "";
+      if (nextKind !== "all") params.set("kind", nextKind);
+      if (minPrice) params.set("minPrice", minPrice);
+      if (maxPrice) params.set("maxPrice", maxPrice);
+      const data = await api<{ settings: Settings; categories: Category[]; featured: Product[]; recommendations: Product[]; products: { items: Product[]; total: number; page: number; hasMore: boolean }; wallet: WalletData | null }>(`/api/v1/store?${params.toString()}`);
+      if (requestId !== homeRequestSeq.current) return;
       setSettings(data.settings);
       setCategories(data.categories);
       setFeatured(data.featured);
-      setProducts((current) => append ? [...current, ...data.products.items] : data.products.items);
+      setRecommendations(data.recommendations || []);
+      setProducts((current) => {
+        if (!append) return data.products.items;
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...data.products.items.filter((item) => !seen.has(item.id))];
+      });
       setTotal(data.products.total);
       setHasMore(data.products.hasMore);
       setPage(data.products.page);
       if (data.wallet) setWallet(data.wallet);
     } catch (cause) {
+      if (requestId !== homeRequestSeq.current) return;
       setError(cause instanceof Error ? cause.message : "商城加载失败");
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (requestId === homeRequestSeq.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, [homeCategory, sort]);
 
@@ -294,6 +368,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     try {
       const data = await api<DetailData>(`/api/v1/store?view=product&id=${encodeURIComponent(id)}`);
       setDetail(data);
+      setSelectedVariantId(data.variants.find((variant) => variant.active)?.id || "");
       setSettings(data.settings);
     } catch (cause) {
       setDetail(null);
@@ -310,7 +385,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     try {
       const [walletData, orderData, entitlementData, favoriteData, rechargeData] = await Promise.all([
         api<WalletData>("/api/v1/store?view=wallet"),
-        api<{ items: Order[] }>("/api/v1/store?view=orders"),
+        route.view === "orders" ? Promise.resolve({ items: [] as Order[] }) : api<{ items: Order[] }>("/api/v1/store?view=orders&limit=20"),
         api<{ items: Entitlement[] }>("/api/v1/store?view=entitlements"),
         api<{ items: Array<{ product: Product | null }> }>("/api/v1/store?view=favorites"),
         api<{ items: Recharge[]; channels: Channel[]; settings: Settings }>("/api/v1/store?view=recharges"),
@@ -328,11 +403,48 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     } finally {
       setPersonalLoading(false);
     }
+  }, [accountId, route.view]);
+
+  const loadOrders = useCallback(async (status = orderStatusFilter, page = 1, append = false) => {
+    if (!accountId) return;
+    const requestId = ++ordersRequestSeq.current;
+    if (!append) setOrders([]);
+    setOrdersLoading(true);
+    setOrdersError("");
+    try {
+      const data = await api<{ items: Order[]; page: number; hasMore: boolean }>(`/api/v1/store?view=orders&status=${encodeURIComponent(status)}&page=${page}&limit=20`);
+      if (requestId !== ordersRequestSeq.current) return;
+      setOrders((current) => {
+        const combined = append ? [...current, ...data.items] : data.items;
+        return [...new Map(combined.map((order) => [order.id, order])).values()];
+      });
+      setOrderPage(data.page);
+      setOrdersHasMore(data.hasMore);
+    } catch (cause) {
+      if (requestId !== ordersRequestSeq.current) return;
+      setOrdersError(cause instanceof Error ? cause.message : "订单加载失败");
+    } finally {
+      if (requestId === ordersRequestSeq.current) setOrdersLoading(false);
+    }
+  }, [accountId, orderStatusFilter]);
+
+  const loadOrderDetail = useCallback(async (id: string) => {
+    if (!accountId) return;
+    setOrderDetailLoading(true);
+    setOrderDetailError("");
+    try {
+      const data = await api<OrderDetailData>(`/api/v1/store?view=order&id=${encodeURIComponent(id)}`);
+      setOrderDetail(data);
+    } catch (cause) {
+      setOrderDetail(null);
+      setOrderDetailError(cause instanceof Error ? cause.message : "订单详情加载失败");
+    } finally {
+      setOrderDetailLoading(false);
+    }
   }, [accountId]);
 
   const loadRechargePage = useCallback(async () => {
     if (!accountId) { setRechargeLoaded(true); return; }
-    setRechargeLoading(true);
     setRechargeError("");
     try {
       const data = await api<{ items: Recharge[]; channels: Channel[]; settings: Settings }>("/api/v1/store?view=recharges");
@@ -343,8 +455,6 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
       setRechargeLoaded(true);
     } catch (cause) {
       setRechargeError(cause instanceof Error ? cause.message : "充值配置加载失败");
-    } finally {
-      setRechargeLoading(false);
     }
   }, [accountId, channelId]);
 
@@ -363,6 +473,23 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   }, [accountId]);
 
   /* -------- 路由驱动加载 -------- */
+  const rememberSearch = useCallback((value: string) => {
+    const term = value.trim().slice(0, 40);
+    if (!term || typeof window === "undefined") return;
+    setRecentSearches((current) => {
+      const next = [term, ...current.filter((entry) => entry.toLocaleLowerCase() !== term.toLocaleLowerCase())].slice(0, 8);
+      try { window.localStorage.setItem("heika:store:recentSearches", JSON.stringify(next)); } catch { /* storage may be unavailable */ }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("heika:store:recentSearches") || "[]");
+      if (Array.isArray(saved)) setRecentSearches(saved.filter((item): item is string => typeof item === "string").slice(0, 8));
+    } catch { setRecentSearches([]); }
+  }, []);
+
   const listingKey = route.view === "home" ? "home" : route.view === "category" ? `c:${route.slug}` : route.view === "search" ? `q:${route.q}` : "other";
   useEffect(() => {
     if (route.view === "home") {
@@ -373,7 +500,10 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
       void loadHome(1, false, { category: route.slug, q: "" });
     } else if (route.view === "search") {
       setSearchDraft(route.q);
-      void loadHome(1, false, { category: "all", q: route.q });
+      rememberSearch(route.q);
+      void loadHome(1, false, {
+        category: "all", q: route.q, kind: filterKind, minPrice: filterMinPrice, maxPrice: filterMaxPrice,
+      });
     }
     // 只有列表类路由变化才重新拉取；进入详情/个人页时保留首页缓存。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -395,6 +525,16 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     if (!accountId) { setPersonalLoaded(true); return; }
     if (!personalLoaded) void loadPersonal();
   }, [route.view, accountId, personalLoaded, loadPersonal]);
+
+  useEffect(() => {
+    if (route.view !== "orders" || !accountId || !personalLoaded) return;
+    void loadOrders(orderStatusFilter, 1, false);
+  }, [route.view, accountId, personalLoaded, orderStatusFilter, loadOrders]);
+
+  useEffect(() => {
+    if (orderDetailId && accountId) void loadOrderDetail(orderDetailId);
+    else { setOrderDetail(null); setOrderDetailError(""); }
+  }, [orderDetailId, accountId, loadOrderDetail]);
 
   useEffect(() => {
     if (route.view !== "recharge") return;
@@ -431,15 +571,44 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     if (!detail) return;
     if (!accountId) { onLogin(); return; }
     if (detail.product.creatorId === accountId) { go({ view: "creator" }); return; }
-    if (detail.product.pricePoints > 0 && wallet && wallet.total < detail.product.pricePoints) {
-      go({ view: "recharge", need: detail.product.pricePoints - wallet.total, returnTo: storeRoutePath(route) });
+    const activeVariants = detail.variants.filter((variant) => variant.active);
+    const selectedVariant = activeVariants.find((variant) => variant.id === selectedVariantId) || null;
+    if (activeVariants.length && !selectedVariant) { notify("请先选择商品规格"); return; }
+    const currentPrice = selectedVariant?.pricePoints ?? detail.product.pricePoints;
+    let currentWallet = wallet;
+    if (currentPrice > 0 && !currentWallet) {
+      try {
+        currentWallet = await api<WalletData>("/api/v1/store?view=wallet");
+        setWallet(currentWallet);
+      } catch {
+        notify("钱包信息暂时无法读取，请重试");
+        return;
+      }
+    }
+    if (currentPrice > 0 && currentWallet && currentWallet.total < currentPrice) {
+      go({ view: "recharge", need: currentPrice - currentWallet.total, returnTo: storeRoutePath(route) });
       return;
     }
+    setPurchaseConfirmOpen(true);
+  };
+
+  const confirmPurchase = async () => {
+    if (!detail || busy) return;
+    const activeVariants = detail.variants.filter((variant) => variant.active);
+    const selectedVariant = activeVariants.find((variant) => variant.id === selectedVariantId) || null;
+    if (activeVariants.length && !selectedVariant) { setPurchaseConfirmOpen(false); notify("请先选择商品规格"); return; }
+    const currentPrice = selectedVariant?.pricePoints ?? detail.product.pricePoints;
+    if (currentPrice > 0 && wallet && wallet.total < currentPrice) {
+      setPurchaseConfirmOpen(false);
+      go({ view: "recharge", need: currentPrice - wallet.total, returnTo: storeRoutePath(route) });
+      return;
+    }
+    setPurchaseConfirmOpen(false);
     setBusy(true);
     try {
       const key = purchaseKey.current || (purchaseKey.current = `buy:${detail.product.id}:${crypto.randomUUID()}`);
       const data = await api<{ order: Order; wallet: WalletData }>("/api/v1/store", {
-        action: "purchase", productId: detail.product.id, idempotencyKey: key,
+        action: "purchase", productId: detail.product.id, variantId: selectedVariant?.id, idempotencyKey: key,
       });
       purchaseKey.current = null;
       setWallet(data.wallet);
@@ -448,9 +617,9 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "购买失败";
       notify(message);
-      if (/积分不足|余额不足/.test(message)) {
+      if (/积分不足|黑卡币不足|余额不足/.test(message)) {
         await loadWallet();
-        go({ view: "recharge", need: detail.product.pricePoints, returnTo: storeRoutePath(route) });
+        go({ view: "recharge", need: currentPrice, returnTo: storeRoutePath(route) });
       } else if (/价格|下架|库存|失效|变化/.test(message)) {
         await loadDetail(detail.product.id);
       }
@@ -481,12 +650,19 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   };
 
   const requestRefund = async (order: Order) => {
-    const reason = await promptInApp("请填写退款原因，至少 3 个字。说明会进入人工审核，不会公开展示。", "", { title: "申请退款", confirmLabel: "提交申请" });
+    const remaining = Math.max(0, order.totalPoints - Number(order.refundedPoints || 0));
+    if (remaining <= 0) { notify("该订单已没有可申请退款的金额"); return; }
+    const amountValue = await promptInApp(`可申请金额为 1–${remaining} 黑卡币；部分退款会保留已购权益。`, String(remaining), { title: "申请退款金额", confirmLabel: "下一步" });
+    if (amountValue === null) return;
+    const amountPoints = Number(amountValue.trim());
+    if (!Number.isSafeInteger(amountPoints) || amountPoints < 1 || amountPoints > remaining) { notify(`退款金额须为 1–${remaining} 黑卡币的整数`); return; }
+    if (amountPoints === remaining && !(await confirmInApp("这将退还订单剩余全部金额，并撤销该订单对应的已购权益。确定继续吗？", { title: "确认全额退款申请", confirmLabel: "继续申请" }))) return;
+    const reason = await promptInApp("请填写退款或售后原因，至少 3 个字。说明会进入人工审核，不会公开展示。", "", { title: "申请退款 / 售后", confirmLabel: "提交申请" });
     if (!reason || reason.trim().length < 3) return;
     try {
-      await api("/api/v1/store", { action: "refund_request", orderId: order.id, reason: reason.trim() });
-      notify("退款申请已提交，等待人工处理");
-      await loadPersonal();
+      await api("/api/v1/store", { action: "refund_request", orderId: order.id, amountPoints, requestType: "refund", reason: reason.trim() });
+      notify("售后申请已提交，等待人工处理");
+      await Promise.all([loadOrders(orderStatusFilter), loadWallet()]);
     } catch (cause) {
       notify(cause instanceof Error ? cause.message : "退款申请失败");
     }
@@ -498,8 +674,14 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
 
   const createRecharge = async () => {
     if (!accountId) { onLogin(); return; }
-    const cents = customAmount ? Math.round(Number(customAmount) * 100) : rechargeAmount * 100;
-    if (!Number.isFinite(cents) || cents <= 0) { notify("请输入有效金额"); return; }
+    let cents: number;
+    try {
+      cents = parseYuanToCents(customAmount || rechargeAmount);
+      yuanCentsToPoints(cents, pointsPerYuan);
+    } catch (cause) {
+      notify(cause instanceof StoreCurrencyError ? cause.message : "请输入有效金额");
+      return;
+    }
     const min = settings?.minRechargeCents || 500;
     const max = settings?.maxRechargeCents || 100000;
     if (cents < min || cents > max) { notify(`充值金额需在 ¥${yuan(min)} - ¥${yuan(max)} 之间`); return; }
@@ -567,25 +749,36 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     setEditingProduct(product || null);
     setForm(product ? {
       title: product.title, summary: product.summary || "", description: product.description || "",
-      content: "", pricePoints: product.pricePoints, kind: product.kind, deliveryType: product.deliveryType,
-      categoryId: product.categoryId || "", coverUrl: product.coverUrl || "", license: product.license || "",
+      content: product.content || "", pricePoints: product.pricePoints, kind: product.kind, deliveryType: product.deliveryType,
+      categoryId: product.categoryId || "", coverUrl: product.coverPath || product.coverUrl || "", license: product.license || "",
       afterSales: product.afterSales || "", updateNotes: product.updateNotes || "", stock: product.stock === null ? "" : String(product.stock),
       purchaseLimit: product.purchaseLimit,
     } : { title: "", summary: "", description: "", content: "", pricePoints: 0, kind: "digital", deliveryType: "text", categoryId: "", coverUrl: "", license: "", afterSales: "", updateNotes: "", stock: "", purchaseLimit: 1 });
-    setFormFiles([]);
+    setFormFiles((product?.files || []).map((file) => ({ ...file })));
+    setFormCoverPreviewUrl(product?.coverUrl || "");
+    setFormGallery((product?.gallery || []).filter((item): item is ProductGalleryItem => typeof item.path === "string" && (item.type === "image" || item.type === "video")).map((item) => ({ path: item.path!, type: item.type, name: item.name || "商品展示", url: item.url })));
+    setFormVariants((product?.variants || []).map((variant) => ({ id: variant.id, name: variant.name, pricePoints: variant.pricePoints, stock: variant.stock, active: variant.active !== false })));
     setEditorOpen(true);
   };
 
-  const uploadProductFile = async (file: File, purpose: "product" | "cover") => {
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("purpose", purpose);
-    const response = await cloudFetch("/api/v1/store/upload", { method: "POST", body: formData });
-    const result = await response.json().catch(() => null);
-    if (!response.ok) throw new Error((result as { error?: string } | null)?.error || "上传失败");
-    const data = (result as { data: { path: string; name: string; size: number; mime: string; url: string | null } }).data;
-    if (purpose === "cover") setForm((current) => ({ ...current, coverUrl: data.url || "" }));
-    else setFormFiles((current) => [...current, { name: data.name, size: data.size, mime: data.mime, path: data.path }]);
+  const uploadProductFile = async (file: File, purpose: "product" | "cover" | "media") => {
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("purpose", purpose);
+      const response = await cloudFetch("/api/v1/store/upload", { method: "POST", body: formData });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error((result as { error?: string } | null)?.error || "上传失败");
+      const data = (result as { data: { path: string; name: string; size: number; mime: string; url: string | null } }).data;
+      if (purpose === "cover") {
+        setForm((current) => ({ ...current, coverUrl: `store-products/${data.path.replace(/^\/+/, "")}` }));
+        setFormCoverPreviewUrl(data.url || "");
+      }
+      else if (purpose === "media") setFormGallery((current) => [...current, { path: data.path, name: data.name, type: data.mime.startsWith("video/") ? "video" : "image", url: data.url || undefined }]);
+      else setFormFiles((current) => [...current, { name: data.name, size: data.size, mime: data.mime, path: data.path }]);
+    } catch (cause) {
+      notify(cause instanceof Error ? cause.message : "上传失败，请重试");
+    }
   };
 
   const saveProduct = async () => {
@@ -598,7 +791,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
         categoryId: form.categoryId || null, coverUrl: form.coverUrl || null, license: form.license,
         afterSales: form.afterSales, updateNotes: form.updateNotes,
         stock: form.stock === "" ? null : Number(form.stock), purchaseLimit: Number(form.purchaseLimit) || 1,
-        files: formFiles,
+        files: formFiles, gallery: formGallery.map(({ path, name, type }) => ({ path, name, type })), variants: formVariants,
       });
       notify(data.status === "on_sale" ? "商品已发布" : "草稿已保存");
       setEditorOpen(false);
@@ -637,7 +830,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
 
   const requestWithdraw = async () => {
     if (!creator?.accounts[0]) { notify("请先绑定收款账户"); return; }
-    if (withdrawPoints < creator.settings.minWithdrawPoints) { notify(`最低提现 ${creator.settings.minWithdrawPoints} 积分`); return; }
+    if (withdrawPoints < creator.settings.minWithdrawPoints) { notify(`最低提现 ${creator.settings.minWithdrawPoints} 黑卡币`); return; }
     setCreatorBusy(true);
     try {
       await api("/api/v1/store", { action: "withdraw_request", points: withdrawPoints, accountId: creator.accounts[0].id, idempotencyKey: `wd:${crypto.randomUUID()}` });
@@ -654,16 +847,20 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   /* 渲染                                                                */
   /* ------------------------------------------------------------------ */
 
-  const detailYuan = detail ? (detail.product.pricePoints / pointsPerYuan).toFixed(2) : "0.00";
+  const selectedVariant = detail?.variants.find((variant) => variant.id === selectedVariantId && variant.active) || null;
+  const detailPricePoints = selectedVariant?.pricePoints ?? detail?.product.pricePoints ?? 0;
+  const detailStock = selectedVariant ? selectedVariant.stock : detail?.product.stock ?? null;
+  const detailYuan = detail ? yuan(pointsToYuanCents(detailPricePoints, pointsPerYuan)) : "0.00";
+  const detailProductId = detail?.product.id;
   const shareTarget = useMemo(
-    () => (detail ? { type: "product" as const, id: detail.product.id } : null),
-    [detail?.product.id],
+    () => (detailProductId ? { type: "product" as const, id: detailProductId } : null),
+    [detailProductId],
   );
   const closeShare = useCallback(() => setShareOpen(false), []);
   const sharePayload = useMemo<SharePayload | null>(() => {
     if (!detail) return null;
     const product = detail.product;
-    const price = product.pricePoints > 0 ? `${product.pricePoints.toLocaleString("zh-CN")} 积分` : "免费";
+    const price = detailPricePoints > 0 ? `${detailPricePoints.toLocaleString("zh-CN")} 黑卡币` : "免费";
     const origin = typeof window !== "undefined" ? window.location.origin : "https://moonclean.shop";
     return {
       title: product.title,
@@ -674,7 +871,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
       ...(detail.creator?.nickname ? { author: detail.creator.nickname } : {}),
       source: "黑卡 HEIKA · 商城",
     };
-  }, [detail]);
+  }, [detail, detailPricePoints]);
 
   /* ---------------- 首页 ---------------- */
   const renderHome = () => {
@@ -689,10 +886,10 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
         <header className="store-home-head">
           <h1>商城</h1>
           <div className="store-home-tools">
-            <button type="button" className="store-points" onClick={() => accountId ? go({ view: "wallet" }) : onLogin()} aria-label="查看购物积分">
+            <button type="button" className="store-points" onClick={() => accountId ? go({ view: "wallet" }) : onLogin()} aria-label="查看购物黑卡币">
               <Wallet size={15} />
               <b>{wallet ? wallet.total.toLocaleString("zh-CN") : "—"}</b>
-              <span>积分</span>
+              <span>黑卡币</span>
             </button>
             <button type="button" className="store-me-link" onClick={() => accountId ? go({ view: "me" }) : onLogin()}>
               我的商城 <ChevronRight size={15} />
@@ -708,7 +905,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
             onKeyDown={(event) => {
               if (event.key !== "Enter") return;
               const term = searchDraft.trim().slice(0, 40);
-              if (term) go({ view: "search", q: term });
+              if (term) { rememberSearch(term); go({ view: "search", q: term }); }
               else go({ view: "home" }, { replace: true });
             }}
             placeholder="搜索商品、工具或资源"
@@ -741,7 +938,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                     <small>编辑精选</small>
                     <strong>{hero.title}</strong>
                     {hero.summary && <span>{hero.summary}</span>}
-                    <em>{hero.pricePoints > 0 ? `${hero.pricePoints.toLocaleString("zh-CN")} 积分` : "免费获取"} <ArrowUpRight size={12} /></em>
+                    <em>{hero.pricePoints > 0 ? `${hero.pricePoints.toLocaleString("zh-CN")} 黑卡币` : "免费获取"} <ArrowUpRight size={12} /></em>
                   </span>
                 </button>
                 <div className="store-editorial-side">
@@ -750,7 +947,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                       {item.coverUrl && <span className="store-editorial-thumb"><img src={item.coverUrl} alt="" /></span>}
                       <span className="store-editorial-copy">
                         <strong>{item.title}</strong>
-                        <small>{item.pricePoints > 0 ? `${item.pricePoints} 积分` : "免费"}</small>
+                        <small>{item.pricePoints > 0 ? `${item.pricePoints} 黑卡币` : "免费"}</small>
                       </span>
                     </button>
                   ))}
@@ -763,12 +960,23 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                 {featured.slice(0, 3).map((item) => (
                   <button type="button" key={item.id} onClick={() => go({ view: "product", id: item.id })}>
                     <span><strong>{item.title}</strong>{item.summary && <small>{item.summary}</small>}</span>
-                    <em>{item.pricePoints > 0 ? `${item.pricePoints} 积分` : "免费"}</em>
+                    <em>{item.pricePoints > 0 ? `${item.pricePoints} 黑卡币` : "免费"}</em>
                     <ChevronRight size={15} />
                   </button>
                 ))}
               </section>
             )
+        )}
+
+        {!loading && homeCategory === "all" && recommendations.length > 0 && (
+          <section className="store-recommendations" aria-label={accountId ? "为你推荐" : "近期上新"}>
+            <header className="store-section-head">
+              <div><h2>{accountId ? "为你推荐" : "近期上新"}</h2><p>{accountId ? "根据你的商品收藏与近期内容偏好整理" : "从近期上架的商品中挑选"}</p></div>
+            </header>
+            <div className="store-grid">
+              {recommendations.map((product) => <ProductCard key={product.id} product={product} categoryName={product.categoryId ? categoryName.get(product.categoryId) : undefined} onOpen={() => go({ view: "product", id: product.id })} />)}
+            </div>
+          </section>
         )}
 
         {loading && !products.length && (
@@ -788,7 +996,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                 <h2>{homeCategory === "all" ? "全部商品" : categories.find((item) => item.slug === homeCategory)?.name || "商品"}</h2>
                 <p>{total} 件在售 · 数据来自服务端</p>
               </div>
-              <ChoiceSelect label="商品排序" value={sort} onChange={(value) => { setSort(value); void loadHome(1, false, { sort: value }); }} options={[{value:"featured",label:"精选优先"},{value:"new",label:"最新上架"},{value:"price_asc",label:"积分从低到高"},{value:"price_desc",label:"积分从高到低"}]}/>
+              <ChoiceSelect label="商品排序" value={sort} onChange={(value) => { setSort(value); void loadHome(1, false, { category: homeCategory, sort: value, kind: filterKind, minPrice: filterMinPrice, maxPrice: filterMaxPrice }); }} options={[{value:"featured",label:"精选优先"},{value:"new",label:"最新上架"},{value:"price_asc",label:"黑卡币从低到高"},{value:"price_desc",label:"黑卡币从高到低"}]}/>
             </header>
             <div className="store-grid">
               {gridItems.map((product) => (
@@ -805,7 +1013,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
 
         <p className="store-footnote">
           {settings?.mode === "test" || !settings?.realFundsEnabled
-            ? "当前为测试模式：积分为站内测试积分，不产生真实收款，也不可提现。"
+            ? "当前为测试模式：黑卡币为站内测试黑卡币，不产生真实收款，也不可提现。"
             : "真实资金模式已由管理员开启；充值需人工核实到账，提现需人工审核。"}
         </p>
       </div>
@@ -842,8 +1050,12 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     const product = detail.product;
     const isOwner = product.creatorId === accountId;
     const unavailable = product.status !== "on_sale";
-    const soldOut = product.stock === 0;
-    const priceLabel = product.pricePoints > 0 ? `${product.pricePoints.toLocaleString("zh-CN")} 积分` : "免费";
+    const soldOut = detailStock === 0;
+    const priceLabel = detailPricePoints > 0 ? `${detailPricePoints.toLocaleString("zh-CN")} 黑卡币` : "免费";
+    const mediaItems = [
+      ...(product.coverUrl ? [{ type: "image" as const, url: product.coverUrl, name: product.title }] : []),
+      ...detail.gallery,
+    ];
 
     return (
       <div className="store-view store-detail-page store-view-enter" key={`product-${product.id}`}>
@@ -853,13 +1065,12 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
           actions={<>
             <button type="button" aria-label={detail.favorited ? "取消收藏" : "收藏商品"} className={detail.favorited ? "active" : ""} onClick={() => void toggleFavorite()}><Heart size={18} fill={detail.favorited ? "currentColor" : "none"} /></button>
             <button type="button" aria-label="分享商品" onClick={() => setShareOpen(true)}><Share2 size={18} /></button>
+            <ProductReport productId={product.id} accountId={accountId} onLogin={onLogin} onNotice={notify} />
           </>}
         />
 
-        <div className={`store-detail-body${product.coverUrl ? " has-cover" : " no-cover"}`}>
-          {product.coverUrl && (
-            <div className="store-detail-cover"><img src={product.coverUrl} alt="" /></div>
-          )}
+        <div className={`store-detail-body${mediaItems.length ? " has-cover" : " no-cover"}`}>
+          {mediaItems.length > 0 && <ProductMediaGallery items={mediaItems} title={product.title} />}
 
           <div className="store-detail-info">
             <div className="store-detail-meta">
@@ -870,6 +1081,16 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
             </div>
             <h1>{product.title}</h1>
             {product.summary && <p>{product.summary}</p>}
+            {detail.variants.filter((variant) => variant.active).length > 0 && (
+              <fieldset className="store-variant-picker">
+                <legend>选择规格</legend>
+                <div>{detail.variants.filter((variant) => variant.active).map((variant) => (
+                  <button type="button" key={variant.id} className={selectedVariantId === variant.id ? "selected" : ""} aria-pressed={selectedVariantId === variant.id} disabled={variant.stock === 0} onClick={() => setSelectedVariantId(variant.id)}>
+                    <strong>{variant.name}</strong><small>{variant.pricePoints > 0 ? `${variant.pricePoints.toLocaleString("zh-CN")} 黑卡币` : "免费"}{variant.stock !== null ? ` · 库存 ${variant.stock}` : ""}</small>
+                  </button>
+                ))}</div>
+              </fieldset>
+            )}
             <div className="store-detail-author">
               <span>{(detail.creator?.nickname || "H").slice(0, 1)}</span>
               <div>
@@ -882,7 +1103,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
             <div className="store-buybar" role="group" aria-label="购买操作">
               <div className="store-buybar-price">
                 <strong>{priceLabel}</strong>
-                <small>{product.pricePoints > 0 ? `约 ¥${detailYuan} · 积分支付` : "免费获取，无需积分"}</small>
+                  <small>{detailPricePoints > 0 ? `约 ¥${detailYuan} · 黑卡币支付` : "免费获取，无需黑卡币"}</small>
               </div>
               {isOwner
                 ? <button type="button" className="store-buy secondary" onClick={() => { setCreatorTab("products"); go({ view: "creator" }); }}>管理商品</button>
@@ -892,9 +1113,9 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                     ? <button type="button" className="store-buy" disabled>{PRODUCT_STATUS[product.status] || "暂不可购买"}</button>
                     : soldOut
                       ? <button type="button" className="store-buy" disabled>已售罄</button>
-                      : <button type="button" className="store-buy" disabled={busy} onClick={() => void purchase()}>
+                      : <button type="button" className="store-buy" disabled={busy || (detail.variants.some((variant) => variant.active) && !selectedVariant) || soldOut} onClick={() => void purchase()}>
                         {busy ? <Loader2 size={16} className="spin" /> : null}
-                        {product.pricePoints > 0 ? "立即购买" : "免费获取"}
+                        {detailPricePoints > 0 ? "立即购买" : "免费获取"}
                       </button>}
             </div>
           </div>
@@ -944,10 +1165,20 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
             {product.license && <section className="store-detail-block"><h2>使用授权</h2><p>{product.license}</p></section>}
             <section className="store-detail-block">
               <h2>购买须知</h2>
-              <p>数字内容使用购物积分支付，价格与可购状态以服务端返回为准。当前{settings?.mode === "test" || !settings?.realFundsEnabled ? "为测试模式，不产生真实收款，" : "充值需人工核实到账，"}退款需人工审核；已交付的受保护内容不会在购买前加载。</p>
+              <p>数字内容使用购物黑卡币支付，价格与可购状态以服务端返回为准。当前{settings?.mode === "test" || !settings?.realFundsEnabled ? "为测试模式，不产生真实收款，" : "充值需人工核实到账，"}退款需人工审核；已交付的受保护内容不会在购买前加载。</p>
             </section>
             {product.afterSales && <section className="store-detail-block"><h2>售后说明</h2><p>{product.afterSales}</p></section>}
             {product.updateNotes && <section className="store-detail-block"><h2>更新说明</h2><p>{product.updateNotes}</p></section>}
+            <ProductReviews
+              productId={product.id}
+              accountId={accountId}
+              canReview={detail.canReview}
+              summary={detail.reviewSummary}
+              reviews={detail.reviews}
+              myReview={detail.myReview}
+              onLogin={onLogin}
+              onNotice={notify}
+            />
           </div>
         </div>
 
@@ -959,6 +1190,17 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
           onClose={closeShare}
           onNotice={notify}
         />
+        {purchaseConfirmOpen && detail && (
+          <div className="store-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPurchaseConfirmOpen(false); }}>
+            <section className="store-dialog store-purchase-confirm" role="dialog" aria-modal="true" aria-labelledby="store-purchase-confirm-title">
+              <header><h2 id="store-purchase-confirm-title">确认购买</h2><button type="button" aria-label="关闭" onClick={() => setPurchaseConfirmOpen(false)}><X size={17} /></button></header>
+              <p className="store-purchase-name">{detail.product.title}{selectedVariant ? ` · ${selectedVariant.name}` : ""}</p>
+              <dl><div><dt>应付</dt><dd>{detailPricePoints.toLocaleString("zh-CN")} 黑卡币</dd></div><div><dt>当前余额</dt><dd>{(wallet?.total ?? 0).toLocaleString("zh-CN")} 黑卡币</dd></div><div><dt>支付后余额</dt><dd>{Math.max(0, (wallet?.total ?? 0) - detailPricePoints).toLocaleString("zh-CN")} 黑卡币</dd></div></dl>
+              <p className="store-purchase-note">确认后将按服务端实时价格与库存完成扣款；免费商品也会创建领取订单。</p>
+              <footer><button type="button" onClick={() => setPurchaseConfirmOpen(false)}>再看看</button><button type="button" className="primary" disabled={busy} onClick={() => void confirmPurchase()}>{busy ? "处理中…" : detailPricePoints > 0 ? "确认并购买" : "确认免费领取"}</button></footer>
+            </section>
+          </div>
+        )}
       </div>
     );
   };
@@ -966,18 +1208,18 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   /* ---------------- 我的商城 ---------------- */
   const renderMe = () => {
     if (!accountId) {
-      return <div className="store-view store-view-enter" key="me-guest"><StoreSubHeader title="我的商城" onBack={back} /><EmptyState icon={<Wallet size={22} />} title="登录后查看我的商城" note="购物积分、已购资源、订单与收藏都保存在账号里。" action={<button type="button" onClick={onLogin}>去登录</button>} /></div>;
+      return <div className="store-view store-view-enter" key="me-guest"><StoreSubHeader title="我的商城" onBack={back} /><EmptyState icon={<Wallet size={22} />} title="登录后查看我的商城" note="购物黑卡币、已购资源、订单与收藏都保存在账号里。" action={<button type="button" onClick={onLogin}>去登录</button>} /></div>;
     }
     return (
       <div className="store-view store-me store-view-enter" key="me">
         <StoreSubHeader title="我的商城" onBack={back} />
         <section className="store-me-wallet">
-          <small>购物积分</small>
+          <small>购物黑卡币</small>
           <strong>{(wallet?.total || 0).toLocaleString("zh-CN")}</strong>
-          <p>约 ¥{((wallet?.total || 0) / pointsPerYuan).toFixed(2)} · 实付 {(wallet?.paid || 0).toLocaleString("zh-CN")} · 赠送 {(wallet?.gift || 0).toLocaleString("zh-CN")}</p>
+          <p>约 ¥{yuan(pointsToYuanCents(wallet?.total || 0, pointsPerYuan))} · 实付 {(wallet?.paid || 0).toLocaleString("zh-CN")} · 赠送 {(wallet?.gift || 0).toLocaleString("zh-CN")}</p>
           <div>
             <button type="button" onClick={() => go({ view: "recharge" })}><Plus size={14} />充值</button>
-            <button type="button" onClick={() => go({ view: "wallet" })}><FileText size={14} />积分明细</button>
+            <button type="button" onClick={() => go({ view: "wallet" })}><FileText size={14} />黑卡币明细</button>
           </div>
         </section>
 
@@ -1026,22 +1268,49 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     <div className="store-view store-view-enter" key="orders">
       <StoreSubHeader title="全部订单" onBack={back} />
       {!accountId ? <EmptyState icon={<FileText size={22} />} title="登录后查看订单" action={<button type="button" onClick={onLogin}>去登录</button>} />
-        : personalLoading && !personalLoaded ? <div className="store-detail-loading"><Loader2 size={20} className="spin" /><span>正在加载…</span></div>
-          : personalError ? <EmptyState icon={<CircleAlert size={20} />} title="加载失败" note={personalError} action={<button type="button" onClick={() => void loadPersonal()}>重试</button>} />
-            : orders.length ? (
+        : <>
+          <div className="store-order-filters"><ChoiceSelect label="订单状态" value={orderStatusFilter} onChange={setOrderStatusFilter} options={[
+            { value: "all", label: "全部状态" }, { value: "pending", label: "待支付" }, { value: "paid", label: "已支付" },
+            { value: "delivering", label: "交付中" }, { value: "delivered", label: "已交付" }, { value: "delivery_failed", label: "交付失败" },
+            { value: "partially_refunded", label: "部分退款" }, { value: "refunding", label: "退款中" }, { value: "refunded", label: "已退款" }, { value: "canceled", label: "已取消" },
+          ]} /><button type="button" onClick={() => void loadOrders(orderStatusFilter)}>刷新</button></div>
+          {ordersLoading && !orders.length ? <div className="store-detail-loading"><Loader2 size={20} className="spin" /><span>正在加载订单…</span></div>
+          : ordersError ? <EmptyState icon={<CircleAlert size={20} />} title="订单加载失败" note={ordersError} action={<button type="button" onClick={() => void loadOrders(orderStatusFilter)}>重试</button>} />
+          : orders.length ? (
               <div className="store-list">
                 {orders.map((order) => (
                   <article className="store-order" key={order.id}>
                     <header><span>{order.orderNo}</span><StatusPill status={order.status} map={ORDER_STATUS} /></header>
-                    {order.items.map((item) => <div className="store-order-line" key={item.id}><span>{item.title}</span><small>{item.pricePoints} 积分 × {item.quantity}</small></div>)}
+                      {order.items.map((item) => <div className="store-order-line" key={item.id}><span>{item.title}</span><small>{item.pricePoints} 黑卡币 × {item.quantity}</small></div>)}
                     <footer>
-                      <small>{dateText(order.createdAt)} · 合计 {order.totalPoints} 积分</small>
-                      {["paid", "delivered", "delivery_failed"].includes(order.status) && <button type="button" onClick={() => void requestRefund(order)}>申请退款</button>}
+                      <small>{dateText(order.createdAt)} · 合计 {order.totalPoints} 黑卡币{order.refundedPoints ? ` · 已退 ${order.refundedPoints}` : ""}</small>
+                      <button type="button" onClick={() => go({ view: "order", id: order.id })}>订单详情</button>
+                      {["paid", "delivered", "delivery_failed", "partially_refunded"].includes(order.status) && Number(order.refundedPoints || 0) < order.totalPoints && <button type="button" onClick={() => void requestRefund(order)}>申请退款 / 售后</button>}
                     </footer>
                   </article>
                 ))}
+                {ordersLoading && <div className="store-detail-loading"><Loader2 size={16} className="spin" /><span>正在加载更多…</span></div>}
+                {ordersHasMore && <button type="button" className="store-load-more" disabled={ordersLoading} onClick={() => void loadOrders(orderStatusFilter, orderPage + 1, true)}>加载更多订单</button>}
               </div>
             ) : <EmptyState icon={<FileText size={22} />} title="还没有订单" note="购买记录会保存在这里。" action={<button type="button" onClick={exitToHome}>去逛逛</button>} />}
+        </>}
+    </div>
+  );
+
+  const renderOrderDetail = () => (
+    <div className="store-view store-view-enter" key={`order-${route.view === "order" ? route.id : ""}`}>
+      <StoreSubHeader title="订单详情" onBack={back} />
+      {!accountId ? <EmptyState icon={<FileText size={22} />} title="登录后查看订单" action={<button type="button" onClick={onLogin}>去登录</button>} />
+        : orderDetailLoading ? <div className="store-detail-loading"><Loader2 size={20} className="spin" /><span>正在加载订单…</span></div>
+          : orderDetailError ? <EmptyState icon={<CircleAlert size={20} />} title="订单详情加载失败" note={orderDetailError} action={<button type="button" onClick={() => route.view === "order" && void loadOrderDetail(route.id)}>重试</button>} />
+            : orderDetail ? <article className="store-order-detail">
+              <header><div><small>订单编号</small><strong>{orderDetail.order.orderNo}</strong></div><StatusPill status={orderDetail.order.status} map={ORDER_STATUS} /></header>
+              <p className="store-order-detail-time">创建于 {dateText(orderDetail.order.createdAt)} · 合计 {orderDetail.order.totalPoints} 黑卡币{orderDetail.order.refundedPoints ? ` · 已退 ${orderDetail.order.refundedPoints} 黑卡币` : ""}</p>
+              <div className="store-order-detail-items">{orderDetail.order.items.map((item) => <div key={item.id}><strong>{item.title}</strong><span>{item.pricePoints.toLocaleString("zh-CN")} 黑卡币 × {item.quantity}</span><small>{item.deliveryStatus ? `交付状态：${DELIVERY_STATUS[item.deliveryStatus] || item.deliveryStatus}` : "交付状态：等待处理中"}</small></div>)}</div>
+              {orderDetail.refunds.length > 0 && <section><h2>售后记录</h2>{orderDetail.refunds.map((refund) => <div className="store-order-refund" key={refund.id}><strong>{refund.refund_no} · {REFUND_STATUS[refund.status] || refund.status}</strong><span>{refund.amount_points} 黑卡币 · {refund.reason}</span>{refund.review_note && <small>{refund.review_note}</small>}{refund.status === "completed" && <small>原路退回：实付 {refund.paid_points} · 赠币 {refund.gift_points}</small>}</div>)}</section>}
+              <footer><button type="button" onClick={() => go({ view: "owned" })}>查看已购资源</button>{["paid", "delivered", "delivery_failed", "partially_refunded"].includes(orderDetail.order.status) && Number(orderDetail.order.refundedPoints || 0) < orderDetail.order.totalPoints && <button type="button" className="primary" onClick={() => void requestRefund(orderDetail.order)}>申请退款 / 售后</button>}</footer>
+            </article>
+            : <EmptyState icon={<FileText size={22} />} title="订单不存在" note="订单可能已被删除或不属于当前账号。" action={<button type="button" onClick={() => go({ view: "orders" })}>返回订单列表</button>} />}
     </div>
   );
 
@@ -1056,12 +1325,12 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
               {recharges.map((item) => (
                 <article className="store-order" key={item.id}>
                   <header><span>{item.order_no}</span><StatusPill status={item.status} map={RECHARGE_STATUS} /></header>
-                  <div className="store-order-line"><span>充值 ¥{yuan(item.amount_cents)}</span><small>+{item.points} 积分</small></div>
+                  <div className="store-order-line"><span>充值 ¥{yuan(item.amount_cents)}</span><small>+{item.points} 黑卡币</small></div>
                   <footer><small>{dateText(item.created_at)}{item.review_note ? ` · ${item.review_note}` : ""}</small></footer>
                 </article>
               ))}
             </div>
-          ) : <EmptyState icon={<Wallet size={22} />} title="还没有充值记录" note="充值到账后积分可用于购买资源。" action={<button type="button" onClick={() => go({ view: "recharge" })}>去充值</button>} />}
+          ) : <EmptyState icon={<Wallet size={22} />} title="还没有充值记录" note="充值到账后黑卡币可用于购买资源。" action={<button type="button" onClick={() => go({ view: "recharge" })}>去充值</button>} />}
     </div>
   );
 
@@ -1079,41 +1348,41 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     </div>
   );
 
-  /* ---------------- 积分明细 ---------------- */
+  /* ---------------- 黑卡币明细 ---------------- */
   const renderWallet = () => (
     <div className="store-view store-view-enter" key="wallet">
-      <StoreSubHeader title="积分明细" onBack={back} actions={<button type="button" className="store-text-action" onClick={() => go({ view: "recharge" })}>充值</button>} />
+      <StoreSubHeader title="黑卡币明细" onBack={back} actions={<button type="button" className="store-text-action" onClick={() => go({ view: "recharge" })}>充值</button>} />
       <section className="store-wallet-panel">
-        <small>当前购物积分</small>
+        <small>当前购物黑卡币</small>
         <strong>{(wallet?.total || 0).toLocaleString("zh-CN")}</strong>
-        <p>约 ¥{((wallet?.total || 0) / pointsPerYuan).toFixed(2)} · 实付 {wallet?.paid || 0} / 赠送 {wallet?.gift || 0}</p>
+        <p>约 ¥{yuan(pointsToYuanCents(wallet?.total || 0, pointsPerYuan))} · 实付 {wallet?.paid || 0} / 赠送 {wallet?.gift || 0}</p>
       </section>
       {wallet?.ledger?.length
         ? <div className="store-ledger">{wallet.ledger.map((row) => <div key={row.id}><span>{row.note || row.kind}</span><small>{dateText(row.createdAt)}</small><b className={row.delta > 0 ? "up" : "down"}>{row.delta > 0 ? "+" : ""}{row.delta}</b></div>)}</div>
-        : <EmptyState icon={<Wallet size={22} />} title="还没有积分记录" note="充值、购买、退款都会记录在这里。" />}
+        : <EmptyState icon={<Wallet size={22} />} title="还没有黑卡币记录" note="充值、购买、退款都会记录在这里。" />}
     </div>
   );
 
   /* ---------------- 充值页 ---------------- */
   const renderRecharge = () => {
     if (!accountId) {
-      return <div className="store-view store-view-enter" key="recharge-guest"><StoreSubHeader title="充值积分" onBack={back} /><EmptyState icon={<Wallet size={22} />} title="登录后充值" action={<button type="button" onClick={onLogin}>去登录</button>} /></div>;
+      return <div className="store-view store-view-enter" key="recharge-guest"><StoreSubHeader title="充值黑卡币" onBack={back} /><EmptyState icon={<Wallet size={22} />} title="登录后充值" action={<button type="button" onClick={onLogin}>去登录</button>} /></div>;
     }
     if (!rechargeLoaded && !rechargeError) {
-      return <div className="store-view store-view-enter" key="recharge-loading"><StoreSubHeader title="充值积分" onBack={back} /><div className="store-detail-loading"><Loader2 size={20} className="spin" /><span>正在读取充值配置…</span></div></div>;
+      return <div className="store-view store-view-enter" key="recharge-loading"><StoreSubHeader title="充值黑卡币" onBack={back} /><div className="store-detail-loading"><Loader2 size={20} className="spin" /><span>正在读取充值配置…</span></div></div>;
     }
     if (rechargeError) {
-      return <div className="store-view store-view-enter" key="recharge-error"><StoreSubHeader title="充值积分" onBack={back} /><EmptyState icon={<CircleAlert size={22} />} title="充值配置加载失败" note={rechargeError} action={<button type="button" onClick={() => void loadRechargePage()}>重试</button>} /></div>;
+      return <div className="store-view store-view-enter" key="recharge-error"><StoreSubHeader title="充值黑卡币" onBack={back} /><EmptyState icon={<CircleAlert size={22} />} title="充值配置加载失败" note={rechargeError} action={<button type="button" onClick={() => void loadRechargePage()}>重试</button>} /></div>;
     }
     if (rechargeLoaded && !channels.length) {
       return (
         <div className="store-view store-view-enter" key="recharge-closed">
-          <StoreSubHeader title="充值积分" onBack={back} />
+          <StoreSubHeader title="充值黑卡币" onBack={back} />
           <EmptyState
             icon={<Wallet size={22} />}
             title="充值暂未开放"
-            note="管理员还没有配置可用的支付渠道。你仍可查看已有积分与充值记录。"
-            action={<><button type="button" onClick={() => go({ view: "recharges" })}>积分记录</button><button type="button" onClick={back}>返回</button></>}
+            note="管理员还没有配置可用的支付渠道。你仍可查看已有黑卡币与充值记录。"
+            action={<><button type="button" onClick={() => go({ view: "recharges" })}>黑卡币记录</button><button type="button" onClick={back}>返回</button></>}
           />
         </div>
       );
@@ -1121,25 +1390,25 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
 
     return (
       <div className="store-view store-recharge-page store-view-enter" key="recharge">
-        <StoreSubHeader title="充值积分" onBack={back} />
-        <p className="store-recharge-rate">兑换比例 <b>{pointsPerYuan} 积分 = 1 元</b>，由管理员配置版本。{settings?.mode === "test" || !settings?.realFundsEnabled ? " 当前为测试模式，不产生真实收款。" : " 付款后需提交交易号，人工核实到账。"}</p>
+        <StoreSubHeader title="充值黑卡币" onBack={back} />
+        <p className="store-recharge-rate">{exchangeRuleText(settings)}。{settings && settings.exchangeVersion < 2 ? " 新币值规则尚未切换，余额与历史订单按原规则保留。" : ""}{settings?.mode === "test" || !settings?.realFundsEnabled ? " 当前为测试模式，不产生真实收款。" : " 付款后需提交交易号，人工核实到账。"}</p>
 
         {!createdRecharge ? (
           <>
             {route.view === "recharge" && route.need ? (
-              <div className="store-need-note">还差 <b>{route.need.toLocaleString("zh-CN")}</b> 积分即可购买。充值到账后请返回原商品继续。</div>
+              <div className="store-need-note">还差 <b>{route.need.toLocaleString("zh-CN")}</b> 黑卡币即可购买。充值到账后请返回原商品继续。</div>
             ) : null}
             <div className="store-amount-grid">
               {[5, 10, 20, 30, 50, 100].map((amount) => (
                 <button type="button" key={amount} className={!customAmount && rechargeAmount === amount ? "selected" : ""} onClick={() => { setRechargeAmount(amount); setCustomAmount(""); }}>
-                  ¥{amount}<small>{(amount * pointsPerYuan).toLocaleString("zh-CN")} 积分</small>
+                  ¥{amount}<small>{(amount * pointsPerYuan).toLocaleString("zh-CN")} 黑卡币</small>
                 </button>
               ))}
             </div>
             <label className="store-field">自定义金额
               <input type="number" min={(settings?.minRechargeCents || 500) / 100} max={(settings?.maxRechargeCents || 100000) / 100} value={customAmount} onChange={(event) => setCustomAmount(event.target.value)} placeholder={`${(settings?.minRechargeCents || 500) / 100} - ${(settings?.maxRechargeCents || 100000) / 100} 元`} />
             </label>
-            <p className="store-recharge-estimate">预计到账 <b>{Math.floor((customAmount ? Number(customAmount) * 100 : rechargeAmount * 100) * pointsPerYuan / 100).toLocaleString("zh-CN")}</b> 积分</p>
+            <p className="store-recharge-estimate">预计到账 <b>{rechargeEstimate === null ? "金额需按整枚黑卡币兑换" : `${rechargeEstimate.toLocaleString("zh-CN")} 黑卡币`}</b></p>
 
             <div className="store-channel-list" role="radiogroup" aria-label="支付方式">
               {channels.map((channel) => (
@@ -1151,14 +1420,14 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
             </div>
             {channels.find((channel) => channel.id === channelId)?.instructions && <p className="store-muted">{channels.find((channel) => channel.id === channelId)?.instructions}</p>}
             <button type="button" className="store-primary-wide" disabled={busy} onClick={() => void createRecharge()}>{busy ? "创建中…" : "创建充值单"}</button>
-            <p className="store-footnote">创建充值单不会立即增加积分；只有人工核实到账后才会入账。用户自报付款不作为到账依据。</p>
+            <p className="store-footnote">创建充值单不会立即增加黑卡币；只有人工核实到账后才会入账。用户自报付款不作为到账依据。</p>
           </>
         ) : (
           <>
             <div className="store-recharge-created">
               <small>充值单 {createdRecharge.order_no}</small>
               <strong>¥{yuan(createdRecharge.amount_cents)}</strong>
-              <span>到账 {createdRecharge.points} 积分 · {RECHARGE_STATUS[createdRecharge.status] || createdRecharge.status}</span>
+              <span>到账 {createdRecharge.points} 黑卡币 · {RECHARGE_STATUS[createdRecharge.status] || createdRecharge.status}</span>
               <p>请按渠道说明完成付款，再填写外部交易号。截图与自报金额不能单独作为到账依据。</p>
               {channels.find((channel) => channel.id === createdRecharge.channel_id)?.qrUrl && <img src={channels.find((channel) => channel.id === createdRecharge.channel_id)?.qrUrl || ""} alt="渠道收款码" />}
               {channels.find((channel) => channel.id === createdRecharge.channel_id)?.account_info && <p className="store-muted">{channels.find((channel) => channel.id === createdRecharge.channel_id)?.account_info}</p>}
@@ -1177,7 +1446,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
           ? recharges.slice(0, 6).map((item) => (
             <article className="store-order" key={item.id}>
               <header><span>{item.order_no}</span><StatusPill status={item.status} map={RECHARGE_STATUS} /></header>
-              <div className="store-order-line"><span>¥{yuan(item.amount_cents)}</span><small>+{item.points} 积分</small></div>
+              <div className="store-order-line"><span>¥{yuan(item.amount_cents)}</span><small>+{item.points} 黑卡币</small></div>
               <footer><small>{dateText(item.created_at)}{item.review_note ? ` · ${item.review_note}` : ""}</small></footer>
             </article>
           ))
@@ -1190,14 +1459,39 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
   const renderListing = (title: string) => (
     <div className="store-view store-view-enter" key={`list-${title}`}>
       <StoreSubHeader title={title} onBack={back} />
+      {route.view === "search" && (
+        <>
+          <form className="store-search" onSubmit={(event) => { event.preventDefault(); const term = searchDraft.trim().slice(0, 40); rememberSearch(term); go({ view: "search", q: term }); }}>
+            <Search size={16} />
+            <input value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)} placeholder="搜索商品、工具或资源" aria-label="搜索商城商品" maxLength={40} />
+            <button type="submit">搜索</button>
+          </form>
+          {recentSearches.length > 0 && <div className="store-recent-searches"><span>最近搜索</span>{recentSearches.map((term) => <button type="button" key={term} onClick={() => { setSearchDraft(term); rememberSearch(term); go({ view: "search", q: term }); }}>{term}</button>)}</div>}
+        </>
+      )}
+      <div className="store-listing-filters" aria-label="商品筛选">
+        <ChoiceSelect label="商品类型" value={filterKind} onChange={setFilterKind} options={[{value:"all",label:"全部类型"},{value:"digital",label:"数字资源"},{value:"tool",label:"工具"},{value:"membership",label:"会员"},{value:"free",label:"免费"},{value:"third_party",label:"第三方"}]}/>
+        <label><span>最低黑卡币</span><input inputMode="numeric" type="number" min={0} value={filterMinPrice} onChange={(event) => setFilterMinPrice(event.target.value)} placeholder="不限" /></label>
+        <label><span>最高黑卡币</span><input inputMode="numeric" type="number" min={0} value={filterMaxPrice} onChange={(event) => setFilterMaxPrice(event.target.value)} placeholder="不限" /></label>
+        <ChoiceSelect label="商品排序" value={sort} onChange={setSort} options={[{value:"featured",label:"精选优先"},{value:"new",label:"最新上架"},{value:"price_asc",label:"价格从低到高"},{value:"price_desc",label:"价格从高到低"}]}/>
+        <button type="button" className="store-filter-apply" onClick={() => void loadHome(1, false, {
+          category: route.view === "category" ? route.slug : "all",
+          q: route.view === "search" ? route.q : "", sort, kind: filterKind,
+          minPrice: filterMinPrice, maxPrice: filterMaxPrice,
+        })}>应用筛选</button>
+        <button type="button" className="store-filter-clear" onClick={() => {
+          setFilterKind("all"); setFilterMinPrice(""); setFilterMaxPrice(""); setSort("featured");
+          void loadHome(1, false, { category: route.view === "category" ? route.slug : "all", q: route.view === "search" ? route.q : "", sort: "featured", kind: "all", minPrice: "", maxPrice: "" });
+        }}>清除</button>
+      </div>
       {loading && !products.length ? <div className="store-grid" aria-busy="true">{[0, 1, 2, 3].map((item) => <div className="store-card skeleton" key={item} />)}</div> : null}
-      {!loading && error && <EmptyState icon={<CircleAlert size={22} />} title="加载失败" note={error} action={<button type="button" onClick={() => void loadHome(1)}>重试</button>} />}
+      {!loading && error && <EmptyState icon={<CircleAlert size={22} />} title="加载失败" note={error} action={<button type="button" onClick={() => void loadHome(1, false, { category: route.view === "category" ? route.slug : "all", q: route.view === "search" ? route.q : "", sort, kind: filterKind, minPrice: filterMinPrice, maxPrice: filterMaxPrice })}>重试</button>} />}
       {!loading && !error && !products.length && <EmptyState icon={<ShoppingBag size={24} />} title="没有找到相关商品" note="换个关键词或分类再试试。" action={<button type="button" onClick={exitToHome}>回到商城</button>} />}
       {!!products.length && (
         <>
           <p className="store-result-count">{total} 件商品</p>
           <div className="store-grid">{products.map((product) => <ProductCard key={product.id} product={product} categoryName={product.categoryId ? categoryName.get(product.categoryId) : undefined} onOpen={() => go({ view: "product", id: product.id })} />)}</div>
-          {hasMore && <button type="button" className="store-more" disabled={loadingMore} onClick={() => void loadHome(page + 1, true)}>{loadingMore ? <Loader2 size={15} className="spin" /> : null}加载更多</button>}
+          {hasMore && <button type="button" className="store-more" disabled={loadingMore} onClick={() => void loadHome(page + 1, true, { category: route.view === "category" ? route.slug : "all", q: route.view === "search" ? route.q : "", sort, kind: filterKind, minPrice: filterMinPrice, maxPrice: filterMaxPrice })}>{loadingMore ? <Loader2 size={15} className="spin" /> : null}加载更多</button>}
         </>
       )}
     </div>
@@ -1214,10 +1508,10 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
               <div className="store-creator-apply">
                 <Sparkles size={24} />
                 <h2>{creator.creator.status === "pending" ? "入驻审核中" : creator.creator.status === "suspended" ? "创作者权限已暂停" : "成为 HEIKA 创作者"}</h2>
-                <p>{creator.creator.status === "pending" ? "管理员审核通过后即可上架数字商品。审核期间可以先了解结算规则。" : creator.creator.status === "suspended" ? "请联系管理员了解暂停原因与恢复条件。" : "发布 AI 资源、模板、教程或工具。平台按成交积分收取服务费，收益经过售后期后可申请提现。"}</p>
+                <p>{creator.creator.status === "pending" ? "管理员审核通过后即可上架数字商品。审核期间可以先了解结算规则。" : creator.creator.status === "suspended" ? "请联系管理员了解暂停原因与恢复条件。" : "发布 AI 资源、模板、教程或工具。平台按成交黑卡币收取服务费，收益经过售后期后可申请提现。"}</p>
                 {creator.creator.status === "none" && <button type="button" onClick={() => void applyCreator()} disabled={creatorBusy}>提交入驻申请</button>}
                 <div className="store-creator-rules">
-                  <p>当前服务费率：{(creator.settings.platformFeeBps / 100).toFixed(1)}% · 结算周期 {creator.settings.settlementDays ?? 7} 天 · 兑换比例 {pointsPerYuan} 积分 = 1 元</p>
+                  <p>当前服务费率：{(creator.settings.platformFeeBps / 100).toFixed(1)}% · 结算周期 {creator.settings.settlementDays ?? 7} 天 · {exchangeRuleText(creator.settings)}</p>
                   <p>测试模式下不产生真实资金；真实提现需管理员人工付款与核实。</p>
                 </div>
               </div>
@@ -1226,7 +1520,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                 <div className="store-creator-metrics">
                   <div><strong>{creator.products.length}</strong><span>商品</span></div>
                   <div><strong>{creator.sales}</strong><span>成交</span></div>
-                  <div><strong>{creator.earnings.available.toLocaleString("zh-CN")}</strong><span>可结算积分</span></div>
+                  <div><strong>{creator.earnings.available.toLocaleString("zh-CN")}</strong><span>可结算黑卡币</span></div>
                   <div><strong>{creator.earnings.pending.toLocaleString("zh-CN")}</strong><span>待结算</span></div>
                 </div>
                 <div className="store-filter-bar">
@@ -1241,7 +1535,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                     {creator.products.map((product) => (
                       <article className="store-product-row" key={product.id}>
                         <span className="store-owned-cover">{product.coverUrl ? <img src={product.coverUrl} alt="" /> : <Package size={17} />}</span>
-                        <div><strong>{product.title}</strong><small>{product.pricePoints} 积分 · {PRODUCT_STATUS[product.status] || product.status}</small></div>
+                        <div><strong>{product.title}</strong><small>{product.pricePoints} 黑卡币 · {PRODUCT_STATUS[product.status] || product.status}</small></div>
                         <div className="store-product-actions">
                           <button type="button" onClick={() => openEditor(product)}>编辑</button>
                           {product.status === "draft" && <button type="button" onClick={() => void submitProduct(product.id)}>提交审核</button>}
@@ -1256,19 +1550,19 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                 {creatorTab === "earnings" && (
                   <div className="store-list">
                     <div className="store-earning-grid">
-                      {[["待结算", creator.earnings.pending], ["可结算", creator.earnings.available], ["提现冻结", creator.earnings.frozen], ["已结算", creator.earnings.paid]].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{Number(value).toLocaleString("zh-CN")}</strong><small>积分</small></div>)}
+                      {[["待结算", creator.earnings.pending], ["可结算", creator.earnings.available], ["提现冻结", creator.earnings.frozen], ["已结算", creator.earnings.paid]].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{Number(value).toLocaleString("zh-CN")}</strong><small>黑卡币</small></div>)}
                     </div>
                     <p className="store-muted">收益在订单成交后进入待结算，经过售后周期自动转为可结算；退款订单会冲正对应收益。</p>
                     <h3 className="store-subhead">提现记录</h3>
-                    {creator.withdrawals.length ? creator.withdrawals.map((item) => <article className="store-order" key={item.id}><header><span>{item.withdrawal_no}</span><em>{item.status}</em></header><div className="store-order-line"><span>{item.points} 积分</span><small>预计 ¥{yuan(item.cny_cents)}</small></div></article>) : <p className="store-muted">还没有提现记录。</p>}
+                    {creator.withdrawals.length ? creator.withdrawals.map((item) => <article className="store-order" key={item.id}><header><span>{item.withdrawal_no}</span><em>{item.status}</em></header><div className="store-order-line"><span>{item.points} 黑卡币</span><small>预计 ¥{yuan(item.cny_cents)}</small></div></article>) : <p className="store-muted">还没有提现记录。</p>}
                   </div>
                 )}
 
                 {creatorTab === "withdraw" && (
                   <div className="store-list">
                     <div className="store-withdraw-card">
-                      <small>可结算收益</small><strong>{creator.earnings.available.toLocaleString("zh-CN")} 积分</strong>
-                      <label>提现积分<input type="number" min={creator.settings.minWithdrawPoints} max={creator.earnings.available} value={withdrawPoints || ""} onChange={(event) => setWithdrawPoints(Number(event.target.value) || 0)} placeholder={`最低 ${creator.settings.minWithdrawPoints}`} /></label>
+                      <small>可结算收益</small><strong>{creator.earnings.available.toLocaleString("zh-CN")} 黑卡币</strong>
+                      <label>提现黑卡币<input type="number" min={creator.settings.minWithdrawPoints} max={creator.earnings.available} value={withdrawPoints || ""} onChange={(event) => setWithdrawPoints(Number(event.target.value) || 0)} placeholder={`最低 ${creator.settings.minWithdrawPoints}`} /></label>
                       <p>预计到账 ¥{((withdrawPoints * (1 - creator.settings.platformFeeBps / 10000)) / 100).toFixed(2)} · 手续费 {creator.settings.platformFeeBps / 100}%</p>
                       <button type="button" disabled={creatorBusy || withdrawPoints < creator.settings.minWithdrawPoints} onClick={() => void requestWithdraw()}>申请提现</button>
                     </div>
@@ -1296,6 +1590,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
       case "me": return renderMe();
       case "owned": return renderOwned();
       case "orders": return renderOrders();
+      case "order": return renderOrderDetail();
       case "recharges": return renderRecharges();
       case "favorites": return renderFavorites();
       case "wallet": return renderWallet();
@@ -1323,7 +1618,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
                 <label>类型<ChoiceSelect label="商品类型" value={form.kind} onChange={(value) => setForm({ ...form, kind: value })} options={[{value:"digital",label:"数字资源"},{value:"tool",label:"工具"},{value:"membership",label:"会员"},{value:"free",label:"免费"}]}/></label>
               </div>
               <div className="store-form-row">
-                <label>积分价格<input type="number" min={0} value={form.pricePoints} onChange={(event) => setForm({ ...form, pricePoints: Number(event.target.value) || 0 })} /></label>
+                <label>黑卡币价格<input type="number" min={0} value={form.pricePoints} onChange={(event) => setForm({ ...form, pricePoints: Number(event.target.value) || 0 })} /></label>
                 <label>交付方式<ChoiceSelect label="交付方式" value={form.deliveryType} onChange={(value) => setForm({ ...form, deliveryType: value })} options={[{value:"text",label:"在线内容"},{value:"file",label:"文件下载"},{value:"membership",label:"会员权益"},{value:"link",label:"外部链接"}]}/></label>
               </div>
               <label>商品介绍（公开）<textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} rows={4} maxLength={8000} /></label>
@@ -1337,12 +1632,32 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
               <label>更新说明<input value={form.updateNotes} onChange={(event) => setForm({ ...form, updateNotes: event.target.value })} maxLength={1000} /></label>
               <div className="store-upload-row">
                 <button type="button" onClick={() => coverRef.current?.click()}>上传封面</button>
+                <button type="button" onClick={() => galleryRef.current?.click()} disabled={formGallery.length >= 10}>添加展示图 / 视频</button>
                 <button type="button" onClick={() => fileRef.current?.click()}>上传资源文件</button>
                 <input ref={coverRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadProductFile(file, "cover"); }} />
+                <input ref={galleryRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" hidden multiple onChange={(event) => { const files = Array.from(event.currentTarget.files || []); event.currentTarget.value = ""; if (formGallery.length + files.length > 10) { notify("商品展示媒体最多 10 个"); return; } void (async () => { for (const file of files) await uploadProductFile(file, "media"); })(); }} />
                 <input ref={fileRef} type="file" hidden multiple onChange={(event) => { const files = Array.from(event.currentTarget.files || []); event.currentTarget.value = ""; for (const file of files) void uploadProductFile(file, "product"); }} />
               </div>
-              {form.coverUrl && <p className="store-muted">封面已上传</p>}
+              {formCoverPreviewUrl && <div className="store-editor-cover-preview"><img src={formCoverPreviewUrl} alt="商品封面预览" /><button type="button" onClick={() => { setForm((current) => ({ ...current, coverUrl: "" })); setFormCoverPreviewUrl(""); }}>移除封面</button></div>}
+              {formGallery.length > 0 && <div className="store-editor-gallery" aria-label="商品展示媒体">
+                {formGallery.map((media, index) => <div key={media.path}>
+                  <span>{media.type === "video" ? "视频" : "图片"} · {media.name}</span>
+                  <button type="button" aria-label="上移" disabled={index === 0} onClick={() => setFormGallery((current) => current.map((item, itemIndex) => itemIndex === index ? current[index - 1] : itemIndex === index - 1 ? current[index] : item))}>↑</button>
+                  <button type="button" aria-label="下移" disabled={index === formGallery.length - 1} onClick={() => setFormGallery((current) => current.map((item, itemIndex) => itemIndex === index ? current[index + 1] : itemIndex === index + 1 ? current[index] : item))}>↓</button>
+                  <button type="button" aria-label="删除媒体" onClick={() => setFormGallery((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X size={12} /></button>
+                </div>)}
+              </div>}
               {formFiles.length > 0 && <div className="store-file-chips">{formFiles.map((file, index) => <span key={`${file.path}-${index}`}>{file.name}<button type="button" aria-label="移除文件" onClick={() => setFormFiles((current) => current.filter((_, i) => i !== index))}><X size={11} /></button></span>)}</div>}
+              <section className="store-variant-editor">
+                <header><strong>商品规格</strong><small>可选，最多 20 项</small><button type="button" disabled={formVariants.length >= 20} onClick={() => setFormVariants((current) => [...current, { id: crypto.randomUUID(), name: "", pricePoints: form.pricePoints, stock: null, active: true }])}>添加规格</button></header>
+                {formVariants.map((variant, index) => <div className="store-variant-edit-row" key={variant.id}>
+                  <input aria-label="规格名称" value={variant.name} onChange={(event) => setFormVariants((current) => current.map((item) => item.id === variant.id ? { ...item, name: event.target.value } : item))} placeholder="如：基础版" maxLength={80} />
+                  <input aria-label="规格价格" type="number" min={0} value={variant.pricePoints} onChange={(event) => setFormVariants((current) => current.map((item) => item.id === variant.id ? { ...item, pricePoints: Number(event.target.value) || 0 } : item))} />
+                  <input aria-label="规格库存" type="number" min={0} value={variant.stock ?? ""} onChange={(event) => setFormVariants((current) => current.map((item) => item.id === variant.id ? { ...item, stock: event.target.value === "" ? null : Number(event.target.value) || 0 } : item))} placeholder="不限库存" />
+                  <button type="button" aria-label="删除规格" onClick={() => setFormVariants((current) => current.filter((item) => item.id !== variant.id))}><X size={13} /></button>
+                  <small>规格 {index + 1} · 黑卡币</small>
+                </div>)}
+              </section>
             </div>
             <footer><button type="button" onClick={() => setEditorOpen(false)}>取消</button><button type="button" className="primary" disabled={creatorBusy || form.title.trim().length < 2} onClick={() => void saveProduct()}>{creatorBusy ? "保存中…" : "保存"}</button></footer>
           </div>

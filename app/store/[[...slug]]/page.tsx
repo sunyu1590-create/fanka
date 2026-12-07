@@ -23,9 +23,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return { title: "创作者中心 · HEIKA STORE", description: "管理商品、收益与提现。" };
   }
   if (route && route.view !== "home") {
-    return { title: "我的商城 · HEIKA STORE", description: "购物积分、已购资源与订单。" };
+    return { title: "我的商城 · HEIKA STORE", description: "黑卡币、已购资源与订单。" };
   }
-  return { title: "HEIKA STORE · 黑卡商城", description: "精选 AI 与数字资源，使用购物积分获取。" };
+  return { title: "HEIKA STORE · 黑卡商城", description: "精选 AI 与数字资源，使用黑卡币获取。" };
 }
 
 export default async function StoreRoutePage({ params, searchParams }: PageProps) {

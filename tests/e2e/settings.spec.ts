@@ -53,3 +53,27 @@ test("settings center groups are reachable and about and notification states are
   await confirm.getByRole("button", { name: "清理缓存" }).click();
   await expect(page.getByRole("status").filter({ hasText: "缓存已清理" })).toBeVisible();
 });
+
+test("browser Back restores nested settings without leaving HEIKA", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem("heika-demo-v1", JSON.stringify({ onboardingDone: true }));
+  });
+  await page.route("**/api/client-config", (route) => route.fulfill({ json: { url: "https://settings-history.supabase.co", key: "test-public-key" } }));
+  await page.route("**/api/demo/cards**", (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+
+  const navigation = page.getByRole("navigation", { name: "主导航" });
+  await navigation.getByRole("button", { name: "我的" }).click();
+  await page.getByRole("button", { name: "打开设置" }).click();
+  await page.getByRole("button", { name: "外观与装扮" }).click();
+  await expect(page.getByRole("button", { name: /发现页布局/ })).toBeVisible();
+
+  await page.evaluate(() => history.back());
+  await expect(page.locator(".settings-center-card")).toHaveCount(4);
+  await expect(page.locator(".app")).toBeVisible();
+
+  await page.evaluate(() => history.back());
+  await expect(page.getByRole("region", { name: "个人资料" })).toBeVisible();
+  await expect(page.locator(".app")).toBeVisible();
+});

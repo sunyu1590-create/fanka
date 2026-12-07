@@ -136,7 +136,7 @@ test("submit sends the existing review action once and stays in the foreground r
   await submit.click();
   await expect(page.locator(".fp-overlay")).toBeVisible();
   await expect(page.locator(".fp-overlay")).toContainText("已提交审核");
-  await expect(page.locator(".fp-overlay")).toContainText("内容已安全提交至人工审核队列");
+  await expect(page.locator(".fp-overlay")).toContainText("作品已进入人工审核队列，审核结果将通过通知告知。");
   const fullscreenOwnsViewport = await page.locator(".fp-overlay").evaluate((element) => {
     const rect = element.getBoundingClientRect();
     const bottomPoint = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 4);
@@ -185,6 +185,8 @@ test("AI 检测只在点击发布后触发，给出去向结果且不再要求�
   await page.route("**/api/v1/ai-space", async (route) => {
     const payload = route.request().postDataJSON() as Record<string, unknown>;
     if (payload.action === "submit") submitPayload = payload;
+    // Keep the foreground progress state visible long enough to verify its AI destination.
+    if (payload.action === "submit") await new Promise((resolve) => setTimeout(resolve, 350));
     await route.fulfill({json:{data:{id:302,cloudId:"44444444-4444-4444-8444-444444444444",status:payload.action === "submit" ? "pending_review" : "draft",title:payload.title,body:payload.body,category:payload.category || "AI 知识",topics:payload.topics || [],author:"测试创作者",date:"2026-11-08",cover:"",channel:"ai",contentType:payload.contentType || "prompt"}}});
   });
   await page.getByRole("textbox",{name:"标题",exact:true}).fill("一套可直接复用的写作提示词");
@@ -194,7 +196,7 @@ test("AI 检测只在点击发布后触发，给出去向结果且不再要求�
   await page.locator(".composer-footer>.primary-button").click();
   await expect(page.locator(".fp-overlay")).toBeVisible();
   await expect.poll(() => classificationRequests).toBe(1);
-  await expect(page.locator(".fp-work-copy small")).toContainText("AI 空间");
+  await expect(page.locator(".fp-progress-eyebrow")).toContainText("AI 空间");
   await expect.poll(() => submitPayload?.contentType).toBe("prompt");
   // 资源信息表单已全平台取消，标题 + 正文即可发布。
   await expect(page.getByRole("textbox",{name:/适用模型/})).toHaveCount(0);
