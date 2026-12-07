@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.11",
+    date: "2026.12.07",
+    notes: [
+      { category: "问题修复", text: "Android 发布失败和网络结果未知时改为独立结果页；提交编号按账号幂等，支持查询服务器状态、保留本机草稿和安全重试，避免重复创建作品或误报成功。" },
+      { category: "体验优化", text: "公告新增官方、网络、活动、维护和重要提醒类型，管理员配置后在网页与 Android 使用一致的类型名称和主题色；旧公告兼容为官方公告。" },
+    ],
+  },
+  {
     version: "2.78.10",
     date: "2026.12.07",
     notes: [
@@ -543,8 +551,10 @@ export const RELEASES: Release[] = [
   },
   {
     version: "2.38.7",
-    date: "2026.11.07",
+    date: "2026.12.07",
     notes: [
+      { category: "问题修复", text: "Android 发布结果未知时可查询本人提交状态并使用同一提交编号安全重试；弱网下保留草稿，避免重复创建作品或误报发布成功。" },
+      { category: "体验优化", text: "公告支持官方、网络、活动、维护和重要提醒分类，并以统一标签和低干扰类型色展示；未分类的历史公告继续按官方公告显示。" },
       { category: "体验优化", text: "翻卡详情卡片改为一体式圆角布局；有图卡突出图片，纯文字内容自动扩展阅读区域，并移除重复进度信息。" },
       { category: "问题修复", text: "翻卡封面加载失败时保留图片卡片布局并提示错误，避免被误判为纯文字内容。" },
       { category: "问题修复", text: "操作通知恢复顶部横幅；分类选择、确认和输入弹窗统一居中，并使用适配浅色与深色主题的液态玻璃表面。" },

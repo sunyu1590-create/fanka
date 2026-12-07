@@ -17,6 +17,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -68,10 +69,18 @@ data class PublishState(
     val loading: Boolean = true, val saving: Boolean = false, val publishing: Boolean = false,
     val routeReason: String = "", val routeChecking: Boolean = false, val routeKey: String = "", val routeSource: String = "",
     val error: String? = null, val notice: String? = null, val showLeaveDialog: Boolean = false,
-    val publishedPost: JSONObject? = null,
+    val submissionKey: String? = null, val submissionFingerprint: String? = null,
+    val submissionStarted: Boolean = false, val outcome: PublishOutcome? = null,
     // 发布页唯一新增的轻量选项：是否加入自己的某个合集（非必填）。
     val seriesId: String = "",
     val seriesOptions: List<Pair<String, String>> = emptyList(),
+)
+
+data class PublishOutcome(
+    val status: String,
+    val message: String,
+    val post: JSONObject? = null,
+    val checking: Boolean = false,
 )
 
 /** 已上传到服务端的附件：name 只用于展示，path 是唯一凭据。 */
@@ -298,7 +307,15 @@ class PublishViewModel @Inject constructor(
         mutableState.update { it.copy(accountId = session.userId, editorMode = if (requestedId == null) "CREATE" else "DRAFT_EDIT") }
 
         if (requestedId == null) {
-            // 新建创作：不读取任何本地快照、不请求云端草稿，保持当前 PublishState 的空白初值。
+            // 普通新建保持空白；只有曾发出网络提交的快照用于恢复未知结果，避免重复发布。
+            val pending = runCatching { repository.localPublishSnapshot(session.userId, mutableState.value.channel) }.getOrNull()
+            if (pending != null && (pending.optBoolean("submissionStarted") || pending.optString("outcomeStatus").isNotBlank())) {
+                restoreLocalSnapshot(pending)
+                if (pending.optBoolean("submissionStarted")) {
+                    mutableState.update { it.copy(outcome = PublishOutcome("UNKNOWN", "正在确认服务器是否已收到这次提交。")) }
+                    checkPublishOutcome()
+                }
+            }
             return@launch
         }
         val local = runCatching { repository.localPublishSnapshot(session.userId, mutableState.value.channel) }.getOrNull()
@@ -309,7 +326,7 @@ class PublishViewModel @Inject constructor(
 
         // New drafts are local-only. Read server data only when opening an
         // explicitly selected legacy draft or an existing published work for edit.
-        if (requestedId != null && !localMatchesRequested) {
+        if (!localMatchesRequested) {
             runCatching { repository.myLibraryState() }.onSuccess { profile ->
                 val remote = profile.optJSONArray("own").jsonObjects().firstOrNull {
                     it.optInt("id") == requestedId &&
@@ -403,6 +420,12 @@ class PublishViewModel @Inject constructor(
             usageScenarios = snapshot.stringList("usageScenarios").filter { it in AiResourceRules.usageScenarios.map { option -> option.first } },
             category = snapshot.optString("category").ifBlank { current.category },
             seriesId = snapshot.optString("seriesId"),
+            submissionKey = snapshot.optString("submissionKey").takeIf(String::isNotBlank),
+            submissionFingerprint = snapshot.optString("submissionFingerprint").takeIf(String::isNotBlank),
+            submissionStarted = snapshot.optBoolean("submissionStarted"),
+            outcome = snapshot.optString("outcomeStatus").takeIf(String::isNotBlank)?.let { status ->
+                PublishOutcome(status, snapshot.optString("outcomeMessage"))
+            },
             images = images, mediaPaths = images.mapNotNull(PendingImage::path),
             pendingDeletePaths = snapshot.optJSONArray("pendingDeletePaths")?.let { array -> buildList { for (i in 0 until array.length()) add(array.optString(i)) } }.orEmpty(),
             notice = "已恢复本机草稿", error = null,
@@ -463,6 +486,9 @@ class PublishViewModel @Inject constructor(
             .put("contentType", current.contentType).put("resourceData", JSONObject(current.resourceData))
             .put("attachments", JSONArray().apply { current.attachments.forEach { put(it.toJson()) } })
             .put("usageScenarios", JSONArray(current.usageScenarios)).put("images", images)
+            .put("submissionKey", current.submissionKey).put("submissionFingerprint", current.submissionFingerprint)
+            .put("submissionStarted", current.submissionStarted)
+            .put("outcomeStatus", current.outcome?.status.orEmpty()).put("outcomeMessage", current.outcome?.message.orEmpty())
             .put("pendingDeletePaths", JSONArray(current.pendingDeletePaths))
             .put("needsServerSync", needsServerSync).put("savedAt", System.currentTimeMillis())
         return runCatching { repository.saveLocalPublishSnapshot(accountId, snapshot, current.channel) }
@@ -693,7 +719,7 @@ class PublishViewModel @Inject constructor(
         onLeave()
     }
 
-    private suspend fun submitContent(current: PublishState): JSONObject {
+    private suspend fun submitContent(current: PublishState, submissionKey: String?): JSONObject {
         val topics = parseTopics(current.topicText)
         return if (current.channel == "ai") {
             val resource = JSONObject()
@@ -715,9 +741,10 @@ class PublishViewModel @Inject constructor(
                 mediaPaths = current.mediaPaths,
                 attachments = current.attachments.map { it.toJson() },
                 routeConfirmed = current.routeSource == "ai",
+                submissionKey = submissionKey.takeIf { current.draftCloudId.isNullOrBlank() },
             )
         } else {
-            repository.publishDraft(current.draftId, current.title, current.body, current.category, topics, current.mediaPaths, current.attachments.map { it.toJson() }, current.seriesId.takeIf(String::isNotBlank), routeConfirmed = current.routeSource == "ai")
+            repository.publishDraft(current.draftId, current.title, current.body, current.category, topics, current.mediaPaths, current.attachments.map { it.toJson() }, current.seriesId.takeIf(String::isNotBlank), routeConfirmed = current.routeSource == "ai", submissionKey = submissionKey.takeIf { current.draftId == null })
         }
     }
 
@@ -832,7 +859,7 @@ class PublishViewModel @Inject constructor(
 
     /** 点击发布后直接建立前台发布会话，不再将上传任务交给全局浮窗。 */
     fun requestPublish() = viewModelScope.launch(HeikaCoroutineGuard) {
-        val current = mutableState.value
+        var current = mutableState.value
         if (current.publishing || current.saving || current.attachmentBusy) return@launch
         val problem = when {
             current.title.isBlank() -> "标题不能为空"
@@ -843,11 +870,35 @@ class PublishViewModel @Inject constructor(
         }
         if (problem != null) { mutableState.update { it.copy(error = problem) }; return@launch }
         mutableState.update { it.copy(publishing = true, error = null, notice = null) }
-        runCatching { persistLocalSnapshot() }
-            .onFailure { error ->
-                mutableState.update { it.copy(publishing = false, error = error.message ?: "本机草稿保存失败") }
-                return@launch
-            }
+        if (!current.revisionMode) resolveRoute(current)
+        current = mutableState.value
+        val routedProblem = when {
+            current.title.isBlank() -> "标题不能为空"
+            current.body.isBlank() -> "正文内容不能为空"
+            current.category.isBlank() -> "请选择内容分类"
+            current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的图片后重试"
+            else -> null
+        }
+        if (routedProblem != null) {
+            mutableState.update { it.copy(publishing = false, error = routedProblem) }
+            return@launch
+        }
+        val fingerprint = publishFingerprint(current)
+        val key = current.submissionKey.takeIf { current.submissionFingerprint == fingerprint } ?: UUID.randomUUID().toString()
+        mutableState.update { it.copy(
+            submissionKey = key,
+            submissionFingerprint = fingerprint,
+            submissionStarted = current.submissionStarted,
+            outcome = null,
+            publishing = true,
+            error = null,
+            notice = null,
+        ) }
+        current = mutableState.value
+        if (!persistLocalSnapshot()) {
+            mutableState.update { it.copy(publishing = false, error = "本机草稿保存失败，请重试") }
+            return@launch
+        }
         doPublish()
     }
 
@@ -883,8 +934,7 @@ class PublishViewModel @Inject constructor(
             }
             mutableState.update { it.copy(publishing = true, error = null, notice = null) }
             val taskKey = PublishTaskCoordinator.start(current.title.ifBlank { "未命名作品" })
-            // 基础校验全部通过后，才做这一次正式分类；内容没变就复用上次结果。
-            if (!current.revisionMode) resolveRoute(mutableState.value)
+            var submissionAttempted = false
             runCatching {
                 ensureSameAccount(current.accountId)
                 val waiting = mutableState.value.images.count { it.path == null }
@@ -908,21 +958,49 @@ class PublishViewModel @Inject constructor(
                 val latest = mutableState.value
                 if (latest.images.any { it.path == null }) throw IOException("图片上传未完成，请检查网络后重试")
                 PublishTaskCoordinator.stage("正在提交内容", percent = 92, taskKey = taskKey)
-                submitContent(latest)
+                val submissionKey = latest.submissionKey ?: throw IOException("提交编号未能保存，请重试")
+                mutableState.update { it.copy(submissionStarted = true) }
+                if (!persistLocalSnapshot()) {
+                    mutableState.update { it.copy(submissionStarted = false) }
+                    throw IOException("提交状态未能保存在此设备，请检查存储空间后重试")
+                }
+                submissionAttempted = true
+                submitContent(mutableState.value, submissionKey)
             }
                 .onSuccess { result ->
                     clearLocalFiles(mutableState.value.images)
                     current.accountId?.let { repository.clearLocalPublishSnapshot(it, current.channel) }
                     needsServerSync = false
                     val serverStatus = result.optString("status").ifBlank { if (current.revisionMode) "published" else "pending_review" }
-                    PublishTaskCoordinator.succeed(underReview = serverStatus == "pending_review", taskKey = taskKey)
-                    // 不再自动跳走：留在发布页展示结果，由用户决定查看作品或再写一篇。
-                    mutableState.update { it.copy(publishing = false, serverStatus = serverStatus, notice = null, publishedPost = result) }
+                    PublishTaskCoordinator.succeed(underReview = serverStatus == "pending_review" || result.has("pendingRevision"), taskKey = taskKey)
+                    // 发布结果采用独立页面状态，避免把失败或审核中误认为成功。
+                    val outcomeStatus = when {
+                        result.has("pendingRevision") -> "PENDING_REVIEW"
+                        serverStatus == "published" -> "PUBLISHED"
+                        serverStatus == "rejected" || serverStatus == "hidden" -> "REJECTED"
+                        else -> "PENDING_REVIEW"
+                    }
+                    mutableState.update { it.copy(
+                        publishing = false,
+                        serverStatus = serverStatus,
+                        submissionStarted = false,
+                        notice = null,
+                        outcome = PublishOutcome(outcomeStatus, outcomeMessage(outcomeStatus), result),
+                    ) }
                 }
                 .onFailure { error ->
                     PublishTaskCoordinator.fail(error.message ?: "提交失败，请重试", taskKey = taskKey)
-                    mutableState.update { it.copy(publishing = false, error = error.message ?: "提交失败，请重试") }
+                    mutableState.update { it.copy(
+                        publishing = false,
+                        error = null,
+                        submissionStarted = submissionAttempted,
+                        outcome = PublishOutcome(
+                            if (submissionAttempted) "UNKNOWN" else "FAILED",
+                            if (submissionAttempted) "提交结果暂时无法确认，请先查询服务器状态。" else (error.message ?: "提交失败，请检查网络后重试"),
+                        ),
+                    ) }
                     persistLocalSnapshot()
+                    if (submissionAttempted) viewModelScope.launch(HeikaCoroutineGuard) { reconcilePublishOutcome(error) }
                 }
         } finally {
             publishMutex.unlock()
@@ -931,6 +1009,11 @@ class PublishViewModel @Inject constructor(
 
     /** 发布结果页：关闭提示或清空编辑区，回到可继续创作的状态。 */
     fun consumePublishedOutcome(reset: Boolean) {
+        val current = mutableState.value
+        if (reset) viewModelScope.launch(HeikaCoroutineGuard) {
+            clearLocalFiles(current.images)
+            current.accountId?.let { repository.clearLocalPublishSnapshot(it, current.channel) }
+        }
         mutableState.update { state ->
             if (reset) PublishState(
                 accountId = state.accountId,
@@ -939,8 +1022,109 @@ class PublishViewModel @Inject constructor(
                 seriesOptions = state.seriesOptions,
                 category = state.categories.firstOrNull()?.name.orEmpty(),
                 loading = false,
-            ) else state.copy(publishedPost = null)
+            ) else state.copy(outcome = null)
         }
+    }
+
+    fun returnToEditor() {
+        mutableState.update { state ->
+            if (state.outcome?.status !in setOf("FAILED", "REJECTED")) return@update state
+            state.copy(
+                outcome = null,
+                submissionStarted = false,
+                submissionKey = null,
+                submissionFingerprint = null,
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) { persistLocalSnapshot() }
+    }
+
+    fun retryPublish() {
+        mutableState.update { it.copy(outcome = null) }
+        requestPublish()
+    }
+
+    fun checkPublishOutcome() = viewModelScope.launch(HeikaCoroutineGuard) {
+        mutableState.update { current -> current.copy(outcome = current.outcome?.copy(checking = true)) }
+        reconcilePublishOutcome(null)
+    }
+
+    private suspend fun reconcilePublishOutcome(cause: Throwable?) {
+        val key = mutableState.value.submissionKey ?: return
+        try {
+            val result = repository.publishSubmissionStatus(key)
+            val post = result.optJSONObject("post")
+            if (post != null) {
+                if (cause?.message?.contains("提交编号对应的内容已变化") == true) {
+                    mutableState.update { it.copy(
+                        publishing = false,
+                        submissionStarted = false,
+                        outcome = PublishOutcome("FAILED", "服务器发现这次内容与已有提交不同。返回编辑后重新提交即可。"),
+                    ) }
+                    persistLocalSnapshot()
+                    return
+                }
+                val status = when (post.optString("status")) {
+                    "published" -> "PUBLISHED"
+                    "rejected", "hidden" -> "REJECTED"
+                    else -> "PENDING_REVIEW"
+                }
+                mutableState.update { it.copy(
+                    publishing = false,
+                    serverStatus = post.optString("status"),
+                    submissionStarted = true,
+                    outcome = PublishOutcome(status, outcomeMessage(status), post),
+                ) }
+            } else if (result.optString("status") == "processing") {
+                mutableState.update { it.copy(
+                    publishing = false,
+                    submissionStarted = true,
+                    outcome = PublishOutcome("UNKNOWN", "服务器正在处理这次提交。可以安全重试，系统会继续同一条提交。"),
+                ) }
+            } else if (cause != null && isDefinitiveClientRejection(cause)) {
+                mutableState.update { it.copy(
+                    publishing = false,
+                    submissionStarted = false,
+                    outcome = PublishOutcome("FAILED", cause.message ?: "服务器未接受这次提交，请修改后重试"),
+                ) }
+                persistLocalSnapshot()
+            } else {
+                mutableState.update { it.copy(
+                    publishing = false,
+                    submissionStarted = true,
+                    outcome = PublishOutcome("UNKNOWN", "暂未查到已完成的作品。可以查询或使用同一提交编号安全重试。"),
+                ) }
+            }
+        } catch (_: Exception) {
+            mutableState.update { it.copy(
+                publishing = false,
+                submissionStarted = true,
+                outcome = PublishOutcome("UNKNOWN", "网络暂时不可用，服务器结果尚未确认。请稍后查询或安全重试。"),
+            ) }
+        }
+    }
+
+    private fun isDefinitiveClientRejection(error: Throwable): Boolean {
+        val code = Regex("HTTP (\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return false
+        return code in 400..499 && code !in setOf(408, 425, 429)
+    }
+
+    private fun publishFingerprint(state: PublishState): String {
+        val images = JSONArray().apply { state.images.forEach { put(JSONArray().put(it.key).put(it.name)) } }
+        val attachments = JSONArray().apply { state.attachments.forEach { put(JSONArray().put(it.name).put(it.size).put(it.mime)) } }
+        val canonical = JSONArray()
+            .put(state.channel).put(state.title).put(state.body).put(state.category)
+            .put(JSONArray(parseTopics(state.topicText))).put(state.seriesId)
+            .put(state.contentType).put(JSONObject(state.resourceData.toSortedMap()))
+            .put(JSONArray(state.usageScenarios)).put(images).put(attachments)
+        return MessageDigest.getInstance("SHA-256").digest(canonical.toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun outcomeMessage(status: String): String = when (status) {
+        "PUBLISHED" -> "作品已公开展示。"
+        "REJECTED" -> "这篇内容未通过审核，可返回编辑后再次提交。"
+        else -> "内容已提交审核，通过后会按审核结果展示。"
     }
 
     /**

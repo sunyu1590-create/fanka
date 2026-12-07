@@ -55,6 +55,7 @@ import ProgressiveImage from "./ProgressiveImage";
 import PostAISummary from "./PostAISummary";
 import ChoiceSelect from "./ChoiceSelect";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
+import { announcementCategory, ANNOUNCEMENT_CATEGORY_LABELS, type AnnouncementCategory } from "@/lib/announcement";
 import { ensureReauth } from "@/lib/reauth-client";
 import {
   getAppPageHistorySnapshot,
@@ -664,7 +665,7 @@ export default function Community({
   const [selectedSeriesId, setSelectedSeriesId] = useState("");
   const [topicEvents, setTopicEvents] = useState<TopicEvent[]>([]);
   const [appDownloadUrl, setAppDownloadUrl] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState<{ title: string; body: string; version: number } | null>(null);
+  const [announcement, setAnnouncement] = useState<{ title: string; body: string; version: number; category: AnnouncementCategory } | null>(null);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -676,7 +677,7 @@ export default function Community({
         let seen: string | null = null;
         try { seen = localStorage.getItem("heika-announcement-version"); } catch { /* 隐私模式下忽略 */ }
         if (String(data.version) === seen) return;
-        if (!cancelled) setAnnouncement({ title: String(data.title || "黑卡公告"), body: String(data.body || ""), version: data.version });
+        if (!cancelled) setAnnouncement({ title: String(data.title || "黑卡公告"), body: String(data.body || ""), version: data.version, category: announcementCategory(data.category) });
       } catch { /* 公告拉取失败不影响主流程 */ }
     })();
     return () => { cancelled = true; };
@@ -7539,8 +7540,8 @@ export default function Community({
         );
       })()}
       {announcement && <div className="announcement-backdrop" role="dialog" aria-modal="true" aria-labelledby="announcement-title" onClick={dismissAnnouncement}>
-        <div className="announcement-card" onClick={(event) => event.stopPropagation()}>
-          <span className="announcement-kicker"><Megaphone size={14}/> 公告</span>
+        <div className="announcement-card" data-category={announcement.category} onClick={(event) => event.stopPropagation()}>
+          <span className="announcement-kicker"><Megaphone size={14}/> {ANNOUNCEMENT_CATEGORY_LABELS[announcement.category]}</span>
           <h2 id="announcement-title">{announcement.title}</h2>
           <p>{announcement.body}</p>
           <button type="button" className="primary-button full" onClick={dismissAnnouncement}>我知道了</button>

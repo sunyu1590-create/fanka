@@ -4,10 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Megaphone, RefreshCw } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { userMessage } from "@/lib/user-message";
+import { ANNOUNCEMENT_CATEGORIES, ANNOUNCEMENT_CATEGORY_LABELS, announcementCategory, type AnnouncementCategory } from "@/lib/announcement";
 
-type Announcement = { title: string; body: string; active: boolean; version: number; updated_at?: string };
+type Announcement = { title: string; body: string; active: boolean; category: AnnouncementCategory; version: number; updated_at?: string };
 
-const EMPTY: Announcement = { title: "", body: "", active: false, version: 0 };
+const EMPTY: Announcement = { title: "", body: "", active: false, category: "official", version: 0 };
 
 export default function AnnouncementAdmin({ onNotice }: { onNotice: (text: string) => void }) {
   const [form, setForm] = useState<Announcement>(EMPTY);
@@ -25,6 +26,7 @@ export default function AnnouncementAdmin({ onNotice }: { onNotice: (text: strin
           title: data.title || "",
           body: data.body || "",
           active: Boolean(data.active),
+          category: announcementCategory(data.category),
           version: data.version || 0,
           updated_at: data.updated_at,
         });
@@ -51,6 +53,7 @@ export default function AnnouncementAdmin({ onNotice }: { onNotice: (text: strin
         title: form.title,
         body: form.body,
         active: form.active,
+        category: form.category,
       })) as Announcement | null;
       if (data) setForm((current) => ({ ...current, ...data }));
       onNotice(form.active ? "公告已发布，用户下次打开时会看到" : "公告已关闭，不再弹出");
@@ -79,6 +82,23 @@ export default function AnnouncementAdmin({ onNotice }: { onNotice: (text: strin
         />
         <small>{form.title.length}/40</small>
       </label>
+
+      <fieldset className="announcement-admin-category">
+        <legend>公告类型</legend>
+        <div role="group" aria-label="公告类型" className="announcement-category-options">
+          {ANNOUNCEMENT_CATEGORIES.map((category) => (
+            <button
+              key={category}
+              type="button"
+              className={form.category === category ? "selected" : ""}
+              aria-pressed={form.category === category}
+              onClick={() => setForm((current) => ({ ...current, category }))}
+            >
+              {ANNOUNCEMENT_CATEGORY_LABELS[category]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
 
       <label className="announcement-admin-field">
         <span>公告内容</span>

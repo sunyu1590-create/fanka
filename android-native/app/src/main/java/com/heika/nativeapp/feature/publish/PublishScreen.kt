@@ -109,8 +109,15 @@ fun PublishScreen(
     LaunchedEffect(state.error) {
         state.error?.let { message -> HeikaNoticeBus.show(message, HeikaNoticeKind.ERROR) }
     }
-    BackHandler(enabled = state.publishing) { /* 发布中的返回由全屏状态页拦截，避免把任务留在后台。 */ }
-    BackHandler(enabled = !state.loading && !state.publishing) { viewModel.saveDraft(onBack) }
+    val blockingOutcome = state.outcome?.status in setOf("UNKNOWN", "CHECKING")
+    BackHandler(enabled = state.publishing || blockingOutcome) { /* 发布中或结果未知时先保留页面，避免意外重复提交。 */ }
+    BackHandler(enabled = !state.loading && !state.publishing && !blockingOutcome) {
+        when (state.outcome?.status) {
+            "FAILED", "REJECTED" -> viewModel.returnToEditor()
+            "PENDING_REVIEW", "PUBLISHED" -> { viewModel.consumePublishedOutcome(reset = true); onBack() }
+            else -> viewModel.saveDraft(onBack)
+        }
+    }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
         scope.launch(HeikaCoroutineGuard) {
@@ -132,7 +139,17 @@ fun PublishScreen(
             if (uris.isNotEmpty()) HeikaNoticeBus.show("已选择 ${uris.size} 张图片", HeikaNoticeKind.SUCCESS)
         }
     }
-    // 发布成功后不再自动跳走：留在本页展示结果，由用户决定查看作品 / 再写一篇 / 完成。
+    if (state.outcome != null) {
+        NativePublishOutcomePage(
+            outcome = state.outcome!!,
+            onCheck = viewModel::checkPublishOutcome,
+            onRetry = viewModel::retryPublish,
+            onEdit = viewModel::returnToEditor,
+            onNew = { viewModel.consumePublishedOutcome(reset = true) },
+            onDone = { viewModel.consumePublishedOutcome(reset = true); onBack() },
+            onViewPost = { post -> viewModel.consumePublishedOutcome(reset = true); onPublished(post) },
+        )
+    } else {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         BackHeader(if (state.revisionMode) "修改作品" else "发布内容", onBack = { viewModel.saveDraft(onBack) }, trailing = {
             if (state.revisionMode) {
@@ -625,71 +642,6 @@ fun PublishScreen(
             }
         }
     }
-    if (state.publishing) NativePublishProgressDialog(state)
-    state.publishedPost?.let { data ->
-        val post = remember(data) { runCatching { HeikaPost.from(data) }.getOrNull() }
-        val underReview = data.optString("status") == "pending_review"
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { },
-            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 22.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = if (underReview) "⌛" else "✓",
-                    fontSize = 26.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-                Text(
-                    text = if (underReview) "已提交审核" else "发布成功",
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = if (underReview) "内容已进入审核流程，通过后自动公开展示。" else "作品已公开展示，可在作品页继续编辑。",
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (post != null) {
-                        Button(
-                            onClick = { viewModel.consumePublishedOutcome(reset = true); onPublished(post) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(11.dp),
-                        ) { Text("查看作品", fontSize = 12.sp) }
-                        OutlinedButton(
-                            onClick = { viewModel.consumePublishedOutcome(reset = true) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(11.dp),
-                        ) { Text("再写一篇", fontSize = 12.sp) }
-                    } else {
-                        Button(
-                            onClick = { viewModel.consumePublishedOutcome(reset = true) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(11.dp),
-                        ) { Text("再写一篇", fontSize = 12.sp) }
-                    }
-                    OutlinedButton(
-                        onClick = { viewModel.consumePublishedOutcome(reset = true); onBack() },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(11.dp),
-                    ) { Text("完成", fontSize = 12.sp) }
-                }
-            }
-        }
-    }
     if (state.showLeaveDialog) {
         HeikaAlertDialog(
             onDismissRequest = viewModel::continueEditing,
@@ -698,6 +650,77 @@ fun PublishScreen(
             confirmButton = { TextButton(onClick = { viewModel.leaveWithLocalCopy(onBack) }) { Text("保留本机副本并离开") } },
             dismissButton = { TextButton(onClick = viewModel::continueEditing) { Text("继续编辑") } },
         )
+    }
+    }
+    if (state.publishing) NativePublishProgressDialog(state)
+}
+
+@Composable
+private fun NativePublishOutcomePage(
+    outcome: PublishOutcome,
+    onCheck: () -> Unit,
+    onRetry: () -> Unit,
+    onEdit: () -> Unit,
+    onNew: () -> Unit,
+    onDone: () -> Unit,
+    onViewPost: (HeikaPost) -> Unit,
+) {
+    val post = remember(outcome.post) { outcome.post?.let { runCatching { HeikaPost.from(it) }.getOrNull() } }
+    val unknown = outcome.status == "UNKNOWN" || outcome.status == "CHECKING"
+    val title = when (outcome.status) {
+        "PENDING_REVIEW" -> "已提交审核"
+        "PUBLISHED" -> "发布成功"
+        "REJECTED" -> "审核未通过"
+        "FAILED" -> "提交失败"
+        else -> "正在确认提交结果"
+    }
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        BackHeader("发布结果", onBack = {
+            when (outcome.status) {
+                "FAILED", "REJECTED" -> onEdit()
+                "PENDING_REVIEW", "PUBLISHED" -> onDone()
+            }
+        })
+        Spacer(Modifier.weight(1f))
+        Text(
+            if (unknown) "…" else if (outcome.status == "FAILED" || outcome.status == "REJECTED") "!" else "✓",
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = 34.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 20.dp, vertical = 12.dp),
+        )
+        Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(outcome.message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 22.sp)
+        if (unknown) {
+            Text("作品：${outcome.post?.optString("title").orEmpty().ifBlank { "本次发布内容" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        when {
+            unknown -> {
+                Button(onClick = onCheck, enabled = !outcome.checking, modifier = Modifier.fillMaxWidth()) {
+                    if (outcome.checking) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+                    else Text("查询提交结果")
+                }
+                OutlinedButton(onClick = onRetry, enabled = !outcome.checking, modifier = Modifier.fillMaxWidth()) { Text("安全重试（不会重复创建）") }
+            }
+            outcome.status == "FAILED" -> {
+                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("重试提交") }
+                OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("返回编辑") }
+            }
+            outcome.status == "REJECTED" -> {
+                Button(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("返回编辑") }
+                OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+            }
+            else -> {
+                if (post != null) Button(onClick = { onViewPost(post) }, modifier = Modifier.fillMaxWidth()) { Text("查看作品") }
+                OutlinedButton(onClick = onNew, modifier = Modifier.fillMaxWidth()) { Text("再写一篇") }
+                TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 

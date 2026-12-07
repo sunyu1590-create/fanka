@@ -6292,9 +6292,13 @@ img, video, canvas, iframe { max-width:100%; }
 
 /* 公告弹窗 */
 .announcement-backdrop { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 24px; background: #08090acc; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-.announcement-card { width: min(420px, 100%); display: grid; gap: 12px; padding: 22px; border: 1px solid transparent; border-radius: 18px; background: linear-gradient(color-mix(in srgb, var(--surface) 96%, var(--action) 4%), color-mix(in srgb, var(--surface) 96%, var(--action) 4%)) padding-box, linear-gradient(135deg, color-mix(in srgb, var(--action) 72%, white 28%), color-mix(in srgb, var(--line) 76%, var(--action) 24%), color-mix(in srgb, var(--action) 38%, var(--surface) 62%)) border-box; box-shadow: 0 24px 64px #0006; animation: announcement-in 220ms ease; }
+.announcement-card { --announcement-accent: var(--action); width: min(420px, 100%); display: grid; gap: 12px; padding: 22px; border: 1px solid transparent; border-radius: 18px; background: linear-gradient(color-mix(in srgb, var(--surface) 96%, var(--announcement-accent) 4%), color-mix(in srgb, var(--surface) 96%, var(--announcement-accent) 4%)) padding-box, linear-gradient(135deg, color-mix(in srgb, var(--announcement-accent) 72%, white 28%), color-mix(in srgb, var(--line) 76%, var(--announcement-accent) 24%), color-mix(in srgb, var(--announcement-accent) 38%, var(--surface) 62%)) border-box; box-shadow: 0 24px 64px #0006; animation: announcement-in 220ms ease; }
+.announcement-card[data-category="network"] { --announcement-accent: #8297ad; }
+.announcement-card[data-category="event"] { --announcement-accent: #9583c7; }
+.announcement-card[data-category="maintenance"] { --announcement-accent: #cf9354; }
+.announcement-card[data-category="warning"] { --announcement-accent: #ce777b; }
 @keyframes announcement-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
-.announcement-kicker { width: fit-content; display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; background: color-mix(in srgb, var(--action) 12%, transparent); color: var(--action); font-size: 10px; font-weight: 650; letter-spacing: .12em; }
+.announcement-kicker { width: fit-content; display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; background: color-mix(in srgb, var(--announcement-accent, var(--action)) 12%, transparent); color: var(--announcement-accent, var(--action)); font-size: 10px; font-weight: 650; letter-spacing: .08em; }
 .announcement-card h2 { margin: 0; color: var(--ink); font-size: 19px; font-weight: 680; letter-spacing: .01em; line-height: 1.45; }
 .announcement-card p { max-height: 46vh; margin: 0; overflow: auto; color: color-mix(in srgb, var(--ink) 78%, var(--muted)); font-size: 13px; line-height: 1.8; white-space: pre-wrap; }
 
@@ -6308,6 +6312,11 @@ img, video, canvas, iframe { max-width:100%; }
 .announcement-admin-field input, .announcement-admin-field textarea { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.7; outline: 0; resize: vertical; }
 .announcement-admin-field input:focus, .announcement-admin-field textarea:focus { border-color: color-mix(in srgb, var(--action) 55%, var(--line)); }
 .announcement-admin-field small { justify-self: end; color: var(--muted); font-size: 10px; }
+.announcement-admin-category { min-width: 0; margin: 0; padding: 0; border: 0; }
+.announcement-admin-category legend { margin-bottom: 8px; font-size: 12px; font-weight: 600; }
+.announcement-category-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.announcement-category-options button { min-height: 36px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease; }
+.announcement-category-options button.selected { border-color: color-mix(in srgb, var(--action) 58%, var(--line)); background: color-mix(in srgb, var(--action) 11%, var(--surface)); color: var(--ink); }
 .announcement-admin-switch { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 12px; }
 .announcement-admin-switch input { width: 18px; height: 18px; accent-color: var(--action); }
 .announcement-admin-actions { display: flex; gap: 10px; }

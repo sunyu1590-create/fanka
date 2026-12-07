@@ -10,7 +10,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -28,10 +32,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.window.Dialog
 import com.heika.nativeapp.HeikaApplication
 
-data class AnnouncementUi(val title: String, val body: String, val version: Int)
+data class AnnouncementUi(val title: String, val body: String, val version: Int, val category: String = "official")
 
 /**
  * 公告加载与展示。
@@ -56,7 +61,8 @@ fun AnnouncementHost() {
         if (version <= 0 || title.isEmpty() || body.isEmpty()) return@LaunchedEffect
         val prefs = context.getSharedPreferences("heika-announcement", Context.MODE_PRIVATE)
         if (prefs.getInt("seen_version", 0) == version) return@LaunchedEffect
-        item = AnnouncementUi(title, body, version)
+        val category = data.optString("category").takeIf { it in setOf("official", "network", "event", "maintenance", "warning") } ?: "official"
+        item = AnnouncementUi(title, body, version, category)
     }
 
     item?.let { current ->
@@ -70,6 +76,21 @@ fun AnnouncementHost() {
 
 @Composable
 fun AnnouncementDialog(item: AnnouncementUi, onDismiss: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val accent = when (item.category) {
+        "network" -> Color(0xFF8297AD)
+        "event" -> Color(0xFF9583C7)
+        "maintenance" -> Color(0xFFCF9354)
+        "warning" -> Color(0xFFCE777B)
+        else -> if (dark) Color(0xFFD0AC55) else Color(0xFFA67D26)
+    }
+    val label = when (item.category) {
+        "network" -> "网络通知"
+        "event" -> "活动消息"
+        "maintenance" -> "维护通知"
+        "warning" -> "重要提醒"
+        else -> "官方公告"
+    }
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -78,15 +99,22 @@ fun AnnouncementDialog(item: AnnouncementUi, onDismiss: () -> Unit) {
                 1.dp,
                 Brush.linearGradient(
                     listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = .88f),
+                        accent.copy(alpha = .88f),
                         MaterialTheme.colorScheme.outline.copy(alpha = .72f),
-                        MaterialTheme.colorScheme.primary.copy(alpha = .46f),
+                        accent.copy(alpha = .46f),
                     ),
                 ),
             ),
         ) {
             Column(Modifier.widthIn(max = 380.dp).padding(vertical = 20.dp, horizontal = 22.dp)) {
-                Text("公告", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 1.8.sp, fontWeight = FontWeight.Medium)
+                Row(
+                    modifier = Modifier.background(accent.copy(alpha = if (dark) .14f else .10f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("公告", color = accent, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium)
+                    Text("·", color = accent.copy(alpha = .7f), fontSize = 10.sp)
+                    Text(label, color = accent, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                }
                 Spacer(Modifier.height(9.dp))
                 Text(item.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp)
                 Spacer(Modifier.height(10.dp))

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { context, dbError, respond } from "@/lib/server/api";
+import { announcementCategory } from "@/lib/announcement";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,6 @@ export async function GET(req: NextRequest) {
     const { db } = await context(req, false);
     const { data, error } = await db.rpc("announcement_get");
     dbError(error);
-    return data ?? null;
+    return data ? { ...data, category: announcementCategory(data.category) } : null;
   });
 }

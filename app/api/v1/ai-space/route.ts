@@ -8,6 +8,7 @@ import { splitPostMediaPaths } from "@/lib/media-path";
 import { signPostMedia } from "@/lib/server/media";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
 import { cardRarityTier } from "@/lib/progression";
+import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
 
 const safeQuery = (value: string) => value.replace(/[%,_()."\\*]/g, "").slice(0, 60);
 const validType = (value: unknown): value is AiContentType => AI_CONTENT_TYPES.includes(value as AiContentType);
@@ -113,6 +114,9 @@ export async function POST(req: NextRequest) {
     const body = await jsonBody(req);
     const action = body.action === "submit" ? "submit" : body.action === "draft" ? "draft" : null;
     if (!action) throw new ApiError(400, "AI 内容操作无效");
+    const suppliedSubmissionKey = action === "submit" && !body.id && body.submissionKey
+      ? uuid(body.submissionKey, "提交编号")
+      : null;
     if (body.contentType !== undefined && !validType(body.contentType)) throw new ApiError(400, "AI 内容类型无效");
     const contentType = validType(body.contentType) ? body.contentType : "knowledge_article";
     const typeState = await db.from("ai_resource_types").select("enabled").eq("resource_type", contentType).maybeSingle();
@@ -165,7 +169,7 @@ export async function POST(req: NextRequest) {
         if (error && !/已存在|刚刚被创建/i.test(error.message)) throw new ApiError(400, error.message || "话题创建失败，请换一个名称");
       }
     }
-    let current: { id: string; status: string; series_id?: string | null; resource_data?: unknown; usage_scenarios?: string[] | null } | null = null;
+    let current: { id: string; status: string; series_id?: string | null; resource_data?: unknown; usage_scenarios?: string[] | null; submission_hash?: string | null; submission_completed_at?: string | null } | null = null;
     if (body.id) {
       const id = uuid(body.id);
       const result = await db.from("posts").select("id,status,series_id,resource_data,usage_scenarios").eq("id", id).eq("author_id", user!.id).eq("channel", "ai").maybeSingle();
@@ -199,6 +203,34 @@ export async function POST(req: NextRequest) {
         : {};
       const keptFields = Object.fromEntries(Object.entries(existing).filter(([key]) => key !== "attachments"));
       resourceData = { ...keptFields, ...resourceData };
+    }
+    let submissionHash: string | null = null;
+    if (suppliedSubmissionKey) {
+      submissionHash = publishSubmissionHash({
+        channel: "ai",
+        title,
+        body: content,
+        category: categoryName,
+        contentType,
+        resourceData,
+        usageScenarios: finalScenarios,
+        topics: topicNames,
+        mediaPaths,
+        attachments: Array.isArray(resourceData.attachments) ? resourceData.attachments : [],
+      });
+      const keyed = await db.from("posts")
+        .select("id,status,series_id,resource_data,usage_scenarios,submission_hash,submission_completed_at")
+        .eq("author_id", user!.id).eq("channel", "ai").eq("submission_key", suppliedSubmissionKey).maybeSingle();
+      dbError(keyed.error);
+      if (keyed.data && keyed.data.submission_hash !== submissionHash) {
+        throw new ApiError(409, "提交编号对应的内容已变化，请返回编辑后重新提交");
+      }
+      if (keyed.data?.submission_completed_at) {
+        const completed = await db.from("posts").select(libraryFields).eq("id", keyed.data.id).single();
+        dbError(completed.error);
+        return (await presentMany(db, [completed.data as unknown as LibraryRow]))[0];
+      }
+      if (!current && keyed.data) current = keyed.data;
     }
     if (current?.status === "published") {
       if (action !== "submit") throw new ApiError(409, "已发布内容的修改需要提交审核");
@@ -237,10 +269,22 @@ export async function POST(req: NextRequest) {
       };
     }
     if (current && current.status !== "draft" && current.status !== "pending_review") throw new ApiError(409, "此 AI 內容目前不可編輯");
-    const values = { channel: "ai", content_type: contentType, resource_data: resourceData, usage_scenarios: finalScenarios, tag_id: category.data.id, title, body: content, image_url: coverUrl || null, status: action === "submit" ? "pending_review" : "draft", updated_at: new Date().toISOString(), ...(seriesId === undefined ? {} : { series_id: seriesId }) };
-    const saved = current
+    const values = { channel: "ai", content_type: contentType, resource_data: resourceData, usage_scenarios: finalScenarios, tag_id: category.data.id, title, body: content, image_url: coverUrl || null, status: action === "submit" ? "pending_review" : "draft", updated_at: new Date().toISOString(), ...(seriesId === undefined ? {} : { series_id: seriesId }), ...(suppliedSubmissionKey ? { submission_key: suppliedSubmissionKey, submission_hash: submissionHash, submission_completed_at: null } : {}) };
+    let saved = current
       ? await db.from("posts").update(values).eq("id", current.id).eq("author_id", user!.id).select(libraryFields).single()
       : await db.from("posts").insert({ ...values, author_id: user!.id, is_demo: false, ...(seriesId === undefined ? {} : { series_id: seriesId }) }).select(libraryFields).single();
+    if (saved.error?.code === "23505" && suppliedSubmissionKey) {
+      const raced = await db.from("posts").select("id,submission_hash,submission_completed_at")
+        .eq("author_id", user!.id).eq("channel", "ai").eq("submission_key", suppliedSubmissionKey).maybeSingle();
+      dbError(raced.error);
+      if (raced.data?.submission_hash !== submissionHash) throw new ApiError(409, "提交正在处理，请查询结果后重试");
+      if (raced.data.submission_completed_at) {
+        const completed = await db.from("posts").select(libraryFields).eq("id", raced.data.id).single();
+        dbError(completed.error);
+        return (await presentMany(db, [completed.data as unknown as LibraryRow]))[0];
+      }
+      saved = await db.from("posts").update(values).eq("id", raced.data.id).eq("author_id", user!.id).select(libraryFields).single();
+    }
     dbError(saved.error);
     const postId = (saved.data as unknown as LibraryRow).id;
     if (action === "submit") {
@@ -257,6 +301,11 @@ export async function POST(req: NextRequest) {
       // 发布前已完成一次 AI 分类时，不再重复入队分类任务；安全审核始终保留。
       if (body.routeConfirmed !== true) await enqueuePostClassification(postId);
       await enqueuePostReview(postId);
+      if (suppliedSubmissionKey) {
+        const completed = await db.from("posts").update({ submission_completed_at: new Date().toISOString() })
+          .eq("id", postId).eq("author_id", user!.id).eq("submission_key", suppliedSubmissionKey);
+        dbError(completed.error);
+      }
     }
     const refreshed = await db.from("posts").select(libraryFields).eq("id", postId).single(); dbError(refreshed.error);
     return (await presentMany(db, [refreshed.data as unknown as LibraryRow]))[0];

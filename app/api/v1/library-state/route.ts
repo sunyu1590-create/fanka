@@ -6,6 +6,7 @@ import {
   respond,
   ApiError,
   textField,
+  uuid,
 } from "@/lib/server/api";
 import { libraryFields, presentMany, type LibraryRow } from "@/lib/server/library";
 import { detachExplorationAd } from "@/lib/server/detach-ad";
@@ -18,6 +19,7 @@ import { signPostMedia } from "@/lib/server/media";
 import { postAttachments, withPostAttachments } from "@/lib/server/post-attachments";
 import { rebuildPostMedia } from "@/lib/server/media-assets";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
+import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
 const mediaVariants = (path: string) => {
   const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp|gif)$/i);
   return match ? [`${match[1]}${match[2]}-480.webp`, `${match[1]}${match[2]}-960.webp`] : [];
@@ -113,6 +115,20 @@ async function replaceTopics(db: SupabaseClient, postId: string, value: unknown)
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { db, user } = await context(req);
+    const submissionKey = req.nextUrl.searchParams.get("submission_key");
+    if (submissionKey) {
+      const key = uuid(submissionKey, "提交编号");
+      const { data, error } = await db.from("posts")
+        .select(`${libraryFields},submission_hash,submission_completed_at`)
+        .eq("author_id", user!.id)
+        .eq("submission_key", key)
+        .maybeSingle();
+      dbError(error);
+      if (!data) return { post: null, status: "not_found" };
+      if (!data.submission_completed_at) return { post: null, status: "processing" };
+      const post = (await presentMany(db, [data as unknown as LibraryRow]))[0];
+      return { post, status: data.status || "pending_review" };
+    }
     const [profile, details, prefs, bookmarks, interactions, interests, own, revisions, reviews, flipState] =
       await Promise.all([
         db
@@ -372,6 +388,9 @@ export async function POST(req: NextRequest) {
       return (await presentMany(db, [refreshed.data as unknown as LibraryRow]))[0];
     }
     if (action === "publish") {
+      const suppliedSubmissionKey = b.submissionKey === undefined || b.submissionKey === null || b.submissionKey === ""
+        ? null
+        : uuid(b.submissionKey, "提交编号");
       const publishMediaPaths = Array.isArray(b.mediaPaths) ? [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))] : [];
       const publishMedia = splitPostMediaPaths(publishMediaPaths);
       if (publishMedia.videos.length) throw new ApiError(410, "视频上传功能已下线，请发布图文内容");
@@ -393,9 +412,37 @@ export async function POST(req: NextRequest) {
       dbError(tagError);
       const clientId = b.id === undefined || b.id === null || b.id === "" ? null : Number(b.id);
       if (clientId !== null && (!Number.isSafeInteger(clientId) || clientId < 1)) throw new ApiError(400, "草稿编号无效");
+      const title = textField(b.title, "标题", 1, 80);
+      const body = textField(b.body, "正文", 1, 5000);
+      const checkedTopics = validateTopicNames(b.topics);
+      if (checkedTopics.error) throw new ApiError(400, checkedTopics.error);
+      const submissionKey = clientId === null ? suppliedSubmissionKey : null;
+      const submissionHash = submissionKey ? publishSubmissionHash({
+        channel: "community",
+        title,
+        body,
+        tag: String(b.tag),
+        topics: checkedTopics.names,
+        mediaPaths: publishMediaPaths,
+        attachments: Array.isArray(b.attachments) ? b.attachments : [],
+        seriesId: typeof b.seriesId === "string" ? b.seriesId : "",
+      }) : null;
+      const existingByKey = submissionKey
+        ? await db.from("posts").select("id,status,resource_data,submission_hash,submission_completed_at")
+          .eq("author_id", user!.id).eq("submission_key", submissionKey).maybeSingle()
+        : null;
+      if (existingByKey) dbError(existingByKey.error);
+      if (existingByKey?.data && existingByKey.data.submission_hash !== submissionHash) {
+        throw new ApiError(409, "提交编号对应的内容已变化，请返回编辑后重新提交");
+      }
+      if (existingByKey?.data?.submission_completed_at) {
+        const completed = await db.from("posts").select(libraryFields).eq("id", existingByKey.data.id).single();
+        dbError(completed.error);
+        return (await presentMany(db, [completed.data as unknown as LibraryRow]))[0];
+      }
       const existingPost = clientId !== null
         ? await db.from("posts").select("id,status,resource_data").eq("client_id", clientId).eq("author_id", user!.id).single()
-        : null;
+        : existingByKey;
       if (existingPost) {
         dbError(existingPost.error);
       }
@@ -409,10 +456,6 @@ export async function POST(req: NextRequest) {
         if (!owned.data) throw new ApiError(400, "请选择自己的作品系列");
       }
       if (existingPost?.data?.status === "published") {
-        const title = textField(b.title, "标题", 1, 80);
-        const body = textField(b.body, "正文", 1, 5000);
-        const checkedTopics = validateTopicNames(b.topics);
-        if (checkedTopics.error) throw new ApiError(400, checkedTopics.error);
         const pollInput = b.poll && typeof b.poll === "object" ? b.poll as Record<string, unknown> : null;
         let poll: { question: string; options: string[] } | null = null;
         if (pollInput) {
@@ -455,24 +498,40 @@ export async function POST(req: NextRequest) {
       const values = {
         author_id: user!.id,
         tag_id: tag!.id,
-        title: textField(b.title, "标题", 1, 80),
-        body: textField(b.body, "正文", 1, 5000),
+        title,
+        body,
         series_id: seriesId,
         status: existingPost?.data?.status === "draft" ? "draft" : "pending_review",
         image_url: typeof b.coverUrl === "string" ? (() => { try { const url = new URL(b.coverUrl); return ["https:", "http:"].includes(url.protocol) ? url.toString() : null; } catch { return null; } })() : null,
         resource_data: resourceData,
+        ...(submissionKey ? { submission_key: submissionKey, submission_hash: submissionHash } : {}),
+        ...(submissionKey ? { submission_completed_at: null } : {}),
       };
       const q = db.from("posts");
-      const { data, error } = clientId !== null
+      let saved = clientId !== null
         ? await q
             .update(values)
             .eq("client_id", clientId)
             .eq("author_id", user!.id)
             .select(libraryFields)
             .single()
-        : await q.insert(values).select(libraryFields).single();
-      dbError(error);
-      const postId = (data as { id: string }).id;
+        : existingPost?.data
+          ? await q.update(values).eq("id", existingPost.data.id).eq("author_id", user!.id).select(libraryFields).single()
+          : await q.insert(values).select(libraryFields).single();
+      if (saved.error?.code === "23505" && submissionKey) {
+        const raced = await db.from("posts").select("id,submission_hash,submission_completed_at")
+          .eq("author_id", user!.id).eq("submission_key", submissionKey).maybeSingle();
+        dbError(raced.error);
+        if (raced.data?.submission_hash !== submissionHash) throw new ApiError(409, "提交正在处理，请查询结果后重试");
+        if (raced.data.submission_completed_at) {
+          const completed = await db.from("posts").select(libraryFields).eq("id", raced.data.id).single();
+          dbError(completed.error);
+          return (await presentMany(db, [completed.data as unknown as LibraryRow]))[0];
+        }
+        saved = await db.from("posts").update(values).eq("id", raced.data.id).eq("author_id", user!.id).select(libraryFields).single();
+      }
+      dbError(saved.error);
+      const postId = (saved.data as { id: string }).id;
       if (Array.isArray(b.topics)) await replaceTopics(db, postId, b.topics);
       await replacePoll(db, postId, b.poll);
       if (Array.isArray(b.mediaPaths)) {
@@ -492,6 +551,11 @@ export async function POST(req: NextRequest) {
       // 发布前已完成一次 AI 分类时，不再重复入队分类任务；安全审核始终保留。
       if (b.routeConfirmed !== true) await enqueuePostClassification(postId);
       await enqueuePostReview(postId);
+      if (submissionKey) {
+        const completed = await db.from("posts").update({ submission_completed_at: new Date().toISOString() })
+          .eq("id", postId).eq("author_id", user!.id).eq("submission_key", submissionKey);
+        dbError(completed.error);
+      }
       return (await presentMany(db, [refreshed.data as unknown as LibraryRow]))[0];
     }
     let postQuery = db

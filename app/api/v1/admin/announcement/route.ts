@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { ApiError, dbError, jsonBody, respond } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
+import { ANNOUNCEMENT_CATEGORIES, announcementCategory } from "@/lib/announcement";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
     const { db } = await requirePermission(req, "content.manage");
     const { data, error } = await db.rpc("announcement_admin_get");
     mapError(error);
-    return data ?? null;
+    return data ? { ...data, category: announcementCategory(data.category) } : null;
   });
 }
 
@@ -30,12 +31,17 @@ export async function POST(req: NextRequest) {
     const text = typeof body.body === "string" ? body.body.trim() : "";
     if (!title || title.length > 40) throw new ApiError(400, "标题长度须为 1-40");
     if (!text || text.length > 600) throw new ApiError(400, "内容长度须为 1-600");
+    const category = body.category === undefined ? undefined : announcementCategory(body.category);
+    if (body.category !== undefined && !ANNOUNCEMENT_CATEGORIES.includes(body.category as typeof ANNOUNCEMENT_CATEGORIES[number])) {
+      throw new ApiError(400, "公告类型无效");
+    }
     const { data, error } = await db.rpc("announcement_save", {
       p_title: title,
       p_body: text,
       p_active: body.active === true,
+      ...(category ? { p_category: category } : {}),
     });
     mapError(error);
-    return data;
+    return data ? { ...data, category: announcementCategory(data.category) } : null;
   });
 }
