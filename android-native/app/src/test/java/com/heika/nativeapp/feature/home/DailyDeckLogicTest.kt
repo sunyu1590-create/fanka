@@ -18,6 +18,15 @@ class DailyDeckLogicTest {
     }
 
     @Test
+    fun unresolvedOpenedCardsRemainAvailableForContentRecovery() {
+        assertEquals(
+            listOf(7, 9),
+            DailyDeckLogic.unresolvedOpenedIds(listOf(4, 7, 7, 9), setOf(4)),
+        )
+        assertEquals(emptyList<Int>(), DailyDeckLogic.unresolvedOpenedIds(listOf(4), setOf(4)))
+    }
+
+    @Test
     fun membershipAndLuckyBonusBoundariesArePreserved() {
         assertEquals(5, DailyDeckLogic.allowanceFor("free"))
         assertEquals(9, DailyDeckLogic.allowanceFor("plus"))

@@ -158,7 +158,10 @@ fun HomeScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) bannerViewModel.refreshIfStale()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                bannerViewModel.refreshIfStale()
+                viewModel.refreshIfStale()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

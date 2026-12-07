@@ -487,6 +487,8 @@
   display: block !important;
   width: 100%;
   min-width: 0;
+  /* MasonryFeed owns one scroll-anchor correction; avoid duplicate browser anchoring. */
+  overflow-anchor: none;
   gap: 0 !important;
   columns: initial !important;
 }

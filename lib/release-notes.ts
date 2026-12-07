@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.10",
+    date: "2026.12.07",
+    notes: [
+      { category: "问题修复", text: "修复网页瀑布流动态测量时平滑滚动补偿与浏览器滚动锚定叠加的问题；补偿改为滚动静止后的单次即时校正，响应式宽度变化时不再复用旧卡片高度。" },
+      { category: "问题修复", text: "修复 Android 首页缓存同步可能覆盖正在完成的翻卡，以及翻卡请求超时后结果不明的问题；刷新与翻卡串行，超时后先读取服务端记录并只补取已授权内容，不重复提交或扣减次数。" },
+      { category: "体验优化", text: "电脑网页、移动网页与 Android 发布流程统一为三阶段分段进度；只有可测量的媒体传输显示百分比。待审核与发布成功明确区分，提交失败时保留编辑内容并反馈错误。" },
+      { category: "体验优化", text: "个人作品管理状态改为卡片内低干扰圆点与状态色，待审核、失败、草稿和已发布层级更清楚。" },
+    ],
+  },
+  {
     version: "2.78.9",
     date: "2026.12.04",
     notes: [

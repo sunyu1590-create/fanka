@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(114, "2026.12.07", listOf(
+        "翻卡刷新与服务端提交串行，网络结果不明确时先核对已翻记录并恢复授权内容，不会重复扣减次数。",
+        "发布状态页改为内容检查、资源处理、作品提交三阶段分段进度；百分比只显示真实媒体传输数据。",
+        "卡片瀑布流修正图片和文字尺寸变化时的滚动锚点补偿，减少首次滑入新内容的回弹。",
+    )),
     NativeRelease(113, "2026.12.07", listOf(
         "新增网络质量提示：仅在应用层响应明显异常时提示，可在设置中关闭，按冷却周期避免打扰。",
         "全屏发布页与发布任务流程优化，移除旧的悬浮发布窗口，减少重复入口。",

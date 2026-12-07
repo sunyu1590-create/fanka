@@ -80,6 +80,13 @@ function revisionStateText(post: Post) {
   return "状态待确认";
 }
 
+function revisionStateTone(post: Post): "published" | "pending" | "error" | "draft" {
+  if (post.pendingRevision?.status === "rejected" || post.pendingRevision?.review?.status === "error" || post.status === "hidden") return "error";
+  if (post.pendingRevision?.status === "pending" || post.pendingRevision?.review?.status === "queued" || post.pendingRevision?.review?.status === "running" || post.status === "pending_review") return "pending";
+  if (post.status === "draft") return "draft";
+  return "published";
+}
+
 const Messages = dynamic(() => import("./Messages"), {
   loading: () => <div className="empty">正在加载消息…</div>,
 });
@@ -6309,7 +6316,7 @@ export default function Community({
                 {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
                 {visibleOwnWorks.length ? <MasonryFeed items={visibleOwnWorks} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} responsive columns={2} ariaLabel="我的作品" className="mine-works-masonry" render={(post) => <article className="mine-work-card" key={post.id}>
                   {postCard(post, "discover", true, false, false, true)}
-                  <div className="mine-work-actions"><span className="mine-work-status">{revisionStateText(post)}</span><button type="button" aria-label={`编辑${post.title || "未命名内容"}`} onClick={() => void openComposer(post)}><PenLine size={14}/><span>{post.pendingRevision?.status === "rejected" ? "重新修改" : post.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑"}</span></button><button type="button" aria-label={`删除${post.title || "未命名内容"}`} onClick={() => void deleteOwn(post)}><Trash2 size={14}/><span>删除</span></button></div>
+                  <div className="mine-work-actions"><span className={`mine-work-status is-${revisionStateTone(post)}`}>{revisionStateText(post)}</span><button type="button" aria-label={`编辑${post.title || "未命名内容"}`} onClick={() => void openComposer(post)}><PenLine size={14}/><span>{post.pendingRevision?.status === "rejected" ? "重新修改" : post.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑"}</span></button><button type="button" aria-label={`删除${post.title || "未命名内容"}`} onClick={() => void deleteOwn(post)}><Trash2 size={14}/><span>删除</span></button></div>
                   {post.pendingRevision && (post.pendingRevision.status === "rejected" || post.pendingRevision.review?.status === "error") ? <p className="mine-work-reason" role="status">
                     {post.pendingRevision.status === "rejected"
                       ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，可直接重新编辑提交。</>

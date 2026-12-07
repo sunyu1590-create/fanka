@@ -11,6 +11,10 @@ object DailyDeckLogic {
     fun preserveCandidateOrder(ids: List<Int>): List<Int> =
         ids.filter { it > 0 }.distinct()
 
+    /** Revealed IDs are authoritative, but a partially failed content fetch must stay retryable. */
+    fun unresolvedOpenedIds(openedIds: List<Int>, loadedIds: Set<Int>): List<Int> =
+        openedIds.filter { it > 0 && it !in loadedIds }.distinct()
+
     fun allowanceFor(tier: String?): Int = when (tier) {
         "plus" -> 9
         "pro" -> 13

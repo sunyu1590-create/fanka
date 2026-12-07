@@ -191,7 +191,7 @@ class HeikaRepository @Inject constructor(
         HeikaPost.from(result)
     }
 
-    suspend fun confirmDailyFlip(clientId: Int, day: String): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun confirmDailyFlip(clientId: Int, day: String, requestId: String? = null): JSONObject = withContext(Dispatchers.IO) {
         require(clientId > 0) { "卡片编号无效" }
         require(day.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) { "翻卡日期无效" }
         request(
@@ -203,6 +203,7 @@ class HeikaRepository @Inject constructor(
                 .put("idempotencyKey", DailyDeckLogic.flipIdempotencyKey(day, clientId))
                 .toString(),
             authenticated = true,
+            requestId = requestId,
         ) as? JSONObject ?: throw IOException("翻卡结果暂不可用，请重试")
     }
 
@@ -1875,23 +1876,24 @@ class HeikaRepository @Inject constructor(
         body: String? = null,
         authenticated: Boolean = false,
         includeSession: Boolean = authenticated,
+        requestId: String? = null,
     ): Any? {
         require(path.startsWith('/') && !path.startsWith("//")) { "请求地址无效" }
         val url = BuildConfig.API_BASE_URL + path
         var token = if (includeSession) auth.currentToken() else null
         if (authenticated && token == null) throw IOException("请先登录后继续")
-        var response = send(url, method, body, token)
+        var response = send(url, method, body, token, requestId)
         if (response.code() == 401 && token != null) {
             response.body()?.close()
             response.errorBody()?.close()
             val refreshed = auth.retryAfterUnauthorized()
             if (refreshed != null) {
                 token = refreshed
-                response = send(url, method, body, token)
+                response = send(url, method, body, token, requestId)
             } else if (authenticated) {
                 throw IOException("登录状态已失效，请重新登录")
             } else {
-                response = send(url, method, body, null)
+                response = send(url, method, body, null, requestId)
             }
         }
         val result = response
@@ -1916,14 +1918,14 @@ class HeikaRepository @Inject constructor(
 
     private val aiResourceTypes = setOf("knowledge_article", "agent", "skill", "prompt", "ai_tool", "tutorial")
 
-    private suspend fun send(url: String, method: String, body: String?, token: String?): Response<ResponseBody> {
+    private suspend fun send(url: String, method: String, body: String?, token: String?, requestId: String? = null): Response<ResponseBody> {
         val authorization = token?.let { "Bearer $it" }
         val jsonBody = body?.toRequestBody(JSON)
         return when (method) {
-            "POST" -> api.post(url, authorization, jsonBody ?: "{}".toRequestBody(JSON))
-            "PATCH" -> api.patch(url, authorization, jsonBody ?: "{}".toRequestBody(JSON))
-            "DELETE" -> api.delete(url, authorization, jsonBody ?: "{}".toRequestBody(JSON))
-            else -> api.get(url, authorization)
+            "POST" -> api.post(url, authorization, jsonBody ?: "{}".toRequestBody(JSON), requestId)
+            "PATCH" -> api.patch(url, authorization, jsonBody ?: "{}".toRequestBody(JSON), requestId)
+            "DELETE" -> api.delete(url, authorization, jsonBody ?: "{}".toRequestBody(JSON), requestId)
+            else -> api.get(url, authorization, requestId)
         }
     }
 

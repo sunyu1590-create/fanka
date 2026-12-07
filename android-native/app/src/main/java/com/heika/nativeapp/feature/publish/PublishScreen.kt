@@ -704,13 +704,26 @@ fun PublishScreen(
 @Composable
 private fun NativePublishProgressDialog(state: PublishState) {
     val tasks by PublishTaskCoordinator.tasks.collectAsStateWithLifecycle()
-    val task = tasks.lastOrNull()
+    val activeKey by PublishTaskCoordinator.activeKey.collectAsStateWithLifecycle()
+    val task = tasks.firstOrNull { it.taskKey == activeKey } ?: tasks.lastOrNull()
     val hasByteProgress = task != null && task.totalBytes > 0
     val hasFileProgress = task != null && task.totalImages > 0
-    val progress = when {
-        hasByteProgress -> (task!!.sentBytes.toFloat() / task.totalBytes).coerceIn(0f, .99f)
-        hasFileProgress -> (task!!.readyImages.toFloat() / task.totalImages).coerceIn(0f, .99f)
+    val percent = when {
+        hasByteProgress -> ((task!!.sentBytes * 100L) / task.totalBytes).toInt().coerceIn(0, 99)
+        hasFileProgress -> (task!!.readyImages * 100 / task.totalImages).coerceIn(0, 99)
         else -> null
+    }
+    val stage = when {
+        task?.stage?.contains("检查") == true || task?.stage?.contains("校验") == true || state.routeChecking -> 0
+        task?.stage?.contains("上传") == true || task?.stage?.contains("资源") == true -> 1
+        else -> 2
+    }
+    val stageLabels = listOf("内容检查", "资源处理", "作品提交")
+    val completedSegments = if (percent == null) stage * 8 else (stage * 8 + percent * 8 / 100).coerceAtMost(23)
+    val transferDetail = when {
+        hasByteProgress -> "${friendlySize(task!!.sentBytes)} / ${friendlySize(task.totalBytes)}${if (task.speedBps > 0) " · ${friendlySize(task.speedBps)}/s" else ""}"
+        hasFileProgress -> "已完成 ${task!!.readyImages} / ${task.totalImages} 项资源"
+        else -> task?.stage ?: "正在检查内容"
     }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = {},
@@ -725,47 +738,36 @@ private fun NativePublishProgressDialog(state: PublishState) {
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.fillMaxWidth().widthIn(max = 560.dp).padding(horizontal = 28.dp, vertical = 32.dp),
+                Modifier.fillMaxWidth().widthIn(max = 620.dp).padding(horizontal = 26.dp, vertical = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Text("HEIKA · 发布内容", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
-                Box(
-                    Modifier.fillMaxWidth().widthIn(max = 260.dp).height(150.dp)
-                        .clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val cover = state.images.firstOrNull()?.preview
-                    if (cover != null) {
-                        AsyncImage(
-                            model = cover,
-                            contentDescription = "作品封面预览",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("HEIKA", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 3.sp)
-                            Text("${if (state.channel == "ai") "AI 空间" else "社区作品"} · ${state.category.ifBlank { "待确认分类" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                Text("${if (state.channel == "ai") "AI 空间" else "社区作品"} · ${state.title.ifBlank { "未命名作品" }}", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(stageLabels[stage], color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(24) { segment ->
+                        val color = when {
+                            segment < completedSegments -> MaterialTheme.colorScheme.primary.copy(alpha = .84f)
+                            segment == completedSegments && percent == null -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.outline.copy(alpha = .46f)
                         }
+                        Box(
+                            Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(2.dp)).background(color),
+                        )
                     }
                 }
-                Text(state.title.ifBlank { "未命名作品" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                if (progress == null) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 2.5.dp)
-                } else {
-                    CircularProgressIndicator(progress = { progress }, color = MaterialTheme.colorScheme.primary, strokeWidth = 2.5.dp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(percent?.let { "$it%" } ?: "${(stage + 1).toString().padStart(2, '0')} / 03", color = MaterialTheme.colorScheme.onBackground, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                    Text(transferDetail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 2)
                 }
-                Text(task?.stage ?: if (state.routeChecking) "正在检查内容" else "正在准备发布", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text(task?.title ?: state.title.ifBlank { "未命名作品" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
-                if (hasByteProgress && task != null) {
-                    androidx.compose.material3.LinearProgressIndicator(progress = { progress ?: 0f }, modifier = Modifier.fillMaxWidth())
-                    Text("已传输 ${friendlySize(task.sentBytes)} / ${friendlySize(task.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                } else if (hasFileProgress && task != null) {
-                    Text("图片已完成 ${task.readyImages} / ${task.totalImages}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    stageLabels.forEachIndexed { index, label ->
+                        Text(label, color = if (index <= stage) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    }
                 }
                 Text(
-                    "请保持此页打开，直到收到服务端确认。审核中会明确显示为待审核。",
+                    "请保持此页打开，等待服务端确认。审核流程会在提交完成后单独通知。",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 19.sp,

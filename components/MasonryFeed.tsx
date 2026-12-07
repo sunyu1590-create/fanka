@@ -25,7 +25,11 @@ type Layout = {
   positions: Record<string, Position>;
   height: number;
 };
-type ScrollAnchor = { candidates: { key: string; top: number; element: HTMLElement }[]; host: HTMLElement | Window };
+type ScrollAnchor = {
+  candidates: { key: string; top: number; element: HTMLElement }[];
+  host: HTMLElement | Window;
+  scrollPosition: number;
+};
 
 function numberFromCss(value: string, fallback: number) {
   const parsed = Number.parseFloat(value);
@@ -57,21 +61,8 @@ function captureScrollAnchor(container: HTMLElement, visibleElements?: Map<strin
     const key = element.dataset.masonryKey;
     return key ? [{ key, top: rect.top, element }] : [];
   });
-  return candidates.length ? { candidates, host } : null;
-}
-
-function restoreScrollAnchor(container: HTMLElement, anchor: ScrollAnchor | null) {
-  if (!anchor) return;
-  requestAnimationFrame(() => {
-    const currentAnchor = anchor.candidates
-      .map((candidate) => ({ candidate, element: candidate.element }))
-      .find((entry) => entry.element.isConnected && entry.element.dataset.masonryKey === entry.candidate.key);
-    if (!currentAnchor) return;
-    const delta = currentAnchor.element.getBoundingClientRect().top - currentAnchor.candidate.top;
-    if (Math.abs(delta) < 1) return;
-    if (anchor.host instanceof HTMLElement) anchor.host.scrollTop += delta;
-    else window.scrollBy(0, delta);
-  });
+  const scrollPosition = host instanceof HTMLElement ? host.scrollTop : window.scrollY;
+  return candidates.length ? { candidates, host, scrollPosition } : null;
 }
 
 /**
@@ -101,6 +92,65 @@ export default function MasonryFeed<T>({
   const [layout, setLayout] = useState<Layout>(layoutRef.current);
   const [ready, setReady] = useState(false);
   const frame = useRef(0);
+  const pendingAnchor = useRef<ScrollAnchor | null>(null);
+  const anchorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushAnchorRestore = useCallback(() => {
+    const saved = pendingAnchor.current;
+    pendingAnchor.current = null;
+    anchorTimer.current = null;
+    if (!saved) return;
+    const currentAnchor = saved.candidates
+      .map((candidate) => ({ candidate, element: candidate.element }))
+      .find((entry) => entry.element.isConnected && entry.element.dataset.masonryKey === entry.candidate.key);
+    if (!currentAnchor) return;
+    const currentScroll = saved.host instanceof HTMLElement ? saved.host.scrollTop : window.scrollY;
+    // Preserve deliberate user scroll movement while correcting only the layout shift.
+    const expectedTop = currentAnchor.candidate.top - (currentScroll - saved.scrollPosition);
+    const delta = currentAnchor.element.getBoundingClientRect().top - expectedTop;
+    if (Math.abs(delta) < 2) return;
+    if (saved.host instanceof HTMLElement) saved.host.scrollTop += delta;
+    else {
+      // The document has global smooth scrolling enabled; numeric scrollBy() inherits
+      // it and animates a layout correction backwards over several frames.
+      window.scrollTo({ top: window.scrollY + delta, behavior: "instant" });
+    }
+  }, []);
+
+  const deferAnchorRestore = useCallback(() => {
+    if (!pendingAnchor.current) return;
+    if (anchorTimer.current) clearTimeout(anchorTimer.current);
+    anchorTimer.current = setTimeout(flushAnchorRestore, 110);
+  }, [flushAnchorRestore]);
+
+  // The feed opts out of native scroll anchoring in CSS and applies one measured
+  // correction after layout and user scrolling settle. This avoids the browser
+  // and the masonry measurement path both compensating for the same height change.
+  const scheduleAnchorRestore = useCallback((container: HTMLElement, anchor: ScrollAnchor | null) => {
+    if (!anchor) return;
+    pendingAnchor.current ??= anchor;
+    if (!container.isConnected) return;
+    deferAnchorRestore();
+  }, [deferAnchorRestore]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const host = getScrollHost(container);
+    host.addEventListener("scroll", deferAnchorRestore, { passive: true });
+    container.addEventListener("wheel", deferAnchorRestore, { passive: true });
+    container.addEventListener("touchmove", deferAnchorRestore, { passive: true });
+    return () => {
+      host.removeEventListener("scroll", deferAnchorRestore);
+      container.removeEventListener("wheel", deferAnchorRestore);
+      container.removeEventListener("touchmove", deferAnchorRestore);
+    };
+  }, [deferAnchorRestore]);
+
+  useEffect(() => () => {
+    if (anchorTimer.current) clearTimeout(anchorTimer.current);
+    pendingAnchor.current = null;
+  }, []);
 
   const keys = useMemo(() => items.map(getKey), [items, getKey]);
   const keySignature = useMemo(() => JSON.stringify(keys), [keys]);
@@ -180,7 +230,9 @@ export default function MasonryFeed<T>({
     const needsReflow = widthChanged || columnCountChanged || orderingChanged;
     const container = containerRef.current;
     const anchor = needsReflow && container ? captureScrollAnchor(container) : null;
-    if (columnCountChanged) measuredHeights.current.clear();
+    // Measurements are width-specific. Reusing old card heights after a responsive
+    // width change assigns new pages against stale measurements and visibly reorders them.
+    if (widthChanged || columnCountChanged) measuredHeights.current.clear();
     let assignedColumns: string[][];
     if (canAppend) {
       assignedColumns = previous.columns.map((column) => [...column]);
@@ -214,8 +266,8 @@ export default function MasonryFeed<T>({
     const keep = new Set(currentKeys);
     for (const key of measuredHeights.current.keys()) if (!keep.has(key)) measuredHeights.current.delete(key);
     commitLayout(buildLayout(assignedColumns, count, containerWidth, columnGap, currentKeys));
-    if (container) restoreScrollAnchor(container, anchor);
-  }, [buildLayout, columnCount, columnGap, commitLayout, containerWidth, keySignature]);
+    if (container) scheduleAnchorRestore(container, anchor);
+  }, [buildLayout, columnCount, columnGap, commitLayout, containerWidth, keySignature, scheduleAnchorRestore]);
 
   const measureCards = useCallback((changedElements: HTMLElement[]) => {
     const container = containerRef.current;
@@ -235,8 +287,8 @@ export default function MasonryFeed<T>({
     const next = buildLayout(before.columns, before.count, before.width, before.gap, before.keys);
     commitLayout(next);
     // Keep the first visible card in place when an image or decoded text changes a card above it.
-    restoreScrollAnchor(container, oldAnchor);
-  }, [buildLayout, commitLayout]);
+    scheduleAnchorRestore(container, oldAnchor);
+  }, [buildLayout, commitLayout, scheduleAnchorRestore]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;

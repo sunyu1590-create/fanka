@@ -8,8 +8,11 @@ import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.db.DailyStateEntity
 import dagger.hilt.android.lifecycle.HiltViewModel
+import android.util.Log
 import java.io.IOException
 import java.time.LocalDate
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +53,8 @@ class HomeViewModel @Inject constructor(
     val state = mutableState.asStateFlow()
     private val openMutex = Mutex()
     private val loadMutex = Mutex()
+    private val flipRequestInFlight = AtomicBoolean(false)
+    @Volatile private var lastSyncAt = 0L
 
     init {
         viewModelScope.launch(HeikaCoroutineGuard) {
@@ -67,11 +72,23 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun reload() = viewModelScope.launch(HeikaCoroutineGuard) { openMutex.withLock { load(mutableState.value.userId) } }
+    fun reload() = viewModelScope.launch(HeikaCoroutineGuard) { load(mutableState.value.userId) }
 
-    private suspend fun load(userId: String) = loadMutex.withLock { loadLatest(userId) }
+    fun refreshIfStale() {
+        if (System.currentTimeMillis() - lastSyncAt >= RESUME_REFRESH_INTERVAL_MS) reload()
+    }
+
+    // Serialize cache/network refreshes with flips so an older refresh cannot replace
+    // a card reveal that completed while the refresh was still in flight.
+    private suspend fun load(userId: String) = openMutex.withLock {
+        loadMutex.withLock { loadLatest(userId) }
+    }
 
     private suspend fun loadLatest(userId: String) {
+        lastSyncAt = System.currentTimeMillis()
+        val requestId = UUID.randomUUID().toString()
+        val startedAt = System.nanoTime()
+        var contentRecoveryError: String? = null
         var day = LocalDate.now().toString()
         var local = repository.dailyState(userId, day)
         var candidates = local?.candidateIds?.split(',')?.mapNotNull(String::toIntOrNull).orEmpty()
@@ -80,6 +97,7 @@ class HomeViewModel @Inject constructor(
         var allowance = local?.allowance ?: 5
         var luckyBonus = local?.luckyBonus ?: 0
         var cycleHoursLeft = 0
+        Log.i(TAG, "requestId=$requestId phase=restore_cache result=${if (local == null) "miss" else "hit"} opened=${opened.size} cachedContent=${posts.size}")
         mutableState.value = HomeUiState(
             userId = userId, day = day, candidateIds = candidates, openedIds = opened,
             posts = posts, allowance = allowance, luckyBonus = luckyBonus,
@@ -124,7 +142,10 @@ class HomeViewModel @Inject constructor(
                 }
                 candidates = (fromServer + candidates).distinct()
             }
-            libraryResult.onFailure { if (posts.isEmpty()) mutableState.value = mutableState.value.copy(error = it.message ?: "连接暂时中断") }
+            libraryResult.onFailure {
+                Log.w(TAG, "requestId=$requestId phase=sync_daily_state elapsedMs=${elapsedMs(startedAt)} result=error type=${errorType(it)}")
+                if (posts.isEmpty()) mutableState.value = mutableState.value.copy(error = "翻卡状态暂时无法同步，请检查网络后重试")
+            }
         }
 
         if (candidates.size < 50) {
@@ -133,12 +154,28 @@ class HomeViewModel @Inject constructor(
                     val ranked = DailyDeckLogic.preserveCandidateOrder(ids)
                     candidates = (candidates + ranked).distinct().take(50)
                 }
-                .onFailure { if (posts.isEmpty()) mutableState.value = mutableState.value.copy(error = it.message ?: "连接暂时中断") }
+                .onFailure {
+                    Log.w(TAG, "requestId=$requestId phase=load_candidates elapsedMs=${elapsedMs(startedAt)} result=error type=${errorType(it)}")
+                    if (posts.isEmpty()) mutableState.value = mutableState.value.copy(error = "卡片列表暂时无法加载，请重试")
+                }
         }
         if (opened.isNotEmpty()) {
-            runCatching { repository.revealedCards(opened) }.onSuccess { fresh ->
-                posts = posts + fresh.associateBy(HeikaPost::id)
-            }
+            val contentStartedAt = System.nanoTime()
+            runCatching { repository.revealedCards(opened) }
+                .onSuccess { fresh ->
+                    posts = posts + fresh.associateBy(HeikaPost::id)
+                    val missing = DailyDeckLogic.unresolvedOpenedIds(opened, posts.keys)
+                    if (missing.isNotEmpty()) {
+                        contentRecoveryError = "部分已翻开的内容暂时无法恢复，点击重试即可继续同步，不会重复扣减次数。"
+                        Log.w(TAG, "requestId=$requestId phase=recover_opened_content elapsedMs=${elapsedMs(contentStartedAt)} result=partial missing=${missing.size}")
+                    } else {
+                        Log.i(TAG, "requestId=$requestId phase=recover_opened_content elapsedMs=${elapsedMs(contentStartedAt)} result=ok count=${fresh.size}")
+                    }
+                }
+                .onFailure {
+                    contentRecoveryError = "已翻开的内容暂时无法恢复，点击重试即可继续同步，不会重复扣减次数。"
+                    Log.w(TAG, "requestId=$requestId phase=recover_opened_content elapsedMs=${elapsedMs(contentStartedAt)} result=error type=${errorType(it)}")
+                }
         }
         val activeUserId = runCatching { auth.restore()?.userId ?: HomeUiState.GUEST_ID }.getOrDefault(userId)
         if (activeUserId != userId) return
@@ -152,56 +189,78 @@ class HomeViewModel @Inject constructor(
             luckyBonus = luckyBonus,
             cycleHoursLeft = cycleHoursLeft,
             loading = false,
-            error = if (candidates.isEmpty() && posts.isEmpty()) mutableState.value.error else null,
+            error = contentRecoveryError
+                ?: if (candidates.isEmpty() && posts.isEmpty()) mutableState.value.error else null,
         )
         persist()
+        Log.i(TAG, "requestId=$requestId phase=load_daily_deck elapsedMs=${elapsedMs(startedAt)} candidates=${candidates.size} opened=${opened.size} cachedContent=${posts.size}")
     }
 
     fun flip(id: Int) = viewModelScope.launch(HeikaCoroutineGuard) {
-        openMutex.withLock {
-            val current = mutableState.value
-            // Ignore taps from a second card while the selected card is waiting for the
-            // server or its reveal animation. The mutex alone would queue a second flip.
-            if (current.openingId != null) return@withLock
-            if (id in current.openedIds) return@withLock
-            if (current.userId == HomeUiState.GUEST_ID && current.openedIds.size >= current.allowance) {
-                mutableState.value = current.copy(notice = "今天的翻卡次数已用完，已解锁内容仍可查看")
-                return@withLock
-            }
-            mutableState.value = current.copy(openingId = id, error = null, notice = null)
-            runCatching {
-                confirmFlip(current, id)
-            }
-                .onSuccess { confirmed ->
-                    val latest = mutableState.value
-                    if (latest.userId != current.userId || latest.day != current.day || latest.openingId != id) return@onSuccess
-                    val updatedDay = confirmed.localDate ?: current.day
-                    val extra = confirmed.bonusAwarded
-                    val opened = confirmed.openedIds ?: (latest.openedIds + id).distinct()
-                    val bonus = confirmed.bonusTotal ?: (latest.luckyBonus + extra).coerceAtMost(10)
-                    val allowance = confirmed.allowance ?: (latest.allowance + extra)
-                    val updated = latest.copy(
-                        day = updatedDay,
-                        openingId = null,
-                        openedIds = opened,
-                        posts = latest.posts + (id to confirmed.post),
-                        luckyBonus = bonus,
-                        allowance = allowance,
-                        notice = if (extra > 0) "幸运加成 +$extra 次" else null,
-                    )
-                    mutableState.value = updated
-                    persist()
+        if (!flipRequestInFlight.compareAndSet(false, true)) return@launch
+        try {
+            openMutex.withLock {
+                val current = mutableState.value
+                if (current.openingId != null || id in current.openedIds) return@withLock
+                if (current.userId == HomeUiState.GUEST_ID && current.openedIds.size >= current.allowance) {
+                    mutableState.value = current.copy(notice = "今天的翻卡次数已用完，已解锁内容仍可查看")
+                    return@withLock
                 }
-                .onFailure {
-                    val latest = mutableState.value
-                    if (latest.userId == current.userId && latest.openingId == id) {
-                        mutableState.value = latest.copy(openingId = null, error = it.message ?: "卡片暂时无法翻开，请重试")
+                val requestId = UUID.randomUUID().toString()
+                val startedAt = System.nanoTime()
+                mutableState.value = current.copy(openingId = id, error = null, notice = null)
+                runCatching { confirmFlip(current, id, requestId) }
+                    .onSuccess { confirmed ->
+                        Log.i(TAG, "requestId=$requestId phase=confirm_flip elapsedMs=${elapsedMs(startedAt)} result=ok")
+                        val latest = mutableState.value
+                        if (latest.userId != current.userId || latest.day != current.day || latest.openingId != id) return@onSuccess
+                        val updatedDay = confirmed.localDate ?: current.day
+                        val extra = confirmed.bonusAwarded
+                        val opened = confirmed.openedIds ?: (latest.openedIds + id).distinct()
+                        val bonus = confirmed.bonusTotal ?: (latest.luckyBonus + extra).coerceAtMost(10)
+                        val allowance = confirmed.allowance ?: (latest.allowance + extra)
+                        mutableState.value = latest.copy(
+                            day = updatedDay,
+                            openingId = null,
+                            openedIds = opened,
+                            posts = latest.posts + (id to confirmed.post),
+                            luckyBonus = bonus,
+                            allowance = allowance,
+                            notice = if (extra > 0) "幸运加成 +$extra 次" else null,
+                        )
+                        persist()
                     }
-                }
+                    .onFailure { error ->
+                        Log.w(TAG, "requestId=$requestId phase=confirm_flip elapsedMs=${elapsedMs(startedAt)} result=error type=${errorType(error)}")
+                        val latest = mutableState.value
+                        if (latest.userId != current.userId || latest.openingId != id) return@onFailure
+                        mutableState.value = latest.copy(
+                            openingId = null,
+                            error = if (current.userId == HomeUiState.GUEST_ID) "卡片暂时无法翻开，请检查网络后重试" else "正在核对翻卡结果，请稍候…",
+                        )
+                        // The server may have committed before a timeout. Re-read its
+                        // authoritative state and fetch only content already authorized;
+                        // this path never submits another flip or spends another allowance.
+                        if (current.userId != HomeUiState.GUEST_ID) {
+                            runCatching { loadLatest(current.userId) }.onFailure { recoveryError ->
+                                val state = mutableState.value
+                                if (state.userId == current.userId) {
+                                    mutableState.value = state.copy(error = "翻卡结果暂未确认，请重试同步")
+                                }
+                                Log.w(TAG, "requestId=$requestId phase=reconcile_flip elapsedMs=${elapsedMs(startedAt)} result=error type=${errorType(recoveryError)}")
+                            }
+                        } else {
+                            val state = mutableState.value
+                            mutableState.value = state.copy(error = error.message?.take(120) ?: "卡片暂时无法翻开，请重试")
+                        }
+                    }
+            }
+        } finally {
+            flipRequestInFlight.set(false)
         }
     }
 
-    private suspend fun confirmFlip(current: HomeUiState, id: Int): FlipConfirmation {
+    private suspend fun confirmFlip(current: HomeUiState, id: Int, requestId: String): FlipConfirmation {
         if (current.userId == HomeUiState.GUEST_ID) {
             val post = repository.revealCard(id)
             if (post.id != id) throw IOException("返回的卡片与所选卡片不一致")
@@ -209,7 +268,7 @@ class HomeViewModel @Inject constructor(
             return FlipConfirmation(post = post, bonusAwarded = extra, bonusTotal = current.luckyBonus + extra, allowance = current.allowance + extra)
         }
         if (auth.current()?.userId != current.userId) throw IOException("账号已切换，请重新加载首页")
-        val payload = repository.confirmDailyFlip(id, current.day)
+        val payload = repository.confirmDailyFlip(id, current.day, requestId)
         val postJson = payload.optJSONObject("post") ?: throw IOException("翻卡内容暂不可用，请重试")
         val post = HeikaPost.from(postJson)
         if (post.id != id) throw IOException("返回的卡片与所选卡片不一致")
@@ -277,5 +336,17 @@ class HomeViewModel @Inject constructor(
             }
         }
     }.getOrDefault(emptyMap())
+
+    private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt) / 1_000_000L
+
+    private fun errorType(error: Throwable): String =
+        Regex("HTTP (\\d{3})").find(error.message.orEmpty())?.groupValues?.getOrNull(1)
+            ?.let { "http_$it" }
+            ?: error.javaClass.simpleName.take(48)
+
+    private companion object {
+        const val TAG = "HeikaDailyDeck"
+        const val RESUME_REFRESH_INTERVAL_MS = 60_000L
+    }
 
 }
