@@ -43,6 +43,12 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(113, "2026.12.07", listOf(
+        "新增网络质量提示：仅在应用层响应明显异常时提示，可在设置中关闭，按冷却周期避免打扰。",
+        "全屏发布页与发布任务流程优化，移除旧的悬浮发布窗口，减少重复入口。",
+        "统一深色模式、设置页与管理后台的间距、圆角和按钮样式。",
+        "提升弱网下首屏与列表加载稳定性。",
+    )),
     NativeRelease(111, "2026.12.06", listOf(
         "发布流程统一进入全屏前台状态页，发布期间不再提供后台发布入口。",
         "全局单选、多选选择器统一：桌面居中弹层、手机底部弹出，修复选项竖排与裁切。",
