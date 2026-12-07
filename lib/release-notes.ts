@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.14",
+    date: "2026.12.07",
+    notes: [
+      { category: "新功能", text: "商城完整购物链路：商品评价与评分、举报审核、规格库存、部分退款与创作者收益调整全部接通。" },
+      { category: "新功能", text: "黑卡币切换 1:1 新币值：¥1 = 1 黑卡币，充值、余额、定价与提现按同一比例，历史验收交易已重置。" },
+      { category: "问题修复", text: "资金 RPC 仅限服务端调用；人工充值与退款增加幂等和并发保护，下单、扣款、权益与收益保持单事务。" },
+    ],
+  },
+  {
     version: "2.78.13",
     date: "2026.12.07",
     notes: [
