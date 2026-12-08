@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ExternalLink, Package, Share2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, BadgeCheck, ExternalLink, Share2, Star } from "lucide-react";
 import SharePanel from "../SharePanel";
 import { AppImage } from "./AppImage";
 import AppsShell from "./AppsShell";
@@ -55,11 +55,11 @@ export default function AppsDeveloperProfileClient({ slug }: { slug: string }) {
     <AppsShell>
       <div style={{ display: "grid", gap: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <button type="button" className="soft-button" onClick={() => router.back()}>
+          <button type="button" className="apps-btn-ghost" onClick={() => router.back()}>
             <ArrowLeft size={15} /> 返回
           </button>
           {developer && (
-            <button type="button" className="soft-button" onClick={() => setShareOpen(true)}>
+            <button type="button" className="apps-btn-ghost" onClick={() => setShareOpen(true)}>
               <Share2 size={14} /> 分享主页
             </button>
           )}
@@ -75,20 +75,20 @@ export default function AppsDeveloperProfileClient({ slug }: { slug: string }) {
           <p className="moderation-empty">未找到该开发者。</p>
         ) : (
           <>
-            <section className="admin-user-detail-section">
+            <section className="apps-panel">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                   <AppImage src={developer.avatarUrl} alt={developer.displayName} fallbackSize={22} style={{ width: 52, height: 52, borderRadius: 999, objectFit: "cover" }} />
                   <div>
                   <h1 style={{ margin: 0, fontSize: 20, display: "flex", alignItems: "center", gap: 6 }}>
                     {developer.displayName}
-                    {developer.verified && <ShieldCheck size={16} />}
+                    {developer.verified && <BadgeCheck size={17} strokeWidth={1.9} style={{ color: "var(--apps-gold)" }} />}
                   </h1>
                   <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--muted)" }}>{developer.bio || "HEIKA APPS 独立开发者"}</p>
                   </div>
                 </div>
                 {developer.websiteUrl && (
-                  <a href={developer.websiteUrl} target="_blank" rel="noopener noreferrer" className="soft-button" style={{ textDecoration: "none", fontSize: 12 }}>
+                  <a href={developer.websiteUrl} target="_blank" rel="noopener noreferrer" className="apps-btn-ghost" style={{ textDecoration: "none", fontSize: 12 }}>
                     主页 <ExternalLink size={12} />
                   </a>
                 )}
@@ -103,16 +103,20 @@ export default function AppsDeveloperProfileClient({ slug }: { slug: string }) {
                     <Link
                       key={item.id}
                       href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
-                      className="apps-card" style={{ display: "flex", gap: 12, alignItems: "center" }}
+                      className="apps-card"
                     >
-                      <div style={{ width: 48, height: 48, borderRadius: 12, background: "color-mix(in srgb, var(--action) 12%, var(--bg))", display: "grid", placeItems: "center", flexShrink: 0, overflow: "hidden" }}>
-                        {item.iconUrl ? (
-                          <img src={item.iconUrl} alt={item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                        ) : <Package size={20} />}
+                      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 48, height: 48, objectFit: "cover" }} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <strong style={{ display: "block", fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                          <small style={{ color: "var(--apps-ink-2)", fontSize: 12, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.tagline || "独立应用"}</small>
+                        </div>
                       </div>
-                      <div style={{ minWidth: 0 }}>
-                        <strong style={{ display: "block", fontSize: 14 }}>{item.name}</strong>
-                        <small style={{ color: "var(--muted)", fontSize: 12 }}>{item.tagline}</small>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--apps-line)", fontSize: 12 }}>
+                        <span style={{ color: "var(--apps-ink-3)", display: "inline-flex", alignItems: "center", gap: 3 }}>
+                          {item.ratingCount > 0 ? <><Star size={11} fill="currentColor" style={{ color: "var(--apps-gold)" }} /> {item.ratingAverage}</> : "暂无评分"}
+                        </span>
+                        <span className="apps-get-pill">{item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}</span>
                       </div>
                     </Link>
                   ))}

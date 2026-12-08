@@ -274,7 +274,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
             <button
               type="button"
-              className="soft-button"
+              className="apps-btn-ghost"
               onClick={() => {
                 if (typeof window !== "undefined" && window.history.length > 1) router.back();
                 else router.push(`/apps${suffix}`);
@@ -292,12 +292,12 @@ export default function AppDetailClient({ slug }: { slug: string }) {
           </div>
           {app && (
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="soft-button" onClick={() => void toggleFavorite()} aria-pressed={favorited}>
+              <button type="button" className="apps-btn-ghost" onClick={() => void toggleFavorite()} aria-pressed={favorited}>
                 <Bookmark size={15} /> {favorited ? "已收藏" : "收藏"}
               </button>
               <button
                 type="button"
-                className="soft-button"
+                className="apps-btn-ghost"
                 onClick={() => {
                   const u = typeof window !== "undefined" ? `${window.location.origin}/apps/${encodeURIComponent(app.slug)}` : `/apps/${app.slug}`;
                   void navigator.clipboard?.writeText(u);
@@ -306,10 +306,10 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               >
                 <Copy size={14} /> 复制链接
               </button>
-              <button type="button" className="soft-button" onClick={() => setShareOpen(true)}>
+              <button type="button" className="apps-btn-ghost" onClick={() => setShareOpen(true)}>
                 <Share2 size={15} /> 分享
               </button>
-              <button type="button" className="soft-button" onClick={() => void reportApp()} aria-label="举报应用">
+              <button type="button" className="apps-btn-ghost" onClick={() => void reportApp()} aria-label="举报应用">
                 <Flag size={15} />
               </button>
             </div>
@@ -317,25 +317,25 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         </div>
 
         {error && (
-          <div className="moderation-feedback error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div className="apps-notice-bar error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span>{error}</span>
             {error.includes("登录") && (
-              <Link href="/" className="soft-button" style={{ fontSize: 12, textDecoration: "none" }}>前往黑卡登录</Link>
+              <Link href="/" className="apps-btn-ghost" style={{ fontSize: 12, textDecoration: "none" }}>前往黑卡登录</Link>
             )}
           </div>
         )}
         {notice && (
-          <div className="moderation-feedback" role="status" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div className="apps-notice-bar" role="status" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span>{notice}</span>
             {lastDownload && (
               <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-                <a href={lastDownload.url} target="_blank" rel="noopener noreferrer" className="soft-button" style={{ fontSize: 11, textDecoration: "none" }}>
+                <a href={lastDownload.url} target="_blank" rel="noopener noreferrer" className="apps-btn-ghost" style={{ fontSize: 11, textDecoration: "none" }}>
                   若未自动跳转点此打开
                 </a>
                 {lastDownload.sha256 && (
                   <button
                     type="button"
-                    className="soft-button"
+                    className="apps-btn-ghost"
                     style={{ fontSize: 11 }}
                     onClick={() => {
                       void navigator.clipboard?.writeText(lastDownload.sha256!);
@@ -355,13 +355,13 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         ) : !app ? (
           <div style={{ padding: 24, borderRadius: 14, border: "1px solid var(--line)", textAlign: "center" }}>
             <p>未找到该应用或已被下架。</p>
-            <Link href={`/apps${suffix}`} className="soft-button" style={{ textDecoration: "none" }}>返回 HEIKA APPS</Link>
+            <Link href={`/apps${suffix}`} className="apps-btn-ghost" style={{ textDecoration: "none" }}>返回 HEIKA APPS</Link>
           </div>
         ) : (
           <>
             {app.coverUrl && <img src={app.coverUrl} alt={`${app.name} 封面`} className="apps-detail-cover" />}
-            <section style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", padding: 18, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)" }}>
-              <AppImage src={app.iconUrl} alt={app.name} fallbackSize={30} style={{ width: 68, height: 68, borderRadius: 16, objectFit: "cover" }} />
+            <section className="apps-panel" style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+              <AppImage src={app.iconUrl} alt={app.name} squircle fallbackSize={30} style={{ width: 74, height: 74, objectFit: "cover" }} />
               <div style={{ flex: 1, minWidth: 200, display: "grid", gap: 4 }}>
                 <h1 style={{ margin: 0, fontSize: 22 }}>{app.name}</h1>
                 <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>{app.tagline}</p>
@@ -385,11 +385,11 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
                 <strong style={{ fontSize: 15 }}>{app.priceCoins > 0 ? `${app.priceCoins} 黑卡币` : "免费获取"}</strong>
                 {requiresPurchase && buyableProduct ? (
-                  <Link href={`/store/${encodeURIComponent(buyableProduct.productId)}${suffix}`} className="primary-button" style={{ textDecoration: "none" }}>
+                  <Link href={`/store/${encodeURIComponent(buyableProduct.productId)}${suffix}`} className="apps-btn-primary" style={{ textDecoration: "none" }}>
                     <ShoppingBag size={14} /> 前往商城购买
                   </Link>
                 ) : primaryChannel ? (
-                  <button type="button" className="primary-button" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
+                  <button type="button" className="apps-btn-primary" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
                     {primaryChannel.channelType === "heika_hosted" ? "安全下载" : "立即获取"}
                   </button>
                 ) : null}
@@ -397,21 +397,21 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             </section>
 
             {app.screenshots.length > 0 && (
-              <section className="apps-scroll-row" style={{ gap: 10 }}>
+              <section className="apps-screenshot-strip">
                 {app.screenshots.map((src, i) => (
                   <button
                     key={src}
                     type="button"
                     onClick={() => setLightboxIndex(i)}
-                    style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 0, overflow: "hidden", flexShrink: 0, background: "var(--surface)", cursor: "zoom-in" }}
+                    className="apps-screenshot-thumb"
                   >
-                    <img src={src} alt={`${app.name} 截图 ${i + 1}`} style={{ height: 180, width: "auto", display: "block", objectFit: "cover" }} />
+                    <img src={src} alt={`${app.name} 截图 ${i + 1}`} />
                   </button>
                 ))}
               </section>
             )}
 
-            <section style={{ padding: 18, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)", display: "grid", gap: 12 }}>
+            <section className="apps-panel">
               <h2 style={{ margin: 0, fontSize: 16 }}>应用介绍</h2>
               {app.description ? <div style={{ overflowX: "auto", minWidth: 0 }}><MarkdownContent source={app.description} /></div> : <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>暂无详细介绍。</p>}
               {app.features.length > 0 && (
@@ -434,7 +434,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                   {/\.(mp4|webm)(\?|$)/i.test(app.videoUrl) ? (
                     <video src={app.videoUrl} controls playsInline style={{ width: "100%", maxHeight: 360, borderRadius: 12, background: "#000" }} />
                   ) : (
-                    <a href={app.videoUrl} target="_blank" rel="noopener noreferrer" className="soft-button" style={{ textDecoration: "none", justifySelf: "start", fontSize: 12 }}>
+                    <a href={app.videoUrl} target="_blank" rel="noopener noreferrer" className="apps-btn-ghost" style={{ textDecoration: "none", justifySelf: "start", fontSize: 12 }}>
                       打开演示视频 <ExternalLink size={12} />
                     </a>
                   )}
@@ -448,7 +448,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             </section>
 
             {linkedProducts.length > 0 && (
-              <section style={{ padding: 18, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)", display: "grid", gap: 10 }}>
+              <section className="apps-panel">
                 <h2 style={{ margin: 0, fontSize: 16 }}>黑卡商城权益（1 元 = 1 黑卡币）</h2>
                 {linkedProducts.map((p) => (
                   <div key={p.productId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: 10, borderRadius: 10, border: "1px solid var(--line)" }}>
@@ -461,30 +461,30 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                     {p.owned ? (
                       <span className="admin-role-badge">已解锁</span>
                     ) : p.productStatus === "on_sale" ? (
-                      <Link href={`/store/${encodeURIComponent(p.productId)}${suffix}`} className="primary-button" style={{ textDecoration: "none", fontSize: 12 }}>
+                      <Link href={`/store/${encodeURIComponent(p.productId)}${suffix}`} className="apps-btn-primary" style={{ textDecoration: "none", fontSize: 12 }}>
                         <ShoppingBag size={13} /> 前往商城购买
                       </Link>
                     ) : (
-                      <button type="button" className="soft-button" disabled>暂不可购</button>
+                      <button type="button" className="apps-btn-ghost" disabled>暂不可购</button>
                     )}
                   </div>
                 ))}
               </section>
             )}
 
-            <section style={{ padding: 18, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)", display: "grid", gap: 10 }}>
+            <section className="apps-panel">
               <h2 style={{ margin: 0, fontSize: 16 }}>获取渠道与版本</h2>
               {app.channels.length ? (
                 <div style={{ display: "grid", gap: 8 }}>
                   {app.channels.map((ch) => (
-                    <div key={ch.id} onClick={() => setSelectedChannelId(ch.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: 10, borderRadius: 10, cursor: "pointer", border: ch.id === primaryChannel?.id ? "1.5px solid var(--action, var(--brand-accent))" : "1px solid var(--line)", background: ch.id === primaryChannel?.id ? "color-mix(in srgb, var(--action, var(--brand-accent)) 6%, var(--surface))" : "transparent" }}>
+                    <div key={ch.id} onClick={() => setSelectedChannelId(ch.id)} className={`apps-channel-row${ch.id === primaryChannel?.id ? " selected" : ""}`}>
                       <div>
                         <strong style={{ fontSize: 13 }}>{ch.label || CHANNEL_LABEL[ch.channelType] || ch.channelType}</strong>
                         <small style={{ display: "block", color: "var(--muted)", fontSize: 12 }}>
                           {CHANNEL_LABEL[ch.channelType] || ch.channelType}{ch.fileSizeBytes ? ` · ${(ch.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB` : ""}{ch.targetPlatforms.length ? ` · ${ch.targetPlatforms.join(" / ")}` : ""}
                         </small>
                       </div>
-                      <button type="button" className="soft-button" disabled={busy || requiresPurchase} onClick={() => void acquire(ch)}>
+                      <button type="button" className="apps-btn-ghost" disabled={busy || requiresPurchase} onClick={() => void acquire(ch)}>
                         {ch.channelType === "heika_hosted" ? "安全下载" : "打开"} <ExternalLink size={13} />
                       </button>
                     </div>
@@ -512,7 +512,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             </section>
 
             {linkedPosts.length > 0 && (
-              <section style={{ padding: 18, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)", display: "grid", gap: 8 }}>
+              <section className="apps-panel">
                 <h2 style={{ margin: 0, fontSize: 16 }}>相关黑卡精选内容</h2>
                 {linkedPosts.map((p) => (
                   <Link key={p.id} href={p.client_id ? `/?post=${p.client_id}` : "/"} style={{ fontSize: 13, color: "var(--action, var(--brand-accent))", textDecoration: "none" }}>
@@ -522,7 +522,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               </section>
             )}
 
-            <section style={{ padding: 18, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)", display: "grid", gap: 12 }}>
+            <section className="apps-panel">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <h2 style={{ margin: 0, fontSize: 16 }}>用户评价（{reviews.length}）</h2>
                 {reviews.length > 1 && (
@@ -534,42 +534,63 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                 )}
               </div>
               {reviews.length > 0 && (
-                <div style={{ display: "grid", gap: 4, fontSize: 11, color: "var(--muted)" }}>
-                  {[5, 4, 3, 2, 1].map((star) => {
-                    const cnt = ratingBreakdown[star] || 0;
-                    const pct = reviews.length ? Math.round((cnt / reviews.length) * 100) : 0;
-                    return (
-                      <div key={star} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ width: 26 }}>{star} ★</span>
-                        <div className="apps-rating-bar"><div className="apps-rating-bar-fill" style={{ width: `${pct}%` }} /></div>
-                        <span style={{ width: 28, textAlign: "right" }}>{cnt}</span>
-                      </div>
-                    );
-                  })}
+                <div className="apps-rating-overview">
+                  <div className="apps-rating-big">
+                    <strong>{app.ratingAverage.toFixed(1)}</strong>
+                    <span style={{ fontSize: 11, color: "var(--apps-ink-3)" }}>满分 5 分</span>
+                    <span style={{ display: "block", fontSize: 11, color: "var(--apps-ink-2)", marginTop: 2 }}>{reviews.length} 条评价</span>
+                  </div>
+                  <div style={{ display: "grid", gap: 5, fontSize: 11, color: "var(--apps-ink-3)" }}>
+                    {[5, 4, 3, 2, 1].map((star) => {
+                      const cnt = ratingBreakdown[star] || 0;
+                      const pct = reviews.length ? Math.round((cnt / reviews.length) * 100) : 0;
+                      return (
+                        <div key={star} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ width: 24, display: "inline-flex", alignItems: "center", gap: 2 }}>{star}<Star size={10} fill="currentColor" style={{ color: "var(--apps-gold)" }} /></span>
+                          <div className="apps-rating-bar"><div className="apps-rating-bar-fill" style={{ width: `${pct}%` }} /></div>
+                          <span style={{ width: 24, textAlign: "right" }}>{cnt}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
               <form onSubmit={(e) => void submitReview(e)} style={{ display: "grid", gap: 8 }}>
-                <div style={{ display: "flex", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                   {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} type="button" className={reviewRating >= n ? "primary-button" : "soft-button"} style={{ padding: "4px 10px" }} onClick={() => setReviewRating(n)}>
-                      {n} ★
+                    <button
+                      key={n}
+                      type="button"
+                      className={`apps-star-btn${reviewRating >= n ? " filled" : ""}`}
+                      onClick={() => setReviewRating(n)}
+                      aria-label={`${n} 星`}
+                    >
+                      <Star size={20} fill={reviewRating >= n ? "currentColor" : "none"} strokeWidth={1.8} />
                     </button>
                   ))}
+                  <span style={{ fontSize: 12, color: "var(--apps-ink-2)", marginLeft: 6 }}>
+                    {["", "很差", "较差", "一般", "推荐", "强烈推荐"][reviewRating]}
+                  </span>
                 </div>
-                <textarea rows={2} value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="写下真实使用体验…" maxLength={1000} />
+                <textarea className="apps-textarea" rows={3} value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="写下真实使用体验，帮助其他用户参考…" maxLength={1000} />
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="submit" className="primary-button" disabled={busy || reviewBody.trim().length < 2}>{hasMyReview ? "更新我的评价" : "提交评价"}</button>
+                  <button type="submit" className="apps-btn-primary" disabled={busy || reviewBody.trim().length < 2}>{hasMyReview ? "更新我的评价" : "提交评价"}</button>
                   {hasMyReview && (
-                    <button type="button" className="soft-button" disabled={busy} onClick={() => void deleteMyReview()}>
+                    <button type="button" className="apps-btn-ghost" disabled={busy} onClick={() => void deleteMyReview()}>
                       <Trash2 size={13} /> 删除评价
                     </button>
                   )}
                 </div>
               </form>
               {reviews.length ? [...reviews].sort((a, b) => reviewSort === "highest" ? b.rating - a.rating : reviewSort === "lowest" ? a.rating - b.rating : Date.parse(b.created_at) - Date.parse(a.created_at)).map((r) => (
-                <div key={r.id} style={{ borderTop: "1px solid var(--line)", paddingTop: 8, fontSize: 13 }}>
-                  <strong>{r.profiles?.nickname || "黑卡用户"} · {"★".repeat(r.rating)}</strong>
-                  <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>{r.body}</p>
+                <div key={r.id} className="apps-review-card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <strong style={{ fontSize: 13 }}>{r.profiles?.nickname || "黑卡用户"}</strong>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 2, color: "var(--apps-gold)" }} aria-label={`${r.rating} 星`}>
+                      {Array.from({ length: r.rating }).map((_, idx) => <Star key={idx} size={12} fill="currentColor" strokeWidth={1.5} />)}
+                    </span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 13, color: "var(--apps-ink-2)", lineHeight: 1.6 }}>{r.body}</p>
                 </div>
               )) : <small style={{ color: "var(--muted)" }}>暂无评价</small>}
             </section>
@@ -606,15 +627,15 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             </small>
           </div>
           {requiresPurchase && buyableProduct ? (
-            <Link href={`/store/${encodeURIComponent(buyableProduct.productId)}${suffix}`} className="primary-button" style={{ textDecoration: "none" }}>
+            <Link href={`/store/${encodeURIComponent(buyableProduct.productId)}${suffix}`} className="apps-btn-primary" style={{ textDecoration: "none" }}>
               前往商城购买
             </Link>
           ) : primaryChannel ? (
-            <button type="button" className="primary-button" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
+            <button type="button" className="apps-btn-primary" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
               {primaryChannel.channelType === "heika_hosted" ? "安全下载" : "立即获取"}
             </button>
           ) : (
-            <button type="button" className="soft-button" disabled>暂无可用渠道</button>
+            <button type="button" className="apps-btn-ghost" disabled>暂无可用渠道</button>
           )}
           </div>
         </div>
@@ -632,17 +653,17 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             <img src={app.screenshots[lightboxIndex]} alt={`${app.name} 截图 ${lightboxIndex + 1}`} style={{ maxWidth: "92vw", maxHeight: "82dvh", borderRadius: 12 }} />
             <div style={{ display: "flex", alignItems: "center", gap: 12, color: "#fff", fontSize: 13 }}>
               {app.screenshots.length > 1 && (
-                <button type="button" className="soft-button" onClick={() => setLightboxIndex((lightboxIndex - 1 + app.screenshots.length) % app.screenshots.length)} aria-label="上一张">
+                <button type="button" className="apps-btn-ghost" onClick={() => setLightboxIndex((lightboxIndex - 1 + app.screenshots.length) % app.screenshots.length)} aria-label="上一张">
                   <ChevronLeft size={16} />
                 </button>
               )}
               <span>{lightboxIndex + 1} / {app.screenshots.length}</span>
               {app.screenshots.length > 1 && (
-                <button type="button" className="soft-button" onClick={() => setLightboxIndex((lightboxIndex + 1) % app.screenshots.length)} aria-label="下一张">
+                <button type="button" className="apps-btn-ghost" onClick={() => setLightboxIndex((lightboxIndex + 1) % app.screenshots.length)} aria-label="下一张">
                   <ChevronRight size={16} />
                 </button>
               )}
-              <button type="button" className="soft-button" onClick={() => setLightboxIndex(null)} aria-label="关闭大图">
+              <button type="button" className="apps-btn-ghost" onClick={() => setLightboxIndex(null)} aria-label="关闭大图">
                 <X size={16} />
               </button>
             </div>

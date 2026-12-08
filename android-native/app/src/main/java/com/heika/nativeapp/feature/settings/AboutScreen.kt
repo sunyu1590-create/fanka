@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(117, "2026.12.08", listOf(
+        "应用中心全新界面：首页、发现、获取与开发者页面按 Apple 风格重构，卡片与圆角体系统一。",
+        "详情页改为封面与信息双栏，桌面顶部导航与移动底部导航同步上线。",
+        "本次为网页界面更新，端内打开即生效；安装包同步更新版本号便于校验。",
+    )),
     NativeRelease(116, "2026.12.08", listOf(
         "HEIKA APPS 平台上线：首页入口、应用详情、开发者主页与获取记录全部接入。",
         "WebView 增加同源白名单与 /apps 深链，外链统一交由系统浏览器打开。",

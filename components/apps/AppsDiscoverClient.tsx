@@ -3,12 +3,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Package, RefreshCw, Search, X } from "lucide-react";
+import { BadgeCheck, Clock, RefreshCw, Search, SlidersHorizontal, Star, X } from "lucide-react";
 import AppsShell from "./AppsShell";
-import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
+import { AppImage } from "./AppImage";
 import type { AppCardItem } from "./AppsHomeClient";
 
 const RECENT_KEY = "heika-apps-recent-searches";
+
+const PLATFORM_OPTIONS = [
+  { value: "web", label: "Web" },
+  { value: "android", label: "Android" },
+  { value: "ios", label: "iOS" },
+  { value: "macos", label: "macOS" },
+  { value: "windows", label: "Windows" },
+  { value: "linux", label: "Linux" },
+];
+
+const CHANNEL_OPTIONS = [
+  { value: "heika_hosted", label: "黑卡托管" },
+  { value: "web_app", label: "Web 应用" },
+  { value: "github", label: "GitHub" },
+  { value: "wechat_miniprogram", label: "微信小程序" },
+  { value: "agent_platform", label: "Agent 平台" },
+];
+
+const SORT_OPTIONS = [
+  { value: "latest", label: "最新发布" },
+  { value: "popular", label: "最多获取" },
+  { value: "rating", label: "最高评分" },
+  { value: "featured", label: "编辑精选" },
+];
 
 export default function AppsDiscoverClient() {
   const searchParams = useSearchParams();
@@ -23,6 +47,7 @@ export default function AppsDiscoverClient() {
   const [openSourceOnly, setOpenSourceOnly] = useState(() => searchParams?.get("openSource") === "1");
   const [sort, setSort] = useState(() => searchParams?.get("sort") || "latest");
   const [page, setPage] = useState(() => Math.max(1, Number(searchParams?.get("page")) || 1));
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [categories, setCategories] = useState<{ slug: string; name: string }[]>([]);
   const [items, setItems] = useState<AppCardItem[]>([]);
@@ -46,12 +71,7 @@ export default function AppsDiscoverClient() {
     setLoading(true);
     setError("");
     try {
-      const qs = new URLSearchParams({
-        view: "discover",
-        page: String(page),
-        limit: "16",
-        sort,
-      });
+      const qs = new URLSearchParams({ view: "discover", page: String(page), limit: "16", sort });
       if (appliedQuery) qs.set("q", appliedQuery);
       if (category !== "all") qs.set("category", category);
       if (platforms.length) qs.set("platform", platforms.join(","));
@@ -115,176 +135,220 @@ export default function AppsDiscoverClient() {
     setPage(1);
   };
 
+  const toggleValue = (list: string[], val: string, setter: (next: string[]) => void) => {
+    setter(list.includes(val) ? list.filter((x) => x !== val) : [...list, val]);
+    setPage(1);
+  };
+
+  const advancedCount = (category !== "all" ? 1 : 0) + platforms.length + channels.length + (pricing !== "all" ? 1 : 0) + (openSourceOnly ? 1 : 0);
+  const currentSortLabel = SORT_OPTIONS.find((s) => s.value === sort)?.label || "最新发布";
+
   return (
     <AppsShell>
       <div style={{ display: "grid", gap: 16 }}>
-        <form
-          onSubmit={(e) => { e.preventDefault(); submitSearch(query); }}
-          style={{ display: "flex", gap: 8, alignItems: "center" }}
-        >
-          <div className="heika-search" style={{ flex: 1 }}>
-            <Search size={16} />
+        <form onSubmit={(e) => { e.preventDefault(); submitSearch(query); }} style={{ display: "flex", gap: 8 }}>
+          <div className="apps-search-box" style={{ flex: 1 }}>
+            <Search size={16} strokeWidth={1.8} />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索应用名称、功能、开发者或关键词…"
+              placeholder="搜索应用名称、功能、开发者或关键词"
               aria-label="搜索应用"
             />
             {query && (
-              <button type="button" onClick={() => { setQuery(""); setAppliedQuery(""); setPage(1); }} aria-label="清空搜索" style={{ border: 0, background: "transparent", color: "var(--muted)", cursor: "pointer" }}>
-                <X size={15} />
+              <button
+                type="button"
+                onClick={() => { setQuery(""); setAppliedQuery(""); setPage(1); }}
+                aria-label="清空搜索"
+                style={{ border: 0, background: "transparent", color: "var(--apps-ink-3)", cursor: "pointer", padding: 2 }}
+              >
+                <X size={15} strokeWidth={1.8} />
               </button>
             )}
           </div>
-          <button type="submit" className="primary-button">搜索</button>
+          <button type="submit" className="apps-btn-primary">搜索</button>
         </form>
+
+        <div className="apps-pill-row">
+          {SORT_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className={`apps-pill${sort === opt.value ? " active" : ""}`}
+              onClick={() => { setSort(opt.value); setPage(1); }}
+            >
+              {opt.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={`apps-pill${openSourceOnly ? " active" : ""}`}
+            onClick={() => { setOpenSourceOnly((v) => !v); setPage(1); }}
+          >
+            仅看开源
+          </button>
+          <button
+            type="button"
+            className={`apps-pill${advancedCount > 0 ? " active" : ""}`}
+            onClick={() => setDrawerOpen(true)}
+          >
+            <SlidersHorizontal size={13} strokeWidth={1.8} />
+            <span>筛选</span>
+            {advancedCount > 0 && <span className="apps-count-dot">{advancedCount}</span>}
+          </button>
+        </div>
 
         {recent.length > 0 && !appliedQuery && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
-            <span style={{ color: "var(--muted)" }}>最近搜索：</span>
+            <Clock size={13} strokeWidth={1.75} style={{ color: "var(--apps-ink-3)" }} />
             {recent.map((r) => (
-              <button key={r} type="button" className="soft-button" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => { setQuery(r); submitSearch(r); }}>
+              <button key={r} type="button" className="apps-tag-pill" style={{ cursor: "pointer" }} onClick={() => { setQuery(r); submitSearch(r); }}>
                 {r}
               </button>
             ))}
-            <button type="button" onClick={() => { setRecent([]); localStorage.removeItem(RECENT_KEY); }} style={{ border: 0, background: "transparent", color: "var(--muted)", cursor: "pointer", fontSize: 12 }}>
-              清除记录
+            <button type="button" onClick={() => { setRecent([]); localStorage.removeItem(RECENT_KEY); }} style={{ border: 0, background: "transparent", color: "var(--apps-ink-3)", cursor: "pointer", fontSize: 12 }}>
+              清空
             </button>
           </div>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, alignItems: "center" }}>
-          <ChoiceSelect
-            label="分类"
-            value={category}
-            onChange={(v) => { setCategory(v); setPage(1); }}
-            options={[{ value: "all", label: "全部分类" }, ...categories.map((c) => ({ value: c.slug, label: c.name }))]}
-          />
-          <ChoiceMultiSelect
-            label="平台筛选"
-            placeholder="全部平台"
-            values={platforms}
-            onChange={(v) => { setPlatforms(v); setPage(1); }}
-            options={[
-              { value: "android", label: "Android" },
-              { value: "ios", label: "iOS" },
-              { value: "web", label: "Web" },
-              { value: "macos", label: "macOS" },
-              { value: "windows", label: "Windows" },
-              { value: "linux", label: "Linux" },
-            ]}
-          />
-          <ChoiceSelect
-            label="价格"
-            value={pricing}
-            onChange={(v) => { setPricing(v); setPage(1); }}
-            options={[
-              { value: "all", label: "全部价格" },
-              { value: "free", label: "免费" },
-              { value: "freemium", label: "免费+增值" },
-              { value: "paid", label: "付费" },
-            ]}
-          />
-          <ChoiceMultiSelect
-            label="渠道筛选"
-            placeholder="全部渠道"
-            values={channels}
-            onChange={(v) => { setChannels(v); setPage(1); }}
-            options={[
-              { value: "heika_hosted", label: "黑卡托管" },
-              { value: "web_app", label: "Web 应用" },
-              { value: "github", label: "GitHub" },
-              { value: "wechat_miniprogram", label: "微信小程序" },
-              { value: "agent_platform", label: "Agent 平台" },
-            ]}
-          />
-          <ChoiceSelect
-            label="排序"
-            value={sort}
-            onChange={(v) => { setSort(v); setPage(1); }}
-            options={[
-              { value: "latest", label: "最新发布" },
-              { value: "popular", label: "最多获取" },
-              { value: "rating", label: "最高评分" },
-              { value: "featured", label: "编辑精选" },
-            ]}
-          />
-        </div>
-
-        {(appliedQuery || category !== "all" || pricing !== "all" || platforms.length > 0 || channels.length > 0 || openSourceOnly) && (
+        {(appliedQuery || advancedCount > 0) && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {appliedQuery && <button type="button" className="apps-filter-chip" onClick={() => { setQuery(""); setAppliedQuery(""); setPage(1); }}>关键词：{appliedQuery} <X size={12} /></button>}
             {category !== "all" && <button type="button" className="apps-filter-chip" onClick={() => { setCategory("all"); setPage(1); }}>分类：{categories.find((c) => c.slug === category)?.name || category} <X size={12} /></button>}
-            {pricing !== "all" && <button type="button" className="apps-filter-chip" onClick={() => { setPricing("all"); setPage(1); }}>价格：{pricing} <X size={12} /></button>}
-            {platforms.map((pf) => <button key={pf} type="button" className="apps-filter-chip" onClick={() => { setPlatforms((prev) => prev.filter((x) => x !== pf)); setPage(1); }}>平台：{pf} <X size={12} /></button>)}
-            {channels.map((ch) => <button key={ch} type="button" className="apps-filter-chip" onClick={() => { setChannels((prev) => prev.filter((x) => x !== ch)); setPage(1); }}>渠道：{ch} <X size={12} /></button>)}
-            {openSourceOnly && <button type="button" className="apps-filter-chip" onClick={() => { setOpenSourceOnly(false); setPage(1); }}>仅看开源 <X size={12} /></button>}
+            {pricing !== "all" && <button type="button" className="apps-filter-chip" onClick={() => { setPricing("all"); setPage(1); }}>价格：{pricing === "free" ? "免费" : pricing === "paid" ? "付费" : "免费+增值"} <X size={12} /></button>}
+            {platforms.map((pf) => <button key={pf} type="button" className="apps-filter-chip" onClick={() => toggleValue(platforms, pf, setPlatforms)}>平台：{pf} <X size={12} /></button>)}
+            {channels.map((ch) => <button key={ch} type="button" className="apps-filter-chip" onClick={() => toggleValue(channels, ch, setChannels)}>渠道：{ch} <X size={12} /></button>)}
+            {openSourceOnly && <button type="button" className="apps-filter-chip" onClick={() => { setOpenSourceOnly(false); setPage(1); }}>开源 <X size={12} /></button>}
+            <button type="button" onClick={resetFilters} style={{ border: 0, background: "transparent", color: "var(--apps-ink-3)", cursor: "pointer", fontSize: 12 }}>
+              重置全部
+            </button>
           </div>
         )}
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--muted)" }}>
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-            <input type="checkbox" checked={openSourceOnly} onChange={(e) => { setOpenSourceOnly(e.target.checked); setPage(1); }} />
-            仅看开源项目
-          </label>
-          <button type="button" onClick={resetFilters} style={{ border: 0, background: "transparent", color: "var(--action, var(--brand-accent))", cursor: "pointer", fontSize: 12 }}>
-            清空筛选
-          </button>
-        </div>
-
         {error ? (
-          <div style={{ padding: 24, borderRadius: 14, border: "1px solid var(--line)", textAlign: "center", display: "grid", gap: 8, justifyItems: "center" }}>
-            <p style={{ margin: 0, color: "#c44343" }}>{error}</p>
-            <button type="button" className="soft-button" onClick={() => void load()}><RefreshCw size={14} /> 重试</button>
+          <div className="apps-empty-compact" role="alert">
+            <p style={{ color: "var(--apps-danger)" }}>{error}</p>
+            <button type="button" className="apps-btn-ghost" onClick={() => void load()}><RefreshCw size={14} strokeWidth={1.75} /> 重试</button>
           </div>
         ) : loading ? (
           <div className="apps-skeleton-grid" aria-label="正在检索应用">
-            {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="apps-skeleton-card" />)}
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="apps-skeleton-card">
+                <div className="apps-skeleton-icon" />
+                <div style={{ flex: 1, display: "grid", gap: 8 }}>
+                  <div className="apps-skeleton-line" style={{ width: "58%" }} />
+                  <div className="apps-skeleton-line" style={{ width: "86%", height: 10 }} />
+                </div>
+              </div>
+            ))}
           </div>
         ) : !items.length ? (
-          <div style={{ padding: 28, borderRadius: 14, border: "1px solid var(--line)", background: "var(--surface)", textAlign: "center", display: "grid", gap: 10, justifyItems: "center" }}>
-            <p style={{ margin: 0, color: "var(--muted)" }}>没有找到符合条件的应用。</p>
-            <button type="button" className="soft-button" onClick={resetFilters}>重置筛选条件</button>
+          <div className="apps-empty-compact">
+            <div className="apps-empty-icon"><Search size={20} strokeWidth={1.6} /></div>
+            <h3>没有找到符合条件的应用</h3>
+            <p>尝试放宽筛选条件或更换搜索关键词。</p>
+            <button type="button" className="apps-btn-ghost" onClick={resetFilters}>清除筛选</button>
           </div>
         ) : (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--apps-ink-3)" }}>
+              <span>共 {total} 个应用</span>
+              <span>按{currentSortLabel}</span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 14 }}>
               {items.map((item) => (
-                <Link
-                  key={item.id}
-                  href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
-                  className="apps-card"
-                >
-                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                    <div style={{ width: 48, height: 48, borderRadius: 12, background: "color-mix(in srgb, var(--action) 12%, var(--bg))", display: "grid", placeItems: "center", flexShrink: 0, overflow: "hidden" }}>
-                      {item.iconUrl ? (
-                        <img src={item.iconUrl} alt={item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      ) : <Package size={20} />}
-                    </div>
+                <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-card">
+                  <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                    <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 48, height: 48, objectFit: "cover" }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <strong style={{ display: "block", fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
-                      <small style={{ color: "var(--muted)", fontSize: 12 }}>{item.developer?.displayName || "独立开发者"}{item.developer?.verified ? " ✓" : ""}</small>
+                      <strong style={{ display: "block", fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                      <span style={{ color: "var(--apps-ink-2)", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        {item.developer?.displayName || "独立开发者"}
+                        {item.developer?.verified && <BadgeCheck size={13} strokeWidth={1.9} style={{ color: "var(--apps-gold)" }} />}
+                      </span>
                     </div>
                   </div>
-                  <p style={{ margin: 0, fontSize: 12, color: "var(--muted)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.tagline || "独立应用"}</p>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                    <span style={{ color: "var(--muted)" }}>{item.category?.name || "应用"}</span>
-                    <strong>{item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "免费"}</strong>
+                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--apps-ink-2)", lineHeight: 1.5, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                    {item.tagline || "独立应用"}
+                  </p>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--apps-line)", fontSize: 12 }}>
+                    <span style={{ color: "var(--apps-ink-3)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      {item.category?.name || "应用"}
+                      {item.ratingCount > 0 && <span style={{ color: "var(--apps-gold)", display: "inline-flex", alignItems: "center", gap: 2 }}><Star size={11} fill="currentColor" strokeWidth={1.5} />{item.ratingAverage}</span>}
+                    </span>
+                    <span className="apps-get-pill">
+                      {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                    </span>
                   </div>
                 </Link>
               ))}
             </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--muted)" }}>
-              <span>共 {total} 个应用 · 第 {page} 页</span>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button type="button" className="soft-button" disabled={page <= 1} onClick={() => { setPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}>上一页</button>
-                <button type="button" className="soft-button" disabled={page * 16 >= total} onClick={() => { setPage((p) => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>下一页</button>
+            {total > 16 && (
+              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12, fontSize: 12.5, color: "var(--apps-ink-2)", paddingTop: 6 }}>
+                <button type="button" className="apps-btn-ghost" disabled={page <= 1} onClick={() => { setPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}>上一页</button>
+                <span>{page} / {Math.ceil(total / 16)}</span>
+                <button type="button" className="apps-btn-ghost" disabled={page * 16 >= total} onClick={() => { setPage((p) => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>下一页</button>
               </div>
-            </div>
+            )}
           </>
         )}
       </div>
+
+      {drawerOpen && (
+        <div className="apps-drawer-backdrop" onClick={() => setDrawerOpen(false)} role="dialog" aria-modal="true" aria-label="高级筛选">
+          <div className="apps-drawer-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="apps-drawer-grabber" aria-hidden="true" />
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 16, fontWeight: 600 }}>筛选应用</strong>
+              <button type="button" className="apps-icon-btn" onClick={() => setDrawerOpen(false)} aria-label="关闭筛选"><X size={16} strokeWidth={1.8} /></button>
+            </div>
+
+            <div className="apps-field">
+              <span className="apps-label">分类</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button type="button" className={`apps-pill${category === "all" ? " active" : ""}`} onClick={() => { setCategory("all"); setPage(1); }}>全部</button>
+                {categories.map((c) => (
+                  <button key={c.slug} type="button" className={`apps-pill${category === c.slug ? " active" : ""}`} onClick={() => { setCategory(c.slug); setPage(1); }}>{c.name}</button>
+                ))}
+              </div>
+            </div>
+
+            <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
+              <span className="apps-label">价格模式</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {([["all", "全部"], ["free", "免费"], ["freemium", "免费+增值"], ["paid", "付费"]] as const).map(([v, l]) => (
+                  <button key={v} type="button" className={`apps-pill${pricing === v ? " active" : ""}`} onClick={() => { setPricing(v); setPage(1); }}>{l}</button>
+                ))}
+              </div>
+            </div>
+
+            <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
+              <span className="apps-label">支持平台</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {PLATFORM_OPTIONS.map((p) => (
+                  <button key={p.value} type="button" className={`apps-pill${platforms.includes(p.value) ? " active" : ""}`} onClick={() => toggleValue(platforms, p.value, setPlatforms)}>{p.label}</button>
+                ))}
+              </div>
+            </div>
+
+            <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
+              <span className="apps-label">分发渠道</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {CHANNEL_OPTIONS.map((c) => (
+                  <button key={c.value} type="button" className={`apps-pill${channels.includes(c.value) ? " active" : ""}`} onClick={() => toggleValue(channels, c.value, setChannels)}>{c.label}</button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ position: "sticky", bottom: 0, display: "flex", justifyContent: "space-between", gap: 10, paddingTop: 12, borderTop: "1px solid var(--apps-line)", background: "var(--apps-surface)" }}>
+              <button type="button" className="apps-btn-ghost" onClick={resetFilters}>重置</button>
+              <button type="button" className="apps-btn-primary" onClick={() => setDrawerOpen(false)}>完成</button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppsShell>
   );
 }

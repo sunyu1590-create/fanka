@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.16",
+    date: "2026.12.08",
+    notes: [
+      { category: "体验优化", text: "应用中心界面全面重构：Apple 风格四级连续圆角、统一色彩令牌与磨砂标题栏，深色与浅色主题同步适配。" },
+      { category: "体验优化", text: "新增桌面端顶部导航与移动端底部导航，首页、发现、获取、开发者四区一键切换，支持 Ctrl/Cmd+K 直达发现。" },
+      { category: "体验优化", text: "应用详情改为封面与信息双栏布局，卡片、徽章、按钮、空态与加载骨架统一为同一套视觉体系。" },
+      { category: "问题修复", text: "分享面板二维码底板由直角白块改为圆角卡片，与新版界面保持一致。" },
+    ],
+  },
+  {
     version: "2.78.15",
     date: "2026.12.08",
     notes: [

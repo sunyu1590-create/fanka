@@ -448,7 +448,13 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
                       const ox = 720 - 48 - actualBox;
                       const oy = 960 - 48 - actualBox;
                       ctx.fillStyle = "#ffffff";
-                      ctx.fillRect(ox, oy, actualBox, actualBox);
+                      if (typeof ctx.roundRect === "function") {
+                        ctx.beginPath();
+                        ctx.roundRect(ox - 6, oy - 6, actualBox + 12, actualBox + 12, 16);
+                        ctx.fill();
+                      } else {
+                        ctx.fillRect(ox - 6, oy - 6, actualBox + 12, actualBox + 12);
+                      }
                       ctx.fillStyle = "#111111";
                       qr.forEach((r, y) => r.forEach((on, x) => {
                         if (on) ctx.fillRect(ox + (x + quiet) * cell, oy + (y + quiet) * cell, cell, cell);

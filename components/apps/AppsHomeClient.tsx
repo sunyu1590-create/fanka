@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUpRight, Code2, Globe, Package, RefreshCw, Sparkles, Star } from "lucide-react";
+import { ArrowRight, BadgeCheck, Code2, Globe, RefreshCw, Sparkles, Star } from "lucide-react";
 import AppsShell from "./AppsShell";
+import { AppImage } from "./AppImage";
 
 export type AppCardItem = {
   id: string;
@@ -35,7 +36,7 @@ type HomeSection = {
 type Category = { id: number; slug: string; name: string };
 
 function priceText(item: AppCardItem) {
-  if (item.pricingType === "free" || item.priceCoins <= 0) return "免费";
+  if (item.pricingType === "free" || item.priceCoins <= 0) return "获取";
   return `${item.priceCoins} 黑卡币`;
 }
 
@@ -76,16 +77,23 @@ export default function AppsHomeClient() {
 
   return (
     <AppsShell>
-      <div style={{ display: "grid", gap: 28 }}>
-        <div className="apps-scroll-row" role="tablist" aria-label="应用分类">
+      <div style={{ display: "grid", gap: 24 }}>
+        <div className="apps-masthead">
+          <div>
+            <span className="apps-masthead-kicker">HEIKA APPS · CURATED DIRECTORY</span>
+            <h1 className="apps-masthead-title">探索独立应用与 AI 工具</h1>
+          </div>
+        </div>
+
+        <div className="apps-underline-tabs" role="tablist" aria-label="应用分类">
           <button
             type="button"
             role="tab"
             aria-selected={activeCategory === "all"}
-            className={activeCategory === "all" ? "primary-button" : "soft-button"}
+            className={`apps-underline-tab${activeCategory === "all" ? " active" : ""}`}
             onClick={() => setActiveCategory("all")}
           >
-            全部
+            推荐
           </button>
           {categories.map((cat) => (
             <button
@@ -93,9 +101,8 @@ export default function AppsHomeClient() {
               type="button"
               role="tab"
               aria-selected={activeCategory === cat.slug}
-              className={activeCategory === cat.slug ? "primary-button" : "soft-button"}
+              className={`apps-underline-tab${activeCategory === cat.slug ? " active" : ""}`}
               onClick={() => setActiveCategory(cat.slug)}
-              style={{ whiteSpace: "nowrap" }}
             >
               {cat.name}
             </button>
@@ -103,115 +110,141 @@ export default function AppsHomeClient() {
         </div>
 
         {!enabled ? (
-          <div style={{ padding: 32, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)", textAlign: "center" }}>
-            <h2 style={{ margin: "0 0 8px" }}>HEIKA APPS 正在维护</h2>
-            <p style={{ margin: 0, color: "var(--muted)", fontSize: 14 }}>应用分发频道暂时关闭，原有黑卡社区与阅读服务不受影响。</p>
+          <div className="apps-empty-compact">
+            <div className="apps-empty-icon"><Sparkles size={22} strokeWidth={1.6} /></div>
+            <h3>HEIKA APPS 正在维护</h3>
+            <p>应用分发频道暂时关闭，原有黑卡社区与阅读服务不受影响。</p>
           </div>
         ) : error ? (
-          <div style={{ padding: 24, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)", textAlign: "center", display: "grid", gap: 10, justifyItems: "center" }}>
-            <p style={{ margin: 0, color: "#c44343" }}>{error}</p>
-            <button type="button" className="soft-button" onClick={() => void load(activeCategory)}>
-              <RefreshCw size={14} /> 重试
+          <div className="apps-empty-compact" role="alert">
+            <p style={{ color: "var(--apps-danger)" }}>{error}</p>
+            <button type="button" className="apps-btn-ghost" onClick={() => void load(activeCategory)}>
+              <RefreshCw size={14} strokeWidth={1.75} /> 重试
             </button>
           </div>
         ) : loading ? (
           <div className="apps-skeleton-grid" aria-label="正在加载应用">
-            {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="apps-skeleton-card" />)}
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="apps-skeleton-card">
+                <div className="apps-skeleton-icon" />
+                <div style={{ flex: 1, display: "grid", gap: 8 }}>
+                  <div className="apps-skeleton-line" style={{ width: "62%" }} />
+                  <div className="apps-skeleton-line" style={{ width: "90%", height: 10 }} />
+                </div>
+              </div>
+            ))}
           </div>
         ) : !nonEmptySections.length ? (
-          <div style={{ padding: 32, borderRadius: 16, border: "1px solid var(--line)", background: "var(--surface)", textAlign: "center", display: "grid", gap: 12, justifyItems: "center" }}>
-            <Sparkles size={26} style={{ color: "var(--action, var(--brand-accent))" }} />
-            <h2 style={{ margin: 0, fontSize: 18 }}>暂无已上架应用</h2>
-            <p style={{ margin: 0, color: "var(--muted)", fontSize: 14, maxWidth: 420 }}>
-              HEIKA APPS 专注独立开发者、AI Agent、Skill、工作流与开源项目。欢迎前往开发者工作台提交你的第一个作品。
-            </p>
-            <Link href={`/apps/developer${suffix}`} className="primary-button" style={{ textDecoration: "none" }}>
+          <div className="apps-empty-compact">
+            <div className="apps-empty-icon"><Sparkles size={22} strokeWidth={1.6} /></div>
+            <h3>当前分类暂无已上架应用</h3>
+            <p>HEIKA APPS 面向独立开发者、AI Agent、Skill、工作流与开源项目，通过审核即可面向全站分发。</p>
+            <Link href={`/apps/developer${suffix}`} className="apps-btn-primary">
               前往开发者工作台
             </Link>
           </div>
         ) : (
-          nonEmptySections.map((sec) => (
-            <section key={sec.section_key} style={{ display: "grid", gap: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{sec.title}</h2>
-                  {sec.subtitle && <small style={{ color: "var(--muted)", fontSize: 12 }}>{sec.subtitle}</small>}
-                </div>
-                <Link
-                  href={`/apps/discover${activeCategory !== "all" ? `?category=${encodeURIComponent(activeCategory)}${suffix ? "&app=1" : ""}` : suffix}`}
-                  style={{ fontSize: 12, color: "var(--action, var(--brand-accent))", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 2 }}
-                >
-                  查看更多 <ArrowUpRight size={13} />
-                </Link>
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: sec.section_key === "hero" ? "repeat(auto-fill, minmax(320px, 1fr))" : "repeat(auto-fill, minmax(260px, 1fr))",
-                  gap: 12,
-                }}
-              >
-                {sec.items.map((item) =>
-                  sec.section_key === "hero" && item.coverUrl ? (
-                    <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-hero-card">
-                      <img src={item.coverUrl} alt={item.name} className="apps-hero-cover" />
-                      <div style={{ padding: 14, display: "grid", gap: 8 }}>
-                        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                          {item.iconUrl ? (
-                            <img src={item.iconUrl} alt={item.name} style={{ width: 42, height: 42, borderRadius: 10, objectFit: "cover", flexShrink: 0 }} />
-                          ) : (
-                            <div style={{ width: 42, height: 42, borderRadius: 10, background: "color-mix(in srgb, var(--action) 14%, var(--bg))", display: "grid", placeItems: "center", flexShrink: 0 }}>
-                              <Package size={18} />
-                            </div>
-                          )}
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <strong style={{ display: "block", fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
-                            <small style={{ color: "var(--muted)", fontSize: 12 }}>{item.developer?.displayName || "独立开发者"}{item.developer?.verified ? " ✓" : ""}</small>
-                          </div>
-                          <strong style={{ fontSize: 13 }}>{priceText(item)}</strong>
-                        </div>
-                        <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.45 }}>{item.tagline || "编辑精选独立应用"}</p>
-                      </div>
-                    </Link>
-                  ) : (
+          nonEmptySections.map((sec) => {
+            const isHero = sec.section_key === "hero";
+            const isTrending = sec.section_key === "trending";
+            const isListSection = sec.section_key === "latest" || isTrending;
+            return (
+              <section key={sec.section_key} style={{ display: "grid", gap: 14 }}>
+                <div className="apps-section-head">
+                  <div>
+                    <h2 className="apps-section-title">{sec.title}</h2>
+                    {sec.subtitle && <span className="apps-section-sub">{sec.subtitle}</span>}
+                  </div>
                   <Link
-                    key={item.id}
-                    href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
-                    className="apps-card"
+                    href={`/apps/discover${activeCategory !== "all" ? `?category=${encodeURIComponent(activeCategory)}${suffix ? "&app=1" : ""}` : suffix}`}
+                    className="apps-more-link"
                   >
-                    <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                      {item.iconUrl ? (
-                        <img src={item.iconUrl} alt={item.name} style={{ width: 52, height: 52, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
-                      ) : (
-                        <div style={{ width: 52, height: 52, borderRadius: 12, background: "color-mix(in srgb, var(--action) 14%, var(--bg))", display: "grid", placeItems: "center", flexShrink: 0 }}>
-                          <Package size={22} />
-                        </div>
-                      )}
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <strong style={{ display: "block", fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
-                        <small style={{ color: "var(--muted)", fontSize: 12, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {item.developer?.displayName || "独立开发者"}{item.developer?.verified ? " ✓" : ""}
-                        </small>
-                      </div>
-                    </div>
-                    <p style={{ margin: 0, fontSize: 13, color: "var(--muted)", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                      {item.tagline || "独立应用与效率工具"}
-                    </p>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--muted)" }}>
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        {item.isOpenSource && <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><Code2 size={12} />开源</span>}
-                        {item.channels.some((c) => c.channelType === "web_app") && <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><Globe size={12} />Web</span>}
-                        {item.ratingCount > 0 && <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}><Star size={12} />{item.ratingAverage}</span>}
-                      </span>
-                      <strong style={{ color: "var(--ink)" }}>{priceText(item)}</strong>
-                    </div>
+                    查看全部 <ArrowRight size={13} strokeWidth={1.85} />
                   </Link>
-                  )
+                </div>
+
+                {isListSection ? (
+                  <div className="apps-inset-group">
+                    {sec.items.map((item, idx) => (
+                      <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-list-row">
+                        {isTrending && <span className={`apps-rank-num${idx < 3 ? " top" : ""}`}>{idx + 1}</span>}
+                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 48, height: 48, objectFit: "cover" }} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <strong style={{ fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                            {item.isOpenSource && <span className="apps-badge-jade">开源</span>}
+                          </div>
+                          <span style={{ display: "block", fontSize: 12, color: "var(--apps-ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {item.tagline || item.developer?.displayName || "独立应用"}
+                          </span>
+                        </div>
+                        <div style={{ display: "grid", justifyItems: "end", gap: 4, flexShrink: 0 }}>
+                          <span className="apps-get-pill">{priceText(item)}</span>
+                          {item.ratingCount > 0 && (
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, color: "var(--apps-ink-3)" }}>
+                              <Star size={11} fill="currentColor" strokeWidth={1.5} style={{ color: "var(--apps-gold)" }} /> {item.ratingAverage}
+                            </span>
+                          )}
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: isHero ? "repeat(auto-fill, minmax(320px, 1fr))" : "repeat(auto-fill, minmax(260px, 1fr))",
+                      gap: 14,
+                    }}
+                  >
+                    {sec.items.map((item) =>
+                      isHero && item.coverUrl ? (
+                        <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-hero-card">
+                          <div className="apps-hero-media">
+                            <AppImage src={item.coverUrl} alt={item.name} className="apps-hero-cover" fallbackSize={28} />
+                            <div className="apps-hero-scrim">
+                              <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 44, height: 44, objectFit: "cover" }} />
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <strong style={{ display: "block", fontSize: 15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                                <span style={{ fontSize: 12, color: "rgba(242,243,245,0.78)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  {item.tagline || item.developer?.displayName || "编辑精选"}
+                                </span>
+                              </div>
+                              <span className="apps-get-pill">{priceText(item)}</span>
+                            </div>
+                          </div>
+                        </Link>
+                      ) : (
+                        <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-card">
+                          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                            <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={22} style={{ width: 50, height: 50, objectFit: "cover" }} />
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <strong style={{ display: "block", fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                              <span style={{ fontSize: 12, color: "var(--apps-ink-2)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                {item.developer?.displayName || "独立开发者"}
+                                {item.developer?.verified && <BadgeCheck size={13} strokeWidth={1.9} style={{ color: "var(--apps-gold)" }} />}
+                              </span>
+                            </div>
+                          </div>
+                          <p style={{ margin: 0, fontSize: 12.5, color: "var(--apps-ink-2)", lineHeight: 1.5, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                            {item.tagline || "独立应用与效率工具"}
+                          </p>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--apps-line)", fontSize: 12, color: "var(--apps-ink-3)" }}>
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                              {item.isOpenSource && <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: "var(--apps-jade)" }}><Code2 size={12} strokeWidth={1.8} />开源</span>}
+                              {item.channels.some((c) => c.channelType === "web_app") && <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><Globe size={12} strokeWidth={1.8} />Web</span>}
+                              {item.ratingCount > 0 && <span style={{ display: "inline-flex", alignItems: "center", gap: 2, color: "var(--apps-gold)" }}><Star size={12} fill="currentColor" strokeWidth={1.5} />{item.ratingAverage}</span>}
+                            </span>
+                            <span className="apps-get-pill">{priceText(item)}</span>
+                          </div>
+                        </Link>
+                      ),
+                    )}
+                  </div>
                 )}
-              </div>
-            </section>
-          ))
+              </section>
+            );
+          })
         )}
       </div>
     </AppsShell>

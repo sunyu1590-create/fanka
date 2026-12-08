@@ -388,18 +388,18 @@ export default function AppsDeveloperClient() {
       <div style={{ display: "grid", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h1 style={{ margin: 0, fontSize: 18 }}>开发者工作台</h1>
-          <button type="button" className="soft-button" onClick={() => void load()} disabled={loading}>
+          <button type="button" className="apps-btn-ghost" onClick={() => void load()} disabled={loading}>
             <RefreshCw size={14} /> 刷新
           </button>
         </div>
 
-        {error && <p className="moderation-feedback error" role="alert">{error}</p>}
-        {notice && <p className="moderation-feedback" role="status">{notice}</p>}
+        {error && <p className="apps-notice-bar error" role="alert">{error}</p>}
+        {notice && <p className="apps-notice-bar" role="status">{notice}</p>}
         {uploadProgress !== null && (
           <div style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid var(--line)", background: "var(--surface)", fontSize: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
               <span>正在上传安装包… <strong>{uploadProgress}%</strong></span>
-              <button type="button" className="soft-button" style={{ fontSize: 11, padding: "2px 8px" }} onClick={() => uploadXhrRef.current?.abort()}>取消上传</button>
+              <button type="button" className="apps-btn-ghost" style={{ fontSize: 11, padding: "2px 8px" }} onClick={() => uploadXhrRef.current?.abort()}>取消上传</button>
             </div>
             <div style={{ height: 6, borderRadius: 999, background: "color-mix(in srgb, var(--ink) 12%, transparent)", overflow: "hidden" }}>
               <div style={{ width: `${uploadProgress}%`, height: "100%", background: "var(--action, var(--brand-accent))", transition: "width 120ms linear" }} />
@@ -408,9 +408,9 @@ export default function AppsDeveloperClient() {
         )}
 
         {!loading && !data ? (
-          <div className="apps-login-card">
+          <div className="apps-empty-compact">
             <p style={{ margin: 0, color: "var(--muted)", fontSize: 14 }}>{error || "请先登录访问 HEIKA APPS 开发者工作台"}</p>
-            <Link href="/" className="primary-button" style={{ textDecoration: "none" }}>
+            <Link href="/" className="apps-btn-primary" style={{ textDecoration: "none" }}>
               <LogIn size={14} /> 前往黑卡登录
             </Link>
           </div>
@@ -419,12 +419,12 @@ export default function AppsDeveloperClient() {
             {[0, 1, 2].map((i) => <div key={i} className="apps-skeleton-card" />)}
           </div>
         ) : !data.developer ? (
-          <form className="admin-user-detail-section" onSubmit={(e) => void registerDev(e)}>
+          <form className="apps-panel" onSubmit={(e) => void registerDev(e)}>
             <h3>开通 HEIKA APPS 开发者资料</h3>
-            <input required minLength={2} maxLength={60} value={devName} onChange={(e) => setDevName(e.target.value)} placeholder="开发者或团队名称" />
-            <textarea rows={3} value={devBio} onChange={(e) => setDevBio(e.target.value)} placeholder="一句话介绍你的开发方向" />
-            <input type="url" value={devSite} onChange={(e) => setDevSite(e.target.value)} placeholder="官网或 GitHub 主页（可选）" />
-            <button type="submit" className="primary-button" disabled={busy}>立即开通</button>
+            <input className="apps-input" required minLength={2} maxLength={60} value={devName} onChange={(e) => setDevName(e.target.value)} placeholder="开发者或团队名称" />
+            <textarea className="apps-textarea" rows={3} value={devBio} onChange={(e) => setDevBio(e.target.value)} placeholder="一句话介绍你的开发方向" />
+            <input className="apps-input" type="url" value={devSite} onChange={(e) => setDevSite(e.target.value)} placeholder="官网或 GitHub 主页（可选）" />
+            <button type="submit" className="apps-btn-primary" disabled={busy}>立即开通</button>
           </form>
         ) : (
           <>
@@ -433,41 +433,44 @@ export default function AppsDeveloperClient() {
                 当前团队：<strong>{data.developer.display_name}</strong> ({data.role || "owner"})
               </span>
               {data.role === "owner" && (
-                <button type="button" className="soft-button" style={{ fontSize: 12 }} onClick={() => setEditingDevProfile((v) => !v)}>
+                <button type="button" className="apps-btn-ghost" style={{ fontSize: 12 }} onClick={() => setEditingDevProfile((v) => !v)}>
                   {editingDevProfile ? "收起资料编辑" : "编辑开发者资料"}
                 </button>
               )}
             </div>
             {editingDevProfile && data.role === "owner" && (
-              <form className="admin-user-detail-section" onSubmit={(e) => void registerDev(e)}>
+              <form className="apps-panel" onSubmit={(e) => void registerDev(e)}>
                 <h3>更新开发者资料</h3>
-                <input required minLength={2} maxLength={60} value={devName} onChange={(e) => setDevName(e.target.value)} placeholder="开发者或团队名称" />
-                <textarea rows={2} value={devBio} onChange={(e) => setDevBio(e.target.value)} placeholder="一句话介绍你的开发方向" />
-                <input type="url" value={devSite} onChange={(e) => setDevSite(e.target.value)} placeholder="官网或 GitHub 主页（可选）" />
-                <input type="url" value={devAvatar} onChange={(e) => setDevAvatar(e.target.value)} placeholder="开发者头像 URL（HTTPS，可选）" />
-                <input type="email" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} placeholder="支持联系邮箱（仅后台可见，可选）" />
-                <button type="submit" className="primary-button" disabled={busy}>保存开发者资料</button>
+                <input className="apps-input" required minLength={2} maxLength={60} value={devName} onChange={(e) => setDevName(e.target.value)} placeholder="开发者或团队名称" />
+                <textarea className="apps-textarea" rows={2} value={devBio} onChange={(e) => setDevBio(e.target.value)} placeholder="一句话介绍你的开发方向" />
+                <input className="apps-input" type="url" value={devSite} onChange={(e) => setDevSite(e.target.value)} placeholder="官网或 GitHub 主页（可选）" />
+                <input className="apps-input" type="url" value={devAvatar} onChange={(e) => setDevAvatar(e.target.value)} placeholder="开发者头像 URL（HTTPS，可选）" />
+                <input className="apps-input" type="email" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} placeholder="支持联系邮箱（仅后台可见，可选）" />
+                <button type="submit" className="apps-btn-primary" disabled={busy}>保存开发者资料</button>
               </form>
             )}
-            <div className="admin-users-stats">
-              <div className="admin-users-stat-card"><strong>{data.stats.totalApps}</strong><span>应用数</span></div>
-              <div className="admin-users-stat-card"><strong>{data.stats.totalViews}</strong><span>总浏览</span></div>
-              <div className="admin-users-stat-card"><strong>{data.stats.totalAcquisitions}</strong><span>总获取</span></div>
-              <div className="admin-users-stat-card">
+            <div className="apps-stat-strip">
+              <div className="apps-stat-item"><strong>{data.stats.totalApps}</strong><span>应用数</span></div>
+              <div className="apps-stat-item"><strong>{data.stats.totalViews}</strong><span>总浏览</span></div>
+              <div className="apps-stat-item"><strong>{data.stats.totalAcquisitions}</strong><span>总获取</span></div>
+              <div className="apps-stat-item">
                 <strong>{data.storeEarnings ? `${Math.floor((data.storeEarnings.total_earned_cents || 0) / 100)} 黑卡币` : "—"}</strong>
                 <span>商城累计收益（只读）</span>
               </div>
-              <div className="admin-users-stat-card">
+              <div className="apps-stat-item">
                 <strong>{((data.stats.storageUsedBytes || 0) / (1024 * 1024)).toFixed(1)} MB</strong>
                 <span>已用托管空间 / 2048 MB</span>
+                <div className="apps-quota-track" style={{ marginTop: 6 }}>
+                  <div className="apps-quota-fill" style={{ width: `${Math.min(100, Math.round(((data.stats.storageUsedBytes || 0) / (data.stats.storageQuotaBytes || 2147483648)) * 100))}%` }} />
+                </div>
               </div>
             </div>
 
-            <section className="admin-user-detail-section">
+            <section className="apps-panel">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <h3 style={{ margin: 0 }}><Plus size={14} /> {editingAppId ? "更新应用修订" : "七步应用发布编辑器"}</h3>
                 {editingAppId && (
-                  <button type="button" className="soft-button" style={{ fontSize: 11 }} onClick={() => { setEditingAppId(null); setAppName(""); setAppTagline(""); setAppDesc(""); setStep(0); }}>
+                  <button type="button" className="apps-btn-ghost" style={{ fontSize: 11 }} onClick={() => { setEditingAppId(null); setAppName(""); setAppTagline(""); setAppDesc(""); setStep(0); }}>
                     退出编辑 / 新建应用
                   </button>
                 )}
@@ -477,7 +480,7 @@ export default function AppsDeveloperClient() {
                   <button
                     key={label}
                     type="button"
-                    className={step === idx ? "primary-button" : "soft-button"}
+                    className={`apps-pill${step === idx ? " active" : ""}`}
                     style={{ fontSize: 12, whiteSpace: "nowrap" }}
                     onClick={() => setStep(idx)}
                   >
@@ -488,8 +491,8 @@ export default function AppsDeveloperClient() {
 
               {step === 0 && (
                 <div style={{ display: "grid", gap: 8 }}>
-                  <input value={appName} onChange={(e) => setAppName(e.target.value)} placeholder="应用名称（1–80 字）" maxLength={80} />
-                  <input value={appTagline} onChange={(e) => setAppTagline(e.target.value)} placeholder="一句话亮点（最多 140 字）" maxLength={140} />
+                  <input className="apps-input" value={appName} onChange={(e) => setAppName(e.target.value)} placeholder="应用名称（1–80 字）" maxLength={80} />
+                  <input className="apps-input" value={appTagline} onChange={(e) => setAppTagline(e.target.value)} placeholder="一句话亮点（最多 140 字）" maxLength={140} />
                   {data.categories && data.categories.length > 0 && (
                     <ChoiceSelect
                       label="应用分类"
@@ -506,19 +509,19 @@ export default function AppsDeveloperClient() {
                     开源项目
                   </label>
                   {appOpenSource && (
-                    <input value={appLicense} onChange={(e) => setAppLicense(e.target.value)} placeholder="开源协议（如 MIT、Apache-2.0）" maxLength={60} />
+                    <input className="apps-input" value={appLicense} onChange={(e) => setAppLicense(e.target.value)} placeholder="开源协议（如 MIT、Apache-2.0）" maxLength={60} />
                   )}
                 </div>
               )}
 
               {step === 1 && (
                 <div style={{ display: "grid", gap: 8 }}>
-                  <input type="url" value={appIconUrl} onChange={(e) => setAppIconUrl(e.target.value)} placeholder="应用图标 URL（HTTPS，可选）" />
-                  <input type="url" value={appCoverUrl} onChange={(e) => setAppCoverUrl(e.target.value)} placeholder="封面图 URL（HTTPS，可选）" />
-                  <input type="url" value={appVideoUrl} onChange={(e) => setAppVideoUrl(e.target.value)} placeholder="演示视频 URL（HTTPS，可选）" />
-                  <textarea rows={3} value={screenshotsText} onChange={(e) => setScreenshotsText(e.target.value)} placeholder="应用截图 URL（每行一个 HTTPS 链接，最多 8 张）" />
-                  <textarea rows={3} value={featuresText} onChange={(e) => setFeaturesText(e.target.value)} placeholder="核心功能亮点（每行一条，最多 12 条）" />
-                  <textarea rows={5} value={appDesc} onChange={(e) => setAppDesc(e.target.value)} placeholder="详细介绍、功能特点与使用说明（支持 Markdown）" />
+                  <input className="apps-input" type="url" value={appIconUrl} onChange={(e) => setAppIconUrl(e.target.value)} placeholder="应用图标 URL（HTTPS，可选）" />
+                  <input className="apps-input" type="url" value={appCoverUrl} onChange={(e) => setAppCoverUrl(e.target.value)} placeholder="封面图 URL（HTTPS，可选）" />
+                  <input className="apps-input" type="url" value={appVideoUrl} onChange={(e) => setAppVideoUrl(e.target.value)} placeholder="演示视频 URL（HTTPS，可选）" />
+                  <textarea className="apps-textarea" rows={3} value={screenshotsText} onChange={(e) => setScreenshotsText(e.target.value)} placeholder="应用截图 URL（每行一个 HTTPS 链接，最多 8 张）" />
+                  <textarea className="apps-textarea" rows={3} value={featuresText} onChange={(e) => setFeaturesText(e.target.value)} placeholder="核心功能亮点（每行一条，最多 12 条）" />
+                  <textarea className="apps-textarea" rows={5} value={appDesc} onChange={(e) => setAppDesc(e.target.value)} placeholder="详细介绍、功能特点与使用说明（支持 Markdown）" />
                 </div>
               )}
 
@@ -551,7 +554,7 @@ export default function AppsDeveloperClient() {
                         placeholder="渠道链接（HTTPS）"
                       />
                       {channelsList.length > 1 && (
-                        <button type="button" className="soft-button" style={{ fontSize: 11, justifySelf: "start" }} onClick={() => setChannelsList((prev) => prev.filter((_, i) => i !== idx))}>
+                        <button type="button" className="apps-btn-ghost" style={{ fontSize: 11, justifySelf: "start" }} onClick={() => setChannelsList((prev) => prev.filter((_, i) => i !== idx))}>
                           移除此渠道
                         </button>
                       )}
@@ -560,7 +563,7 @@ export default function AppsDeveloperClient() {
                   {channelsList.length < 6 && (
                     <button
                       type="button"
-                      className="soft-button"
+                      className="apps-btn-ghost"
                       style={{ fontSize: 12, justifySelf: "start" }}
                       onClick={() => setChannelsList((prev) => [...prev, { channelType: "github", label: "GitHub Releases", url: "" }])}
                     >
@@ -572,10 +575,10 @@ export default function AppsDeveloperClient() {
 
               {step === 3 && (
                 <div style={{ display: "grid", gap: 8 }}>
-                  <input value={versionName} onChange={(e) => setVersionName(e.target.value)} placeholder="版本号（如 1.0.0）" />
-                  <input value={versionMinOs} onChange={(e) => setVersionMinOs(e.target.value)} placeholder="最低系统要求（如 Android 10+ / macOS 13+，可选）" />
-                  <input value={versionArchs} onChange={(e) => setVersionArchs(e.target.value)} placeholder="支持平台/架构（逗号分隔，如 Web, arm64, x86_64）" />
-                  <textarea rows={3} value={versionChangelog} onChange={(e) => setVersionChangelog(e.target.value)} placeholder="本版本更新日志（可选）" />
+                  <input className="apps-input" value={versionName} onChange={(e) => setVersionName(e.target.value)} placeholder="版本号（如 1.0.0）" />
+                  <input className="apps-input" value={versionMinOs} onChange={(e) => setVersionMinOs(e.target.value)} placeholder="最低系统要求（如 Android 10+ / macOS 13+，可选）" />
+                  <input className="apps-input" value={versionArchs} onChange={(e) => setVersionArchs(e.target.value)} placeholder="支持平台/架构（逗号分隔，如 Web, arm64, x86_64）" />
+                  <textarea className="apps-textarea" rows={3} value={versionChangelog} onChange={(e) => setVersionChangelog(e.target.value)} placeholder="本版本更新日志（可选）" />
                   <small style={{ color: "var(--muted)" }}>创建草稿后可在下方应用列表上传 ≤100MB 的托管安装包（自动校验魔数与 SHA-256）。</small>
                 </div>
               )}
@@ -609,8 +612,8 @@ export default function AppsDeveloperClient() {
 
               {step === 5 && (
                 <div style={{ display: "grid", gap: 8 }}>
-                  <textarea rows={3} value={privacySummary} onChange={(e) => setPrivacySummary(e.target.value)} placeholder="隐私政策说明" />
-                  <textarea rows={3} value={permissionsText} onChange={(e) => setPermissionsText(e.target.value)} placeholder="所需权限清单（每行一条，如：访问剪贴板、本地文件读写）" />
+                  <textarea className="apps-textarea" rows={3} value={privacySummary} onChange={(e) => setPrivacySummary(e.target.value)} placeholder="隐私政策说明" />
+                  <textarea className="apps-textarea" rows={3} value={permissionsText} onChange={(e) => setPermissionsText(e.target.value)} placeholder="所需权限清单（每行一条，如：访问剪贴板、本地文件读写）" />
                 </div>
               )}
 
@@ -629,17 +632,17 @@ export default function AppsDeveloperClient() {
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "space-between" }}>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <button type="button" className="soft-button" disabled={step <= 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>上一步</button>
-                  <button type="button" className="soft-button" disabled={step >= STEPS.length - 1} onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}>下一步</button>
+                  <button type="button" className="apps-btn-ghost" disabled={step <= 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>上一步</button>
+                  <button type="button" className="apps-btn-ghost" disabled={step >= STEPS.length - 1} onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}>下一步</button>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
-                  <button type="button" className="soft-button" disabled={busy || !appName.trim()} onClick={() => void saveApp(false)}>保存草稿</button>
-                  <button type="button" className="primary-button" disabled={busy || !appName.trim()} onClick={() => void saveApp(true)}>提交审核</button>
+                  <button type="button" className="apps-btn-ghost" disabled={busy || !appName.trim()} onClick={() => void saveApp(false)}>保存草稿</button>
+                  <button type="button" className="apps-btn-primary" disabled={busy || !appName.trim()} onClick={() => void saveApp(true)}>提交审核</button>
                 </div>
               </div>
             </section>
 
-            <section className="admin-user-detail-section">
+            <section className="apps-panel">
               <h3>我的应用（{data.apps.length}）</h3>
               {data.apps.map((a) => {
                 const latestRev = a.revisions[0];
@@ -651,19 +654,19 @@ export default function AppsDeveloperClient() {
                         <small style={{ display: "block", color: "var(--muted)", fontSize: 12 }}>
                           状态：{a.status} · 修订 #{latestRev?.revision_number || 1} ({latestRev?.status || "draft"}) · 获取 {a.acquisition_count}
                         </small>
-                        {latestRev?.review_note && <small style={{ color: "#c44343", fontSize: 12 }}>审核意见：{latestRev.review_note}</small>}
+                        {latestRev?.review_note && <small style={{ color: "var(--apps-danger)", fontSize: 12 }}>审核意见：{latestRev.review_note}</small>}
                       </div>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <Link href={`/apps/${encodeURIComponent(a.slug)}${suffix}`} className="soft-button" style={{ textDecoration: "none", fontSize: 12 }}>查看</Link>
+                        <Link href={`/apps/${encodeURIComponent(a.slug)}${suffix}`} className="apps-btn-ghost" style={{ textDecoration: "none", fontSize: 12 }}>查看</Link>
                         {latestRev?.status === "pending_review" && data.role !== "viewer" && (
-                          <button type="button" className="soft-button" style={{ fontSize: 12 }} disabled={busy} onClick={() => void withdrawRevision(latestRev.id)}>
+                          <button type="button" className="apps-btn-ghost" style={{ fontSize: 12 }} disabled={busy} onClick={() => void withdrawRevision(latestRev.id)}>
                             撤回审核
                           </button>
                         )}
                         {a.status !== "suspended" && (
                           <button
                             type="button"
-                            className="soft-button"
+                            className="apps-btn-ghost"
                             style={{ fontSize: 12 }}
                             onClick={() => {
                               setEditingAppId(a.id);
@@ -694,16 +697,16 @@ export default function AppsDeveloperClient() {
                           </button>
                         )}
                         {(a.status === "published" || a.status === "draft") && data.role !== "viewer" && (
-                          <button type="button" className="soft-button" style={{ fontSize: 12 }} disabled={busy} onClick={() => void toggleAppStatus(a.id, a.status)}>
+                          <button type="button" className="apps-btn-ghost" style={{ fontSize: 12 }} disabled={busy} onClick={() => void toggleAppStatus(a.id, a.status)}>
                             {a.status === "published" ? "暂停上架" : "重新上架"}
                           </button>
                         )}
                         {data.role === "owner" && (
-                          <button type="button" className="soft-button" style={{ fontSize: 12, color: "#c44343" }} disabled={busy} onClick={() => void deleteApp(a.id, latestRev?.name || a.slug)}>
+                          <button type="button" className="apps-btn-ghost" style={{ fontSize: 12, color: "var(--apps-danger)" }} disabled={busy} onClick={() => void deleteApp(a.id, latestRev?.name || a.slug)}>
                             移除
                           </button>
                         )}
-                        <label className="soft-button" style={{ fontSize: 12, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <label className="apps-btn-ghost" style={{ fontSize: 12, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}>
                           <Upload size={12} /> 上传包(≤100MB)
                           <input
                             type="file"
@@ -738,7 +741,7 @@ export default function AppsDeveloperClient() {
                                 type="button"
                                 onClick={() => void recallVersion(v.id, v.version_name)}
                                 disabled={busy}
-                                style={{ border: "none", background: "transparent", color: "#c44343", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                                style={{ border: "none", background: "transparent", color: "var(--apps-danger)", cursor: "pointer", padding: 0, display: "inline-flex" }}
                                 aria-label={`撤回版本 v${v.version_name}`}
                               >
                                 <RotateCcw size={11} />
@@ -753,11 +756,11 @@ export default function AppsDeveloperClient() {
               })}
             </section>
 
-            <section className="admin-user-detail-section">
+            <section className="apps-panel">
               <h3><Users size={14} /> 开发者团队成员（{data.members?.length || 1}）</h3>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
-                <input value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="按昵称搜索站内用户…" style={{ flex: 1, minWidth: 160 }} />
-                <button type="button" className="soft-button" onClick={() => void searchMemberByNickname()}>搜昵称</button>
+                <input className="apps-input" value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="按昵称搜索站内用户…" style={{ flex: 1, minWidth: 160 }} />
+                <button type="button" className="apps-btn-ghost" onClick={() => void searchMemberByNickname()}>搜昵称</button>
               </div>
               {memberCandidates.length > 0 && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
@@ -784,7 +787,7 @@ export default function AppsDeveloperClient() {
                     { value: "viewer", label: "只读 (viewer)" },
                   ]}
                 />
-                <button type="submit" className="soft-button" disabled={busy || !memberUserId.trim()}>
+                <button type="submit" className="apps-btn-ghost" disabled={busy || !memberUserId.trim()}>
                   <UserPlus size={13} /> 添加成员
                 </button>
               </form>
@@ -794,7 +797,7 @@ export default function AppsDeveloperClient() {
                     <div key={m.user_id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
                       <span>{m.user_id.slice(0, 8)}… · <strong>{m.role}</strong></span>
                       {m.role !== "owner" && (
-                        <button type="button" className="soft-button" style={{ fontSize: 11 }} disabled={busy} onClick={() => void revokeMember(m.user_id)}>
+                        <button type="button" className="apps-btn-ghost" style={{ fontSize: 11 }} disabled={busy} onClick={() => void revokeMember(m.user_id)}>
                           移除
                         </button>
                       )}
