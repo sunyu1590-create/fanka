@@ -508,6 +508,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 7px 14px;
   border-radius: var(--apps-r-pill);
   border: 1px solid var(--apps-line);
@@ -658,9 +660,13 @@
 
 .apps-section-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.apps-section-head > :first-child {
+  min-width: 0;
 }
 
 .apps-section-title {
