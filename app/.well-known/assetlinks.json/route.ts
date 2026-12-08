@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const pkg = process.env.ANDROID_APP_PACKAGE_NAME || "com.heika.nativeapp";
+  const pkg = process.env.ANDROID_APP_PACKAGE_NAME || "com.heika.community";
   const fingerprints = (process.env.ANDROID_APP_SHA256_CERT_FINGERPRINTS || "")
     .split(",")
     .map((s) => s.trim())

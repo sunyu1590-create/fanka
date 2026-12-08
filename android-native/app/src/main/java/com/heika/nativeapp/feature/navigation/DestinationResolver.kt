@@ -58,7 +58,20 @@ object DestinationResolver {
         HeikaDestination.About -> DestinationTarget.Native("about", "about")
         HeikaDestination.Feedback -> native("feedback", "feedback")
         HeikaDestination.Notifications -> DestinationTarget.Native("notifications", "notifications")
+        HeikaDestination.Apps -> native(appsRoute("/apps"), "apps")
+        is HeikaDestination.AppDetail -> {
+            val slug = destination.slug.trim()
+            if (slug.isEmpty()) invalid("应用地址无效") else native(appsRoute("/apps/$slug"), "app_detail")
+        }
     }
+
+    private fun appsRoute(path: String): String {
+        val full = if (path.contains('?')) path else "$path?app=1"
+        return "apps?path=" + encodeRouteValue(full)
+    }
+
+    private fun encodeRouteValue(value: String): String =
+        java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     private fun native(route: String, type: String) = DestinationTarget.Native(route, type)
     private fun invalid(message: String) = DestinationTarget.Invalid(message)

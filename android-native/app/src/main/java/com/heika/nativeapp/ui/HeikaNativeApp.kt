@@ -97,7 +97,12 @@ import dev.chrisbanes.haze.rememberHazeState
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") {
+fun HeikaNativeApp(
+    imageLoader: ImageLoader,
+    pageTransition: String = "shared",
+    initialDeepLink: String? = null,
+    onConsumeDeepLink: () -> Unit = {},
+) {
     CompositionLocalProvider(LocalHeikaImageLoader provides imageLoader) {
         val context = LocalContext.current
         // Motion 2.0：减少动态效果模式下把连续开关降级为中速叠化，
