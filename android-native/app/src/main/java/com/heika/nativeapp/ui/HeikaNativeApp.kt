@@ -1018,15 +1018,25 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
         return if (SHARED_UUID.matches(clean)) SharedContentTarget.Product(clean.lowercase(), "/store/${clean.lowercase()}?app=1") else null
     }
 
+    fun appTarget(token: String): SharedContentTarget? {
+        val clean = token.trim()
+        if (!clean.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"))) return null
+        return SharedContentTarget.Apps("/apps/$clean?app=1")
+    }
+
     if (segments.size >= 2) {
         val id = segments[1]
         when (segments[0].lowercase()) {
             "p", "post", "posts" -> return postTarget(id)
             "series" -> return seriesTarget(id)
             "store" -> return productTarget(id)
+            "apps", "app" -> return appTarget(id)
             "u", "user", "users", "profile" -> return profileTarget(id)
         }
         return null
+    }
+    if (segments.size == 1 && segments[0].equals("apps", ignoreCase = true)) {
+        return SharedContentTarget.Apps("/apps?app=1")
     }
     if (segments.isEmpty()) {
         query["post"]?.let { return postTarget(it) }
