@@ -1,0 +1,174 @@
+import { NextRequest } from "next/server";
+import { context, dbError, respond } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
+import { getAppPlatformSettings, publicAppDTO } from "@/lib/server/apps";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  return respond(async () => {
+    await context(req, false);
+    const settings = await getAppPlatformSettings();
+    if (!settings.appsEnabled) {
+      return { enabled: false, categories: [], sections: [], items: [], total: 0, page: 1, limit: 20 };
+    }
+
+    const admin = adminClient();
+    const params = req.nextUrl.searchParams;
+    const view = params.get("view") || "home";
+    const q = (params.get("q") || "").trim().replace(/[%,_()."\\*]/g, "").slice(0, 60);
+    const categorySlug = params.get("category") || "";
+    const pricing = params.get("pricing") || "";
+    const openSource = params.get("openSource") === "1";
+    const platforms = (params.get("platform") || "").split(",").map((s) => s.trim()).filter((s) => s && s !== "all");
+    const channels = (params.get("channel") || "").split(",").map((s) => s.trim()).filter((s) => s && s !== "all");
+    const sort = params.get("sort") || "latest";
+    const page = Math.max(1, Math.min(200, Number(params.get("page")) || 1));
+    const limit = Math.max(1, Math.min(30, Number(params.get("limit")) || 16));
+    const offset = (page - 1) * limit;
+
+    const [catRes, secRes] = await Promise.all([
+      admin.from("app_categories").select("id,slug,name,description,sort_order").eq("active", true).order("sort_order"),
+      admin.from("app_home_sections").select("section_key,title,subtitle,sort_order,max_items,starts_at,ends_at,config").eq("enabled", true).order("sort_order"),
+    ]);
+    dbError(catRes.error);
+    dbError(secRes.error);
+    const categories = catRes.data || [];
+
+    const nowMs = Date.now();
+    const activeSections = (secRes.data || []).filter((s) => {
+      if (s.starts_at && Date.parse(s.starts_at) > nowMs) return false;
+      if (s.ends_at && Date.parse(s.ends_at) <= nowMs) return false;
+      return true;
+    });
+
+    let appQuery = admin
+      .from("apps")
+      .select("*", { count: "exact" })
+      .eq("status", "published")
+      .not("public_revision_id", "is", null)
+      .is("deleted_at", null);
+
+    if (categorySlug && categorySlug !== "all") {
+      const cat = categories.find((c) => c.slug === categorySlug);
+      if (cat) appQuery = appQuery.eq("category_id", cat.id);
+      else return { enabled: true, categories, sections: [], items: [], total: 0, page, limit };
+    }
+    if (pricing && ["free", "paid", "freemium"].includes(pricing)) {
+      appQuery = appQuery.eq("pricing_type", pricing);
+    }
+    if (openSource) {
+      appQuery = appQuery.eq("is_open_source", true);
+    }
+
+    // 稳定分页：始终以 id 作为最终 tie-breaker
+    if (sort === "popular") appQuery = appQuery.order("acquisition_count", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
+    else if (sort === "rating") appQuery = appQuery.order("rating_sum", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
+    else if (sort === "featured") appQuery = appQuery.order("featured", { ascending: false }).order("sort_order").order("id", { ascending: false });
+    else appQuery = appQuery.order("created_at", { ascending: false }).order("id", { ascending: false });
+
+    const needsFullScan = view === "home" || Boolean(q) || platforms.length > 0 || channels.length > 0;
+    const { data: appRows, error: appErr, count } = needsFullScan
+      ? await appQuery.range(0, 299)
+      : await appQuery.range(offset, offset + limit - 1);
+    dbError(appErr);
+
+    const rows = appRows || [];
+    if (!rows.length) {
+      return {
+        enabled: true,
+        categories,
+        sections: view === "home" ? activeSections.map((s) => ({ ...s, items: [] })) : [],
+        items: [],
+        total: count || 0,
+        page,
+        limit,
+      };
+    }
+
+    const revIds = rows.map((r) => r.public_revision_id).filter(Boolean);
+    const devIds = [...new Set(rows.map((r) => r.developer_id))];
+    const appIds = rows.map((r) => r.id);
+
+    const [revRes, devRes, chRes, prodLinksRes] = await Promise.all([
+      admin.from("app_revisions").select("*").in("id", revIds),
+      admin.from("developers").select("id,slug,display_name,bio,avatar_url,website_url,verified,status").in("id", devIds).eq("status", "active"),
+      admin.from("app_channels").select("*").in("app_id", appIds).eq("is_available", true).neq("safety_status", "blocked").order("priority"),
+      admin.from("app_product_links").select("app_id,store_products(price_points,status)").in("app_id", appIds).eq("active", true),
+    ]);
+    dbError(revRes.error);
+    dbError(devRes.error);
+    dbError(chRes.error);
+
+    const revMap = new Map((revRes.data || []).map((r) => [r.id, r]));
+    const devMap = new Map((devRes.data || []).map((d) => [d.id, d]));
+    const catMap = new Map(categories.map((c) => [c.id, c]));
+    const chByApp = new Map<string, Record<string, unknown>[]>();
+    for (const ch of chRes.data || []) {
+      chByApp.set(ch.app_id, [...(chByApp.get(ch.app_id) || []), ch]);
+    }
+    const minPriceByApp = new Map<string, number>();
+    for (const link of prodLinksRes.data || []) {
+      const prod = (link as Record<string, unknown>).store_products as { price_points?: number; status?: string } | null;
+      if (prod && prod.status === "on_sale") {
+        const p = Number(prod.price_points || 0);
+        const prev = minPriceByApp.get(link.app_id);
+        if (prev === undefined || p < prev) minPriceByApp.set(link.app_id, p);
+      }
+    }
+
+    let items = rows.filter((app) => devMap.has(app.developer_id)).map((app) =>
+      publicAppDTO(app, revMap.get(app.public_revision_id) || null, {
+        developer: devMap.get(app.developer_id) || null,
+        category: catMap.get(app.category_id) || null,
+        channels: chByApp.get(app.id) || [],
+        priceCoins: minPriceByApp.get(app.id) ?? 0,
+      }),
+    );
+
+    if (q) {
+      const ql = q.toLowerCase();
+      items = items.filter(
+        (item) =>
+          String(item.name).toLowerCase().includes(ql) ||
+          String(item.tagline).toLowerCase().includes(ql) ||
+          String(item.description).toLowerCase().includes(ql) ||
+          String(item.developer?.displayName || "").toLowerCase().includes(ql),
+      );
+    }
+    if (platforms.length) {
+      items = items.filter((item) =>
+        item.channels.some((ch) => ch.targetPlatforms.length === 0 || ch.targetPlatforms.some((tp) => platforms.includes(String(tp)))),
+      );
+    }
+    if (channels.length) {
+      items = items.filter((item) => item.channels.some((ch) => channels.includes(String(ch.channelType))));
+    }
+
+    const sections = view === "home"
+      ? activeSections.map((sec) => {
+          let secItems = items;
+          if (sec.section_key === "hero") secItems = items.filter((i) => i.featured);
+          else if (sec.section_key === "weekly_picks") secItems = [...items].sort((a, b) => (b.ratingAverage * Math.max(1, b.ratingCount)) - (a.ratingAverage * Math.max(1, a.ratingCount)));
+          else if (sec.section_key === "indie_spotlight") secItems = items.filter((i) => !i.featured);
+          else if (sec.section_key === "open_source") secItems = items.filter((i) => i.isOpenSource);
+          else if (sec.section_key === "instant_web") secItems = items.filter((i) => i.channels.some((c) => c.channelType === "web_app"));
+          else if (sec.section_key === "trending") secItems = [...items].sort((a, b) => b.acquisitionCount - a.acquisitionCount);
+          return { ...sec, items: secItems.slice(0, sec.max_items || 8) };
+        })
+      : [];
+
+    const total = needsFullScan ? items.length : (count || 0);
+    const pagedItems = view === "home" ? items.slice(0, limit) : needsFullScan ? items.slice(offset, offset + limit) : items;
+
+    return {
+      enabled: true,
+      categories,
+      sections,
+      items: pagedItems,
+      total,
+      page,
+      limit,
+    };
+  });
+}

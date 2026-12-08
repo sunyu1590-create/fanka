@@ -61,6 +61,7 @@ fun BrandHeader(
     onNotifications: () -> Unit,
     trailing: @Composable (() -> Unit)? = null,
     showSearch: Boolean = true,
+    onOpenApps: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal),
@@ -82,6 +83,24 @@ fun BrandHeader(
                 letterSpacing = 1.6.sp,
                 modifier = Modifier.padding(start = 7.dp).alignByBaseline(),
             )
+            if (onOpenApps != null) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable(onClick = onOpenApps)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        "APPS",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.6.sp,
+                    )
+                }
+            }
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
             if (showSearch) IconButton(onClick = onSearch, modifier = Modifier.size(40.dp)) {

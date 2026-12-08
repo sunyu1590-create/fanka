@@ -83,6 +83,7 @@ fun NativeWebScreen(
     var failed by remember(path) { mutableStateOf<String?>(null) }
     var reloadKey by remember(path) { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember(path) { mutableStateOf(false) }
     // 会话是异步恢复的：桥接对象在 factory 里创建一次，用 State 读取最新值，
     // 避免网页脚本拿到创建时还没准备好的空会话。
     val latestSession = rememberUpdatedState(sessionJson)
@@ -92,7 +93,7 @@ fun NativeWebScreen(
     // 选中的图片回传给 WebView；取消时必须回传 null，否则网页侧回调泄漏。
     // 系统返回键：网页内部还有历史时先在容器内后退（商城首页 → 商品详情 → 首页），
     // 退到容器入口后再交给原生导航，避免一次返回直接丢掉整个商城。
-    BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
+    BackHandler(enabled = canGoBack) { webView?.goBack() }
     var pendingFileChooser by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val fileChooserLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -123,11 +124,49 @@ fun NativeWebScreen(
                         settings.allowFileAccess = false
                         settings.allowContentAccess = true
                         settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.setSupportMultipleWindows(true)
+                        setDownloadListener { url, _, _, _, _ ->
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        }
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         addJavascriptInterface(Bridge({ latestSession.value }, { type, payload -> latestEvent.value(type, payload) }), "HeikaNative")
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView, newProgress: Int) {
                                 progress = newProgress / 100f
+                            }
+
+                            override fun onCreateWindow(
+                                view: WebView?,
+                                isDialog: Boolean,
+                                isUserGesture: Boolean,
+                                resultMsg: android.os.Message?,
+                            ): Boolean {
+                                val href = view?.hitTestResult?.extra
+                                if (!href.isNullOrBlank()) {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href))) }
+                                    return false
+                                }
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                val temp = WebView(context).apply {
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                                            val u = req?.url ?: return true
+                                            val trustedHost = Uri.parse(BuildConfig.API_BASE_URL).host
+                                            if (u.scheme == "https" && u.host == trustedHost && u.path.orEmpty().startsWith("/apps")) {
+                                                view?.loadUrl(u.toString())
+                                            } else {
+                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, u)) }
+                                            }
+                                            v?.destroy()
+                                            return true
+                                        }
+                                    }
+                                }
+                                transport.webView = temp
+                                resultMsg.sendToTarget()
+                                return true
                             }
 
                             // 网页里的「选择图片/文件」必须真的弹出系统选择器：
@@ -211,6 +250,34 @@ fun NativeWebScreen(
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                super.doUpdateVisitedHistory(view, url, isReload)
+                                canGoBack = view?.canGoBack() == true
+                            }
+
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val target = request?.url ?: return false
+                                val trustedHost = Uri.parse(BuildConfig.API_BASE_URL).host
+                                if (target.scheme == "https" && target.host == trustedHost) {
+                                    val targetPath = target.path.orEmpty()
+                                    if (path.startsWith("/apps") && (targetPath == "/" || targetPath.isEmpty())) {
+                                        latestEvent.value("switch_platform", JSONObject().put("target", "heika"))
+                                        return true
+                                    }
+                                    if (path.startsWith("/apps") && targetPath.startsWith("/store")) {
+                                        val storePath = targetPath + (target.query?.let { "?$it" } ?: "")
+                                        latestEvent.value("open_mall", JSONObject().put("path", storePath))
+                                        return true
+                                    }
+                                    return false
+                                }
+                                // 外部链接交由系统处理，防止携带 HeikaNative 桥接的 WebView 打开第三方页面。
+                                runCatching {
+                                    val ctx = view?.context ?: return true
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, target))
+                                }
+                                return true
+                            }
                             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                                 failed = null
                             }

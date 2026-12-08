@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, jsonBody, respond, uuid } from "@/lib/server/api";
-import { canonicalPostLink, canonicalProductLink, canonicalSeriesLink, canonicalProfileLink, parseOfficialLink } from "@/lib/server/trust/links";
+import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalSeriesLink, canonicalProfileLink, parseOfficialLink } from "@/lib/server/trust/links";
 import { buildShareCard, type ShareResourceType } from "@/lib/server/trust/share";
 import { assessMessage, toEventRow } from "@/lib/server/trust/engine";
 
@@ -241,13 +241,21 @@ export async function GET(req: NextRequest) {
     if (!parsed.ok) return { ok: false, reason: parsed.reason };
 
     // 站内链接直接查内部资源，不抓取公开网页
-    let resourceId = parsed.target.kind === "post" || parsed.target.kind === "product" ? parsed.target.id : null;
+    let resourceId = parsed.target.kind === "post" || parsed.target.kind === "product" || parsed.target.kind === "series" || parsed.target.kind === "profile" ? parsed.target.id : null;
     const resourceType: ShareResourceType = parsed.target.kind === "post" ? "post"
       : parsed.target.kind === "series" ? "series"
-        : parsed.target.kind === "product" ? "product" : "profile";
+        : parsed.target.kind === "product" ? "product"
+          : parsed.target.kind === "app" ? "app"
+            : parsed.target.kind === "developer" ? "developer" : "profile";
 
     if (parsed.target.kind === "post" && !resourceId && parsed.target.clientId) {
       const { data } = await db.from("posts").select("id").eq("client_id", parsed.target.clientId).maybeSingle();
+      resourceId = (data as { id?: string } | null)?.id ?? null;
+    } else if (parsed.target.kind === "app") {
+      const { data } = await db.from("apps").select("id").eq("slug", parsed.target.slug).maybeSingle();
+      resourceId = (data as { id?: string } | null)?.id ?? null;
+    } else if (parsed.target.kind === "developer") {
+      const { data } = await db.from("developers").select("id").eq("slug", parsed.target.slug).maybeSingle();
       resourceId = (data as { id?: string } | null)?.id ?? null;
     }
     if (!resourceId) return { ok: false, reason: "not_found" };
@@ -256,7 +264,9 @@ export async function GET(req: NextRequest) {
     if (!built.ok) return { ok: false, reason: built.reason };
     const fallback = parsed.target.kind === "series" ? canonicalSeriesLink(resourceId)
       : parsed.target.kind === "profile" ? canonicalProfileLink(resourceId)
-        : parsed.target.kind === "product" ? canonicalProductLink(resourceId) : canonicalPostLink(resourceId);
+        : parsed.target.kind === "product" ? canonicalProductLink(resourceId)
+          : parsed.target.kind === "app" ? canonicalAppLink(parsed.target.slug)
+            : parsed.target.kind === "developer" ? canonicalDeveloperLink(parsed.target.slug) : canonicalPostLink(resourceId);
     return { ok: true, card: built.card, canonical: parsed.target.canonical || fallback };
   });
 }
@@ -272,7 +282,7 @@ export async function POST(req: NextRequest) {
 
     const resourceType = String(body.resourceType ?? "");
     const resourceId = uuid(body.resourceId, "资源");
-    if (!["post", "video", "series", "ai_resource", "profile", "product"].includes(resourceType)) throw new ApiError(400, "资源类型无效");
+    if (!["post", "video", "series", "ai_resource", "profile", "product", "app", "developer"].includes(resourceType)) throw new ApiError(400, "资源类型无效");
 
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
     const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.slice(0, 64) : "";
@@ -335,7 +345,7 @@ export async function POST(req: NextRequest) {
           content: note || `分享了《${String(built.card.snapshot?.title || "内容").slice(0, 60)}》`,
           nonce,
           reply: null,
-          kind: resourceType === "series" ? "series_share" : resourceType === "profile" ? "profile_share" : resourceType === "ai_resource" ? "ai_resource" : resourceType === "product" ? "product_share" : "post_share",
+          kind: resourceType === "series" ? "series_share" : resourceType === "profile" || resourceType === "developer" ? "profile_share" : resourceType === "ai_resource" ? "ai_resource" : resourceType === "product" ? "product_share" : "post_share",
           meta: { share: built.card, note, caption_fallback: !note },
         });
         if (error) {

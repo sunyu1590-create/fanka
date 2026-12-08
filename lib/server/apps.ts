@@ -1,0 +1,241 @@
+import crypto from "node:crypto";
+import { ApiError } from "./api";
+import { adminClient } from "./admin-client";
+
+export const DEFAULT_MAX_APP_FILE_BYTES = 100 * 1024 * 1024; // 104,857,600 bytes (100 MB)
+
+export const ALLOWED_APP_EXTENSIONS = new Set([
+  "apk", "zip", "gz", "dmg", "exe", "msi", "appimage", "deb", "crx", "xpi", "pdf", "json",
+]);
+
+export type AppPlatformSettings = {
+  appsEnabled: boolean;
+  maxFileBytes: number;
+  allowedExtensions: string[];
+  maxDeveloperStorageBytes: number;
+};
+
+export async function getAppPlatformSettings(): Promise<AppPlatformSettings> {
+  const db = adminClient();
+  const { data } = await db.from("app_platform_settings").select("key,value");
+  const map = new Map((data || []).map((r: { key: string; value: unknown }) => [r.key, r.value]));
+  const rawMax = Number(map.get("max_file_bytes"));
+  const rawStorage = Number(map.get("max_developer_storage_bytes"));
+  const rawExts = map.get("allowed_extensions");
+  return {
+    appsEnabled: map.get("apps_enabled") !== false,
+    maxFileBytes: Number.isFinite(rawMax) && rawMax > 0 ? rawMax : DEFAULT_MAX_APP_FILE_BYTES,
+    allowedExtensions: Array.isArray(rawExts) ? rawExts.map(String) : [...ALLOWED_APP_EXTENSIONS],
+    maxDeveloperStorageBytes: Number.isFinite(rawStorage) && rawStorage > 0 ? rawStorage : 2 * 1024 * 1024 * 1024,
+  };
+}
+
+/**
+ * SSRF 防护：严格校验外链协议并拦截内网、回环、链路本地及云元数据地址。
+ */
+export function validateSafeExternalUrl(raw: string, fieldName = "外部链接"): string {
+  const trimmed = String(raw || "").trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new ApiError(400, `${fieldName}格式无效`);
+  }
+  if (!["https:", "http:"].includes(parsed.protocol)) {
+    throw new ApiError(400, `${fieldName}仅支持 HTTP/HTTPS 协议`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new ApiError(400, `${fieldName}不得包含账号凭证`);
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+    /^f[cd][0-9a-f]{2}:/i.test(host) ||
+    /^fe80:/i.test(host) ||
+    /^::ffff:/i.test(host) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+    /^(?:0x[0-9a-f]+|\d+)$/i.test(host)
+  ) {
+    throw new ApiError(400, `${fieldName}不允许指向内网或本地地址`);
+  }
+  return parsed.toString();
+}
+
+export function sanitizeAppFileName(rawName: string): string {
+  const base = String(rawName || "").split(/[/\\]/).pop() || "package";
+  const cleaned = base.replace(/[\u0000-\u001f<>:"|?*]/g, "_").replace(/\.\.+/g, ".").trim();
+  if (!cleaned || cleaned === "." || cleaned === "..") {
+    throw new ApiError(400, "文件名无效");
+  }
+  return cleaned.slice(0, 140);
+}
+
+export function extractAppExtension(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith(".tar.gz")) return "gz";
+  const parts = lower.split(".");
+  return parts.length > 1 ? parts.pop() || "" : "";
+}
+
+export function verifyAppFileSignature(ext: string, bytes: Uint8Array): boolean {
+  if (!bytes.length) return false;
+  if (ext === "zip" || ext === "apk" || ext === "crx" || ext === "xpi") {
+    const isPk = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+    const isCrx = ext === "crx" && bytes.length >= 4 && bytes[0] === 0x43 && bytes[1] === 0x72 && bytes[2] === 0x32 && bytes[3] === 0x34;
+    return isPk || isCrx;
+  }
+  if (ext === "gz") return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (ext === "pdf") return bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+  if (ext === "exe") return bytes.length >= 2 && bytes[0] === 0x4d && bytes[1] === 0x5a;
+  if (ext === "msi") return bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0;
+  if (ext === "deb") return bytes.length >= 7 && String.fromCharCode(...bytes.slice(0, 7)) === "!<arch>";
+  if (ext === "appimage") return bytes.length >= 4 && bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46;
+  if (ext === "json") {
+    try {
+      JSON.parse(new TextDecoder().decode(bytes.slice(0, Math.min(bytes.length, 262144))));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function sha256Hex(bytes: Uint8Array): string {
+  return crypto.createHash("sha256").update(bytes).digest("hex");
+}
+
+/**
+ * 从已完成且受保护的商城表 `store_entitlements` 实时核验用户是否拥有该应用的付费权益。
+ * 不复制余额、不信任客户端参数；退款或撤销后 `status` 变为 `revoked`，此处立即拒绝。
+ */
+export async function resolveUserStoreEntitlementsForApp(userId: string | null, appId: string) {
+  const db = adminClient();
+  const { data: links } = await db
+    .from("app_product_links")
+    .select("product_id,entitlement_key,store_products(id,title,price_points,status)")
+    .eq("app_id", appId)
+    .eq("active", true);
+
+  const activeLinks = (links || []).filter((l: Record<string, unknown>) => {
+    const prod = l.store_products as Record<string, unknown> | null;
+    return Boolean(prod);
+  });
+
+  const productIds = activeLinks.map((l: Record<string, unknown>) => String(l.product_id));
+  const ownedSet = new Set<string>();
+  if (userId && productIds.length) {
+    const { data: ents } = await db
+      .from("store_entitlements")
+      .select("product_id,status")
+      .eq("user_id", userId)
+      .in("product_id", productIds)
+      .eq("status", "active");
+    for (const e of ents || []) ownedSet.add(String(e.product_id));
+  }
+
+  return activeLinks.map((l: Record<string, unknown>) => {
+    const prod = l.store_products as Record<string, unknown>;
+    const pid = String(l.product_id);
+    return {
+      productId: pid,
+      entitlementKey: String(l.entitlement_key || "pro_access"),
+      title: String(prod.title || "应用权益"),
+      priceCoins: Number(prod.price_points || 0),
+      productStatus: String(prod.status || "off_sale"),
+      owned: ownedSet.has(pid),
+    };
+  });
+}
+
+/** 仅向公众暴露已批准快照字段，不泄漏审核备注、邮箱或内部扫描细节。 */
+export function publicAppDTO(
+  app: Record<string, unknown>,
+  revision: Record<string, unknown> | null,
+  extras?: {
+    developer?: Record<string, unknown> | null;
+    category?: Record<string, unknown> | null;
+    channels?: Record<string, unknown>[];
+    versions?: Record<string, unknown>[];
+    priceCoins?: number;
+  },
+) {
+  const ratingCount = Number(app.rating_count || 0);
+  const ratingSum = Number(app.rating_sum || 0);
+  return {
+    id: app.id,
+    slug: app.slug,
+    status: app.status,
+    isOpenSource: Boolean(app.is_open_source),
+    license: app.license ?? null,
+    pricingType: app.pricing_type || "free",
+    priceCoins: extras?.priceCoins ?? 0,
+    featured: Boolean(app.featured),
+    viewCount: Number(app.view_count || 0),
+    acquisitionCount: Number(app.acquisition_count || 0),
+    favoriteCount: Number(app.favorite_count || 0),
+    ratingAverage: ratingCount > 0 ? Number((ratingSum / ratingCount).toFixed(2)) : 0,
+    ratingCount,
+    name: revision?.name || app.slug,
+    tagline: revision?.tagline || "",
+    description: revision?.description || "",
+    iconUrl: revision?.icon_url ?? null,
+    coverUrl: revision?.cover_url ?? null,
+    screenshots: Array.isArray(revision?.screenshots) ? revision.screenshots : [],
+    videoUrl: revision?.video_url ?? null,
+    features: Array.isArray(revision?.features) ? revision.features : [],
+    privacySummary: revision?.privacy_summary || "",
+    permissionsSummary: Array.isArray(revision?.permissions_summary) ? revision.permissions_summary : [],
+    developer: extras?.developer
+      ? {
+          id: extras.developer.id,
+          slug: extras.developer.slug,
+          displayName: extras.developer.display_name,
+          bio: extras.developer.bio || "",
+          avatarUrl: extras.developer.avatar_url ?? null,
+          websiteUrl: extras.developer.website_url ?? null,
+          verified: Boolean(extras.developer.verified),
+        }
+      : null,
+    category: extras?.category
+      ? {
+          id: extras.category.id,
+          slug: extras.category.slug,
+          name: extras.category.name,
+        }
+      : null,
+    channels: (extras?.channels || []).map((ch) => ({
+      id: ch.id,
+      channelType: ch.channel_type,
+      label: ch.label,
+      url: ch.url ?? null,
+      fileId: ch.file_id ?? null,
+      targetPlatforms: Array.isArray(ch.target_platforms) ? ch.target_platforms : [],
+      priority: Number(ch.priority || 100),
+      requiresEntitlementKey: ch.requires_entitlement_key ?? null,
+      isAvailable: Boolean(ch.is_available),
+    })),
+    versions: (extras?.versions || []).map((v) => ({
+      id: v.id,
+      versionName: v.version_name,
+      versionCode: Number(v.version_code || 1),
+      changelog: v.changelog || "",
+      minOs: v.min_os ?? null,
+      architectures: Array.isArray(v.architectures) ? v.architectures : [],
+      status: v.status,
+      isLatest: Boolean(v.is_latest),
+      createdAt: v.created_at,
+    })),
+    updatedAt: app.updated_at,
+  };
+}

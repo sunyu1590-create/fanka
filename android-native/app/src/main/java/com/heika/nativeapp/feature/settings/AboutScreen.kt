@@ -43,6 +43,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(116, "2026.12.08", listOf(
+        "HEIKA APPS 平台上线：首页入口、应用详情、开发者主页与获取记录全部接入。",
+        "WebView 增加同源白名单与 /apps 深链，外链统一交由系统浏览器打开。",
+    )),
     NativeRelease(115, "2026.12.07", listOf(
         "发布失败或响应超时时显示独立结果页；可查询本人提交状态，同一提交编号安全重试，并在重启后恢复未确认结果。",
         "公告增加官方、网络、活动、维护与重要提醒分类，按类型显示一致的标签与主题色。",

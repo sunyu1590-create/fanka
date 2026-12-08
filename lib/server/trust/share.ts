@@ -7,11 +7,11 @@
  */
 
 import { adminClient } from "@/lib/server/admin-client";
-import { canonicalPostLink, canonicalProductLink, canonicalProfileLink, canonicalSeriesLink } from "./links";
+import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalProfileLink, canonicalSeriesLink } from "./links";
 
 export const SHARE_PROTOCOL_VERSION = 2;
 
-export type ShareResourceType = "post" | "video" | "series" | "ai_resource" | "profile" | "product";
+export type ShareResourceType = "post" | "video" | "series" | "ai_resource" | "profile" | "product" | "app" | "developer";
 
 export type ShareSnapshot = {
   title: string;
@@ -241,6 +241,81 @@ async function resolveProfile(db: ReturnType<typeof adminClient>, id: string, vi
   };
 }
 
+
+async function resolveApp(db: ReturnType<typeof adminClient>, id: string): Promise<SharePayload> {
+  const { data: app } = await db
+    .from("apps")
+    .select("id,slug,status,pricing_type,public_revision_id,developer_id,developers(display_name,verified)")
+    .eq("id", id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!app) return { ok: false, reason: "not_found" };
+  if (app.status !== "published" || !app.public_revision_id) return { ok: false, reason: "forbidden" };
+  const [{ data: rev }, { data: links }] = await Promise.all([
+    db.from("app_revisions").select("name,tagline,description,icon_url,cover_url").eq("id", app.public_revision_id).maybeSingle(),
+    db.from("app_product_links").select("store_products(price_points,status)").eq("app_id", app.id).eq("active", true),
+  ]);
+  if (!rev) return { ok: false, reason: "not_found" };
+  const dev = first(app.developers as { display_name?: string; verified?: boolean } | Array<{ display_name?: string; verified?: boolean }> | null);
+  const prices = (links ?? [])
+    .map((l) => first(l.store_products as { price_points?: number; status?: string } | Array<{ price_points?: number; status?: string }> | null))
+    .filter((p): p is { price_points: number; status: string } => Boolean(p && p.status === "on_sale"))
+    .map((p) => Number(p.price_points || 0));
+  const meta = prices.length ? `${Math.min(...prices)} 黑卡币` : app.pricing_type === "free" ? "免费获取" : "HEIKA APPS";
+  return {
+    ok: true,
+    card: {
+      protocolVersion: SHARE_PROTOCOL_VERSION,
+      resourceType: "app",
+      resourceId: app.id,
+      url: canonicalAppLink(app.slug),
+      snapshot: {
+        title: rev.name,
+        summary: (rev.tagline || rev.description || "").replace(/\s+/g, " ").slice(0, 120) || null,
+        cover: rev.cover_url || rev.icon_url || null,
+        author: dev?.display_name ?? "独立开发者",
+        authorId: null,
+        badge: "HEIKA APPS",
+        meta,
+        durationSec: null,
+        count: null,
+        verified: Boolean(dev?.verified),
+      },
+    },
+  };
+}
+
+async function resolveDeveloper(db: ReturnType<typeof adminClient>, id: string): Promise<SharePayload> {
+  const { data: dev } = await db
+    .from("developers")
+    .select("id,slug,display_name,bio,avatar_url,verified,status")
+    .eq("id", id)
+    .maybeSingle();
+  if (!dev) return { ok: false, reason: "not_found" };
+  if (dev.status !== "active") return { ok: false, reason: "forbidden" };
+  return {
+    ok: true,
+    card: {
+      protocolVersion: SHARE_PROTOCOL_VERSION,
+      resourceType: "developer",
+      resourceId: dev.id,
+      url: canonicalDeveloperLink(dev.slug),
+      snapshot: {
+        title: dev.display_name,
+        summary: (dev.bio || "").slice(0, 100) || null,
+        cover: dev.avatar_url || null,
+        author: dev.display_name,
+        authorId: null,
+        badge: "HEIKA 开发者",
+        meta: dev.verified ? "已认证开发者" : null,
+        durationSec: null,
+        count: null,
+        verified: Boolean(dev.verified),
+      },
+    },
+  };
+}
+
 async function isBlockedEither(db: ReturnType<typeof adminClient>, a: string | null, b: string): Promise<boolean> {
   if (!a) return false;
   const { data } = await db
@@ -269,6 +344,10 @@ export async function buildShareCard(
         return resolveProfile(db, input.resourceId, viewerId);
       case "product":
         return resolveProduct(db, input.resourceId, viewerId);
+      case "app":
+        return resolveApp(db, input.resourceId);
+      case "developer":
+        return resolveDeveloper(db, input.resourceId);
       default:
         return { ok: false, reason: "unsupported" };
     }

@@ -125,6 +125,7 @@ import com.heika.nativeapp.ui.HeikaPulseDot
 fun HomeScreen(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
+    onOpenApps: () -> Unit = {},
     onPost: (HeikaPost) -> Unit,
     onPreviewActive: (Boolean) -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -186,7 +187,7 @@ fun HomeScreen(
                 .heikaGaussianBlur(backdropBlurRadius, enabled = backdropBlurRadius.value > .1f)
                 .hazeSource(previewHaze),
         ) {
-            BrandHeader(onSearch = onSearch, onNotifications = onNotifications)
+            BrandHeader(onSearch = onSearch, onNotifications = onNotifications, onOpenApps = onOpenApps)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,

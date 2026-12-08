@@ -108,6 +108,7 @@ import { resolvePageLayout } from "../lib/page-layout";
 const DetailRecommendPanel = dynamic(() => import("./DetailRecommendPanel"));
 const EditorialArticle = dynamic(() => import("./EditorialArticle"));
 import { MarkdownContent, markdownToText } from "./MarkdownContent";
+import { LinkedAppsStrip, PostAppLinker } from "./apps/LinkedAppsStrip";
 import { ReaderTypeControls, useReaderTypePrefs } from "./ReaderTypeSettings";
 import { AuthorFollowButton, CommentPanel, ReaderProgress, ReaderTocAside, ReaderTocSheet, useReaderShell } from "./ReaderPanels";
 import RecoveryCodesPage from "./RecoveryCodesPage";
@@ -152,6 +153,7 @@ import { isStoreDeep, parseStoreRoute, storeRoutePath, type StoreRoute } from "@
 import { uploadManager } from "@/lib/upload-manager";
 import { publishTaskManager, PUBLISH_SETTLED, type PublishTask } from "@/lib/publish-task-manager";
 import FullscreenPublishView from "./FullscreenPublishView";
+import { PlatformBrandDropdown, usePlatformSwipe } from "./PlatformSwitcher";
 import NoticeBanner, { type NoticeBannerItem, type NoticeKind, type NoticeOptions } from "./NoticeBanner";
 import SettingsHome, { type SettingsDetail } from "./SettingsHome";
 import MotionSettings from "./MotionSettings";
@@ -505,6 +507,7 @@ export default function Community({
   /** 地址里的原始片段，用于把无效地址也留在原页面提示 */
   detailPath?: string;
 } = {}) {
+  const platformSwipe = usePlatformSwipe({ current: "heika" });
   const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
   const [themeReady, setThemeReady] = useState(false);
   // 桌面（≥1024）用独立详情页；窄屏与 APP 内嵌继续用原有详情浮层。
@@ -870,6 +873,7 @@ export default function Community({
     [aiResourceFields, setAiResourceFields] = useState<Record<string, string>>({}),
     [writeTopics, setWriteTopics] = useState<string[]>([]),
     [writeSeriesId, setWriteSeriesId] = useState(""),
+    [writeLinkedApps, setWriteLinkedApps] = useState<{ id: string; name: string }[]>([]),
     [topicSearch, setTopicSearch] = useState(""),
     [topicChoices, setTopicChoices] = useState<TopicSummary[]>([]),
     [creatingTopic, setCreatingTopic] = useState(false),
@@ -3610,8 +3614,8 @@ export default function Community({
       });
       if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "submitting_content", step: "正在提交内容" });
       const item = channel === "ai"
-        ? await cloudRequest("/api/v1/ai-space", { action: "submit", id: draft.cloudId, title, body, category: tag, topics: topics, contentType: contentType, resourceData, attachments: attachmentPayload, seriesId: writeSeriesId || null, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi })
-        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, poll: pollDraft.question ? pollDraft : null, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi });
+        ? await cloudRequest("/api/v1/ai-space", { action: "submit", id: draft.cloudId, title, body, category: tag, topics: topics, contentType: contentType, resourceData, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi })
+        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi });
       if (!item) {
         if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "failed", error: "发布未获得服务端确认，请重试", step: "提交失败" });
         return;
@@ -4425,7 +4429,20 @@ export default function Community({
    * 统一资源路由：分享卡片只带类型与权威 ID，这里映射到现有页面，
    * 不再用 window.open 打开一个可能 404 的链接（合集/用户深链曾因此黑屏）。
    */
-  const openSharedResource = (resourceType: string, resourceId: string) => {
+  const openSharedResource = (resourceType: string, resourceId: string, url?: string) => {
+    if (resourceType === "app" || resourceType === "developer") {
+      if (url && typeof window !== "undefined") {
+        try {
+          const parsed = new URL(url, window.location.origin);
+          if (parsed.pathname.startsWith("/apps/")) {
+            window.location.assign(parsed.pathname + parsed.search);
+            return;
+          }
+        } catch { /* fallback */ }
+      }
+      if (typeof window !== "undefined") window.location.assign("/apps");
+      return;
+    }
     if (!resourceId) return;
     if (resourceType === "series") {
       setCollectionReturnTab("discover");
@@ -5876,7 +5893,7 @@ export default function Community({
         </div>
       </header>
       <header className={`topline${secondaryTitle ? " secondary-topline" : ""}${tab === "mine" && !secondaryTitle ? " mine-topline" : ""}${tab === "discover" && !secondaryTitle ? " is-discover-topline" : ""}${tab === "discover" && discoverNavCollapsed ? " is-nav-collapsed" : ""}`}>
-        {secondaryTitle ? <button type="button" className="topline-back" onClick={handleSecondaryBack} aria-label={`返回，当前页面：${secondaryTitle}`}><ArrowLeft size={19}/><strong>{secondaryTitle}</strong></button> : <><span className="brand"><span>黑卡</span><i>HEIKA</i></span>
+        {secondaryTitle ? <button type="button" className="topline-back" onClick={handleSecondaryBack} aria-label={`返回，当前页面：${secondaryTitle}`}><ArrowLeft size={19}/><strong>{secondaryTitle}</strong></button> : <><PlatformBrandDropdown current="heika" />
         {tab === "discover" && !secondaryTitle ? <div className="discover-channel-tabs topline-channel-tabs" role="tablist" aria-label="发现频道">
             <button type="button" role="tab" aria-selected={discoverChannel === "community"} className={discoverChannel === "community" ? "selected" : ""} onClick={() => switchDiscoverChannel("community")}><span>精选</span></button>
             <button type="button" role="tab" aria-selected={discoverChannel === "ai"} className={discoverChannel === "ai" ? "selected ai-channel-active" : ""} onClick={() => switchDiscoverChannel("ai")}><span><Sparkles size={13} aria-hidden="true"/>AI</span></button>
@@ -6677,7 +6694,7 @@ export default function Community({
           </span>
         </div>
       )}
-      <div className="bottom-nav-shell floating-glass">
+      <div className="bottom-nav-shell floating-glass" onTouchStart={platformSwipe.onTouchStart} onTouchEnd={platformSwipe.onTouchEnd}>
         <nav className="bottom-nav" aria-label="主导航">
           {nav.slice(0, 2).map(renderNavButton)}
           {nav.slice(2).map(renderNavButton)}
@@ -6993,6 +7010,7 @@ export default function Community({
                     {post.cloudId ? <PrivateHighlights postId={post.cloudId} accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast}>{detailArticleContent}</PrivateHighlights> : detailArticleContent}
                     {post.channel === "ai" && post.cloudId && <Suspense fallback={<div className="detail-article-loading" aria-live="polite">正在加载 AI 资源详情…</div>}><AIResourceDetails postId={post.cloudId} contentType={post.contentType || "knowledge_article"} resourceData={post.resourceData || {}} accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} action={aiDetailAction} onActionClose={closeAiDetailAction} onVersionsAvailability={setAiVersionsAvailable}/></Suspense>}
                     {post.channel !== "ai" && <Suspense fallback={null}><PostAttachmentsPanel resourceData={post.resourceData || {}} onNotice={toast}/></Suspense>}
+                    {post.cloudId && <LinkedAppsStrip postId={post.cloudId} />}
                     {post.cloudId && <PostPoll postId={post.cloudId} accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} />}
                     {/* 正文内广告：短文章不展示，单篇最多一条；由内容层独立插入，不污染原文 */}
                     {(post.body?.length || 0) >= 600 ? <AdSlot slot="article.inline" surface="web" variant="native-card" /> : null}
@@ -7519,6 +7537,7 @@ export default function Community({
                   <ChoiceSelect label={writeChannel === "ai" ? "AI 分类" : "分类"} value={writeTag} onChange={(value) => { markComposerTagTouched(); setWriteTag(value); }} options={(writeChannel === "ai" ? aiCategories.filter((item) => item.kind === "category").map((item) => item.name) : communityCategories).map((tag) => ({value:tag,label:tag}))}/>
                 </label>
                 {accountId && <label className="composer-series-field">加入合集<ChoiceSelect label="加入合集" value={writeSeriesId} onChange={setWriteSeriesId} options={[{value:"",label:"暂不加入合集"},...creatorSeries.map((series) => ({value:series.id,label:series.title}))]}/><small>可选。{writeChannel === "ai" ? "AI 内容与社区作品共用同一套合集，详情页与个人主页都会展示。" : "合集在「我的 → 作品管理」中创建和管理，发布后也能随时把作品加进去。"}</small></label>}
+                {accountId && <PostAppLinker selected={writeLinkedApps} onChange={setWriteLinkedApps} />}
                 <div className="composer-advanced">
                   <div className="composer-advanced-content">
                 {writeChannel === "community" && <section className="composer-poll-editor" aria-label="添加投票">

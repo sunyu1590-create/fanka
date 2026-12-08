@@ -1,6 +1,8 @@
 package com.heika.nativeapp
 
+import android.content.Intent
 import android.os.Bundle
+import androidx.compose.runtime.mutableStateOf
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -31,6 +33,13 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
     @Inject lateinit var imageCache: HeikaImageCache
     @Inject lateinit var preferences: NativePreferences
+    private val pendingDeepLink = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingDeepLink.value = intent.dataString
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -38,6 +47,7 @@ class MainActivity : ComponentActivity() {
         // Native 3.0 draws edge-to-edge and applies safe drawing insets once at
         // the Compose root. This keeps page content below status icons/cutouts.
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        pendingDeepLink.value = intent?.dataString
         setContent {
             val theme by preferences.theme.collectAsState(initial = "system")
             val pageTransition by preferences.pageTransition.collectAsState(initial = "shared")
@@ -74,7 +84,7 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
                 CompositionLocalProvider(LocalDecor provides decor, LocalHeikaMotion provides motionSettings) {
-                    HeikaNativeApp(imageLoader = loader, pageTransition = pageTransition)
+                    HeikaNativeApp(imageLoader = loader, pageTransition = pageTransition, initialDeepLink = pendingDeepLink.value, onConsumeDeepLink = { pendingDeepLink.value = null })
                 }
             }
         }

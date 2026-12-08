@@ -154,7 +154,15 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                     is SharedContentTarget.Profile -> openDestination(HeikaDestination.UserProfile(target.id))
                     is SharedContentTarget.Series -> nav.navigate("webpage?path=${Uri.encode(target.path)}")
                     is SharedContentTarget.Product -> nav.navigate("mall?path=${Uri.encode(target.path)}")
+                    is SharedContentTarget.Apps -> nav.navigate("apps?path=${Uri.encode(target.path)}")
                 }
+            }
+        }
+        LaunchedEffect(initialDeepLink) {
+            val link = initialDeepLink?.trim().orEmpty()
+            if (link.isNotEmpty()) {
+                if (parseSharedContentLink(link) != null) openSharedContent(link)
+                onConsumeDeepLink()
             }
         }
         val openPost: (HeikaPost) -> Unit = remember(nav, sharedPosts) {
@@ -251,6 +259,7 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                     HomeScreen(
                         onSearch = { openDestination(HeikaDestination.Search) },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
+                        onOpenApps = { openDestination(HeikaDestination.Apps) },
                         onPost = openPost,
                         onOpenPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
                         onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
@@ -334,6 +343,27 @@ fun HeikaNativeApp(imageLoader: ImageLoader, pageTransition: String = "shared") 
                 }
                 // 商城统一承载：APP 只保留入口与桥接，页面由官方网页商城实现，
                 // 首页只有一套网页底栏，二级页由网页自行隐藏并显示二级页头。
+                // HEIKA APPS 统一网页承载：复用经审计的 NativeWebScreen，不重复开发原生业务 UI。
+                composable(
+                    route = "apps?path={path}",
+                    arguments = listOf(
+                        navArgument("path") { type = NavType.StringType; defaultValue = "/apps?app=1" },
+                    ),
+                ) { entry ->
+                    val appsWebViewModel: WebContainerViewModel = hiltViewModel()
+                    val appsSession by appsWebViewModel.session.collectAsState()
+                    val path = entry.arguments?.getString("path").orEmpty().ifBlank { "/apps?app=1" }
+                    NativeWebScreen(
+                        title = "HEIKA APPS",
+                        path = path,
+                        sessionJson = appsSession,
+                        showHeader = false,
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, _ ->
+                            if (type == "close") nav.popBackStack()
+                        },
+                    )
+                }
                 composable(
                     route = "mall?path={path}",
                     arguments = listOf(
@@ -931,6 +961,7 @@ private sealed interface SharedContentTarget {
     data class Series(val id: String, val path: String) : SharedContentTarget
     data class Profile(val id: String) : SharedContentTarget
     data class Product(val id: String, val path: String) : SharedContentTarget
+    data class Apps(val path: String) : SharedContentTarget
 }
 
 private val SHARED_UUID = Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -946,6 +977,11 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
     val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
     val officialHost = runCatching { Uri.parse(BuildConfig.API_BASE_URL).host }.getOrNull().orEmpty()
     val host = uri.host
+    if (uri.scheme?.lowercase() == "heika" && host?.lowercase() == "apps") {
+        val segs = uri.pathSegments.orEmpty().filter { it.isNotBlank() }
+        val p = if (segs.isEmpty()) "/apps?app=1" else "/apps/" + segs.joinToString("/") { Uri.encode(it) } + "?app=1"
+        return SharedContentTarget.Apps(p)
+    }
     if (host != null) {
         if (uri.scheme?.lowercase() != "https") return null
         if (uri.userInfo != null) return null

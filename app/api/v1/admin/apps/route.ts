@@ -1,0 +1,339 @@
+import { NextRequest } from "next/server";
+import { ApiError, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
+import { requirePermission } from "@/lib/server/require-permission";
+import { adminClient } from "@/lib/server/admin-client";
+import { getAppPlatformSettings } from "@/lib/server/apps";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  return respond(async () => {
+    await requirePermission(req, "content.read");
+    const admin = adminClient();
+    const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews] = await Promise.all([
+      admin.from("app_revisions").select("*,apps(id,slug,status,owner_user_id,public_revision_id)").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(50),
+      admin.from("apps").select("id,slug,status,featured,pricing_type,acquisition_count,created_at,public_revision_id").order("updated_at", { ascending: false }).limit(60),
+      admin.from("app_home_sections").select("*").order("sort_order"),
+      getAppPlatformSettings(),
+      admin.from("app_reports").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(40),
+      admin.from("app_audit_events").select("*").order("created_at", { ascending: false }).limit(40),
+      admin.from("app_files").select("id,app_id,file_name,size_bytes,sha256,scan_status,scan_summary,created_at").in("scan_status", ["pending", "quarantined"]).eq("recalled", false).order("created_at", { ascending: false }).limit(40),
+      admin.from("developers").select("id,slug,display_name,verified,status,created_at").order("created_at", { ascending: false }).limit(60),
+      admin.from("app_reviews").select("id,app_id,rating,body,status,created_at,profiles(nickname)").order("created_at", { ascending: false }).limit(30),
+    ]);
+    dbError(pendingRevs.error);
+    dbError(allApps.error);
+    dbError(sections.error);
+
+    const publicIds = (pendingRevs.data || [])
+      .map((r: Record<string, unknown>) => (r.apps as { public_revision_id?: string } | null)?.public_revision_id)
+      .filter((id): id is string => Boolean(id));
+    const { data: pubRevs } = publicIds.length
+      ? await admin.from("app_revisions").select("id,name,tagline,description,icon_url,cover_url,screenshots,privacy_summary").in("id", publicIds)
+      : { data: [] };
+    const pubMap = new Map((pubRevs || []).map((r) => [r.id, r]));
+
+    return {
+      pendingRevisions: (pendingRevs.data || []).map((rev: Record<string, unknown>) => {
+        const pubId = (rev.apps as { public_revision_id?: string } | null)?.public_revision_id;
+        return { ...rev, previousPublic: pubId ? pubMap.get(pubId) || null : null };
+      }),
+      apps: allApps.data || [],
+      sections: sections.data || [],
+      settings,
+      reports: reports.data || [],
+      audits: audits.data || [],
+      quarantinedFiles: quarantinedFiles.data || [],
+      developers: developers.data || [],
+      reviews: reviews.data || [],
+    };
+  });
+}
+
+export async function PATCH(req: NextRequest) {
+  return respond(async () => {
+    const { user } = await requirePermission(req, "content.manage");
+    const body = await jsonBody(req);
+    const action = String(body.action || "");
+    const admin = adminClient();
+
+    if (action === "approve_revision") {
+      const revisionId = uuid(body.revisionId, "修订 ID");
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : null;
+      const { data, error } = await admin.rpc("approve_app_revision", {
+        p_revision_id: revisionId,
+        p_reviewer_id: user.id,
+        p_note: note,
+      });
+      if (error?.message.includes("already processed")) {
+        throw new ApiError(409, "该修订已被其他审核员处理，请刷新列表");
+      }
+      dbError(error);
+      return data;
+    }
+
+    if (action === "reject_revision") {
+      const revisionId = uuid(body.revisionId, "修订 ID");
+      const reason = textField(body.reason, "驳回原因", 3, 500);
+      const { data: rev, error } = await admin
+        .from("app_revisions")
+        .update({ status: "rejected", review_note: reason, reviewed_by: user.id, reviewed_at: new Date().toISOString() })
+        .eq("id", revisionId)
+        .eq("status", "pending_review")
+        .select("id,app_id,revision_number")
+        .maybeSingle();
+      dbError(error);
+      if (!rev) throw new ApiError(409, "该修订不存在或已被处理");
+      const { data: app } = await admin.from("apps").select("public_revision_id").eq("id", rev.app_id).single();
+      if (!app?.public_revision_id) {
+        await admin.from("apps").update({ status: "draft" }).eq("id", rev.app_id);
+      }
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app_revision",
+        target_id: revisionId,
+        action: "revision_rejected",
+        reason,
+      });
+      return { rejected: true, revisionId };
+    }
+
+    if (action === "takedown_app") {
+      const appId = uuid(body.appId, "应用 ID");
+      const reason = textField(body.reason, "下架原因", 3, 500);
+      await admin.from("apps").update({ status: "suspended", updated_at: new Date().toISOString() }).eq("id", appId);
+      await admin.from("app_files").update({ recalled: true }).eq("app_id", appId);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app",
+        target_id: appId,
+        action: "emergency_takedown",
+        reason,
+      });
+      return { suspended: true, appId };
+    }
+
+    if (action === "update_section") {
+      const sectionKey = textField(body.sectionKey, "栏目键", 2, 40);
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
+      if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 60);
+      if (Number.isInteger(Number(body.sortOrder))) patch.sort_order = Number(body.sortOrder);
+      if (Number.isInteger(Number(body.maxItems))) patch.max_items = Math.max(1, Math.min(30, Number(body.maxItems)));
+      const { data, error } = await admin.from("app_home_sections").update(patch).eq("section_key", sectionKey).select("*").single();
+      dbError(error);
+      return { section: data };
+    }
+
+    if (action === "update_settings") {
+      const updates: { key: string; value: unknown; updated_by: string; updated_at: string }[] = [];
+      const now = new Date().toISOString();
+      if (typeof body.appsEnabled === "boolean") {
+        updates.push({ key: "apps_enabled", value: body.appsEnabled, updated_by: user.id, updated_at: now });
+      }
+      if (body.maxFileMb !== undefined) {
+        const mb = Number(body.maxFileMb);
+        if (!Number.isInteger(mb) || mb < 1 || mb > 2048) throw new ApiError(400, "单文件上限需为 1–2048 MB");
+        updates.push({ key: "max_file_bytes", value: mb * 1024 * 1024, updated_by: user.id, updated_at: now });
+      }
+      if (updates.length) {
+        const { error } = await admin.from("app_platform_settings").upsert(updates);
+        dbError(error);
+        await admin.from("app_audit_events").insert({
+          actor_id: user.id,
+          target_type: "platform_settings",
+          target_id: "heika_apps",
+          action: "settings_updated",
+          reason: "管理员更新 HEIKA APPS 平台配置",
+          details: body,
+        });
+      }
+      return { settings: await getAppPlatformSettings() };
+    }
+
+    if (action === "approve_file_scan") {
+      const fileId = uuid(body.fileId, "文件 ID");
+      const note = textField(body.reason ?? body.note, "复核说明", 3, 300);
+      const { data, error } = await admin
+        .from("app_files")
+        .update({ scan_status: "clean", scan_summary: `管理员人工复核放行：${note}` })
+        .eq("id", fileId)
+        .select("id,scan_status")
+        .single();
+      dbError(error);
+      await admin.from("app_channels").update({ is_available: true, safety_status: "verified" }).eq("file_id", fileId);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app_file",
+        target_id: fileId,
+        action: "file_scan_approved",
+        reason: note,
+      });
+      return { file: data };
+    }
+
+    if (action === "resolve_report") {
+      const reportId = uuid(body.reportId, "举报 ID");
+      const nextStatus = body.resolution === "dismissed" ? "dismissed" : "resolved";
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "管理员已处理";
+      const { error } = await admin
+        .from("app_reports")
+        .update({ status: nextStatus, review_note: note, reviewed_by: user.id, reviewed_at: new Date().toISOString() })
+        .eq("id", reportId);
+      dbError(error);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app_report",
+        target_id: reportId,
+        action: `report_${nextStatus}`,
+        reason: note,
+      });
+      return { reportId, status: nextStatus };
+    }
+
+    if (action === "toggle_featured") {
+      const appId = uuid(body.appId, "应用 ID");
+      const featured = Boolean(body.featured);
+      const { error } = await admin.from("apps").update({ featured, updated_at: new Date().toISOString() }).eq("id", appId);
+      dbError(error);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app",
+        target_id: appId,
+        action: featured ? "app_featured" : "app_unfeatured",
+        reason: featured ? "设为首页精选推荐" : "取消首页精选推荐",
+      });
+      return { appId, featured };
+    }
+
+    if (action === "restore_app") {
+      const appId = uuid(body.appId, "应用 ID");
+      const reason = textField(body.reason ?? "审核复核通过恢复上架", "恢复原因", 2, 300);
+      const { data: app } = await admin.from("apps").select("id,public_revision_id").eq("id", appId).maybeSingle();
+      if (!app) throw new ApiError(404, "应用不存在");
+      const nextStatus = app.public_revision_id ? "published" : "draft";
+      const { error } = await admin.from("apps").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", appId);
+      dbError(error);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app",
+        target_id: appId,
+        action: "app_restored",
+        reason,
+      });
+      return { appId, status: nextStatus };
+    }
+
+    if (action === "verify_developer") {
+      const developerId = uuid(body.developerId, "开发者 ID");
+      const verified = Boolean(body.verified);
+      const { error } = await admin.from("developers").update({ verified, updated_at: new Date().toISOString() }).eq("id", developerId);
+      dbError(error);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "developer",
+        target_id: developerId,
+        action: verified ? "developer_verified" : "developer_unverified",
+        reason: verified ? "授予开发者认证标识" : "取消开发者认证标识",
+      });
+      return { developerId, verified };
+    }
+
+    if (action === "reject_file_scan") {
+      const fileId = uuid(body.fileId, "文件 ID");
+      const reason = textField(body.reason ?? "安全核验未通过", "拒绝原因", 2, 300);
+      const { data, error } = await admin
+        .from("app_files")
+        .update({ scan_status: "infected", recalled: true, scan_summary: `管理员拒绝并召回：${reason}` })
+        .eq("id", fileId)
+        .select("id,scan_status")
+        .single();
+      dbError(error);
+      await admin.from("app_channels").update({ is_available: false, safety_status: "blocked" }).eq("file_id", fileId);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app_file",
+        target_id: fileId,
+        action: "file_scan_rejected",
+        reason,
+      });
+      return { file: data };
+    }
+
+    if (action === "moderate_review") {
+      const reviewId = uuid(body.reviewId, "评价 ID");
+      const nextStatus = body.status === "visible" ? "visible" : "hidden";
+      const { data: revRow, error } = await admin.from("app_reviews").update({ status: nextStatus }).eq("id", reviewId).select("app_id").maybeSingle();
+      dbError(error);
+      if (revRow?.app_id) {
+        const { data: visibleReviews } = await admin.from("app_reviews").select("rating").eq("app_id", revRow.app_id).eq("status", "visible");
+        const vList = visibleReviews || [];
+        const vSum = vList.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+        await admin.from("apps").update({ rating_sum: vSum, rating_count: vList.length }).eq("id", revRow.app_id);
+      }
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app_review",
+        target_id: reviewId,
+        action: nextStatus === "hidden" ? "review_hidden" : "review_restored",
+        reason: nextStatus === "hidden" ? "管理员隐藏评价" : "管理员恢复评价",
+      });
+      return { reviewId, status: nextStatus };
+    }
+
+    if (action === "request_changes") {
+      const revisionId = uuid(body.revisionId, "修订 ID");
+      const reason = textField(body.reason, "修改建议", 3, 500);
+      const { data: rev, error } = await admin
+        .from("app_revisions")
+        .update({ status: "changes_requested", review_note: reason, reviewed_by: user.id, reviewed_at: new Date().toISOString() })
+        .eq("id", revisionId)
+        .eq("status", "pending_review")
+        .select("id,app_id")
+        .maybeSingle();
+      dbError(error);
+      if (!rev) throw new ApiError(409, "该修订不存在或已被处理");
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app_revision",
+        target_id: revisionId,
+        action: "revision_changes_requested",
+        reason,
+      });
+      return { changesRequested: true, revisionId };
+    }
+
+    if (action === "toggle_developer_status") {
+      const developerId = uuid(body.developerId, "开发者 ID");
+      const nextStatus = body.status === "suspended" ? "suspended" : "active";
+      const reason = textField(body.reason ?? (nextStatus === "suspended" ? "封禁开发者" : "解封开发者"), "操作原因", 2, 300);
+      const { error } = await admin.from("developers").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", developerId);
+      dbError(error);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "developer",
+        target_id: developerId,
+        action: nextStatus === "suspended" ? "developer_suspended" : "developer_restored",
+        reason,
+      });
+      return { developerId, status: nextStatus };
+    }
+
+    if (action === "save_category") {
+      const slug = textField(body.slug, "分类标识", 2, 40).toLowerCase().replace(/[^a-z0-9-]/g, "-");
+      const name = textField(body.name, "分类名称", 2, 40);
+      const description = typeof body.description === "string" ? body.description.trim().slice(0, 200) : "";
+      const sortOrder = Number.isInteger(Number(body.sortOrder)) ? Number(body.sortOrder) : 50;
+      const active = body.active !== false;
+      const { data, error } = await admin
+        .from("app_categories")
+        .upsert({ slug, name, description, sort_order: sortOrder, active }, { onConflict: "slug" })
+        .select("*")
+        .single();
+      dbError(error);
+      return { category: data };
+    }
+
+    throw new ApiError(400, "不支持的管理操作");
+  });
+}

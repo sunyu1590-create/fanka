@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { Check, Link2, Share2, X } from "lucide-react";
+import { Check, Download, Link2, Share2, X } from "lucide-react";
+import { buildQrMatrix } from "@/lib/qr";
 import { cloudFetch } from "@/lib/cloud";
 
 type SharePlatform = "system" | "copy" | "wechat" | "moments" | "x" | "telegram" | "facebook" | "qq";
@@ -38,6 +39,8 @@ type Props = {
 export default function SharePanel({ open, payload, clientId, surface = "web", target, onClose, onNotice }: Props) {
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<"site" | "external">("site");
+  const [template, setTemplate] = useState<"showcase" | "compact" | "fusion">("showcase");
+  const [posterPreviewUrl, setPosterPreviewUrl] = useState<string | null>(null);
   const [contacts, setContacts] = useState<ShareContact[]>([]);
   const [contactQuery, setContactQuery] = useState("");
   const [loadingContacts, setLoadingContacts] = useState(false);
@@ -64,6 +67,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
     setNote("");
     setResults(null);
     setSending(false);
+    setPosterPreviewUrl(null);
     idempotencyRef.current = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`;
     const timer = window.setTimeout(() => closeRef.current?.focus({ preventScroll: true }), 60);
     const onKey = (event: KeyboardEvent) => {
@@ -181,6 +185,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
       onNotice(error instanceof Error ? error.message : "发送失败");
     } finally {
       setSending(false);
+    setPosterPreviewUrl(null);
     }
   };
 
@@ -233,7 +238,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
         <span className="share-sheet-handle" aria-hidden="true" />
         <header className="share-sheet-head">
           <div>
-            <h2 id="share-sheet-title">{target?.type === "product" ? "分享商品" : "分享作品"}</h2>
+            <h2 id="share-sheet-title">{target?.type === "product" ? "分享商品" : target?.type === "app" ? "分享应用" : target?.type === "developer" ? "分享开发者" : "分享作品"}</h2>
             <p>{tab === "site" ? "直接发给黑卡里的朋友，保留原页面与阅读位置。" : "选择一个去处，文案与链接会一起带过去。"}</p>
           </div>
           <button ref={closeRef} type="button" className="share-sheet-close" aria-label="关闭分享面板" onClick={onClose}><X size={18} /></button>
@@ -332,7 +337,149 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
           </div>
         ) : (
           <>
-            <div className="share-sheet-grid" role="group" aria-label="分享平台">
+                        {payload && (
+              <div style={{ padding: 12, borderRadius: 12, border: "1px solid var(--line)", background: "var(--surface)", display: "grid", gap: 10, marginBottom: 12 }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {(["showcase", "compact", "fusion"] as const).map((tpl) => (
+                    <button
+                      key={tpl}
+                      type="button"
+                      className={template === tpl ? "primary-button" : "soft-button"}
+                      style={{ fontSize: 11, padding: "4px 10px" }}
+                      onClick={() => { setTemplate(tpl); setPosterPreviewUrl(null); }}
+                    >
+                      {tpl === "showcase" ? "产品展示型" : tpl === "compact" ? "紧凑交互型" : "内容融合型"}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <strong style={{ fontSize: 13, display: "block" }}>{payload.title}</strong>
+                    <small style={{ color: "var(--muted)", fontSize: 11, display: "block" }}>
+                      {template === "showcase" ? (payload.source || "HEIKA APPS") : template === "compact" ? "紧凑卡片 · 一键直达" : "精选内容 + 应用联动"}
+                    </small>
+                  </div>
+                  {(() => {
+                    const qr = buildQrMatrix(payload.url);
+                    const n = qr.length;
+                    return (
+                      <svg width="72" height="72" viewBox={`-4 -4 ${n + 8} ${n + 8}`} aria-label="分享二维码" style={{ flexShrink: 0, background: "#fff", borderRadius: 6 }}>
+                        <rect x={-4} y={-4} width={n + 8} height={n + 8} fill="#fff" />
+                        {qr.flatMap((row, y) =>
+                          row.map((on, x) => (on ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="#111" /> : null)),
+                        )}
+                      </svg>
+                    );
+                  })()}
+                </div>
+                <button
+                  type="button"
+                  className="soft-button"
+                  style={{ fontSize: 12 }}
+                  onClick={async () => {
+                    try {
+                      if (document.fonts?.ready) await document.fonts.ready;
+                      const canvas = document.createElement("canvas");
+                      canvas.width = 720;
+                      canvas.height = 960;
+                      const ctx = canvas.getContext("2d");
+                      if (!ctx) return;
+                      const isCompact = template === "compact";
+                      const isFusion = template === "fusion";
+                      ctx.fillStyle = isCompact ? "#f7f5f0" : isFusion ? "#18161a" : "#111316";
+                      ctx.fillRect(0, 0, 720, 960);
+                      if (isFusion) {
+                        ctx.fillStyle = "#25202a";
+                        ctx.fillRect(36, 36, 648, 620);
+                      } else if (isCompact) {
+                        ctx.strokeStyle = "#dedad0";
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect(32, 32, 656, 896);
+                      }
+                      if (payload.cover) {
+                        try {
+                          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+                            const el = new Image();
+                            el.crossOrigin = "anonymous";
+                            el.onload = () => resolve(el);
+                            el.onerror = () => reject(new Error("img"));
+                            el.src = payload.cover!;
+                          });
+                          if (isCompact) ctx.drawImage(img, 56, 72, 132, 132);
+                          else ctx.drawImage(img, 48, 56, 624, 360);
+                        } catch { /* CORS fallback keeps clean typography poster */ }
+                      }
+                      const textY = isCompact ? 260 : payload.cover ? 476 : 160;
+                      ctx.fillStyle = isCompact ? "#171717" : "#f4f1ea";
+                      ctx.font = "bold 36px sans-serif";
+                      const drawWrapped = (text: string, x: number, y: number, maxW: number, lh: number, maxLines: number) => {
+                        let line = "";
+                        let lineCount = 0;
+                        for (const ch of text) {
+                          const test = line + ch;
+                          if (ctx.measureText(test).width > maxW && line) {
+                            ctx.fillText(line, x, y + lineCount * lh);
+                            line = ch;
+                            lineCount += 1;
+                            if (lineCount >= maxLines) return;
+                          } else {
+                            line = test;
+                          }
+                        }
+                        if (line && lineCount < maxLines) ctx.fillText(line, x, y + lineCount * lh);
+                      };
+                      drawWrapped(payload.title, 48, textY, 624, 44, 2);
+                      ctx.fillStyle = isCompact ? "#57534e" : "#a39e93";
+                      ctx.font = "22px sans-serif";
+                      drawWrapped(payload.blurb || "", 48, textY + 92, 624, 32, 3);
+                      if (payload.author) ctx.fillText(`BY ${payload.author.slice(0, 24)}`, 48, textY + 96);
+                      ctx.fillStyle = isCompact ? "#78716c" : "#8b867b";
+                      ctx.font = "20px sans-serif";
+                      ctx.fillText(
+                        isCompact ? "紧凑卡片 · 扫码直达" : isFusion ? "精选内容 + 应用联动" : (payload.source || "HEIKA APPS"),
+                        48,
+                        860,
+                      );
+                      const qr = buildQrMatrix(payload.url);
+                      const quiet = 4;
+                      const box = 180;
+                      const cell = Math.floor(box / (qr.length + quiet * 2));
+                      const actualBox = cell * (qr.length + quiet * 2);
+                      const ox = 720 - 48 - actualBox;
+                      const oy = 960 - 48 - actualBox;
+                      ctx.fillStyle = "#ffffff";
+                      ctx.fillRect(ox, oy, actualBox, actualBox);
+                      ctx.fillStyle = "#111111";
+                      qr.forEach((r, y) => r.forEach((on, x) => {
+                        if (on) ctx.fillRect(ox + (x + quiet) * cell, oy + (y + quiet) * cell, cell, cell);
+                      }));
+                      ctx.fillStyle = isCompact ? "#78716c" : "#8b867b";
+                      ctx.font = "18px sans-serif";
+                      ctx.fillText("长按或扫码打开 HEIKA APPS", 48, 896);
+                      const dataUrl = canvas.toDataURL("image/png");
+                      setPosterPreviewUrl(dataUrl);
+                      const a = document.createElement("a");
+                      a.href = dataUrl;
+                      a.download = `heika-share-${template}.png`;
+                      a.click();
+                      onNotice("已导出高清分享海报（移动端亦可长按下方预览图保存）");
+                    } catch {
+                      onNotice("海报导出失败，请尝试复制链接");
+                    }
+                  }}
+                >
+                  <Download size={13} /> 保存高清海报
+                </button>
+                {posterPreviewUrl && (
+                  <div style={{ display: "grid", gap: 6, justifyItems: "center", paddingTop: 6 }}>
+                    <img src={posterPreviewUrl} alt="分享海报预览" style={{ width: "100%", maxWidth: 220, borderRadius: 10, border: "1px solid var(--line)" }} />
+                    <small style={{ color: "var(--muted)", fontSize: 11 }}>微信 / APP 内可长按图片保存到相册</small>
+                  </div>
+                )}
+              </div>
+            )}
+
+                <div className="share-sheet-grid" role="group" aria-label="分享平台">
               {items.map((item) => (
                 <button key={item.id} type="button" className="share-sheet-item" onClick={item.onClick} aria-label={`分享到${item.label}`}>
                   <span className="share-sheet-icon" style={{ "--brand": item.tint } as CSSProperties}>{item.icon}</span>

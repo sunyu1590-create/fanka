@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.15",
+    date: "2026.12.08",
+    notes: [
+      { category: "新功能", text: "HEIKA APPS 平台上线：应用发现、详情、开发者主页、我的获取与开发者工作台全部接通。" },
+      { category: "新功能", text: "社区与 AI 帖子支持关联应用，私信和海报分享新增应用、开发者卡片与站内安全链接。" },
+      { category: "问题修复", text: "安装包上传增加扩展名白名单、魔数与 SHA-256 校验，未部署杀毒引擎时默认隔离，审核通过才原子切换版本。" },
+    ],
+  },
+  {
     version: "2.78.14",
     date: "2026.12.07",
     notes: [

@@ -17,6 +17,8 @@ export type OfficialTarget =
   | { kind: "series"; id: string; canonical: string }
   | { kind: "profile"; id: string; canonical: string }
   | { kind: "product"; id: string; canonical: string }
+  | { kind: "app"; slug: string; canonical: string }
+  | { kind: "developer"; slug: string; canonical: string }
   | { kind: "unknown"; canonical: string };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,6 +113,18 @@ export function parseOfficialLink(raw: string): ParsedLink {
     return { ok: false, reason: "path" };
   }
 
+  // /apps/developers/<slug>
+  const devMatch = /^\/apps\/developers\/([^/]+)$/.exec(path);
+  if (devMatch) {
+    return { ok: true, url, target: { kind: "developer", slug: devMatch[1], canonical: `${origin}/apps/developers/${encodeURIComponent(devMatch[1])}` } };
+  }
+
+  // /apps/<slug>
+  const appMatch = /^\/apps\/([^/]+)$/.exec(path);
+  if (appMatch && !["discover", "acquisitions", "developer"].includes(appMatch[1])) {
+    return { ok: true, url, target: { kind: "app", slug: appMatch[1], canonical: `${origin}/apps/${encodeURIComponent(appMatch[1])}` } };
+  }
+
   // /series/<uuid>
   const seriesMatch = /^\/series\/([^/]+)$/.exec(path);
   if (seriesMatch && UUID_RE.test(seriesMatch[1])) {
@@ -173,4 +187,10 @@ export function canonicalProfileLink(id: string): string {
 }
 export function canonicalProductLink(id: string): string {
   return `${officialOrigin()}/store/${id}`;
+}
+export function canonicalAppLink(slug: string): string {
+  return `${officialOrigin()}/apps/${encodeURIComponent(slug)}`;
+}
+export function canonicalDeveloperLink(slug: string): string {
+  return `${officialOrigin()}/apps/developers/${encodeURIComponent(slug)}`;
 }

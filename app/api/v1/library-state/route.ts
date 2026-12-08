@@ -549,6 +549,14 @@ export async function POST(req: NextRequest) {
       const refreshed = await db.from("posts").select(libraryFields).eq("id", postId).single();
       dbError(refreshed.error);
       // 发布前已完成一次 AI 分类时，不再重复入队分类任务；安全审核始终保留。
+            if (Array.isArray(b.appIds)) {
+        const appIds = [...new Set(b.appIds.filter((item: unknown): item is string => typeof item === "string" && /^[0-9a-f-]{36}$/i.test(item)))].slice(0, 5);
+        const adm = (await import("@/lib/server/admin-client")).adminClient();
+        await adm.from("post_app_links").delete().eq("post_id", postId);
+        if (appIds.length) {
+          await adm.from("post_app_links").insert(appIds.map((app_id, sort_order) => ({ post_id: postId, app_id, sort_order })));
+        }
+      }
       if (b.routeConfirmed !== true) await enqueuePostClassification(postId);
       await enqueuePostReview(postId);
       if (submissionKey) {

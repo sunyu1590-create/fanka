@@ -1,0 +1,284 @@
+import { NextRequest } from "next/server";
+import { ApiError, context, dbError, jsonBody, respond, textField } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
+import { publicAppDTO, resolveUserStoreEntitlementsForApp, validateSafeExternalUrl } from "@/lib/server/apps";
+
+export const dynamic = "force-dynamic";
+
+async function resolveAppBySlugOrId(slugOrId: string) {
+  const admin = adminClient();
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+  const { data: direct, error } = await admin
+    .from("apps")
+    .select("*")
+    .eq(isUuid ? "id" : "slug", slugOrId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  dbError(error);
+  if (direct) return { app: direct, redirectedFrom: null as string | null };
+
+  if (!isUuid) {
+    const { data: redir } = await admin.from("app_slug_redirects").select("app_id").eq("old_slug", slugOrId).maybeSingle();
+    if (redir?.app_id) {
+      const { data: target } = await admin.from("apps").select("*").eq("id", redir.app_id).is("deleted_at", null).maybeSingle();
+      if (target) return { app: target, redirectedFrom: slugOrId };
+    }
+  }
+  return { app: null, redirectedFrom: null };
+}
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+  return respond(async () => {
+    const { user } = await context(req, false);
+    const slug = decodeURIComponent((await params).slug || "").trim();
+    if (!slug) throw new ApiError(400, "应用标识无效");
+
+    const { app, redirectedFrom } = await resolveAppBySlugOrId(slug);
+    if (!app) throw new ApiError(404, "应用不存在或已下架");
+
+    const admin = adminClient();
+    let isTeam = Boolean(user && app.owner_user_id === user.id);
+    if (!isTeam && user && app.developer_id) {
+      const { data: mem } = await admin
+        .from("developer_members")
+        .select("role")
+        .eq("developer_id", app.developer_id)
+        .eq("user_id", user.id)
+        .is("revoked_at", null)
+        .maybeSingle();
+      isTeam = Boolean(mem);
+    }
+    if (app.status !== "published" && !isTeam) {
+      throw new ApiError(404, "应用暂不可访问");
+    }
+    if (!app.public_revision_id && !isTeam) {
+      throw new ApiError(404, "应用暂无公开版本");
+    }
+    if (app.status === "published") {
+      void admin.from("apps").update({ view_count: Number(app.view_count || 0) + 1 }).eq("id", app.id);
+    }
+    const [revRes, devRes, catRes, verRes, chRes, revListRes, postLinksRes, favRes, storeProducts, filesRes, relatedRes] = await Promise.all([
+      app.public_revision_id
+        ? admin.from("app_revisions").select("*").eq("id", app.public_revision_id).maybeSingle()
+        : admin.from("app_revisions").select("*").eq("app_id", app.id).order("revision_number", { ascending: false }).limit(1).maybeSingle(),
+      admin.from("developers").select("id,slug,display_name,bio,avatar_url,website_url,verified").eq("id", app.developer_id).maybeSingle(),
+      app.category_id ? admin.from("app_categories").select("id,slug,name").eq("id", app.category_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+      admin.from("app_versions").select("*").eq("app_id", app.id).eq("status", "active").order("version_code", { ascending: false }).limit(20),
+      admin.from("app_channels").select("*").eq("app_id", app.id).eq("is_available", true).neq("safety_status", "blocked").order("priority"),
+      admin.from("app_reviews").select("id,user_id,rating,body,version_name,created_at,profiles(nickname)").eq("app_id", app.id).eq("status", "visible").order("created_at", { ascending: false }).limit(30),
+      admin.from("post_app_links").select("post_id,posts(id,client_id,title,channel,status,created_at)").eq("app_id", app.id).limit(12),
+      user ? admin.from("app_favorites").select("app_id").eq("user_id", user.id).eq("app_id", app.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+      resolveUserStoreEntitlementsForApp(user?.id || null, app.id),
+      admin.from("app_files").select("id,file_name,size_bytes,sha256,scan_status,recalled").eq("app_id", app.id).eq("recalled", false),
+      admin.from("apps").select("id,slug,pricing_type,public_revision_id,rating_sum,rating_count,developer_id").eq("status", "published").not("public_revision_id", "is", null).is("deleted_at", null).neq("id", app.id).order("acquisition_count", { ascending: false }).limit(4),
+    ]);
+
+    dbError(revRes.error);
+    dbError(devRes.error);
+    dbError(verRes.error);
+    dbError(chRes.error);
+
+    const onSaleProducts = storeProducts.filter((p) => p.productStatus === "on_sale");
+    const minPrice = onSaleProducts.length ? Math.min(...onSaleProducts.map((p) => p.priceCoins)) : 0;
+
+    const fileMap = new Map((filesRes.data || []).map((f) => [f.id, f]));
+    const dto = publicAppDTO(app, revRes.data, {
+      developer: devRes.data,
+      category: catRes.data,
+      channels: chRes.data || [],
+      versions: verRes.data || [],
+      priceCoins: minPrice,
+    });
+    const enrichedChannels = dto.channels.map((ch) => {
+      const f = ch.fileId ? fileMap.get(ch.fileId) : null;
+      return f
+        ? { ...ch, fileName: f.file_name, fileSizeBytes: Number(f.size_bytes || 0), fileSha256: f.sha256 }
+        : ch;
+    });
+    dto.channels = enrichedChannels;
+
+    const relRows = relatedRes.data || [];
+    const relRevIds = relRows.map((r) => r.public_revision_id).filter(Boolean);
+    const { data: relRevs } = relRevIds.length
+      ? await admin.from("app_revisions").select("id,name,tagline,icon_url").in("id", relRevIds)
+      : { data: [] };
+    const relRevMap = new Map((relRevs || []).map((r) => [r.id, r]));
+    const relatedApps = relRows.map((r) => {
+      const rv = relRevMap.get(r.public_revision_id);
+      return {
+        id: r.id,
+        slug: r.slug,
+        name: rv?.name || r.slug,
+        tagline: rv?.tagline || "",
+        iconUrl: rv?.icon_url || null,
+        pricingType: r.pricing_type || "free",
+      };
+    });
+
+    const linkedPosts = (postLinksRes.data || [])
+      .map((row: Record<string, unknown>) => row.posts as Record<string, unknown> | null)
+      .filter((p): p is Record<string, unknown> => Boolean(p && p.status === "published"));
+
+    const reviewsList = revListRes.data || [];
+    const myReview = user ? reviewsList.find((r: Record<string, unknown>) => r.user_id === user.id) || null : null;
+
+    const ratingBreakdown: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    for (const r of reviewsList as { rating?: number }[]) {
+      const k = Number(r.rating || 0);
+      if (k >= 1 && k <= 5) ratingBreakdown[k] = (ratingBreakdown[k] || 0) + 1;
+    }
+
+    return {
+      app: dto,
+      redirectedFrom,
+      reviews: reviewsList,
+      ratingBreakdown,
+      relatedApps,
+      myReview,
+      linkedPosts,
+      linkedProducts: storeProducts,
+      favorited: Boolean(favRes.data),
+    };
+  });
+}
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+  return respond(async () => {
+    const { user } = await context(req, false);
+    const slug = decodeURIComponent((await params).slug || "").trim();
+    const { app } = await resolveAppBySlugOrId(slug);
+    if (!app || app.status !== "published") throw new ApiError(404, "应用不存在或已下架");
+
+    const body = await jsonBody(req);
+    const action = String(body.action || "");
+    const admin = adminClient();
+    if (action !== "acquire" && !user) throw new ApiError(401, "请先登录后再操作");
+
+    if (action === "favorite") {
+      const value = Boolean(body.value);
+      if (value) {
+        await admin.from("app_favorites").upsert({ user_id: user!.id, app_id: app.id });
+      } else {
+        await admin.from("app_favorites").delete().eq("user_id", user!.id).eq("app_id", app.id);
+      }
+      const { count } = await admin.from("app_favorites").select("app_id", { count: "exact", head: true }).eq("app_id", app.id);
+      await admin.from("apps").update({ favorite_count: count || 0 }).eq("id", app.id);
+      return { favorited: value, favoriteCount: count || 0 };
+    }
+
+    if (action === "review") {
+      const rating = Number(body.rating);
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new ApiError(400, "评分需为 1–5 星");
+      const reviewBody = textField(body.body, "评价内容", 2, 1000);
+      const { error } = await admin.from("app_reviews").upsert({
+        app_id: app.id,
+        user_id: user!.id,
+        rating,
+        body: reviewBody,
+        version_name: typeof body.versionName === "string" ? body.versionName.slice(0, 40) : null,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "app_id,user_id" });
+      dbError(error);
+      const { data: allReviews } = await admin.from("app_reviews").select("rating").eq("app_id", app.id).eq("status", "visible");
+      const list = allReviews || [];
+      const sum = list.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+      await admin.from("apps").update({ rating_sum: sum, rating_count: list.length }).eq("id", app.id);
+      return { saved: true, ratingCount: list.length, ratingAverage: list.length ? Number((sum / list.length).toFixed(2)) : 0 };
+    }
+
+    if (action === "delete_review") {
+      await admin.from("app_reviews").delete().eq("app_id", app.id).eq("user_id", user!.id);
+      const { data: allReviews } = await admin.from("app_reviews").select("rating").eq("app_id", app.id).eq("status", "visible");
+      const list = allReviews || [];
+      const sum = list.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+      await admin.from("apps").update({ rating_sum: sum, rating_count: list.length }).eq("id", app.id);
+      return { deleted: true, ratingCount: list.length, ratingAverage: list.length ? Number((sum / list.length).toFixed(2)) : 0 };
+    }
+
+    if (action === "report") {
+      const reason = textField(body.reason, "举报原因", 3, 1000);
+      const { data: dup } = await admin.from("app_reports").select("id").eq("app_id", app.id).eq("reporter_id", user!.id).eq("status", "open").maybeSingle();
+      if (dup) throw new ApiError(429, "你已提交过该应用的举报，正在审核处理中");
+      const { error } = await admin.from("app_reports").insert({
+        app_id: app.id,
+        reporter_id: user!.id,
+        reason,
+      });
+      dbError(error);
+      return { reported: true };
+    }
+
+    if (action === "acquire") {
+      const channelId = typeof body.channelId === "string" ? body.channelId : null;
+      if (!channelId) throw new ApiError(400, "请选择获取渠道");
+      const { data: channel } = await admin.from("app_channels").select("*").eq("id", channelId).eq("app_id", app.id).maybeSingle();
+      if (!channel || !channel.is_available || channel.safety_status === "blocked") {
+        throw new ApiError(409, "该获取渠道当前不可用");
+      }
+
+      // 服务端实时核验商城权益：若渠道需要权益或应用为 paid，必须存在 active store_entitlements。
+      const needsEntitlement = Boolean(channel.requires_entitlement_key) || app.pricing_type === "paid";
+      if (needsEntitlement && !user) throw new ApiError(401, "付费应用或权益渠道请先登录后获取");
+      const storeEnts = needsEntitlement ? await resolveUserStoreEntitlementsForApp(user!.id, app.id) : [];
+      if (needsEntitlement) {
+        const matched = storeEnts.find((e) =>
+          e.owned && (!channel.requires_entitlement_key || e.entitlementKey === channel.requires_entitlement_key),
+        );
+        if (!matched) {
+          const buyable = storeEnts.find((e) => e.productStatus === "on_sale");
+          throw new ApiError(402, buyable ? "请先在黑卡商城购买对应权益后再获取" : "该付费权益当前暂不可购");
+        }
+      }
+
+      if (channel.channel_type === "heika_hosted") {
+        if (!channel.file_id) throw new ApiError(404, "托管安装包不存在");
+        const { data: file } = await admin.from("app_files").select("*").eq("id", channel.file_id).maybeSingle();
+        if (!file || file.recalled || file.scan_status !== "clean") {
+          throw new ApiError(409, "该文件尚未通过安全扫描或已被撤回，暂时禁止下载");
+        }
+        const { data: signed, error: signErr } = await admin.storage
+          .from(file.storage_bucket)
+          .createSignedUrl(file.storage_path, 300, { download: file.file_name });
+        if (signErr || !signed?.signedUrl) throw new ApiError(503, "下载链接签发失败，请稍后重试");
+
+        if (user) {
+          await admin.from("app_acquisitions").insert({
+            user_id: user.id,
+            app_id: app.id,
+            version_id: channel.version_id,
+            channel_id: channel.id,
+            event_type: "download_authorized",
+            client_platform: typeof body.platform === "string" ? body.platform.slice(0, 32) : "web",
+          });
+        }
+        await admin.from("apps").update({ acquisition_count: Number(app.acquisition_count || 0) + 1 }).eq("id", app.id);
+
+        return {
+          mode: "download",
+          url: signed.signedUrl,
+          expiresInSeconds: 300,
+          fileName: file.file_name,
+          sizeBytes: file.size_bytes,
+          sha256: file.sha256,
+        };
+      }
+
+      if (!channel.url) throw new ApiError(404, "外链地址不存在");
+      const safeUrl = validateSafeExternalUrl(channel.url, "分发链接");
+      if (user) {
+        await admin.from("app_acquisitions").insert({
+          user_id: user.id,
+          app_id: app.id,
+          version_id: channel.version_id,
+          channel_id: channel.id,
+          event_type: "external_visit",
+          client_platform: typeof body.platform === "string" ? body.platform.slice(0, 32) : "web",
+        });
+      }
+      await admin.from("apps").update({ acquisition_count: Number(app.acquisition_count || 0) + 1 }).eq("id", app.id);
+      return { mode: "external", url: safeUrl, channelType: channel.channel_type };
+    }
+
+    throw new ApiError(400, "不支持的应用操作");
+  });
+}

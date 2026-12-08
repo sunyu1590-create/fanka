@@ -18,6 +18,8 @@ sealed interface HeikaDestination {
     data object About : HeikaDestination
     data object Feedback : HeikaDestination
     data object Notifications : HeikaDestination
+    data object Apps : HeikaDestination
+    data class AppDetail(val slug: String) : HeikaDestination
 }
 
 sealed interface DestinationTarget {

@@ -1,0 +1,234 @@
+/* HEIKA APPS 专属响应式样式层（复用全站设计令牌，零侵入主站与商城） */
+
+.apps-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+
+.apps-header-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+}
+
+.apps-desktop-nav {
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.apps-desktop-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.apps-desktop-nav-link:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.apps-desktop-nav-link.active {
+  color: var(--ink);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--action, var(--brand-accent)) 14%, var(--surface));
+}
+
+.apps-card {
+  text-decoration: none;
+  color: inherit;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  gap: 10px;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.apps-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--action, var(--brand-accent)) 45%, var(--line));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.apps-card:active {
+  transform: scale(0.99);
+}
+
+.apps-hero-card {
+  text-decoration: none;
+  color: inherit;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+  display: grid;
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.apps-hero-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--action, var(--brand-accent)) 50%, var(--line));
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.apps-hero-cover {
+  width: 100%;
+  aspect-ratio: 16 / 8;
+  object-fit: cover;
+  display: block;
+  background: color-mix(in srgb, var(--action, var(--brand-accent)) 10%, var(--bg));
+}
+
+.apps-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.apps-skeleton-card {
+  height: 138px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: linear-gradient(
+    90deg,
+    var(--surface) 25%,
+    color-mix(in srgb, var(--ink) 6%, var(--surface)) 50%,
+    var(--surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: apps-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes apps-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apps-card,
+  .apps-hero-card,
+  .apps-skeleton-card {
+    transition: none;
+    animation: none;
+  }
+}
+
+.apps-detail-sticky-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid var(--line);
+}
+
+.apps-detail-sticky-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom, 0px));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.apps-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 3%, var(--surface));
+}
+
+.apps-login-card {
+  padding: 32px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-align: center;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+
+@media (min-width: 768px) {
+  .apps-desktop-nav {
+    display: flex;
+  }
+  .apps-mobile-bottom-nav {
+    display: none !important;
+  }
+  .heika-apps-shell {
+    padding-bottom: 24px !important;
+  }
+}
+
+.apps-scroll-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.apps-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+.apps-detail-cover {
+  width: 100%;
+  max-height: 300px;
+  object-fit: cover;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  display: block;
+}
+.apps-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid color-mix(in srgb, var(--action, var(--brand-accent)) 45%, var(--line));
+  background: color-mix(in srgb, var(--action, var(--brand-accent)) 10%, var(--surface));
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.apps-rating-bar {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  overflow: hidden;
+}
+.apps-rating-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--action, var(--brand-accent));
+}

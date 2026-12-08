@@ -1,0 +1,23 @@
+-- Rollback for 20261207180000_heika_apps_platform.sql
+drop function if exists public.approve_app_revision(uuid, uuid, text);
+drop table if exists public.app_audit_events cascade;
+drop table if exists public.app_platform_settings cascade;
+drop table if exists public.app_home_sections cascade;
+drop table if exists public.app_reports cascade;
+drop table if exists public.app_reviews cascade;
+drop table if exists public.app_favorites cascade;
+drop table if exists public.app_acquisitions cascade;
+drop table if exists public.app_product_links cascade;
+drop table if exists public.post_app_links cascade;
+drop table if exists public.app_tag_links cascade;
+drop table if exists public.app_channels cascade;
+drop table if exists public.app_files cascade;
+drop table if exists public.app_versions cascade;
+alter table if exists public.apps drop constraint if exists apps_public_revision_fk;
+drop table if exists public.app_revisions cascade;
+drop table if exists public.app_slug_redirects cascade;
+drop table if exists public.apps cascade;
+drop table if exists public.app_tags cascade;
+drop table if exists public.app_categories cascade;
+drop table if exists public.developer_members cascade;
+drop table if exists public.developers cascade;
