@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import AppLoginGate from "./AppLoginGate";
 import HomeBannerCarousel from "./HomeBannerCarousel";
@@ -156,6 +157,7 @@ import FullscreenPublishView from "./FullscreenPublishView";
 import { PlatformBrandDropdown, usePlatformSwipe } from "./PlatformSwitcher";
 import NoticeBanner, { type NoticeBannerItem, type NoticeKind, type NoticeOptions } from "./NoticeBanner";
 import SettingsHome, { type SettingsDetail } from "./SettingsHome";
+import CuratedPlaybackSettings from "./CuratedPlaybackSettings";
 import MotionSettings from "./MotionSettings";
 import { readMotionSettings, motionDuration, prefersReducedMotion, type MotionSettings as MotionSettingsValue } from "@/lib/motion";
 import { createEditorSession, type EditorSession } from "@/lib/editor-session";
@@ -6212,7 +6214,7 @@ export default function Community({
       {tab === "settings" && settingsDetail !== null && (
         <section key={settingsDetail} className={`page settings-page settings-detail-page${settingsDetail === "membership" ? " membership-settings-page" : ""}`}>
           <button className="back settings-back" onClick={closeSettingsDetail}><ArrowLeft size={18} /> {settingsReturnTab === "mine" ? "我的" : "设置"}</button>
-          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码"})[settingsDetail]}</h1><p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p></>}
+          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好"})[settingsDetail]}</h1><p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p></>}
           {settingsDetail === "progression" && (() => {
             const progress = experienceProgress(experienceSummary.total);
             return <div className="experience-page-content">
@@ -6241,6 +6243,7 @@ export default function Community({
           {settingsDetail === "announcement" && <AnnouncementAdmin onNotice={toast}/>}
           {settingsDetail === "membership" && <MembershipCenter tier={membershipTier} dailyAllowance={dailyAllowance} usedFlips={opened.length} accountId={accountId} experienceTotal={experienceSummary.total} /> }
           {settingsDetail === "certification" && <CertificationSettings />}
+          {settingsDetail === "curatedPlayback" && <CuratedPlaybackSettings />}
           {settingsDetail === "interests" && <div className="account-interests-page">
             <div className="interest-page-note"><Sparkles size={16}/><span>兴趣保存在此设备，并按账号分别存储。</span></div>
             <div className="account-interest-grid" role="group" aria-label="兴趣偏好">
@@ -6381,6 +6384,24 @@ export default function Community({
                 <span className="mine-exploration-entry-icon"><Compass size={19}/></span>
                 <strong>探索中心</strong>
                 <small>好友 · 月报 · 接龙</small>
+              </button>
+            </div>
+            <div className="mine-exploration-row" style={{ marginTop: 8 }}>
+              <Link href="/apps/developer/publish" className="mine-exploration-entry" style={{ textDecoration: "none", color: "inherit" }}>
+                <strong>发布应用</strong>
+                <small>应用中心</small>
+              </Link>
+              <Link href="/apps/developer" className="mine-exploration-entry" style={{ textDecoration: "none", color: "inherit" }}>
+                <strong>开发者工作台</strong>
+                <small>版本与修订</small>
+              </Link>
+              <Link href="/apps/acquisitions" className="mine-exploration-entry" style={{ textDecoration: "none", color: "inherit" }}>
+                <strong>已获取应用</strong>
+                <small>下载与更新</small>
+              </Link>
+              <button type="button" className="mine-exploration-entry" onClick={() => openSettingsDetail("curatedPlayback", "mine")}>
+                <strong>精选播放</strong>
+                <small>偏好设置</small>
               </button>
             </div>
             <DailyMissions accountId={accountId} onNotice={toast} hideToggle open={missionsOpen} onOpenChange={setMissionsOpen} onSummary={setMissionSummary} />

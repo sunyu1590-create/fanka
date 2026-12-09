@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
+import { AppInlineCard, extractHeikaAppSlug } from "./apps/AppInlineCard";
 
 /** 站外链接一律先过风险提示页，用户确认后再跳转。 */
 export function guardedHref(href: string) {
@@ -11,7 +12,7 @@ export function guardedHref(href: string) {
 function safeHref(value: string) {
   const trimmed = value.trim();
   if (/[\u0000-\u001f\\]/.test(trimmed)) return null;
-  if (/^(https?:|mailto:|#|\/)/i.test(trimmed) && !trimmed.startsWith("//")) return trimmed;
+  if (/^(https?:|heika:|mailto:|#|\/)/i.test(trimmed) && !trimmed.startsWith("//")) return trimmed;
   return null;
 }
 
@@ -50,11 +51,16 @@ function autoRichText(text: string, keyPrefix: string): ReactNode[] {
     const url = trimUrl(raw);
     if (!url) { parts.push(...topicNodes(raw, `${keyPrefix}-t${seq++}`)); cursor = start + raw.length; continue; }
     const href = normalizeUrl(url);
-    parts.push(
-      <a key={`${keyPrefix}-u${seq++}`} className="md-autolink" href={guardedHref(href)} rel="nofollow noopener noreferrer" target="_blank">
-        {url}
-      </a>,
-    );
+    const appSlug = extractHeikaAppSlug(href);
+    if (appSlug) {
+      parts.push(<AppInlineCard key={`${keyPrefix}-app${seq++}`} slug={appSlug} />);
+    } else {
+      parts.push(
+        <a key={`${keyPrefix}-u${seq++}`} className="md-autolink" href={guardedHref(href)} rel="nofollow noopener noreferrer" target="_blank">
+          {url}
+        </a>,
+      );
+    }
     if (url.length < raw.length) parts.push(raw.slice(url.length));
     cursor = start + raw.length;
   }
@@ -139,7 +145,12 @@ function inline(text: string): ReactNode[] {
     else {
       const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       const href = link && safeHref(link[2]);
-      nodes.push(href ? <a key={index} href={guardedHref(href)} rel={href.startsWith("http") ? "nofollow noopener noreferrer" : undefined}>{link?.[1]}</a> : link?.[1] || token);
+      const appSlug = href ? extractHeikaAppSlug(href) : null;
+      if (appSlug) {
+        nodes.push(<AppInlineCard key={index} slug={appSlug} label={link?.[1]} />);
+      } else {
+        nodes.push(href ? <a key={index} href={guardedHref(href)} rel={href.startsWith("http") ? "nofollow noopener noreferrer" : undefined}>{link?.[1]}</a> : link?.[1] || token);
+      }
     }
     cursor = index + token.length;
   }

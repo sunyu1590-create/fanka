@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AppWindow, Check, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { IpApplication, IpCheck, IpClose, IpRefresh, IpShield } from "../apps/IconParkIcons";
 import { cloudRequest } from "@/lib/cloud";
 import { promptInApp } from "@/lib/in-app-dialog";
+import { useCuratedPrefs } from "@/lib/apps-curated-prefs";
 
 type AdminAppsState = {
   pendingRevisions: {
@@ -34,6 +35,7 @@ type AdminAppsState = {
 };
 
 export default function AdminAppsCenter() {
+  const { prefs: curatedPrefs } = useCuratedPrefs();
   const [data, setData] = useState<AdminAppsState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -81,10 +83,10 @@ export default function AdminAppsCenter() {
     <div className="admin-users-wb">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h2 style={{ margin: 0, fontSize: 16, display: "flex", alignItems: "center", gap: 6 }}>
-          <AppWindow size={16} /> HEIKA APPS 应用分发管理
+          <IpApplication size={16} /> 应用分发管理
         </h2>
         <button type="button" className="soft-button" onClick={() => void load()} disabled={loading}>
-          <RefreshCw size={14} /> 刷新
+          <IpRefresh size={14} /> 刷新
         </button>
       </div>
 
@@ -109,7 +111,7 @@ export default function AdminAppsCenter() {
                 type="button"
                 className="soft-button"
                 disabled={busy}
-                onClick={() => void act({ action: "update_settings", appsEnabled: !data.settings.appsEnabled }, "已更新 HEIKA APPS 开关")}
+                onClick={() => void act({ action: "update_settings", appsEnabled: !data.settings.appsEnabled }, "已更新应用中心开关")}
               >
                 {data.settings.appsEnabled ? "当前已开启（点击关闭）" : "当前已关闭（点击开启）"}
               </button>
@@ -126,17 +128,27 @@ export default function AdminAppsCenter() {
           </section>
 
           <section className="admin-user-detail-section">
-            <h3>待审核修订队列（{data.pendingRevisions.length}）</h3>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <h3 style={{ margin: 0 }}>待审核修订队列（{data.pendingRevisions.length}）</h3>
+              <span style={{ fontSize: 11.5, color: "var(--muted)", border: "1px solid var(--line)", padding: "2px 8px", borderRadius: 7 }}>
+                审核精选预览：{curatedPrefs.audit.enableCuratedPreview ? "已开启" : "已关闭（默认客观审核）"}{curatedPrefs.audit.showCuratedBadgeOverlay ? " · 叠加精选标识" : ""}
+              </span>
+            </div>
             {data.pendingRevisions.length ? data.pendingRevisions.map((rev) => (
               <div key={rev.id} style={{ display: "grid", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   <div>
                     <strong>{rev.name}</strong> <small style={{ color: "var(--muted)" }}>({rev.apps?.slug}) · 修订 #{rev.revision_number}</small>
                     <div style={{ fontSize: 12, color: "var(--muted)" }}>{rev.tagline}</div>
+                    {curatedPrefs.audit.showCuratedBadgeOverlay && (
+                      <span style={{ display: "inline-block", marginTop: 4, fontSize: 11, color: "var(--apps-gold, #C9A86A)", border: "1px solid rgba(197,166,101,0.38)", borderRadius: 10, padding: "1px 7px" }}>
+                        精选位预览辅助
+                      </span>
+                    )}
                   </div>
                   <div style={{ display: "flex", gap: 6 }}>
                     <button type="button" className="primary-button" disabled={busy} onClick={() => void act({ action: "approve_revision", revisionId: rev.id, note: "审核通过" }, "已原子切换公开版本")}>
-                      <Check size={13} /> 通过
+                      <IpCheck size={13} /> 通过
                     </button>
                     <button
                       type="button"
@@ -149,7 +161,7 @@ export default function AdminAppsCenter() {
                         }
                       }}
                     >
-                      <X size={13} /> 驳回
+                      <IpClose size={13} /> 驳回
                     </button>
                     <button
                       type="button"
@@ -166,6 +178,15 @@ export default function AdminAppsCenter() {
                     </button>
                   </div>
                 </div>
+                {curatedPrefs.audit.enableCuratedPreview && (rev.cover_url || rev.icon_url) && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 9, border: "1px solid rgba(197,166,101,0.3)", background: "rgba(255,255,255,0.02)", fontSize: 12 }}>
+                    {rev.cover_url && <img src={rev.cover_url} alt="精选封面预览" style={{ width: 96, height: 54, objectFit: "cover", borderRadius: 7 }} />}
+                    <div>
+                      <strong>精选播放预览（由设置中心控制）</strong>
+                      <div style={{ color: "var(--muted)", fontSize: 11.5 }}>{rev.name} · {rev.tagline || "无简介"}</div>
+                    </div>
+                  </div>
+                )}
                 {rev.channels && rev.channels.length > 0 && (
                   <div style={{ fontSize: 12, color: "var(--muted)", display: "grid", gap: 3 }}>
                     <strong>关联分发渠道：</strong>
@@ -175,7 +196,7 @@ export default function AdminAppsCenter() {
                   </div>
                 )}
                 {rev.previousPublic && (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 12, padding: 8, borderRadius: 8, background: "color-mix(in srgb, var(--ink) 4%, var(--surface))" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 12, padding: 8, borderRadius: 11, background: "color-mix(in srgb, var(--ink) 4%, var(--surface))" }}>
                     <div>
                       <strong>当前公开版本</strong>
                       <div>名称：{rev.previousPublic.name}</div>
@@ -191,7 +212,7 @@ export default function AdminAppsCenter() {
                       <div>截图：{rev.screenshots?.length || 0} 张 · 隐私：{(rev.privacy_summary || "无").slice(0, 40)}</div>
                       {rev.screenshots && rev.screenshots.length > 0 && (
                         <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
-                          {rev.screenshots.slice(0, 4).map((u) => <img key={u} src={u} alt="待审截图" style={{ width: 54, height: 36, objectFit: "cover", borderRadius: 4 }} />)}
+                          {rev.screenshots.slice(0, 4).map((u) => <img key={u} src={u} alt="待审截图" style={{ width: 54, height: 36, objectFit: "cover", borderRadius: 7 }} />)}
                         </div>
                       )}
                     </div>
@@ -200,7 +221,6 @@ export default function AdminAppsCenter() {
               </div>
             )) : <small style={{ color: "var(--muted)" }}>暂无待审核应用修订</small>}
           </section>
-
 
           <section className="admin-user-detail-section">
             <h3>待人工安全放行安装包（{data.quarantinedFiles?.length || 0}）</h3>
@@ -222,7 +242,7 @@ export default function AdminAppsCenter() {
                     }
                   }}
                 >
-                  <Check size={13} /> 标记安全并放行
+                  <IpCheck size={13} /> 标记安全并放行
                 </button>
                 <button
                   type="button"
@@ -235,7 +255,7 @@ export default function AdminAppsCenter() {
                     }
                   }}
                 >
-                  <X size={13} /> 拒绝召回
+                  <IpClose size={13} /> 拒绝召回
                 </button>
               </div>
             )) : <small style={{ color: "var(--muted)" }}>当前无待放行的隔离安装包</small>}
@@ -296,7 +316,7 @@ export default function AdminAppsCenter() {
                         }
                       }}
                     >
-                      <ShieldAlert size={12} /> 紧急下架
+                      <IpShield size={12} /> 紧急下架
                     </button>
                   )}
                   {a.status === "suspended" && (

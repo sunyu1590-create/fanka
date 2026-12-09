@@ -328,7 +328,8 @@ export async function POST(req: NextRequest) {
         for (const ch of body.channels.slice(0, 6)) {
           if (!ch || typeof ch !== "object") continue;
           const rec = ch as Record<string, unknown>;
-          const chType = String(rec.channelType || "");
+          const rawChType = String(rec.channelType || "");
+          const chType = rawChType === "official_site" ? "external_download" : rawChType;
           if (!["heika_hosted", "web_app", "wechat_miniprogram", "github", "third_party_store", "agent_platform", "external_download"].includes(chType)) {
             continue;
           }

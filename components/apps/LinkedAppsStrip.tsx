@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Box, Search, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { AppImage } from "./AppImage";
+import { IpApplication, IpClose, IpExternal, IpSearch } from "./IconParkIcons";
 
 type LinkedApp = {
   appId: string;
@@ -15,8 +16,10 @@ type LinkedApp = {
   priceCoins: number;
 };
 
-/** 帖子详情页渲染的苹果嵌入式应用关联卡片（应用下架时原帖保留并提示不可获取）。 */
+/** 帖子详情页渲染的嵌入式应用关联卡片（应用下架时原帖保留并提示不可获取）。 */
 export function LinkedAppsStrip({ postId }: { postId?: string | null }) {
+  const searchParams = useSearchParams();
+  const isAppMode = searchParams?.get("app") === "1";
   const [items, setItems] = useState<LinkedApp[]>([]);
 
   useEffect(() => {
@@ -28,53 +31,56 @@ export function LinkedAppsStrip({ postId }: { postId?: string | null }) {
         if (alive && Array.isArray(json?.data?.items)) setItems(json.data.items);
       })
       .catch(() => undefined);
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [postId]);
 
   if (!items.length) return null;
 
   return (
     <section aria-label="关联应用" style={{ display: "grid", gap: 8, margin: "16px 0" }}>
-      <small style={{ fontSize: 11.5, letterSpacing: "0.06em", color: "var(--color-ink3, var(--muted))", fontWeight: 600 }}>关联 HEIKA APPS</small>
+      <small style={{ fontSize: 12, color: "var(--apps-ink-3, var(--color-ink3, var(--muted)))", fontWeight: 600 }}>关联应用</small>
       {items.map((item) =>
         item.available && item.slug ? (
           <Link
             key={item.appId}
-            href={`/apps/${encodeURIComponent(item.slug)}`}
+            href={`/apps/${encodeURIComponent(item.slug)}?from=article${isAppMode ? "&app=1" : ""}`}
             style={{
               display: "flex",
               alignItems: "center",
               gap: 12,
-              padding: "11px 14px",
-              borderRadius: 16,
-              border: "1px solid var(--color-line, var(--line))",
-              background: "var(--color-surface, var(--surface))",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06)",
+              padding: "11px 13px",
+              borderRadius: 14,
+              border: "1px solid var(--apps-line, var(--color-line, var(--line)))",
+              background: "var(--apps-surface, var(--color-surface, var(--surface)))",
               textDecoration: "none",
               color: "inherit",
             }}
           >
-            <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 44, height: 44, objectFit: "cover" }} />
+            <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 12 }} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <strong style={{ display: "block", fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
-              <small style={{ color: "var(--color-ink2, var(--muted))", fontSize: 12, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.tagline || "独立应用"}</small>
+              <small style={{ color: "var(--apps-ink-2, var(--color-ink2, var(--muted)))", fontSize: 12, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {item.tagline || "独立应用"}
+              </small>
             </div>
             <span
               style={{
                 fontSize: 12,
                 fontWeight: 600,
-                padding: "5px 12px",
-                borderRadius: 999,
-                color: "var(--color-gold, #C5A665)",
-                background: "color-mix(in srgb, var(--color-gold, #C5A665) 12%, transparent)",
-                border: "1px solid color-mix(in srgb, var(--color-gold, #C5A665) 42%, transparent)",
+                padding: "5px 11px",
+                borderRadius: 10,
+                color: "var(--apps-bg, var(--color-bg, #0B0C0F))",
+                background: "var(--apps-ink, var(--color-ink, #F2F3F5))",
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 3,
+                gap: 4,
                 flexShrink: 0,
+                fontVariantNumeric: "tabular-nums",
               }}
             >
-              {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"} <ArrowUpRight size={12} strokeWidth={2} />
+              {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"} <IpExternal size={12} />
             </span>
           </Link>
         ) : (
@@ -84,15 +90,17 @@ export function LinkedAppsStrip({ postId }: { postId?: string | null }) {
               display: "flex",
               alignItems: "center",
               gap: 10,
-              padding: "11px 14px",
-              borderRadius: 16,
-              border: "1px dashed var(--color-line, var(--line))",
-              color: "var(--color-ink3, var(--muted))",
+              padding: "11px 13px",
+              borderRadius: 14,
+              border: "1px dashed var(--apps-line, var(--color-line, var(--line)))",
+              color: "var(--apps-ink-3, var(--color-ink3, var(--muted)))",
               fontSize: 12,
             }}
           >
-            <Box size={16} strokeWidth={1.65} />
-            <span>{item.name} · {item.tagline}</span>
+            <IpApplication size={16} />
+            <span>
+              {item.name} · {item.tagline}
+            </span>
           </div>
         ),
       )}
@@ -138,20 +146,25 @@ export function PostAppLinker({
   };
 
   return (
-    <div style={{ display: "grid", gap: 10, padding: 14, borderRadius: 16, border: "1px solid var(--color-line, var(--line))", background: "var(--color-surface, var(--surface))" }}>
-      <small style={{ fontWeight: 600, fontSize: 12, color: "var(--color-ink2, var(--muted))" }}>关联 HEIKA APPS 应用（可选，最多 5 个）</small>
+    <div style={{ display: "grid", gap: 10, padding: 13, borderRadius: 14, border: "1px solid var(--apps-line, var(--color-line, var(--line)))", background: "var(--apps-surface, var(--color-surface, var(--surface)))" }}>
+      <small style={{ fontWeight: 600, fontSize: 12, color: "var(--apps-ink-2, var(--color-ink2, var(--muted)))" }}>关联应用（可选，最多 5 个）</small>
       <div style={{ display: "flex", gap: 8 }}>
-        <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", height: 38, borderRadius: 12, border: "1px solid var(--color-line, var(--line))", background: "var(--color-bg, var(--bg))" }}>
-          <Search size={14} strokeWidth={1.8} style={{ color: "var(--color-ink3, var(--muted))" }} />
+        <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", height: 38, borderRadius: 10, border: "1px solid var(--apps-line, var(--color-line, var(--line)))", background: "var(--apps-bg, var(--color-bg, var(--bg)))" }}>
+          <IpSearch size={14} color="var(--apps-ink-3, var(--color-ink3, var(--muted)))" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runSearch(); } }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void runSearch();
+              }
+            }}
             placeholder="搜索已上架应用名称…"
             style={{ flex: 1, minWidth: 0, border: 0, background: "transparent", color: "inherit", fontSize: 13, outline: "none" }}
           />
         </div>
-        <button type="button" className="soft-button" style={{ borderRadius: 999, padding: "0 14px", fontSize: 12 }} onClick={() => void runSearch()} disabled={searching}>
+        <button type="button" className="soft-button" style={{ borderRadius: 10, padding: "0 14px", fontSize: 12 }} onClick={() => void runSearch()} disabled={searching}>
           {searching ? "检索中" : "搜索"}
         </button>
       </div>
@@ -165,11 +178,11 @@ export function PostAppLinker({
                 alignItems: "center",
                 gap: 5,
                 padding: "4px 10px",
-                borderRadius: 999,
+                borderRadius: 10,
                 fontSize: 12,
-                color: "var(--color-gold, #C5A665)",
-                border: "1px solid color-mix(in srgb, var(--color-gold, #C5A665) 45%, transparent)",
-                background: "color-mix(in srgb, var(--color-gold, #C5A665) 12%, transparent)",
+                color: "var(--apps-gold, #C9A86A)",
+                border: "1px solid color-mix(in srgb, var(--apps-gold, #C9A86A) 45%, transparent)",
+                background: "color-mix(in srgb, var(--apps-gold, #C9A86A) 10%, transparent)",
               }}
             >
               {s.name}
@@ -179,7 +192,7 @@ export function PostAppLinker({
                 onClick={() => onChange(selected.filter((x) => x.id !== s.id))}
                 style={{ border: 0, background: "transparent", cursor: "pointer", padding: 0, color: "inherit", display: "inline-flex" }}
               >
-                <X size={12} strokeWidth={2} />
+                <IpClose size={12} />
               </button>
             </span>
           ))}
@@ -199,15 +212,15 @@ export function PostAppLinker({
                   textAlign: "left",
                   padding: "8px 10px",
                   borderRadius: 10,
-                  border: "1px solid var(--color-line, var(--line))",
-                  background: picked ? "color-mix(in srgb, var(--color-gold, #C5A665) 10%, transparent)" : "transparent",
+                  border: "1px solid var(--apps-line, var(--color-line, var(--line)))",
+                  background: picked ? "color-mix(in srgb, var(--apps-gold, #C9A86A) 10%, transparent)" : "transparent",
                   color: "inherit",
                   cursor: picked ? "default" : "pointer",
                   fontSize: 12.5,
                 }}
               >
                 <strong>{r.name}</strong> {picked ? "（已关联）" : ""}
-                <small style={{ display: "block", color: "var(--color-ink3, var(--muted))", fontSize: 11 }}>{r.tagline}</small>
+                <small style={{ display: "block", color: "var(--apps-ink-3, var(--color-ink3, var(--muted)))", fontSize: 11 }}>{r.tagline}</small>
               </button>
             );
           })}

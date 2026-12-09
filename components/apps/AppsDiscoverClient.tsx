@@ -1,11 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { BadgeCheck, Clock, RefreshCw, Search, SlidersHorizontal, Star, X } from "lucide-react";
+import { useCuratedPrefs, type SearchCuratedModuleKey } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
 import { AppImage } from "./AppImage";
+import { IosSwitch } from "./IosSwitch";
+import {
+  IpArrowDown,
+  IpArrowUp,
+  IpCertified,
+  IpClose,
+  IpFilter,
+  IpHistory,
+  IpRefresh,
+  IpSearch,
+  IpSettingConfig,
+  IpSparkles,
+  IpStar,
+  IpUndo,
+} from "./IconParkIcons";
 import type { AppCardItem } from "./AppsHomeClient";
 
 const RECENT_KEY = "heika-apps-recent-searches";
@@ -37,6 +52,7 @@ const SORT_OPTIONS = [
 export default function AppsDiscoverClient() {
   const searchParams = useSearchParams();
   const suffix = searchParams?.get("app") === "1" ? "?app=1" : "";
+  const { prefs, updatePrefs, reset } = useCuratedPrefs();
 
   const [query, setQuery] = useState(() => searchParams?.get("q") || "");
   const [appliedQuery, setAppliedQuery] = useState(() => searchParams?.get("q") || "");
@@ -48,20 +64,107 @@ export default function AppsDiscoverClient() {
   const [sort, setSort] = useState(() => searchParams?.get("sort") || "latest");
   const [page, setPage] = useState(() => Math.max(1, Number(searchParams?.get("page")) || 1));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [curatedConfigOpen, setCuratedConfigOpen] = useState(false);
 
   const [categories, setCategories] = useState<{ slug: string; name: string }[]>([]);
   const [items, setItems] = useState<AppCardItem[]>([]);
+  const [curatedPool, setCuratedPool] = useState<AppCardItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastQueryRef = useRef<string>(appliedQuery);
+
+  const auditMode = prefs.audit.enableCuratedPreview || prefs.audit.showCuratedBadgeOverlay;
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
       if (Array.isArray(saved)) setRecent(saved.filter((x) => typeof x === "string").slice(0, 6));
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (drawerOpen) {
+          setDrawerOpen(false);
+          return;
+        }
+        if (curatedConfigOpen) {
+          setCuratedConfigOpen(false);
+          return;
+        }
+        if (document.activeElement === searchInputRef.current && query) {
+          setQuery("");
+          setAppliedQuery("");
+          setPage(1);
+        }
+        return;
+      }
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, curatedConfigOpen, query]);
+
+  useEffect(() => {
+    if (!prefs.searchCurated.enabled) {
+      setCuratedPool([]);
+      return;
+    }
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/v1/apps?view=home", { cache: "no-store" });
+        const json = await res.json();
+        if (!active || !res.ok) return;
+        const sections = (json.data?.sections || []) as { items: AppCardItem[] }[];
+        const seen = new Set<string>();
+        const merged: AppCardItem[] = [];
+        for (const sec of sections) {
+          for (const it of sec.items || []) {
+            if (!seen.has(it.id)) {
+              seen.add(it.id);
+              merged.push(it);
+            }
+          }
+        }
+        setCuratedPool(merged);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [prefs.searchCurated.enabled]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const nextQ = sp.get("q") || "";
+      setQuery(nextQ);
+      setAppliedQuery(nextQ);
+      setCategory(sp.get("category") || "all");
+      setPlatforms((sp.get("platform") || "").split(",").filter(Boolean));
+      setPricing(sp.get("pricing") || "all");
+      setChannels((sp.get("channel") || "").split(",").filter(Boolean));
+      setOpenSourceOnly(sp.get("openSource") === "1");
+      setSort(sp.get("sort") || "latest");
+      setPage(Math.max(1, Number(sp.get("page")) || 1));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   const load = useCallback(async () => {
@@ -106,7 +209,12 @@ export default function AppsDiscoverClient() {
       if (sort !== "latest") urlQs.set("sort", sort);
       if (page > 1) urlQs.set("page", String(page));
       const nextUrl = `${window.location.pathname}${urlQs.toString() ? `?${urlQs.toString()}` : ""}`;
-      window.history.replaceState(null, "", nextUrl);
+      if (lastQueryRef.current !== appliedQuery) {
+        lastQueryRef.current = appliedQuery;
+        window.history.pushState(null, "", nextUrl);
+      } else {
+        window.history.replaceState(null, "", nextUrl);
+      }
     }
     void load();
     return () => abortRef.current?.abort();
@@ -117,9 +225,14 @@ export default function AppsDiscoverClient() {
     setPage(1);
     setAppliedQuery(clean);
     if (clean) {
-      const next = [clean, ...recent.filter((r) => r !== clean)].slice(0, 6);
+      const lower = clean.toLowerCase();
+      const next = [clean, ...recent.filter((r) => r.toLowerCase() !== lower)].slice(0, 6);
       setRecent(next);
-      try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
     }
   };
 
@@ -140,33 +253,104 @@ export default function AppsDiscoverClient() {
     setPage(1);
   };
 
-  const advancedCount = (category !== "all" ? 1 : 0) + platforms.length + channels.length + (pricing !== "all" ? 1 : 0) + (openSourceOnly ? 1 : 0);
-  const currentSortLabel = SORT_OPTIONS.find((s) => s.value === sort)?.label || "最新发布";
+  const moveCuratedModule = (idx: number, dir: -1 | 1) => {
+    updatePrefs((prev) => {
+      const mods = [...prev.searchCurated.modules];
+      const target = idx + dir;
+      if (target < 0 || target >= mods.length) return prev;
+      [mods[idx], mods[target]] = [mods[target], mods[idx]];
+      return { ...prev, searchCurated: { ...prev.searchCurated, modules: mods } };
+    });
+  };
+
+  const toggleCuratedModule = (key: SearchCuratedModuleKey) => {
+    updatePrefs((prev) => ({
+      ...prev,
+      searchCurated: {
+        ...prev.searchCurated,
+        modules: prev.searchCurated.modules.map((m) => (m.key === key ? { ...m, enabled: !m.enabled } : m)),
+      },
+    }));
+  };
+
+  const curatedModulesData = useMemo(() => {
+    const pool = curatedPool.length ? curatedPool : items;
+    const perGroup = prefs.searchCurated.perGroup;
+    return prefs.searchCurated.modules
+      .filter((m) => m.enabled)
+      .map((m) => {
+        let list: AppCardItem[] = [];
+        if (m.key === "editor_picks") {
+          const featured = pool.filter((x) => x.featured);
+          list = (featured.length ? featured : pool).slice(0, perGroup);
+        } else if (m.key === "high_rated") {
+          list = [...pool].sort((a, b) => (b.ratingAverage || 0) - (a.ratingAverage || 0)).slice(0, perGroup);
+        } else {
+          const os = pool.filter((x) => x.isOpenSource);
+          list = (os.length ? os : pool).slice(0, perGroup);
+        }
+        return { ...m, items: list };
+      })
+      .filter((g) => g.items.length > 0);
+  }, [curatedPool, items, prefs.searchCurated]);
+
+  const relatedCuratedMatches = useMemo(() => {
+    if (!appliedQuery) return [];
+    const q = appliedQuery.toLowerCase();
+    return curatedPool
+      .filter((x) => x.featured && (x.name.toLowerCase().includes(q) || (x.tagline || "").toLowerCase().includes(q)))
+      .slice(0, 3);
+  }, [appliedQuery, curatedPool]);
+
+  const advancedCount =
+    (category !== "all" ? 1 : 0) + platforms.length + channels.length + (pricing !== "all" ? 1 : 0) + (openSourceOnly ? 1 : 0);
 
   return (
     <AppsShell>
       <div style={{ display: "grid", gap: 16 }}>
-        <form onSubmit={(e) => { e.preventDefault(); submitSearch(query); }} style={{ display: "flex", gap: 8 }}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitSearch(query);
+          }}
+          style={{ display: "flex", gap: 8 }}
+        >
           <div className="apps-search-box" style={{ flex: 1 }}>
-            <Search size={16} strokeWidth={1.8} />
+            <IpSearch size={15} />
             <input
+              ref={searchInputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索应用名称、功能、开发者或关键词"
+              placeholder="搜索应用、开发者或关键词"
               aria-label="搜索应用"
             />
             {query && (
               <button
                 type="button"
-                onClick={() => { setQuery(""); setAppliedQuery(""); setPage(1); }}
+                onClick={() => {
+                  setQuery("");
+                  setAppliedQuery("");
+                  setPage(1);
+                }}
                 aria-label="清空搜索"
                 style={{ border: 0, background: "transparent", color: "var(--apps-ink-3)", cursor: "pointer", padding: 2 }}
               >
-                <X size={15} strokeWidth={1.8} />
+                <IpClose size={14} />
               </button>
             )}
           </div>
-          <button type="submit" className="apps-btn-primary">搜索</button>
+          <button type="submit" className="apps-btn-primary">
+            搜索
+          </button>
+          <button
+            type="button"
+            className="apps-btn-ghost"
+            onClick={() => setCuratedConfigOpen(true)}
+            aria-label="精选栏设置"
+            title="精选栏设置"
+          >
+            <IpSettingConfig size={15} />
+          </button>
         </form>
 
         <div className="apps-pill-row">
@@ -175,7 +359,10 @@ export default function AppsDiscoverClient() {
               key={opt.value}
               type="button"
               className={`apps-pill${sort === opt.value ? " active" : ""}`}
-              onClick={() => { setSort(opt.value); setPage(1); }}
+              onClick={() => {
+                setSort(opt.value);
+                setPage(1);
+              }}
             >
               {opt.label}
             </button>
@@ -183,16 +370,15 @@ export default function AppsDiscoverClient() {
           <button
             type="button"
             className={`apps-pill${openSourceOnly ? " active" : ""}`}
-            onClick={() => { setOpenSourceOnly((v) => !v); setPage(1); }}
+            onClick={() => {
+              setOpenSourceOnly((v) => !v);
+              setPage(1);
+            }}
           >
             仅看开源
           </button>
-          <button
-            type="button"
-            className={`apps-pill${advancedCount > 0 ? " active" : ""}`}
-            onClick={() => setDrawerOpen(true)}
-          >
-            <SlidersHorizontal size={13} strokeWidth={1.8} />
+          <button type="button" className={`apps-pill${advancedCount > 0 ? " active" : ""}`} onClick={() => setDrawerOpen(true)}>
+            <IpFilter size={13} />
             <span>筛选</span>
             {advancedCount > 0 && <span className="apps-count-dot">{advancedCount}</span>}
           </button>
@@ -200,28 +386,166 @@ export default function AppsDiscoverClient() {
 
         {recent.length > 0 && !appliedQuery && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
-            <Clock size={13} strokeWidth={1.75} style={{ color: "var(--apps-ink-3)" }} />
+            <IpHistory size={13} color="var(--apps-ink-3)" />
             {recent.map((r) => (
-              <button key={r} type="button" className="apps-tag-pill" style={{ cursor: "pointer" }} onClick={() => { setQuery(r); submitSearch(r); }}>
+              <button
+                key={r}
+                type="button"
+                className="apps-tag-pill"
+                style={{ cursor: "pointer" }}
+                onClick={() => {
+                  setQuery(r);
+                  submitSearch(r);
+                }}
+              >
                 {r}
               </button>
             ))}
-            <button type="button" onClick={() => { setRecent([]); localStorage.removeItem(RECENT_KEY); }} style={{ border: 0, background: "transparent", color: "var(--apps-ink-3)", cursor: "pointer", fontSize: 12 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setRecent([]);
+                localStorage.removeItem(RECENT_KEY);
+              }}
+              style={{ border: 0, background: "transparent", color: "var(--apps-ink-3)", cursor: "pointer", fontSize: 12 }}
+            >
               清空
             </button>
           </div>
         )}
 
+        {!appliedQuery && prefs.searchCurated.enabled && curatedModulesData.length > 0 && (
+          <section className="apps-panel" aria-label="精选栏" style={{ gap: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <IpSparkles size={14} color="var(--apps-gold)" />
+                <strong style={{ fontSize: 15, fontWeight: 600 }}>精选</strong>
+              </div>
+              <button
+                type="button"
+                className="apps-btn-ghost"
+                style={{ fontSize: 12, padding: "4px 10px" }}
+                onClick={() => setCuratedConfigOpen(true)}
+              >
+                <IpSettingConfig size={12} /> 自定义
+              </button>
+            </div>
+
+            {curatedModulesData.map((group) => (
+              <div key={group.key} style={{ display: "grid", gap: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: "var(--apps-ink-2)" }}>{group.label}</span>
+                  <span style={{ fontSize: 11.5, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>{group.items.length}</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
+                  {group.items.map((item) => (
+                    <Link
+                      key={`${group.key}-${item.id}`}
+                      href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
+                      className={`apps-card${item.featured ? " featured-hairline" : ""}`}
+                      style={{ padding: 12, gap: 8 }}
+                    >
+                      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 40, height: 40, objectFit: "cover" }} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <strong style={{ display: "block", fontSize: 13.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {item.name}
+                          </strong>
+                          <span style={{ display: "block", fontSize: 11.5, color: "var(--apps-ink-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {item.tagline || item.category?.name || "精选"}
+                          </span>
+                        </div>
+                        {item.ratingCount > 0 && (
+                          <span style={{ fontSize: 11, color: "var(--apps-gold)", display: "inline-flex", alignItems: "center", gap: 2, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+                            <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {appliedQuery && prefs.searchCurated.enabled && relatedCuratedMatches.length > 0 && (
+          <div className="apps-notice-bar" style={{ borderColor: "var(--apps-gold-line)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, flexWrap: "wrap" }}>
+              <IpSparkles size={13} color="var(--apps-gold)" />
+              相关精选：
+              {relatedCuratedMatches.map((m) => (
+                <Link key={m.id} href={`/apps/${encodeURIComponent(m.slug)}${suffix}`} className="apps-badge-gold" style={{ textDecoration: "none" }}>
+                  {m.name}
+                </Link>
+              ))}
+            </span>
+          </div>
+        )}
+
         {(appliedQuery || advancedCount > 0) && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            {appliedQuery && <button type="button" className="apps-filter-chip" onClick={() => { setQuery(""); setAppliedQuery(""); setPage(1); }}>关键词：{appliedQuery} <X size={12} /></button>}
-            {category !== "all" && <button type="button" className="apps-filter-chip" onClick={() => { setCategory("all"); setPage(1); }}>分类：{categories.find((c) => c.slug === category)?.name || category} <X size={12} /></button>}
-            {pricing !== "all" && <button type="button" className="apps-filter-chip" onClick={() => { setPricing("all"); setPage(1); }}>价格：{pricing === "free" ? "免费" : pricing === "paid" ? "付费" : "免费+增值"} <X size={12} /></button>}
-            {platforms.map((pf) => <button key={pf} type="button" className="apps-filter-chip" onClick={() => toggleValue(platforms, pf, setPlatforms)}>平台：{pf} <X size={12} /></button>)}
-            {channels.map((ch) => <button key={ch} type="button" className="apps-filter-chip" onClick={() => toggleValue(channels, ch, setChannels)}>渠道：{ch} <X size={12} /></button>)}
-            {openSourceOnly && <button type="button" className="apps-filter-chip" onClick={() => { setOpenSourceOnly(false); setPage(1); }}>开源 <X size={12} /></button>}
+            {appliedQuery && (
+              <button
+                type="button"
+                className="apps-filter-chip"
+                onClick={() => {
+                  setQuery("");
+                  setAppliedQuery("");
+                  setPage(1);
+                }}
+              >
+                {appliedQuery} <IpClose size={11} />
+              </button>
+            )}
+            {category !== "all" && (
+              <button
+                type="button"
+                className="apps-filter-chip"
+                onClick={() => {
+                  setCategory("all");
+                  setPage(1);
+                }}
+              >
+                {categories.find((c) => c.slug === category)?.name || category} <IpClose size={11} />
+              </button>
+            )}
+            {pricing !== "all" && (
+              <button
+                type="button"
+                className="apps-filter-chip"
+                onClick={() => {
+                  setPricing("all");
+                  setPage(1);
+                }}
+              >
+                {pricing === "free" ? "免费" : pricing === "paid" ? "付费" : "免费+增值"} <IpClose size={11} />
+              </button>
+            )}
+            {platforms.map((pf) => (
+              <button key={pf} type="button" className="apps-filter-chip" onClick={() => toggleValue(platforms, pf, setPlatforms)}>
+                {pf} <IpClose size={11} />
+              </button>
+            ))}
+            {channels.map((ch) => (
+              <button key={ch} type="button" className="apps-filter-chip" onClick={() => toggleValue(channels, ch, setChannels)}>
+                {ch} <IpClose size={11} />
+              </button>
+            ))}
+            {openSourceOnly && (
+              <button
+                type="button"
+                className="apps-filter-chip"
+                onClick={() => {
+                  setOpenSourceOnly(false);
+                  setPage(1);
+                }}
+              >
+                开源 <IpClose size={11} />
+              </button>
+            )}
             <button type="button" onClick={resetFilters} style={{ border: 0, background: "transparent", color: "var(--apps-ink-3)", cursor: "pointer", fontSize: 12 }}>
-              重置全部
+              重置
             </button>
           </div>
         )}
@@ -229,7 +553,9 @@ export default function AppsDiscoverClient() {
         {error ? (
           <div className="apps-empty-compact" role="alert">
             <p style={{ color: "var(--apps-danger)" }}>{error}</p>
-            <button type="button" className="apps-btn-ghost" onClick={() => void load()}><RefreshCw size={14} strokeWidth={1.75} /> 重试</button>
+            <button type="button" className="apps-btn-ghost" onClick={() => void load()}>
+              <IpRefresh size={14} /> 重试
+            </button>
           </div>
         ) : loading ? (
           <div className="apps-skeleton-grid" aria-label="正在检索应用">
@@ -245,27 +571,32 @@ export default function AppsDiscoverClient() {
           </div>
         ) : !items.length ? (
           <div className="apps-empty-compact">
-            <div className="apps-empty-icon"><Search size={20} strokeWidth={1.6} /></div>
-            <h3>没有找到符合条件的应用</h3>
-            <p>尝试放宽筛选条件或更换搜索关键词。</p>
-            <button type="button" className="apps-btn-ghost" onClick={resetFilters}>清除筛选</button>
+            <div className="apps-empty-icon">
+              <IpSearch size={20} />
+            </div>
+            <h3>未找到匹配应用</h3>
+            <button type="button" className="apps-btn-ghost" onClick={resetFilters}>
+              清除筛选
+            </button>
           </div>
         ) : (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--apps-ink-3)" }}>
-              <span>共 {total} 个应用</span>
-              <span>按{currentSortLabel}</span>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+              <span>共 {total} 款应用</span>
+              {auditMode && <span className="apps-badge-gold">审核视图已开启</span>}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
               {items.map((item) => (
-                <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-card">
+                <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className={`apps-card${item.featured ? " featured-hairline" : ""}`}>
                   <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
                     <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 48, height: 48, objectFit: "cover" }} />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <strong style={{ display: "block", fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                      <strong style={{ display: "block", fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {item.name}
+                      </strong>
                       <span style={{ color: "var(--apps-ink-2)", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}>
                         {item.developer?.displayName || "独立开发者"}
-                        {item.developer?.verified && <BadgeCheck size={13} strokeWidth={1.9} style={{ color: "var(--apps-gold)" }} />}
+                        {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
                       </span>
                     </div>
                   </div>
@@ -273,11 +604,21 @@ export default function AppsDiscoverClient() {
                     {item.tagline || "独立应用"}
                   </p>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--apps-line)", fontSize: 12 }}>
-                    <span style={{ color: "var(--apps-ink-3)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ color: "var(--apps-ink-3)", display: "inline-flex", alignItems: "center", gap: 6, fontVariantNumeric: "tabular-nums" }}>
                       {item.category?.name || "应用"}
-                      {item.ratingCount > 0 && <span style={{ color: "var(--apps-gold)", display: "inline-flex", alignItems: "center", gap: 2 }}><Star size={11} fill="currentColor" strokeWidth={1.5} />{item.ratingAverage}</span>}
+                      {item.ratingCount > 0 && (
+                        <span style={{ color: "var(--apps-gold)", display: "inline-flex", alignItems: "center", gap: 2 }}>
+                          <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" />
+                          {item.ratingAverage}
+                        </span>
+                      )}
+                      {auditMode && (
+                        <span className={item.featured ? "apps-badge-gold" : "apps-tag-pill"} style={{ fontSize: 11, padding: "1px 6px" }}>
+                          {item.featured ? "编辑精选" : "社区推荐"}
+                        </span>
+                      )}
                     </span>
-                    <span className="apps-get-pill">
+                    <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
                       {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
                     </span>
                   </div>
@@ -286,65 +627,212 @@ export default function AppsDiscoverClient() {
             </div>
 
             {total > 16 && (
-              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12, fontSize: 12.5, color: "var(--apps-ink-2)", paddingTop: 6 }}>
-                <button type="button" className="apps-btn-ghost" disabled={page <= 1} onClick={() => { setPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}>上一页</button>
-                <span>{page} / {Math.ceil(total / 16)}</span>
-                <button type="button" className="apps-btn-ghost" disabled={page * 16 >= total} onClick={() => { setPage((p) => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>下一页</button>
+              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12, fontSize: 12.5, color: "var(--apps-ink-2)", paddingTop: 6, fontVariantNumeric: "tabular-nums" }}>
+                <button
+                  type="button"
+                  className="apps-btn-ghost"
+                  disabled={page <= 1}
+                  onClick={() => {
+                    setPage((p) => Math.max(1, p - 1));
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                >
+                  上一页
+                </button>
+                <span>
+                  {page} / {Math.ceil(total / 16)}
+                </span>
+                <button
+                  type="button"
+                  className="apps-btn-ghost"
+                  disabled={page * 16 >= total}
+                  onClick={() => {
+                    setPage((p) => p + 1);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                >
+                  下一页
+                </button>
               </div>
             )}
           </>
         )}
       </div>
 
+      {curatedConfigOpen && (
+        <div className="apps-drawer-backdrop" onClick={() => setCuratedConfigOpen(false)} role="dialog" aria-modal="true" aria-label="精选栏设置">
+          <div className="apps-drawer-sheet" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 15.5, fontWeight: 600 }}>精选栏设置</strong>
+              <button type="button" className="apps-icon-btn" onClick={() => setCuratedConfigOpen(false)} aria-label="关闭设置">
+                <IpClose size={15} />
+              </button>
+            </div>
+
+            <div className="apps-toggle-row">
+              <strong style={{ fontSize: 13.5, fontWeight: 500 }}>显示搜索页精选栏</strong>
+              <IosSwitch
+                checked={prefs.searchCurated.enabled}
+                onChange={(checked) => updatePrefs((prev) => ({ ...prev, searchCurated: { ...prev.searchCurated, enabled: checked } }))}
+                ariaLabel="显示搜索页精选栏"
+              />
+            </div>
+
+            <div className="apps-field">
+              <span className="apps-label">子模块与顺序</span>
+              <div style={{ display: "grid", gap: 8 }}>
+                {prefs.searchCurated.modules.map((mod, idx) => (
+                  <div key={mod.key} className="apps-toggle-row">
+                    <span style={{ fontSize: 13.5, fontWeight: 500 }}>{mod.label}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="apps-icon-btn"
+                        disabled={idx === 0}
+                        onClick={() => moveCuratedModule(idx, -1)}
+                        aria-label={`上移${mod.label}`}
+                        style={{ width: 28, height: 28 }}
+                      >
+                        <IpArrowUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="apps-icon-btn"
+                        disabled={idx === prefs.searchCurated.modules.length - 1}
+                        onClick={() => moveCuratedModule(idx, 1)}
+                        aria-label={`下移${mod.label}`}
+                        style={{ width: 28, height: 28 }}
+                      >
+                        <IpArrowDown size={13} />
+                      </button>
+                      <IosSwitch checked={mod.enabled} onChange={() => toggleCuratedModule(mod.key)} ariaLabel={`启用${mod.label}`} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="apps-field">
+              <span className="apps-label">每组数量</span>
+              <div style={{ display: "flex", gap: 8 }}>
+                {([2, 4, 6] as const).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={prefs.searchCurated.perGroup === n ? "apps-btn-primary" : "apps-btn-ghost"}
+                    style={{ flex: 1, padding: "7px 0", fontSize: 12.5 }}
+                    onClick={() => updatePrefs((prev) => ({ ...prev, searchCurated: { ...prev.searchCurated, perGroup: n } }))}
+                  >
+                    {n} 项
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
+              <button type="button" className="apps-btn-ghost" onClick={reset}>
+                <IpUndo size={13} /> 恢复默认
+              </button>
+              <button type="button" className="apps-btn-primary" onClick={() => setCuratedConfigOpen(false)}>
+                完成
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {drawerOpen && (
         <div className="apps-drawer-backdrop" onClick={() => setDrawerOpen(false)} role="dialog" aria-modal="true" aria-label="高级筛选">
           <div className="apps-drawer-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="apps-drawer-grabber" aria-hidden="true" />
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong style={{ fontSize: 16, fontWeight: 600 }}>筛选应用</strong>
-              <button type="button" className="apps-icon-btn" onClick={() => setDrawerOpen(false)} aria-label="关闭筛选"><X size={16} strokeWidth={1.8} /></button>
+              <strong style={{ fontSize: 15.5, fontWeight: 600 }}>筛选</strong>
+              <button type="button" className="apps-icon-btn" onClick={() => setDrawerOpen(false)} aria-label="关闭筛选">
+                <IpClose size={15} />
+              </button>
             </div>
 
             <div className="apps-field">
               <span className="apps-label">分类</span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button type="button" className={`apps-pill${category === "all" ? " active" : ""}`} onClick={() => { setCategory("all"); setPage(1); }}>全部</button>
+                <button
+                  type="button"
+                  className={`apps-pill${category === "all" ? " active" : ""}`}
+                  onClick={() => {
+                    setCategory("all");
+                    setPage(1);
+                  }}
+                >
+                  全部
+                </button>
                 {categories.map((c) => (
-                  <button key={c.slug} type="button" className={`apps-pill${category === c.slug ? " active" : ""}`} onClick={() => { setCategory(c.slug); setPage(1); }}>{c.name}</button>
+                  <button
+                    key={c.slug}
+                    type="button"
+                    className={`apps-pill${category === c.slug ? " active" : ""}`}
+                    onClick={() => {
+                      setCategory(c.slug);
+                      setPage(1);
+                    }}
+                  >
+                    {c.name}
+                  </button>
                 ))}
               </div>
             </div>
 
             <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
-              <span className="apps-label">价格模式</span>
+              <span className="apps-label">价格</span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {([["all", "全部"], ["free", "免费"], ["freemium", "免费+增值"], ["paid", "付费"]] as const).map(([v, l]) => (
-                  <button key={v} type="button" className={`apps-pill${pricing === v ? " active" : ""}`} onClick={() => { setPricing(v); setPage(1); }}>{l}</button>
+                {([
+                  ["all", "全部"],
+                  ["free", "免费"],
+                  ["freemium", "免费+增值"],
+                  ["paid", "付费"],
+                ] as const).map(([v, l]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className={`apps-pill${pricing === v ? " active" : ""}`}
+                    onClick={() => {
+                      setPricing(v);
+                      setPage(1);
+                    }}
+                  >
+                    {l}
+                  </button>
                 ))}
               </div>
             </div>
 
             <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
-              <span className="apps-label">支持平台</span>
+              <span className="apps-label">平台</span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {PLATFORM_OPTIONS.map((p) => (
-                  <button key={p.value} type="button" className={`apps-pill${platforms.includes(p.value) ? " active" : ""}`} onClick={() => toggleValue(platforms, p.value, setPlatforms)}>{p.label}</button>
+                  <button key={p.value} type="button" className={`apps-pill${platforms.includes(p.value) ? " active" : ""}`} onClick={() => toggleValue(platforms, p.value, setPlatforms)}>
+                    {p.label}
+                  </button>
                 ))}
               </div>
             </div>
 
             <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
-              <span className="apps-label">分发渠道</span>
+              <span className="apps-label">渠道</span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {CHANNEL_OPTIONS.map((c) => (
-                  <button key={c.value} type="button" className={`apps-pill${channels.includes(c.value) ? " active" : ""}`} onClick={() => toggleValue(channels, c.value, setChannels)}>{c.label}</button>
+                  <button key={c.value} type="button" className={`apps-pill${channels.includes(c.value) ? " active" : ""}`} onClick={() => toggleValue(channels, c.value, setChannels)}>
+                    {c.label}
+                  </button>
                 ))}
               </div>
             </div>
 
             <div style={{ position: "sticky", bottom: 0, display: "flex", justifyContent: "space-between", gap: 10, paddingTop: 12, borderTop: "1px solid var(--apps-line)", background: "var(--apps-surface)" }}>
-              <button type="button" className="apps-btn-ghost" onClick={resetFilters}>重置</button>
-              <button type="button" className="apps-btn-primary" onClick={() => setDrawerOpen(false)}>完成</button>
+              <button type="button" className="apps-btn-ghost" onClick={resetFilters}>
+                重置
+              </button>
+              <button type="button" className="apps-btn-primary" onClick={() => setDrawerOpen(false)}>
+                完成
+              </button>
             </div>
           </div>
         </div>

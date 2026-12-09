@@ -9,7 +9,7 @@ import {
 import { APP_VERSION } from "@/lib/version";
 import { ensureHistoryEntryId, isStalePopState, pushHistoryEntry, replaceHistoryEntry } from "@/lib/app-page-history";
 
-export type SettingsDetail = "theme" | "font" | "motion" | "discoverLayout" | "profileLayout" | "homeMode" | "reading" | "detailTransition" | "notifications" | "profile" | "interests" | "security" | "membership" | "progression" | "creator" | "cache" | "feedback" | "announcement" | "certification";
+export type SettingsDetail = "theme" | "font" | "motion" | "discoverLayout" | "profileLayout" | "homeMode" | "reading" | "detailTransition" | "notifications" | "profile" | "interests" | "security" | "membership" | "progression" | "creator" | "cache" | "feedback" | "announcement" | "certification" | "curatedPlayback";
 type Row = { label: string; value?: string; icon: typeof Moon; action: () => void };
 type Group = { title?: string; rows: Row[] };
 type Props = {
@@ -130,6 +130,7 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
               { label: "发现页布局", value: discoverLayout === "waterfall" ? "瀑布流" : "单列阅读", icon: LayoutGrid, action: () => onOpenDetail("discoverLayout") },
               { label: "阅读模式", value: ({ standard: "标准", focus: "专注", night: "夜间" } as const)[readingMode], icon: BookOpen, action: () => onOpenDetail("reading") },
               { label: "他人主页布局", value: profileLayout === "masonry" ? "大图瀑布流" : "列表", icon: UserSquare, action: () => onOpenDetail("profileLayout") },
+              { label: "精选内容与播放偏好", value: "Blender 与审核", icon: Sparkles, action: () => onOpenDetail("curatedPlayback") },
             ],
           },
           {

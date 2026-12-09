@@ -91,6 +91,10 @@ test("HEIKA APPS full feature wiring: post_app_links, DM share, developer team/r
     "app/apps/developers/[slug]/page.tsx",
     "app/apps/acquisitions/page.tsx",
     "app/apps/developer/page.tsx",
+    "app/apps/developer/publish/page.tsx",
+    "components/apps/AppsPublishClient.tsx",
+    "components/CuratedPlaybackSettings.tsx",
+    "lib/apps-curated-prefs.ts",
     "app/api/v1/apps/linked/route.ts",
     "components/PlatformSwitcher.tsx",
     "components/apps/LinkedAppsStrip.tsx",
@@ -121,7 +125,11 @@ test("HEIKA APPS full feature wiring: post_app_links, DM share, developer team/r
 
   const devClient = fs.readFileSync(path.join(root, "components/apps/AppsDeveloperClient.tsx"), "utf8");
   assert.match(devClient, /XMLHttpRequest/);
-  assert.match(devClient, /ChoiceMultiSelect/);
+  const publishClient = fs.readFileSync(path.join(root, "components/apps/AppsPublishClient.tsx"), "utf8");
+  assert.match(publishClient, /ChoiceMultiSelect/);
+  assert.match(publishClient, /作品定位与基础信息/);
+  assert.match(publishClient, /视觉封面与详情呈现/);
+  assert.match(publishClient, /预览与提交审核/);
   assert.match(devClient, /recall_version/);
   assert.match(devClient, /add_member/);
   assert.match(devClient, /revoke_member/);

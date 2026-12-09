@@ -67,9 +67,9 @@ export async function GET(req: NextRequest) {
     else if (sort === "featured") appQuery = appQuery.order("featured", { ascending: false }).order("sort_order").order("id", { ascending: false });
     else appQuery = appQuery.order("created_at", { ascending: false }).order("id", { ascending: false });
 
-    const needsFullScan = view === "home" || Boolean(q) || platforms.length > 0 || channels.length > 0;
+    const needsFullScan = view === "home" || sort === "rating" || Boolean(q) || platforms.length > 0 || channels.length > 0;
     const { data: appRows, error: appErr, count } = needsFullScan
-      ? await appQuery.range(0, 299)
+      ? await appQuery.range(0, 999)
       : await appQuery.range(offset, offset + limit - 1);
     dbError(appErr);
 
@@ -138,27 +138,36 @@ export async function GET(req: NextRequest) {
     }
     if (platforms.length) {
       items = items.filter((item) =>
-        item.channels.some((ch) => ch.targetPlatforms.length === 0 || ch.targetPlatforms.some((tp) => platforms.includes(String(tp)))),
+        item.channels.some((ch) => ch.targetPlatforms.length > 0 && ch.targetPlatforms.some((tp) => platforms.includes(String(tp).toLowerCase()))),
       );
     }
     if (channels.length) {
       items = items.filter((item) => item.channels.some((ch) => channels.includes(String(ch.channelType))));
     }
+    if (sort === "rating") {
+      items = [...items].sort((a, b) => (b.ratingAverage - a.ratingAverage) || (b.ratingCount - a.ratingCount) || (b.acquisitionCount - a.acquisitionCount));
+    }
 
     const sections = view === "home"
       ? activeSections.map((sec) => {
           let secItems = items;
-          if (sec.section_key === "hero") secItems = items.filter((i) => i.featured);
+          if (sec.section_key === "hero") {
+            const editorPicks = items.filter((i) => i.featured);
+            const userCurated = items.filter((i) => !i.featured).sort((a, b) => (b.ratingAverage * Math.max(1, b.ratingCount)) - (a.ratingAverage * Math.max(1, a.ratingCount))).slice(0, sec.max_items || 8);
+            secItems = [...editorPicks, ...userCurated];
+          }
           else if (sec.section_key === "weekly_picks") secItems = [...items].sort((a, b) => (b.ratingAverage * Math.max(1, b.ratingCount)) - (a.ratingAverage * Math.max(1, a.ratingCount)));
           else if (sec.section_key === "indie_spotlight") secItems = items.filter((i) => !i.featured);
           else if (sec.section_key === "open_source") secItems = items.filter((i) => i.isOpenSource);
           else if (sec.section_key === "instant_web") secItems = items.filter((i) => i.channels.some((c) => c.channelType === "web_app"));
           else if (sec.section_key === "trending") secItems = [...items].sort((a, b) => b.acquisitionCount - a.acquisitionCount);
-          return { ...sec, items: secItems.slice(0, sec.max_items || 8) };
+          const cap = sec.section_key === "hero" ? (sec.max_items || 8) * 2 : (sec.max_items || 8);
+          return { ...sec, items: secItems.slice(0, cap) };
         })
       : [];
 
-    const total = needsFullScan ? items.length : (count || 0);
+    const droppedInactive = rows.length - items.length;
+    const total = needsFullScan ? items.length : Math.max(items.length, (count || 0) - Math.max(0, droppedInactive));
     const pagedItems = view === "home" ? items.slice(0, limit) : needsFullScan ? items.slice(offset, offset + limit) : items;
 
     return {

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
-import { Box } from "lucide-react";
+import { IpApplication } from "./IconParkIcons";
 
-/** 带 onError 优雅降级的应用图片组件（统一 Lucide 1.75px 细线图标与苹果超椭圆圆角）。 */
+/** 带优雅哑光画板兜底的应用图片组件（绝不显示“图片暂不可用”或生硬黑框）。 */
 export function AppImage({
   src,
   alt,
@@ -11,6 +11,7 @@ export function AppImage({
   style,
   fallbackSize = 22,
   squircle = false,
+  artboardTitle,
 }: {
   src: string | null | undefined;
   alt: string;
@@ -18,6 +19,7 @@ export function AppImage({
   style?: CSSProperties;
   fallbackSize?: number;
   squircle?: boolean;
+  artboardTitle?: string;
 }) {
   const [broken, setBroken] = useState(false);
   const mergedClass = [squircle ? "apps-squircle" : "", className || ""].filter(Boolean).join(" ") || undefined;
@@ -25,18 +27,14 @@ export function AppImage({
   if (!src || broken) {
     return (
       <div
-        className={mergedClass}
+        className={`apps-artboard-fallback ${mergedClass || ""}`.trim()}
         aria-label={alt}
-        style={{
-          display: "grid",
-          placeItems: "center",
-          background: "color-mix(in srgb, var(--apps-gold, #C5A665) 10%, var(--apps-surface, #14161B))",
-          color: "var(--apps-gold, #C5A665)",
-          flexShrink: 0,
-          ...style,
-        }}
+        style={style}
       >
-        <Box size={fallbackSize} strokeWidth={1.65} />
+        <div className="apps-artboard-inner">
+          <IpApplication size={fallbackSize} strokeWidth={2.8} />
+          {artboardTitle && <span className="apps-artboard-label">{artboardTitle}</span>}
+        </div>
       </div>
     );
   }

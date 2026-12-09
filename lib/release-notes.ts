@@ -7,6 +7,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.17",
+    date: "2026.12.09",
+    notes: [
+      { category: "新功能", text: "应用发布中心上线：独立全屏创作流依次完成作品定位、视觉封面、分发配置与预览提交，支持官网渠道自动归入外部下载。" },
+      { category: "新功能", text: "应用详情新增图集画廊：无截图时自动生成界面总览、核心功能与多端协同画板，支持左右切换与全屏预览。" },
+      { category: "新功能", text: "设置新增“精选内容与播放偏好”：可分别开关搜索页精选模块、Blender 混排来源与审核预览标记。" },
+      { category: "新功能", text: "社区与应用中心链接会自动渲染为应用卡片，展示图标、评分、认证与直达入口；我的页面新增发布应用、开发者工作台与已获取应用快捷入口。" },
+      { category: "体验优化", text: "应用中心图标全面换成 IconPark 风格线性图标，导航、标签、开关与空态统一尺寸；图片兜底改为哑光画板，不再出现破图黑框。" },
+      { category: "问题修复", text: "修正评分排序与平台筛选逻辑，修复首页精选位不足时无补位、分页总数受下架应用影响而虚高的问题。" },
+    ],
+  },
+  {
     version: "2.78.16",
     date: "2026.12.08",
     notes: [

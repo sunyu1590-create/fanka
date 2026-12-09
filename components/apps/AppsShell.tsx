@@ -3,7 +3,7 @@
 import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Compass, Download, Home, Search, User } from "lucide-react";
+import { IpCompass, IpDownload, IpHome, IpSearch, IpUser } from "./IconParkIcons";
 import { PlatformBrandDropdown, usePlatformSwipe } from "../PlatformSwitcher";
 import "./apps.css";
 
@@ -34,10 +34,10 @@ export default function AppsShell({
   }, [router, suffix]);
 
   const navItems = [
-    { href: `/apps${suffix}`, match: "/apps", label: "首页", icon: Home, exact: true },
-    { href: `/apps/discover${suffix}`, match: "/apps/discover", label: "发现", icon: Compass, exact: false },
-    { href: `/apps/acquisitions${suffix}`, match: "/apps/acquisitions", label: "获取", icon: Download, exact: false },
-    { href: `/apps/developer${suffix}`, match: "/apps/developer", label: "开发者", icon: User, exact: false },
+    { href: `/apps${suffix}`, match: "/apps", label: "首页", icon: IpHome, exact: true },
+    { href: `/apps/discover${suffix}`, match: "/apps/discover", label: "发现", icon: IpCompass, exact: false },
+    { href: `/apps/acquisitions${suffix}`, match: "/apps/acquisitions", label: "获取", icon: IpDownload, exact: false },
+    { href: `/apps/developer${suffix}`, match: "/apps/developer", label: "开发者", icon: IpUser, exact: false },
   ];
 
   return (
@@ -46,7 +46,7 @@ export default function AppsShell({
         <div className="apps-header-inner">
           <div className="apps-header-left">
             <PlatformBrandDropdown current="heika_apps" />
-            <nav className="apps-desktop-nav" aria-label="HEIKA APPS 桌面导航">
+            <nav className="apps-desktop-nav" aria-label="应用中心导航">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = item.exact ? pathname === item.match : pathname.startsWith(item.match);
@@ -57,7 +57,7 @@ export default function AppsShell({
                     className={`apps-desktop-nav-link${active ? " active" : ""}`}
                     aria-current={active ? "page" : undefined}
                   >
-                    <Icon size={15} strokeWidth={active ? 2 : 1.75} />
+                    <Icon size={15} />
                     <span>{item.label}</span>
                   </Link>
                 );
@@ -68,12 +68,11 @@ export default function AppsShell({
             <Link
               href={`/apps/discover${suffix}`}
               aria-label="搜索应用"
-              title="搜索应用 (⌘K)"
+              title="搜索应用"
               className="apps-header-search-pill"
             >
-              <Search size={15} strokeWidth={1.85} />
-              <span className="apps-header-search-label">搜索应用</span>
-              <kbd>⌘K</kbd>
+              <IpSearch size={15} />
+              <span className="apps-header-search-label">搜索</span>
             </Link>
           )}
         </div>
@@ -89,7 +88,7 @@ export default function AppsShell({
             onTouchStart={swipe.onTouchStart}
             onTouchEnd={swipe.onTouchEnd}
           >
-            <nav className="apps-bottom-bar" aria-label="HEIKA APPS 导航">
+            <nav className="apps-bottom-bar" aria-label="底部导航">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = item.exact ? pathname === item.match : pathname.startsWith(item.match);
@@ -102,7 +101,7 @@ export default function AppsShell({
                     className={`apps-bottom-item${active ? " active" : ""}`}
                     aria-current={active ? "page" : undefined}
                   >
-                    <Icon size={19} strokeWidth={active ? 2.1 : 1.75} />
+                    <Icon size={20} />
                   </Link>
                 );
               })}
