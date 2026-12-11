@@ -144,7 +144,7 @@ export default function AppsDeveloperProfileClient({ slug }: { slug: string }) {
             <section style={{ display: "grid", gap: 12 }}>
               <h2 style={{ margin: 0, fontSize: 16, fontVariantNumeric: "tabular-nums" }}>已发布应用（{apps.length}）</h2>
               {apps.length ? (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
+                <div className="apps-grid">
                   {apps.map((item) => (
                     <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-card">
                       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>

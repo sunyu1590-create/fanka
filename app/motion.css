@@ -1,37 +1,34 @@
-/* HEIKA Motion 2.0 — 网页端全局动效令牌与降级层
+/* HEIKA Motion 2.1 — 网页端全局动效令牌、低性能流畅优化与材质降级层
    ------------------------------------------------------------------
-   本文件是动效参数的单一来源（由 lib/motion.ts 同步维护），只做四件事：
-   1. 统一时长 / 曲线 / 玻璃模糊令牌，消除各CSS文件里散落的冲突值；
-   2. 四档动效模式（增强/标准/精简/减少动态效果）通过 html[data-motion-mode] 生效；
-   3. 三档速度通过 --motion-scale 统一缩放；
-   4. 玻璃材质开关 / 减少动态效果 / 主题切换窗口。
-   禁止在这里给 * 全局加 transform / opacity 过渡——那会接管共享元素与翻卡。 */
+   1. 统一时长 / 曲线 / 玻璃模糊令牌，所有时长乘以 --motion-scale；
+   2. 四档动效模式（enhanced / standard / lite / reduce）通过 html[data-motion-mode] 全局生效；
+   3. 固态玻璃开关（data-motion-glass="off"）与精简模式全局清零所有 backdrop-filter，
+      彻底释放低性能电脑集显 GPU 合成开销；
+   4. 高刷新率适配（data-motion-refresh="high"）启用 90/120Hz 高跟手阻尼曲线；
+   5. 长列表卡片启用 content-visibility: auto 渲染隔离，提升桌面与移动端滚动帧率。 */
 
 :root {
-  /* ---- 时长基准（JS DURATION 一一对应；速度由 --motion-scale 统一缩放）---- */
   --motion-press: calc(100ms * var(--motion-scale));
   --motion-icon: calc(150ms * var(--motion-scale));
   --motion-toggle: calc(160ms * var(--motion-scale));
   --motion-tag: calc(200ms * var(--motion-scale));
   --motion-local: calc(210ms * var(--motion-scale));
-  --motion-menu: calc(300ms * var(--motion-scale));
-  --motion-theme: calc(320ms * var(--motion-scale));
-  --motion-card: calc(400ms * var(--motion-scale));
-  --motion-flip: calc(640ms * var(--motion-scale));
+  --motion-menu: calc(280ms * var(--motion-scale));
+  --motion-theme: calc(300ms * var(--motion-scale));
+  --motion-card: calc(360ms * var(--motion-scale));
+  --motion-flip: calc(600ms * var(--motion-scale));
   --motion-scale: 1;
 
-  /* 兼容旧令牌：design-system.css 里已有大量组件引用下面这些名字。
-     在这里统一乘上 --motion-scale，速度档位才能真正作用到 CSS 动画，
-     而不是只影响 JS 动画。基准值与原先保持一致，不改变视觉节奏。 */
-  --motion-fast: calc(160ms * var(--motion-scale));
-  --motion-base: calc(300ms * var(--motion-scale));
-  --motion-page: calc(260ms * var(--motion-scale));
-  --motion-blur: calc(280ms * var(--motion-scale));
-  --motion-indicator: calc(240ms * var(--motion-scale));
-  --motion-switch: calc(200ms * var(--motion-scale));
-  --motion-expand: calc(420ms * var(--motion-scale));
+  /* 兼容旧令牌：统一乘上 --motion-scale */
+  --motion-fast: calc(150ms * var(--motion-scale));
+  --motion-base: calc(260ms * var(--motion-scale));
+  --motion-page: calc(240ms * var(--motion-scale));
+  --motion-blur: calc(240ms * var(--motion-scale));
+  --motion-indicator: calc(220ms * var(--motion-scale));
+  --motion-switch: calc(180ms * var(--motion-scale));
+  --motion-expand: calc(360ms * var(--motion-scale));
 
-  /* ---- 非线性曲线：快速响应、平滑减速、自然停稳 ---- */
+  /* 非线性物理曲线 */
   --ease-standard: cubic-bezier(.22, .72, .18, 1);
   --ease-in-out: cubic-bezier(.42, 0, .58, 1);
   --ease-open: cubic-bezier(.20, .75, .25, 1);
@@ -39,35 +36,60 @@
   --ease-expand: cubic-bezier(.25, .80, .25, 1);
   --ease-spatial: cubic-bezier(.22, .78, .18, 1);
 
-  /* ---- 固态玻璃：统一模糊档位（12–18px 参考区间），禁止各页自定 ---- */
-  --glass-blur-nav: 16px;
-  --glass-blur-sheet: 14px;
-  --glass-blur-chip: 12px;
-  --glass-saturate: 130%;
-  --glass-bg-dark: rgba(28, 32, 38, .64);
-  --glass-bg-light: rgba(248, 247, 243, .72);
+  /* 固态玻璃：收敛至对低性能电脑友好的 8–12px 档位 */
+  --glass-blur-nav: 12px;
+  --glass-blur-sheet: 10px;
+  --glass-blur-chip: 8px;
+  --glass-saturate: 120%;
+  --glass-bg-dark: rgba(18, 19, 22, .78);
+  --glass-bg-light: rgba(248, 248, 250, .82);
+  --glass-solid: #121316;
 }
 
-/* 让已有组件里写死的时长也跟随速度档位：只缩放本系统定义的令牌，
-   不覆盖组件私有动画（翻卡连续转场保留自己的精确节奏）。 */
+:root[data-theme="light"] {
+  --glass-solid: #FFFFFF;
+}
+
+/* 三档动画速度真正全局缩放 */
 html[data-motion-speed="fast"] { --motion-scale: .78; }
 html[data-motion-speed="standard"] { --motion-scale: 1; }
 html[data-motion-speed="calm"] { --motion-scale: 1.28; }
 
-/* ---- 精简模式：关掉装饰性循环动画，保留状态反馈 ---- */
+/* 高刷新率适配（90Hz / 120Hz / 144Hz）：启用更利落的弹簧减速曲线与短促按压反馈 */
+html[data-motion-refresh="high"] {
+  --motion-press: calc(82ms * var(--motion-scale));
+  --ease-standard: cubic-bezier(.16, 1, .3, 1);
+  --ease-open: cubic-bezier(.14, 1, .28, 1);
+  --ease-spatial: cubic-bezier(.18, .92, .22, 1);
+}
+
+/* 长列表滚动性能优化：屏幕外卡片跳过重排与重绘 */
+.post-card,
+.masonry-card,
+.feed-card,
+.apps-media-card,
+.apps-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
+/* ---- 精简模式：关闭全部实时高斯模糊与循环装饰动画，保留轻快状态反馈 ---- */
+html[data-motion-mode="lite"] *,
+html[data-motion-mode="lite"] *::before,
+html[data-motion-mode="lite"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation-iteration-count: 1 !important;
+}
+
 html[data-motion-mode="lite"] .decor-ambient,
 html[data-motion-mode="lite"] .ambient-pulse,
 html[data-motion-mode="lite"] [class*="shimmer"],
 html[data-motion-mode="lite"] [class*="sparkle-loop"] {
   animation: none !important;
 }
-html[data-motion-mode="lite"] *,
-html[data-motion-mode="lite"] *::before,
-html[data-motion-mode="lite"] *::after {
-  animation-iteration-count: 1 !important;
-}
 
-/* ---- 减少动态效果：去除大幅位移/缩放/3D/视差，只保留透明度与颜色反馈 ---- */
+/* ---- 减少动态效果：去除大幅位移/缩放/3D/视差，只保留瞬时透明与颜色反馈 ---- */
 html[data-motion-mode="reduce"] *,
 html[data-motion-mode="reduce"] *::before,
 html[data-motion-mode="reduce"] *::after {
@@ -82,9 +104,7 @@ html[data-motion-mode="reduce"] [class*="parallax"],
 html[data-motion-mode="reduce"] [class*="flip-inner"],
 html[data-motion-mode="reduce"] [class*="candidate-card"] { transform: none !important; }
 
-/* ---- 悬浮顶栏/底栏：design-system.css 里用 .95/.96 的近不透明背景 + blur，
-   既压暗背景又让模糊几乎不可见。Motion 2.0 改成「适度透明 + 稳定模糊 + 色彩透出」。
-   只覆盖这一个文件的两处规则，不触碰卡片、正文等其它材质。 ---- */
+/* ---- 悬浮顶栏/底栏：适度模糊与高对比底色 ---- */
 :root[data-theme="dark"] .topline {
   background: var(--glass-bg-dark) !important;
   backdrop-filter: blur(var(--glass-blur-nav)) saturate(var(--glass-saturate)) !important;
@@ -100,18 +120,36 @@ html[data-motion-mode="reduce"] [class*="candidate-card"] { transform: none !imp
   background: var(--glass-bg-light) !important;
 }
 
-/* ---- 玻璃开关：关闭时用轻量不透明替代材质，保证可读，不让背景消失 ---- */
+/* ---- 固态玻璃开关：关闭时彻底清零全站所有 280+ 处 backdrop-filter，替换为轻量不透明材质 ---- */
+html[data-motion-glass="off"] *,
+html[data-motion-glass="off"] *::before,
+html[data-motion-glass="off"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 html[data-motion-glass="off"] .glass,
 html[data-motion-glass="off"] .topline,
 html[data-motion-glass="off"] .bottom-nav,
 html[data-motion-glass="off"] .detail-header,
-html[data-motion-glass="off"] .detail-bar {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  background: var(--glass-solid, #16191d) !important;
+html[data-motion-glass="off"] .detail-bar,
+html[data-motion-glass="off"] .apps-header,
+html[data-motion-glass="off"] .apps-desktop-sidebar,
+html[data-motion-glass="off"] .apps-bottom-bar,
+html[data-motion-glass="off"] .apps-drawer-sheet,
+html[data-motion-glass="off"] .modal,
+html[data-motion-glass="off"] .share-panel,
+html[data-motion-glass="off"] .choice-select,
+html[data-motion-glass="off"] .more-menu,
+html[data-motion-mode="lite"] .topline,
+html[data-motion-mode="lite"] .bottom-nav,
+html[data-motion-mode="lite"] .apps-header,
+html[data-motion-mode="lite"] .apps-desktop-sidebar,
+html[data-motion-mode="lite"] .apps-bottom-bar {
+  background: var(--glass-solid) !important;
 }
 
-/* 短时出现/高频组件：优先缓存模糊或轻量半透明，避免大量独立实时模糊层。 */
+/* 短时出现/高频组件：使用统一低开销模糊档位 */
 .choice-select,
 .modal,
 .share-panel,
@@ -120,26 +158,25 @@ html[data-motion-glass="off"] .detail-bar {
   -webkit-backdrop-filter: blur(var(--glass-blur-sheet)) saturate(var(--glass-saturate));
 }
 
-/* ---- 高频按钮：透明度 + 轻微缩放反馈，绝不触发高斯模糊 ----
-   桌面 hover / 键盘 focus / 按压共用一组参数；文字输入控件不参与缩放。 ---- */
+/* ---- 高频按钮：仅使用 GPU 合成层 transform + opacity ---- */
 :where(button, .soft-button, .primary-button, .load-button, .icon-button):not(:disabled) {
   transition: transform var(--motion-press) var(--ease-standard),
               opacity var(--motion-press) var(--ease-standard),
-              background-color var(--motion-press) var(--ease-standard);
+              background-color var(--motion-press) var(--ease-standard),
+              border-color var(--motion-press) var(--ease-standard);
 }
 @media (hover: hover) and (pointer: fine) {
-  :where(button, .soft-button, .primary-button, .icon-button):not(:disabled):hover {
+  html:not([data-motion-mode="lite"]):not([data-motion-mode="reduce"]) :where(button, .soft-button, .primary-button, .icon-button):not(:disabled):hover {
     transform: translateY(-1px);
   }
 }
 :where(button, .soft-button, .primary-button, .load-button, .icon-button):not(:disabled):active {
-  transform: scale(.97);
-  opacity: .82;
+  transform: scale(.975);
+  opacity: .86;
 }
-/* 骨架屏与加载按钮不能跟着缩放，否则列表布局会跳 */
 .skeleton, [class*="skeleton"], .feed-sentinel button { transform: none !important; }
 
-/* ---- 骨架屏统一节奏：低频、低成本渐变流光，不使用高斯模糊，不闪烁 ---- */
+/* ---- 骨架屏统一节奏：低成本渐变流光 ---- */
 :root {
   --skeleton-duration: 1.4s;
   --skeleton-ease: ease-in-out;
@@ -153,15 +190,15 @@ html[data-motion-glass="off"] .detail-bar {
   animation-duration: var(--skeleton-duration) !important;
   animation-timing-function: var(--skeleton-ease) !important;
 }
-/* 减少动态效果：骨架只保留静态占位，不播放流光。 */
 html[data-motion-mode="reduce"] .comments-loading i,
 html[data-motion-mode="reduce"] .message-loading-placeholder i,
-html[data-motion-mode="reduce"] [class*="skeleton"] i {
+html[data-motion-mode="reduce"] [class*="skeleton"] i,
+html[data-motion-mode="lite"] [class*="skeleton"] i {
   animation: none !important;
   background: var(--surface) !important;
 }
 
-/* 主题切换：只过渡颜色类属性，图片/视频/画布不参与插值，避免反色与闪白。 */
+/* 主题切换：只过渡颜色类属性，图片/视频/画布不参与插值 */
 html.theme-switching,
 html.theme-switching body,
 html.theme-switching body *:not(img):not(video):not(canvas):not(svg *) {
@@ -171,7 +208,7 @@ html.theme-switching body *:not(img):not(video):not(canvas):not(svg *) {
   transition-delay: 0ms;
 }
 
-/* 系统无障碍兜底：显式 reduce 模式已在上面覆盖，这里处理未设置过的情况。 */
+/* 系统无障碍兜底 */
 @media (prefers-reduced-motion: reduce) {
   html:not([data-motion-mode="enhanced"]) *,
   html:not([data-motion-mode="enhanced"]) *::before,

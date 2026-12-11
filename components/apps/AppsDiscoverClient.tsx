@@ -585,45 +585,61 @@ export default function AppsDiscoverClient() {
               <span>共 {total} 款应用</span>
               {auditMode && <span className="apps-badge-gold">审核视图已开启</span>}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
-              {items.map((item) => (
-                <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className={`apps-card${item.featured ? " featured-hairline" : ""}`}>
-                  <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                    <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 48, height: 48, objectFit: "cover" }} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <strong style={{ display: "block", fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {item.name}
-                      </strong>
-                      <span style={{ color: "var(--apps-ink-2)", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        {item.developer?.displayName || "独立开发者"}
-                        {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
-                      </span>
+            <div className="apps-grid">
+              {items.map((item) => {
+                const coverSrc = item.coverUrl || item.screenshots?.[0] || null;
+                return (
+                  <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className={`apps-media-card${item.featured ? " is-featured" : ""}`}>
+                    <div className="apps-media-cover">
+                      {coverSrc ? (
+                        <img src={coverSrc} alt={item.name} className="apps-media-cover-img" loading="lazy" />
+                      ) : (
+                        <div className="apps-media-cover-fallback">
+                          <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={26} style={{ width: 52, height: 52, objectFit: "cover" }} />
+                        </div>
+                      )}
+                      <div className="apps-media-cover-badges">
+                        {item.isOpenSource && <span className="apps-media-badge jade">开源</span>}
+                        {item.category?.name && <span className="apps-media-badge">{item.category.name}</span>}
+                      </div>
                     </div>
-                  </div>
-                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--apps-ink-2)", lineHeight: 1.5, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                    {item.tagline || "独立应用"}
-                  </p>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid var(--apps-line)", fontSize: 12 }}>
-                    <span style={{ color: "var(--apps-ink-3)", display: "inline-flex", alignItems: "center", gap: 6, fontVariantNumeric: "tabular-nums" }}>
-                      {item.category?.name || "应用"}
-                      {item.ratingCount > 0 && (
-                        <span style={{ color: "var(--apps-gold)", display: "inline-flex", alignItems: "center", gap: 2 }}>
-                          <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" />
-                          {item.ratingAverage}
+                    <div className="apps-media-body">
+                      <div className="apps-media-head">
+                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 38, height: 38, objectFit: "cover" }} />
+                        <div className="apps-media-titles">
+                          <div className="apps-media-name-row">
+                            <strong>{item.name}</strong>
+                            {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
+                          </div>
+                          <span className="apps-media-dev">{item.developer?.displayName || "独立开发者"}</span>
+                        </div>
+                      </div>
+                      <p className="apps-media-desc">{item.tagline || "独立应用"}</p>
+                      <div className="apps-media-foot">
+                        <span className="apps-media-stats">
+                          {item.ratingCount > 0 ? (
+                            <span className="apps-stat-star">
+                              <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                            </span>
+                          ) : (
+                            <span>{item.category?.name || "应用"}</span>
+                          )}
+                          <span className="apps-media-dot">·</span>
+                          <span>{item.acquisitionCount > 0 ? `${item.acquisitionCount} 获取` : "新作"}</span>
+                          {auditMode && (
+                            <span className={item.featured ? "apps-badge-gold" : "apps-tag-pill"} style={{ fontSize: 10.5, padding: "1px 6px" }}>
+                              {item.featured ? "编辑精选" : "社区推荐"}
+                            </span>
+                          )}
                         </span>
-                      )}
-                      {auditMode && (
-                        <span className={item.featured ? "apps-badge-gold" : "apps-tag-pill"} style={{ fontSize: 11, padding: "1px 6px" }}>
-                          {item.featured ? "编辑精选" : "社区推荐"}
+                        <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
+                          {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
                         </span>
-                      )}
-                    </span>
-                    <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
-                      {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
-                    </span>
-                  </div>
-                </Link>
-              ))}
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
 
             {total > 16 && (

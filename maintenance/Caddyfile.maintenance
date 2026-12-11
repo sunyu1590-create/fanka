@@ -1,0 +1,36 @@
+# 维护模式配置：发版期间由 Caddy 直接提供静态页，不依赖 app / 数据库。
+# 切换方式见 scripts/deploy-release.sh：
+#   docker cp Caddyfile.maintenance caddy:/tmp/Caddyfile.maintenance
+#   docker exec caddy caddy reload --config /tmp/Caddyfile.maintenance
+moonclean.shop {
+	encode gzip
+
+	header {
+		# 页面探针：正常配置下 app 不会返回这个头，前端据此判断可以刷新。
+		X-Maintenance "1"
+		Cache-Control "no-store, max-age=0"
+		Retry-After "30"
+	}
+
+	# handle 按书写顺序匹配，确保探针与接口优先于兜底的静态页。
+	handle /__maintenance_probe {
+		respond "maintenance" 200
+	}
+
+	# 接口与下载在维护期间直接返回 503，避免客户端把 HTML 当成 JSON 解析。
+	@offline path /api/* /rest/* /auth/* /storage/* /realtime/* /dl/*
+	handle @offline {
+		header Content-Type "application/json; charset=utf-8"
+		respond `{"error":"maintenance","message":"服务器正在更新，请稍后重试"}` 503
+	}
+
+	handle {
+		root * /srv/maintenance
+		rewrite * /index.html
+		file_server
+	}
+}
+
+www.moonclean.shop {
+	redir https://moonclean.shop{uri} permanent
+}

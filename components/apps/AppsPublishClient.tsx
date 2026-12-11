@@ -1005,7 +1005,8 @@ export default function AppsPublishClient() {
             </div>
           </div>
         ) : (
-          <>
+          <div className="apps-publish-workspace">
+            <div className="apps-publish-form-col">
             <nav className="apps-publish-steps" aria-label="发布步骤">
               {GUIDED_STEPS.map((s, idx) => (
                 <button
@@ -1028,7 +1029,7 @@ export default function AppsPublishClient() {
             {feedback && <div className="apps-notice-bar" role="status">{feedback}</div>}
 
             {previewOpen && (
-              <section className="apps-panel" aria-label="实时预览">
+              <section className="apps-panel apps-publish-mobile-preview" aria-label="实时预览">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <strong style={{ fontSize: 13.5 }}>实时预览</strong>
                   <span className="apps-badge-gold">预览</span>
@@ -1633,7 +1634,38 @@ export default function AppsPublishClient() {
                 </div>
               )}
             </section>
-          </>
+            </div>
+
+            <aside className="apps-publish-preview-col" aria-label="实时预览">
+              <section className="apps-panel apps-publish-live-card">
+                <div className="apps-publish-live-head">
+                  <strong>实时预览</strong>
+                  <span className="apps-badge-gold">桌面同步</span>
+                </div>
+                {renderCardPreview()}
+                <div className="apps-publish-live-checks">
+                  <div className="apps-publish-live-row">
+                    <span>应用名称</span>
+                    <b className={appName.trim() ? "is-ready" : ""}>{appName.trim() ? "已填写" : "待填写"}</b>
+                  </div>
+                  <div className="apps-publish-live-row">
+                    <span>图标与图集</span>
+                    <b className={appIconUrl || screenshots.length ? "is-ready" : ""}>
+                      {appIconUrl ? "图标就绪" : "未传图标"} · {screenshots.length} 张图
+                    </b>
+                  </div>
+                  <div className="apps-publish-live-row">
+                    <span>分发渠道</span>
+                    <b className={validChannels.length ? "is-ready" : ""}>{validChannels.length} 个有效渠道</b>
+                  </div>
+                  <div className="apps-publish-live-row">
+                    <span>协议与版本</span>
+                    <b className="is-ready">{licenseMode === "closed" ? "闭源" : (resolvedLicense || "开源")} · v{versionName || "1.0.0"}</b>
+                  </div>
+                </div>
+              </section>
+            </aside>
+          </div>
         )}
       </main>
 

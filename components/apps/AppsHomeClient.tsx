@@ -1,18 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
 import { AppImage } from "./AppImage";
-import { AppHeroMultiPreview } from "./AppGallery";
 import {
   IpArrowRight,
   IpCertified,
   IpCode,
+  IpDownload,
   IpEarth,
   IpRefresh,
+  IpSearch,
   IpSparkles,
   IpStar,
 } from "./IconParkIcons";
@@ -51,7 +52,15 @@ function priceText(item: AppCardItem) {
   return `${item.priceCoins} 黑卡币`;
 }
 
+function formatCount(n: number) {
+  if (!n || n <= 0) return "新作";
+  if (n >= 10000) return `${(n / 10000).toFixed(1)}万 获取`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k 获取`;
+  return `${n} 获取`;
+}
+
 export default function AppsHomeClient() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const suffix = searchParams?.get("app") === "1" ? "?app=1" : "";
   const { prefs } = useCuratedPrefs();
@@ -62,6 +71,8 @@ export default function AppsHomeClient() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [sections, setSections] = useState<HomeSection[]>([]);
   const [activeCategory, setActiveCategory] = useState("all");
+  const [quickQuery, setQuickQuery] = useState("");
+  const [heroIdx, setHeroIdx] = useState(0);
 
   const load = useCallback(async (cat: string) => {
     setLoading(true);
@@ -75,6 +86,7 @@ export default function AppsHomeClient() {
       setEnabled(json.data?.enabled !== false);
       setCategories(json.data?.categories || []);
       setSections(json.data?.sections || []);
+      setHeroIdx(0);
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
     } finally {
@@ -112,22 +124,61 @@ export default function AppsHomeClient() {
       .filter((s) => s.items.length > 0);
   }, [sections, prefs.blender]);
 
+  const heroSection = useMemo(() => nonEmptySections.find((s) => s.section_key === "hero") || null, [nonEmptySections]);
+  const trendingSection = useMemo(() => nonEmptySections.find((s) => s.section_key === "trending") || null, [nonEmptySections]);
+  const hasGoldenStage = Boolean(heroSection && heroSection.items.length > 0);
+  const heroItems = heroSection?.items || [];
+  const activeHero = heroItems[heroIdx % Math.max(1, heroItems.length)] || null;
+  const remainingSections = useMemo(
+    () =>
+      nonEmptySections.filter((s) => {
+        if (hasGoldenStage && s.section_key === "hero") return false;
+        if (hasGoldenStage && trendingSection && s.section_key === "trending") return false;
+        return true;
+      }),
+    [nonEmptySections, hasGoldenStage, trendingSection],
+  );
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const q = quickQuery.trim();
+    const qs = new URLSearchParams();
+    if (q) qs.set("q", q);
+    if (activeCategory !== "all") qs.set("category", activeCategory);
+    if (suffix) qs.set("app", "1");
+    const qsStr = qs.toString();
+    router.push(`/apps/discover${qsStr ? `?${qsStr}` : ""}`);
+  };
+
   return (
     <AppsShell>
-      <div style={{ display: "grid", gap: 18 }}>
-        <div className="apps-masthead" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <h1 className="apps-masthead-title">应用中心</h1>
-          {auditOverlay && (
-            <span className="apps-badge-gold">审核视图已开启</span>
-          )}
+      <div className="apps-home-flow">
+        <div className="apps-home-topbar">
+          <div className="apps-home-topbar-head">
+            <h1 className="apps-masthead-title">应用中心</h1>
+            {auditOverlay && <span className="apps-badge-gold">审核视图</span>}
+          </div>
+
+          <form onSubmit={handleSearchSubmit} className="apps-home-search-form" role="search">
+            <div className="apps-home-search-pill">
+              <IpSearch size={15} />
+              <input
+                value={quickQuery}
+                onChange={(e) => setQuickQuery(e.target.value)}
+                placeholder="搜索应用、开源项目、开发者"
+                aria-label="搜索应用"
+              />
+              <kbd>⌘K</kbd>
+            </div>
+          </form>
         </div>
 
-        <div className="apps-underline-tabs" role="tablist" aria-label="应用分类">
+        <div className="apps-channel-strip" role="tablist" aria-label="应用分类">
           <button
             type="button"
             role="tab"
             aria-selected={activeCategory === "all"}
-            className={`apps-underline-tab${activeCategory === "all" ? " active" : ""}`}
+            className={`apps-channel-pill${activeCategory === "all" ? " active" : ""}`}
             onClick={() => setActiveCategory("all")}
           >
             推荐
@@ -138,7 +189,7 @@ export default function AppsHomeClient() {
               type="button"
               role="tab"
               aria-selected={activeCategory === cat.slug}
-              className={`apps-underline-tab${activeCategory === cat.slug ? " active" : ""}`}
+              className={`apps-channel-pill${activeCategory === cat.slug ? " active" : ""}`}
               onClick={() => setActiveCategory(cat.slug)}
             >
               {cat.name}
@@ -161,7 +212,7 @@ export default function AppsHomeClient() {
           </div>
         ) : loading ? (
           <div className="apps-skeleton-grid" aria-label="正在加载应用">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
               <div key={i} className="apps-skeleton-card">
                 <div className="apps-skeleton-icon" />
                 <div style={{ flex: 1, display: "grid", gap: 8 }}>
@@ -180,125 +231,225 @@ export default function AppsHomeClient() {
             </Link>
           </div>
         ) : (
-          nonEmptySections.map((sec) => {
-            const isHero = sec.section_key === "hero";
-            const isTrending = sec.section_key === "trending";
-            const isListSection = sec.section_key === "latest" || isTrending;
-            return (
-              <section key={sec.section_key} style={{ display: "grid", gap: 10 }}>
-                <div className="apps-section-head">
-                  <h2 className="apps-section-title">{sec.title}</h2>
-                  <Link
-                    href={`/apps/discover${activeCategory !== "all" ? `?category=${encodeURIComponent(activeCategory)}${suffix ? "&app=1" : ""}` : suffix}`}
-                    className="apps-more-link"
-                  >
-                    全部 <IpArrowRight size={13} />
-                  </Link>
+          <>
+            {hasGoldenStage && activeHero && (
+              <section className={`apps-home-stage${trendingSection ? "" : " single"}`} aria-label="首屏精选与热门">
+                <div className="apps-spotlight-banner">
+                  <div className="apps-spotlight-visual">
+                    {activeHero.coverUrl || activeHero.screenshots?.[0] ? (
+                      <img
+                        src={activeHero.coverUrl || activeHero.screenshots?.[0] || ""}
+                        alt={activeHero.name}
+                        className="apps-spotlight-img"
+                      />
+                    ) : (
+                      <div className="apps-spotlight-ambient">
+                        <AppImage
+                          src={activeHero.iconUrl}
+                          alt={activeHero.name}
+                          squircle
+                          fallbackSize={42}
+                          style={{ width: 92, height: 92, objectFit: "cover" }}
+                        />
+                      </div>
+                    )}
+                    <div className="apps-spotlight-scrim" />
+                    <div className="apps-spotlight-top-tags">
+                      <span className="apps-spotlight-kicker">编辑精选</span>
+                      {activeHero.isOpenSource && <span className="apps-media-badge jade">开源</span>}
+                      {activeHero.category && <span className="apps-media-badge">{activeHero.category.name}</span>}
+                    </div>
+                  </div>
+
+                  <div className="apps-spotlight-content">
+                    <div className="apps-spotlight-meta">
+                      <AppImage
+                        src={activeHero.iconUrl}
+                        alt={activeHero.name}
+                        squircle
+                        fallbackSize={24}
+                        style={{ width: 52, height: 52, objectFit: "cover" }}
+                      />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="apps-spotlight-title-row">
+                          <h2>{activeHero.name}</h2>
+                          {activeHero.developer?.verified && <IpCertified size={15} color="var(--apps-gold)" />}
+                        </div>
+                        <p className="apps-spotlight-tagline">
+                          {activeHero.tagline || activeHero.developer?.displayName || "独立精选应用"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="apps-spotlight-actions">
+                      <Link href={`/apps/${encodeURIComponent(activeHero.slug)}${suffix}`} className="apps-btn-primary apps-spotlight-cta">
+                        <IpDownload size={14} /> {priceText(activeHero)}
+                      </Link>
+                      <span className="apps-spotlight-stats">
+                        {activeHero.ratingCount > 0 && (
+                          <span className="apps-stat-star">
+                            <IpStar size={12} color="var(--apps-gold)" fill="var(--apps-gold)" /> {activeHero.ratingAverage}
+                          </span>
+                        )}
+                        <span>{formatCount(activeHero.acquisitionCount)}</span>
+                      </span>
+
+                      {heroItems.length > 1 && (
+                        <div className="apps-spotlight-dots" role="tablist" aria-label="切换精选">
+                          {heroItems.slice(0, 5).map((h, i) => (
+                            <button
+                              key={h.id}
+                              type="button"
+                              aria-label={`切换到 ${h.name}`}
+                              aria-selected={i === heroIdx % heroItems.length}
+                              className={`apps-spotlight-dot${i === heroIdx % heroItems.length ? " active" : ""}`}
+                              onClick={() => setHeroIdx(i)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                {isListSection ? (
-                  <div className="apps-inset-group">
-                    {sec.items.map((item, idx) => (
-                      <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-list-row">
-                        {isTrending && <span className={`apps-rank-num${idx < 3 ? " top" : ""}`}>{idx + 1}</span>}
-                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 44, height: 44, objectFit: "cover" }} />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                            <strong style={{ fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
-                            {item.isOpenSource && <span className="apps-badge-jade" style={{ flexShrink: 0 }}>开源</span>}
-                            {auditOverlay && (
-                              <span className="apps-tag-pill">{item.featured ? "编辑精选" : "社区推荐"}</span>
-                            )}
-                          </div>
-                          <span style={{ display: "block", fontSize: 12, color: "var(--apps-ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {item.tagline || item.developer?.displayName || "独立应用"}
-                          </span>
-                        </div>
-                        <div style={{ display: "grid", justifyItems: "end", gap: 3, flexShrink: 0 }}>
-                          <span className="apps-get-pill">{priceText(item)}</span>
-                          {item.ratingCount > 0 && (
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-                              <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
-                            </span>
-                          )}
-                        </div>
+                {trendingSection && (
+                  <aside className="apps-rank-board" aria-label={trendingSection.title}>
+                    <div className="apps-rank-board-head">
+                      <h2 className="apps-rank-board-title">{trendingSection.title}</h2>
+                      <Link href={`/apps/discover?sort=popular${suffix ? "&app=1" : ""}`} className="apps-more-link">
+                        榜单 <IpArrowRight size={13} />
                       </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: isHero ? "repeat(auto-fill, minmax(min(310px, 100%), 1fr))" : "repeat(auto-fill, minmax(min(256px, 100%), 1fr))",
-                      gap: 10,
-                    }}
-                  >
-                    {sec.items.map((item) =>
-                      isHero ? (
-                        <Link
-                          key={item.id}
-                          href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
-                          className={`apps-hero-compact-card${item.featured ? " featured-hairline" : ""}`}
-                        >
-                          <AppHeroMultiPreview
-                            appName={item.name}
-                            tagline={item.tagline}
-                            coverUrl={item.coverUrl}
-                            screenshots={item.screenshots}
-                          />
-                          <div className="apps-hero-compact-body">
-                            <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 42, height: 42, objectFit: "cover" }} />
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                                <strong style={{ fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                  {item.name}
-                                </strong>
-                                {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
-                                {auditOverlay && (
-                                  <span className="apps-badge-gold">{item.featured ? "编辑" : "用户"}</span>
-                                )}
-                              </div>
-                              <span style={{ fontSize: 12, color: "var(--apps-ink-2)", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {item.tagline || item.developer?.displayName || "编辑精选"}
-                              </span>
-                            </div>
-                            <span className="apps-get-pill">{priceText(item)}</span>
-                          </div>
-                        </Link>
-                      ) : (
-                        <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className={`apps-card${item.featured ? " featured-hairline" : ""}`}>
-                          <div style={{ display: "flex", gap: 11, alignItems: "center" }}>
-                            <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 46, height: 46, objectFit: "cover" }} />
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                                <strong style={{ display: "block", fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
-                                {auditOverlay && <span className="apps-tag-pill">{item.featured ? "精选" : "常规"}</span>}
-                              </div>
-                              <span style={{ fontSize: 12, color: "var(--apps-ink-2)", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                {item.developer?.displayName || "独立开发者"}
-                                {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
-                              </span>
-                            </div>
-                          </div>
-                          <p style={{ margin: 0, fontSize: 12.5, color: "var(--apps-ink-2)", lineHeight: 1.48, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                            {item.tagline || "独立应用"}
-                          </p>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 7, borderTop: "1px solid var(--apps-line)", fontSize: 12, color: "var(--apps-ink-3)" }}>
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontVariantNumeric: "tabular-nums" }}>
-                              {item.isOpenSource && <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: "var(--apps-jade)" }}><IpCode size={12} />开源</span>}
-                              {item.channels.some((c) => c.channelType === "web_app") && <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><IpEarth size={12} />Web</span>}
-                              {item.ratingCount > 0 && <span style={{ display: "inline-flex", alignItems: "center", gap: 2, color: "var(--apps-gold)" }}><IpStar size={12} color="var(--apps-gold)" fill="var(--apps-gold)" />{item.ratingAverage}</span>}
+                    </div>
+                    <div className="apps-rank-board-list">
+                      {trendingSection.items.slice(0, 5).map((item, idx) => (
+                        <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-rank-row">
+                          <span className={`apps-rank-badge${idx < 3 ? ` top-${idx + 1}` : ""}`}>{idx + 1}</span>
+                          <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 40, height: 40, objectFit: "cover" }} />
+                          <div className="apps-rank-info">
+                            <strong>{item.name}</strong>
+                            <span>
+                              {item.ratingCount > 0 ? `★ ${item.ratingAverage} · ` : ""}
+                              {formatCount(item.acquisitionCount)}
                             </span>
-                            <span className="apps-get-pill">{priceText(item)}</span>
                           </div>
+                          <span className="apps-get-pill">{priceText(item)}</span>
                         </Link>
-                      ),
-                    )}
-                  </div>
+                      ))}
+                    </div>
+                  </aside>
                 )}
               </section>
-            );
-          })
+            )}
+
+            {remainingSections.map((sec) => {
+              const isListSection = sec.section_key === "latest" || sec.section_key === "trending";
+              return (
+                <section key={sec.section_key} className="apps-home-section">
+                  <div className="apps-section-head">
+                    <h2 className="apps-section-title">{sec.title}</h2>
+                    <Link
+                      href={`/apps/discover${activeCategory !== "all" ? `?category=${encodeURIComponent(activeCategory)}${suffix ? "&app=1" : ""}` : suffix}`}
+                      className="apps-more-link"
+                    >
+                      查看全部 <IpArrowRight size={13} />
+                    </Link>
+                  </div>
+
+                  {isListSection ? (
+                    <div className="apps-inset-group">
+                      {sec.items.map((item, idx) => (
+                        <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-list-row">
+                          {sec.section_key === "trending" && <span className={`apps-rank-num${idx < 3 ? " top" : ""}`}>{idx + 1}</span>}
+                          <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 46, height: 46, objectFit: "cover" }} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                              <strong style={{ fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                              {item.isOpenSource && <span className="apps-badge-jade" style={{ flexShrink: 0 }}>开源</span>}
+                              {auditOverlay && <span className="apps-tag-pill">{item.featured ? "编辑精选" : "社区推荐"}</span>}
+                            </div>
+                            <span style={{ display: "block", fontSize: 12, color: "var(--apps-ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {item.tagline || item.developer?.displayName || "独立应用"}
+                            </span>
+                          </div>
+                          <div style={{ display: "grid", justifyItems: "end", gap: 3, flexShrink: 0 }}>
+                            <span className="apps-get-pill">{priceText(item)}</span>
+                            {item.ratingCount > 0 && (
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                                <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                              </span>
+                            )}
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="apps-grid">
+                      {sec.items.map((item) => {
+                        const coverSrc = item.coverUrl || item.screenshots?.[0] || null;
+                        return (
+                          <Link
+                            key={item.id}
+                            href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
+                            className={`apps-media-card${item.featured ? " is-featured" : ""}`}
+                          >
+                            <div className="apps-media-cover">
+                              {coverSrc ? (
+                                <img src={coverSrc} alt={item.name} className="apps-media-cover-img" loading="lazy" />
+                              ) : (
+                                <div className="apps-media-cover-fallback">
+                                  <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={26} style={{ width: 54, height: 54, objectFit: "cover" }} />
+                                </div>
+                              )}
+                              <div className="apps-media-cover-badges">
+                                {item.isOpenSource && (
+                                  <span className="apps-media-badge jade">
+                                    <IpCode size={11} /> 开源
+                                  </span>
+                                )}
+                                {item.channels.some((c) => c.channelType === "web_app") && (
+                                  <span className="apps-media-badge">
+                                    <IpEarth size={11} /> Web
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="apps-media-body">
+                              <div className="apps-media-head">
+                                <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 38, height: 38, objectFit: "cover" }} />
+                                <div className="apps-media-titles">
+                                  <div className="apps-media-name-row">
+                                    <strong>{item.name}</strong>
+                                    {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
+                                  </div>
+                                  <span className="apps-media-dev">{item.developer?.displayName || "独立开发者"}</span>
+                                </div>
+                              </div>
+                              <p className="apps-media-desc">{item.tagline || "独立应用"}</p>
+                              <div className="apps-media-foot">
+                                <span className="apps-media-stats">
+                                  {item.ratingCount > 0 ? (
+                                    <span className="apps-stat-star">
+                                      <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                                    </span>
+                                  ) : (
+                                    <span>{item.category?.name || "精选"}</span>
+                                  )}
+                                  <span className="apps-media-dot">·</span>
+                                  <span>{formatCount(item.acquisitionCount)}</span>
+                                </span>
+                                <span className="apps-get-pill">{priceText(item)}</span>
+                              </div>
+                            </div>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </>
         )}
       </div>
     </AppsShell>

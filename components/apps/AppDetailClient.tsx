@@ -476,8 +476,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             <Link href={`/apps${suffix}`} className="apps-btn-primary">返回应用中心</Link>
           </div>
         ) : (
-          <>
-            <section className="apps-panel" style={{ gap: 14 }}>
+          <div className="apps-detail-layout">
+            <aside className="apps-detail-aside">
+              <section className="apps-panel apps-detail-hero-card" style={{ gap: 14 }}>
               <div className="apps-detail-hero-top">
                 <AppImage src={app.iconUrl} alt={app.name} squircle fallbackSize={28} style={{ width: 68, height: 68, objectFit: "cover" }} />
                 <div style={{ flex: 1, minWidth: 190, display: "grid", gap: 4 }}>
@@ -567,8 +568,10 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                   {copiedKey === "md" ? <IpCheck size={12} color="var(--apps-gold)" /> : <IpLink size={12} />} {copiedKey === "md" ? "已复制" : "文章引用"}
                 </button>
               </div>
-            </section>
+              </section>
+            </aside>
 
+            <div className="apps-detail-main">
             <AppGallery
               appName={app.name}
               tagline={app.tagline}
@@ -876,7 +879,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                 </div>
               </section>
             )}
-          </>
+            </div>
+          </div>
         )}
       </div>
 
