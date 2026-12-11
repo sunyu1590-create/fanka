@@ -2260,43 +2260,304 @@ html, body, .app, .page, .detail, .modal, .topic-detail-page, .moderation-page,
   .public-profile-grid { grid-template-columns: 1fr; }
 }
 
-.network-access-notice {
-  position: relative;
-  z-index: 1;
-  margin: 12px auto 0;
-  width: min(calc(100vw - 24px), 560px);
-  max-height: min(68dvh, 520px);
-  overflow: auto;
-  padding: 14px 15px 12px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: linear-gradient(var(--surface), var(--surface)) padding-box,
-    linear-gradient(115deg, color-mix(in srgb, #718aa0 80%, var(--line)), color-mix(in srgb, var(--brand-accent, #c9a54b) 72%, var(--line))) border-box;
-  color: var(--ink);
-  box-shadow: 0 10px 30px #0002;
-  animation: network-notice-in 180ms ease-out both;
+.network-diag-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 12px 14px calc(28px + env(safe-area-inset-bottom));
 }
-.network-access-notice.is-warning { background: linear-gradient(color-mix(in srgb, var(--surface) 96%, #8799ab), color-mix(in srgb, var(--surface) 96%, #8799ab)) padding-box, linear-gradient(115deg, #748ea4, #a99769) border-box; }
-.network-access-notice__head { display: flex; align-items: center; gap: 10px; }
-.network-access-notice__icon { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 8px; background: color-mix(in srgb, #7892a9 15%, transparent); color: #7892a9; }
-.network-access-notice.is-warning .network-access-notice__icon { color: #9b814c; background: color-mix(in srgb, #b2975e 16%, transparent); }
-.network-access-notice__title { display: grid; min-width: 0; flex: 1; gap: 2px; }
-.network-access-notice__title small { color: var(--muted); font-size: 10px; letter-spacing: .045em; }
-.network-access-notice__title strong { overflow: hidden; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.network-access-notice__close { display: grid; width: 34px; height: 34px; flex: none; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
-.network-access-notice > p { margin: 10px 0 8px 40px; color: var(--ink); font-size: 12px; line-height: 1.6; white-space: pre-line; }
-.network-access-notice__status { display: flex; flex-wrap: wrap; gap: 4px; margin-left: 40px; color: var(--muted); font-size: 10px; line-height: 1.5; }
-.network-access-notice__status span { opacity: .82; }
-.network-access-notice__status-compact { display: block; margin: 8px 0 0 40px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 11px; text-align: left; cursor: pointer; }
-.network-access-notice__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 40px; }
-.network-access-notice__actions button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 0 9px; border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); border-radius: 7px; background: color-mix(in srgb, var(--ink) 3%, transparent); color: var(--ink); font-size: 10px; cursor: pointer; }
-.network-access-notice__actions button:disabled { opacity: .55; cursor: progress; }
-.network-access-notice__actions button:first-child { border-color: color-mix(in srgb, #7892a9 38%, var(--line)); }
-.network-access-notice__actions .is-spinning { animation: network-notice-spin 900ms linear infinite; }
-@media (max-width: 420px) { .network-access-notice { padding: 11px; } .network-access-notice > p, .network-access-notice__status, .network-access-notice__actions { margin-left: 0; } }
-@keyframes network-notice-in { from { opacity: 0; translate: 0 -5px; } to { opacity: 1; translate: 0 0; } }
+.network-diag-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin: -12px -14px 2px;
+  padding: 10px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: color-mix(in srgb, var(--bg, #0d0e11) 88%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.network-diag-back,
+.network-diag-retest {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.network-diag-retest:disabled { opacity: 0.55; cursor: progress; }
+.network-diag-page .network-diag-topbar__title {
+  margin: 0;
+  text-align: center;
+  font-family: inherit;
+  font-size: 15.5px;
+  line-height: 1.25;
+  font-weight: 650;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.network-diag-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 15px;
+  background: var(--surface);
+}
+.network-diag-hero__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.network-diag-hero__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.network-diag-hero__status strong {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.network-diag-hero__time {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.network-diag-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 11px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--line) 85%, transparent);
+}
+.network-diag-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: color-mix(in srgb, var(--surface) 94%, var(--bg, #0d0e11));
+}
+.network-diag-kpi span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.network-diag-kpi b {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.network-diag-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 11px;
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #c9a54b) 32%, var(--line));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--brand-accent, #c9a54b) 7%, var(--surface));
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.network-diag-banner svg { flex: none; margin-top: 2px; color: var(--brand-accent, #c9a54b); }
+.network-diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.network-diag-card {
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 15px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.network-diag-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 13px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.network-diag-row__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+}
+.network-diag-row__icon[data-tone="ok"] { color: #3fb97a; background: color-mix(in srgb, #3fb97a 12%, transparent); }
+.network-diag-row__icon[data-tone="warn"] { color: #d4a44c; background: color-mix(in srgb, #d4a44c 14%, transparent); }
+.network-diag-row__icon[data-tone="bad"] { color: #e26d6d; background: color-mix(in srgb, #e26d6d 14%, transparent); }
+.network-diag-row__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.network-diag-row__copy strong {
+  font-size: 13.5px;
+  font-weight: 620;
+  color: var(--ink);
+}
+.network-diag-row__copy small {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.network-diag-row__right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+}
+.network-diag-row__metric {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.network-diag-row__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.network-diag-row__badge[data-tone="ok"] { color: #3fb97a; }
+.network-diag-row__badge[data-tone="warn"] { color: #d4a44c; }
+.network-diag-row__badge[data-tone="bad"] { color: #e26d6d; }
+.network-diag-row__chev { color: var(--muted); display: inline-flex; }
+.network-diag-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.network-diag-dot[data-tone="ok"] { background: #3fb97a; }
+.network-diag-dot[data-tone="warn"] { background: #d4a44c; }
+.network-diag-dot[data-tone="bad"] { background: #e26d6d; }
+.network-diag-detail {
+  border-top: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.network-diag-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+}
+.network-diag-meta__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.network-diag-meta__row dt {
+  color: var(--muted);
+  flex: none;
+}
+.network-diag-meta__row dd {
+  margin: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  word-break: break-all;
+}
+.network-diag-detail__foot {
+  display: flex;
+  justify-content: flex-end;
+}
+.network-diag-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.network-diag-mini-btn:disabled { opacity: 0.55; cursor: progress; }
+.network-diag-actions {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 10px;
+  margin-top: 2px;
+}
+.network-diag-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.network-diag-btn--primary {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--bg, #0d0e11);
+}
+.network-diag-btn:disabled { opacity: 0.55; cursor: progress; }
+.network-diag-page .is-spinning { animation: network-notice-spin 900ms linear infinite; }
 @keyframes network-notice-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .network-access-notice { animation: none; } .network-access-notice__actions .is-spinning { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .network-diag-page .is-spinning { animation: none; } }
 :root[data-theme="dark"] .experience-summary-card,
 :root[data-theme="dark"] .experience-total-card,
 :root[data-theme="dark"] .experience-rule-note,
@@ -9908,4 +10169,15 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   .topline-channel-tabs > button { min-width: 0; flex: 1 1 0; padding-inline: 3px; }
   .topline-channel-tabs > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .detail-scroll { overflow-x: hidden; }
+}
+
+/* 环境访问检测：320–380px 窄屏收紧头部与操作区，避免标题与按钮挤压换行 */
+@media (max-width: 380px) {
+  .network-diag-page { padding-inline: 10px; }
+  .network-diag-topbar { margin: -12px -10px 2px; padding: 10px; gap: 8px; }
+  .network-diag-back { padding: 0 8px; }
+  .network-diag-back span { display: none; }
+  .network-diag-retest { padding: 0 10px; font-size: 12px; }
+  .network-diag-actions { grid-template-columns: 1fr; }
+  .network-diag-btn { height: 40px; font-size: 12.5px; }
 }

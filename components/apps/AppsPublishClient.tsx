@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { browserDb } from "@/lib/browser-db";
 import { cloudRequest } from "@/lib/cloud";
+import { uploadMediaWithRetry } from "@/lib/media-upload";
 import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
 import { AppImage } from "./AppImage";
 import { AppGallery } from "./AppGallery";
-import { IosSwitch } from "./IosSwitch";
 import {
   IpArrowDown,
   IpArrowLeft,
@@ -16,6 +17,7 @@ import {
   IpCertified,
   IpCheck,
   IpCheckOne,
+  IpClose,
   IpCode,
   IpDelete,
   IpEarth,
@@ -24,10 +26,20 @@ import {
   IpPlus,
   IpPreviewClose,
   IpPreviewOpen,
+  IpRefresh,
   IpSave,
   IpSparkles,
+  IpUpload,
 } from "./IconParkIcons";
 import "./apps.css";
+
+type LicenseMode = "closed" | "oss_preset" | "oss_custom";
+
+type ChannelDraft = {
+  channelType: string;
+  label: string;
+  url: string;
+};
 
 type DeveloperInit = {
   developer: { id: string; slug: string; display_name: string; verified: boolean } | null;
@@ -41,6 +53,7 @@ type DeveloperInit = {
     is_open_source?: boolean;
     license?: string | null;
     pricing_type: string;
+    tags?: string[];
     revisions: {
       id: string;
       revision_number: number;
@@ -66,15 +79,15 @@ type DraftPayload = {
   appName: string;
   appTagline: string;
   appCategoryId: string;
-  appOpenSource: boolean;
+  appTags: string[];
+  licenseMode: LicenseMode;
   appLicense: string;
   appIconUrl: string;
   appCoverUrl: string;
-  appVideoUrl: string;
-  screenshotsText: string;
+  screenshots: string[];
   appDesc: string;
-  featuresText: string;
-  channelsList: { channelType: string; label: string; url: string }[];
+  featureItems: string[];
+  channelsList: ChannelDraft[];
   appPricing: string;
   storeProductIds: string[];
   versionName: string;
@@ -82,26 +95,109 @@ type DraftPayload = {
   versionMinOs: string;
   versionArchs: string;
   privacySummary: string;
-  permissionsText: string;
   updatedAt: string;
 };
 
-const DRAFT_KEY = "heika-apps-publish-studio-draft-v3";
+const DRAFT_KEY = "heika-apps-publish-studio-draft-v4";
 
 const GUIDED_STEPS = [
-  { num: "一", title: "作品定位与基础信息" },
-  { num: "二", title: "视觉封面与详情呈现" },
-  { num: "三", title: "分发方式与版本配置" },
-  { num: "四", title: "预览与提交审核" },
+  { num: "1", short: "定位", title: "作品定位与基础信息" },
+  { num: "2", short: "视觉", title: "视觉封面与详情呈现" },
+  { num: "3", short: "渠道", title: "分发渠道与版本配置" },
+  { num: "4", short: "提交", title: "预览与提交审核" },
 ];
 
-const CHANNEL_TYPES = [
-  { value: "web_app", label: "Web 在线应用" },
-  { value: "github", label: "GitHub 仓库" },
-  { value: "external_download", label: "官方网站下载" },
-  { value: "wechat_miniprogram", label: "微信小程序" },
-  { value: "agent_platform", label: "Agent 平台" },
+const PRESET_LICENSES = [
+  "MIT",
+  "Apache-2.0",
+  "GPL-3.0",
+  "BSD-3-Clause",
+  "AGPL-3.0",
+  "MPL-2.0",
+  "ISC",
 ];
+
+const PRESET_TAGS = [
+  "效率工具",
+  "AI 助手",
+  "本地优先",
+  "开源免费",
+  "设计创作",
+  "开发者工具",
+  "跨平台",
+  "隐私友好",
+];
+
+const CHANNEL_CONFIGS = [
+  {
+    type: "web_app",
+    shortLabel: "Web 在线应用",
+    defaultLabel: "Web 在线体验",
+    urlLabel: "在线访问地址",
+    urlPlaceholder: "https://app.example.com",
+  },
+  {
+    type: "github",
+    shortLabel: "GitHub 仓库",
+    defaultLabel: "GitHub 源码",
+    urlLabel: "仓库地址",
+    urlPlaceholder: "https://github.com/owner/repo",
+  },
+  {
+    type: "external_download",
+    shortLabel: "官方网站下载",
+    defaultLabel: "官网下载",
+    urlLabel: "官方下载页地址",
+    urlPlaceholder: "https://example.com/download",
+  },
+  {
+    type: "wechat_miniprogram",
+    shortLabel: "微信小程序",
+    defaultLabel: "微信小程序",
+    urlLabel: "小程序引导页地址",
+    urlPlaceholder: "https://example.com/miniprogram",
+  },
+  {
+    type: "agent_platform",
+    shortLabel: "Agent 平台",
+    defaultLabel: "Agent 体验",
+    urlLabel: "Agent 访问地址",
+    urlPlaceholder: "https://example.com/agent",
+  },
+] as const;
+
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+
+function computeVersionSuggestions(baseVersion: string): { label: string; value: string }[] {
+  const match = String(baseVersion || "").trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
+  if (!match) {
+    return [
+      { label: "补丁", value: "1.0.1" },
+      { label: "次版本", value: "1.1.0" },
+      { label: "主版本", value: "2.0.0" },
+    ];
+  }
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  return [
+    { label: "补丁", value: `${major}.${minor}.${patch + 1}` },
+    { label: "次版本", value: `${major}.${minor + 1}.0` },
+    { label: "主版本", value: `${major + 1}.0.0` },
+  ];
+}
+
+function makeUploadId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 export default function AppsPublishClient() {
   const searchParams = useSearchParams();
@@ -117,19 +213,21 @@ export default function AppsPublishClient() {
   const [savedDraftMeta, setSavedDraftMeta] = useState<{ name: string; updatedAt: string } | null>(null);
 
   const [editingAppId, setEditingAppId] = useState<string | null>(queryAppId || null);
+  const [baseVersion, setBaseVersion] = useState<string | null>(null);
   const [appName, setAppName] = useState("");
   const [appTagline, setAppTagline] = useState("");
   const [appCategoryId, setAppCategoryId] = useState("");
-  const [appOpenSource, setAppOpenSource] = useState(false);
+  const [appTags, setAppTags] = useState<string[]>([]);
+  const [customTagInput, setCustomTagInput] = useState("");
+  const [licenseMode, setLicenseMode] = useState<LicenseMode>("closed");
   const [appLicense, setAppLicense] = useState("");
   const [appIconUrl, setAppIconUrl] = useState("");
   const [appCoverUrl, setAppCoverUrl] = useState("");
-  const [appVideoUrl, setAppVideoUrl] = useState("");
-  const [screenshotsText, setScreenshotsText] = useState("");
-  const [newShotInput, setNewShotInput] = useState("");
+  const [screenshots, setScreenshots] = useState<string[]>([]);
   const [appDesc, setAppDesc] = useState("");
-  const [featuresText, setFeaturesText] = useState("");
-  const [channelsList, setChannelsList] = useState<{ channelType: string; label: string; url: string }[]>([
+  const [featureItems, setFeatureItems] = useState<string[]>([]);
+  const [newFeatureInput, setNewFeatureInput] = useState("");
+  const [channelsList, setChannelsList] = useState<ChannelDraft[]>([
     { channelType: "web_app", label: "Web 在线体验", url: "" },
   ]);
   const [appPricing, setAppPricing] = useState("free");
@@ -139,8 +237,9 @@ export default function AppsPublishClient() {
   const [versionMinOs, setVersionMinOs] = useState("");
   const [versionArchs, setVersionArchs] = useState("Web / 跨平台");
   const [privacySummary, setPrivacySummary] = useState("");
-  const [permissionsText, setPermissionsText] = useState("");
 
+  const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -153,6 +252,23 @@ export default function AppsPublishClient() {
     isOpenSource: boolean;
     categoryName: string;
   } | null>(null);
+
+  const iconInputRef = useRef<HTMLInputElement | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const shotsInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceShotInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceShotIdxRef = useRef<number | null>(null);
+
+  const appOpenSource = licenseMode !== "closed";
+  const resolvedLicense = useMemo(() => {
+    if (licenseMode === "closed") return "";
+    return appLicense.trim();
+  }, [licenseMode, appLicense]);
+
+  const versionSuggestions = useMemo(
+    () => (baseVersion ? computeVersionSuggestions(baseVersion) : []),
+    [baseVersion],
+  );
 
   const readLocalDraft = useCallback((): DraftPayload | null => {
     if (typeof window === "undefined") return null;
@@ -169,14 +285,14 @@ export default function AppsPublishClient() {
     setAppName(d.appName || "");
     setAppTagline(d.appTagline || "");
     setAppCategoryId(d.appCategoryId || "");
-    setAppOpenSource(Boolean(d.appOpenSource));
+    setAppTags(Array.isArray(d.appTags) ? d.appTags.slice(0, 6) : []);
+    setLicenseMode(d.licenseMode || "closed");
     setAppLicense(d.appLicense || "");
     setAppIconUrl(d.appIconUrl || "");
     setAppCoverUrl(d.appCoverUrl || "");
-    setAppVideoUrl(d.appVideoUrl || "");
-    setScreenshotsText(d.screenshotsText || "");
+    setScreenshots(Array.isArray(d.screenshots) ? d.screenshots.slice(0, 8) : []);
     setAppDesc(d.appDesc || "");
-    setFeaturesText(d.featuresText || "");
+    setFeatureItems(Array.isArray(d.featureItems) ? d.featureItems.slice(0, 12) : []);
     setChannelsList(
       Array.isArray(d.channelsList) && d.channelsList.length
         ? d.channelsList
@@ -189,7 +305,6 @@ export default function AppsPublishClient() {
     setVersionMinOs(d.versionMinOs || "");
     setVersionArchs(d.versionArchs || "Web / 跨平台");
     setPrivacySummary(d.privacySummary || "");
-    setPermissionsText(d.permissionsText || "");
   }, []);
 
   useEffect(() => {
@@ -216,18 +331,29 @@ export default function AppsPublishClient() {
             setAppTagline(latestRev?.tagline || "");
             setAppDesc(latestRev?.description || "");
             setAppCategoryId(target.category_id ? String(target.category_id) : "");
-            setAppOpenSource(Boolean(target.is_open_source));
-            setAppLicense(target.license || "");
+            setAppTags(Array.isArray(target.tags) ? target.tags.slice(0, 6) : []);
+            const rawLic = (target.license || "").trim();
+            if (!target.is_open_source) {
+              setLicenseMode("closed");
+              setAppLicense("");
+            } else if (PRESET_LICENSES.includes(rawLic)) {
+              setLicenseMode("oss_preset");
+              setAppLicense(rawLic);
+            } else {
+              setLicenseMode("oss_custom");
+              setAppLicense(rawLic);
+            }
             setAppPricing(target.pricing_type || "free");
             setAppIconUrl(latestRev?.icon_url || "");
             setAppCoverUrl(latestRev?.cover_url || "");
-            setAppVideoUrl(latestRev?.video_url || "");
-            setScreenshotsText((latestRev?.screenshots || []).join("\n"));
-            setFeaturesText((latestRev?.features || []).join("\n"));
+            setScreenshots(Array.isArray(latestRev?.screenshots) ? latestRev.screenshots.slice(0, 8) : []);
+            setFeatureItems(Array.isArray(latestRev?.features) ? latestRev.features.slice(0, 12) : []);
             setPrivacySummary(latestRev?.privacy_summary || "");
             setRejectionNote(latestRev?.status === "rejected" && latestRev.review_note ? latestRev.review_note : "");
             setStoreProductIds(target.productLinks.map((l) => l.product_id));
-            setVersionName(target.versions[0]?.version_name || "1.0.0");
+            const existingVer = target.versions[0]?.version_name || "1.0.0";
+            setBaseVersion(existingVer);
+            setVersionName(computeVersionSuggestions(existingVer)[0].value);
             const editableChannels = target.channels.filter((c) => c.channel_type !== "heika_hosted" && c.url);
             setChannelsList(
               editableChannels.length
@@ -257,10 +383,25 @@ export default function AppsPublishClient() {
     const timer = window.setTimeout(() => {
       try {
         const payload: DraftPayload = {
-          appName, appTagline, appCategoryId, appOpenSource, appLicense,
-          appIconUrl, appCoverUrl, appVideoUrl, screenshotsText, appDesc,
-          featuresText, channelsList, appPricing, storeProductIds, versionName,
-          versionChangelog, versionMinOs, versionArchs, privacySummary, permissionsText,
+          appName,
+          appTagline,
+          appCategoryId,
+          appTags,
+          licenseMode,
+          appLicense,
+          appIconUrl,
+          appCoverUrl,
+          screenshots,
+          appDesc,
+          featureItems,
+          channelsList,
+          appPricing,
+          storeProductIds,
+          versionName,
+          versionChangelog,
+          versionMinOs,
+          versionArchs,
+          privacySummary,
           updatedAt: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
         };
         localStorage.setItem(editingAppId ? `${DRAFT_KEY}:${editingAppId}` : DRAFT_KEY, JSON.stringify(payload));
@@ -271,10 +412,10 @@ export default function AppsPublishClient() {
     }, 450);
     return () => window.clearTimeout(timer);
   }, [
-    phase, editingAppId, appName, appTagline, appCategoryId, appOpenSource, appLicense,
-    appIconUrl, appCoverUrl, appVideoUrl, screenshotsText, appDesc, featuresText,
+    phase, editingAppId, appName, appTagline, appCategoryId, appTags, licenseMode,
+    appLicense, appIconUrl, appCoverUrl, screenshots, appDesc, featureItems,
     channelsList, appPricing, storeProductIds, versionName, versionChangelog,
-    versionMinOs, versionArchs, privacySummary, permissionsText,
+    versionMinOs, versionArchs, privacySummary,
   ]);
 
   const categoryName = useMemo(() => {
@@ -282,73 +423,248 @@ export default function AppsPublishClient() {
     return found?.name || "独立应用";
   }, [devData?.categories, appCategoryId]);
 
-  const screenshotsList = useMemo(
-    () => screenshotsText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 8),
-    [screenshotsText],
+  const cleanFeatures = useMemo(
+    () => featureItems.map((s) => s.trim()).filter(Boolean).slice(0, 12),
+    [featureItems],
   );
-  const featuresList = useMemo(
-    () => featuresText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 12),
-    [featuresText],
-  );
+
   const validChannels = useMemo(
     () => channelsList.filter((c) => c.url.trim()),
     [channelsList],
   );
 
-  const updateScreenshots = (next: string[]) => {
-    setScreenshotsText(next.slice(0, 8).join("\n"));
-  };
-
-  const addScreenshot = () => {
-    const url = newShotInput.trim();
-    if (!url) return;
-    if (!/^https?:\/\//i.test(url)) {
-      setErrorMsg("截图链接必须以 http:// 或 https:// 开头");
-      return;
+  const uploadLocalImage = useCallback(async (file: File, slot: string, sortOrder: number): Promise<string | null> => {
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      setErrorMsg("仅支持 PNG、JPG、WebP 格式图片");
+      return null;
+    }
+    if (!file.size || file.size > MAX_IMAGE_BYTES) {
+      setErrorMsg("单张图片不能超过 4 MB");
+      return null;
     }
     setErrorMsg("");
-    if (screenshotsList.includes(url)) {
-      setNewShotInput("");
+    setFeedback("");
+    setUploadingSlot(slot);
+    setUploadPercent(0);
+    try {
+      const db = await browserDb();
+      const { data } = await db.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error("请先登录账号后再上传图片");
+      const uploaded = await uploadMediaWithRetry({
+        file,
+        token,
+        uploadId: makeUploadId(),
+        sortOrder: Math.max(0, Math.min(8, sortOrder)),
+        target: { kind: "staging" },
+        onProgress: (p) => setUploadPercent(p.percent),
+      });
+      return `/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`;
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "图片上传失败，请重试");
+      return null;
+    } finally {
+      setUploadingSlot(null);
+      setUploadPercent(0);
+    }
+  }, []);
+
+  const handleIconFileChange = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const url = await uploadLocalImage(file, "icon", 0);
+    if (url) {
+      setAppIconUrl(url);
+      setFeedback("应用图标已上传");
+    }
+  };
+
+  const handleCoverFileChange = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const url = await uploadLocalImage(file, "cover", 0);
+    if (url) {
+      setAppCoverUrl(url);
+      setFeedback("封面图已上传");
+    }
+  };
+
+  const handleShotsFilesChange = async (files: FileList | null) => {
+    if (!files || !files.length) return;
+    const remaining = Math.max(0, 8 - screenshots.length);
+    if (remaining <= 0) {
+      setErrorMsg("多图展示最多支持 8 张图片");
       return;
     }
-    updateScreenshots([...screenshotsList, url]);
-    setNewShotInput("");
+    const picked = Array.from(files).slice(0, remaining);
+    const uploadedUrls: string[] = [];
+    for (let i = 0; i < picked.length; i += 1) {
+      const url = await uploadLocalImage(picked[i], "shots", Math.min(8, screenshots.length + i));
+      if (url) uploadedUrls.push(url);
+    }
+    if (uploadedUrls.length) {
+      setScreenshots((prev) => [...prev, ...uploadedUrls].slice(0, 8));
+      setFeedback(`已上传 ${uploadedUrls.length} 张展示图`);
+    }
+  };
+
+  const handleReplaceShotFileChange = async (files: FileList | null) => {
+    const file = files?.[0];
+    const idx = replaceShotIdxRef.current;
+    replaceShotIdxRef.current = null;
+    if (!file || idx === null) return;
+    const url = await uploadLocalImage(file, `shot-${idx}`, Math.min(8, idx));
+    if (url) {
+      setScreenshots((prev) => prev.map((item, i) => (i === idx ? url : item)));
+      setFeedback(`第 ${idx + 1} 张展示图已替换`);
+    }
   };
 
   const moveScreenshot = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
-    if (target < 0 || target >= screenshotsList.length) return;
-    const copy = [...screenshotsList];
-    const [item] = copy.splice(idx, 1);
-    copy.splice(target, 0, item);
-    updateScreenshots(copy);
+    if (target < 0 || target >= screenshots.length) return;
+    setScreenshots((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
   };
 
-  const promoteScreenshotToCover = (idx: number) => {
-    const url = screenshotsList[idx];
-    if (!url) return;
-    setAppCoverUrl(url);
-    setFeedback("已设为封面图");
+  const setAsFirstScreenshot = (idx: number) => {
+    if (idx <= 0 || idx >= screenshots.length) return;
+    setScreenshots((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.unshift(item);
+      return copy;
+    });
+    setFeedback("已设为首图");
   };
 
   const removeScreenshot = (idx: number) => {
-    updateScreenshots(screenshotsList.filter((_, i) => i !== idx));
+    setScreenshots((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const toggleTag = (tag: string) => {
+    setAppTags((prev) => {
+      if (prev.includes(tag)) return prev.filter((t) => t !== tag);
+      if (prev.length >= 6) return prev;
+      return [...prev, tag];
+    });
+  };
+
+  const addCustomTag = () => {
+    const clean = customTagInput.trim().slice(0, 12);
+    if (!clean) return;
+    if (!appTags.includes(clean) && appTags.length < 6) {
+      setAppTags((prev) => [...prev, clean]);
+    }
+    setCustomTagInput("");
+  };
+
+  const handleLicenseModeChange = (mode: LicenseMode) => {
+    setLicenseMode(mode);
+    if (mode === "closed") {
+      setAppLicense("");
+    } else if (mode === "oss_preset") {
+      if (!PRESET_LICENSES.includes(appLicense)) setAppLicense("MIT");
+    } else if (PRESET_LICENSES.includes(appLicense)) {
+      setAppLicense("");
+    }
+  };
+
+  const addFeatureItem = () => {
+    const clean = newFeatureInput.trim();
+    if (!clean || featureItems.length >= 12) return;
+    setFeatureItems((prev) => [...prev, clean]);
+    setNewFeatureInput("");
+  };
+
+  const updateFeatureItem = (idx: number, value: string) => {
+    setFeatureItems((prev) => prev.map((item, i) => (i === idx ? value : item)));
+  };
+
+  const moveFeatureItem = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= featureItems.length) return;
+    setFeatureItems((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
+  const removeFeatureItem = (idx: number) => {
+    setFeatureItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const toggleChannelType = (channelType: string) => {
+    const exists = channelsList.some((c) => c.channelType === channelType);
+    if (exists) {
+      setChannelsList((prev) => prev.filter((c) => c.channelType !== channelType));
+      return;
+    }
+    const cfg = CHANNEL_CONFIGS.find((c) => c.type === channelType);
+    setChannelsList((prev) => [
+      ...prev,
+      {
+        channelType,
+        label: cfg?.defaultLabel || channelType,
+        url: "",
+      },
+    ]);
+  };
+
+  const updateChannelField = (channelType: string, field: "label" | "url", value: string) => {
+    setChannelsList((prev) =>
+      prev.map((c) => (c.channelType === channelType ? { ...c, [field]: value } : c)),
+    );
+  };
+
+  const fillExampleTemplate = () => {
+    setAppName("墨匣笔记");
+    setAppTagline("本地优先的双向链接与极简 Markdown 工作台");
+    if (!appCategoryId && devData?.categories?.[0]) {
+      setAppCategoryId(String(devData.categories[0].id));
+    }
+    setAppTags(["本地优先", "效率工具", "开源免费"]);
+    setLicenseMode("oss_preset");
+    setAppLicense("MIT");
+    setAppDesc("墨匣笔记专为深度阅读与个人知识沉淀设计。所有文档以纯 Markdown 存储于本地，支持实时大纲导航、双链图谱与一键静态发布。");
+    setFeatureItems([
+      "本地文件直读直写，离线可用",
+      "双向链接与毫秒级全文检索",
+      "支持一键导出整洁排版与静态站点",
+    ]);
+    setChannelsList([
+      { channelType: "web_app", label: "Web 在线体验", url: "https://inkbox.example.com" },
+      { channelType: "github", label: "GitHub 源码", url: "https://github.com/example/inkbox" },
+    ]);
+    setVersionName(baseVersion ? computeVersionSuggestions(baseVersion)[0].value : "1.0.0");
+    setVersionArchs("Web / macOS / Windows");
+    setVersionChangelog("首发版本，支持本地文档读写、双链检索与暗夜画廊主题。");
+    setPrivacySummary("全部笔记数据默认存储在用户本地设备，不上传云端。");
+    setFeedback("已填入参考样板，可按需修改");
   };
 
   const startBlank = () => {
     setEditingAppId(null);
+    setBaseVersion(null);
     setAppName("");
     setAppTagline("");
     setAppCategoryId("");
-    setAppOpenSource(false);
+    setAppTags([]);
+    setCustomTagInput("");
+    setLicenseMode("closed");
     setAppLicense("");
     setAppIconUrl("");
     setAppCoverUrl("");
-    setAppVideoUrl("");
-    setScreenshotsText("");
-    setNewShotInput("");
+    setScreenshots([]);
     setAppDesc("");
-    setFeaturesText("");
+    setFeatureItems([]);
+    setNewFeatureInput("");
     setChannelsList([{ channelType: "web_app", label: "Web 在线体验", url: "" }]);
     setAppPricing("free");
     setStoreProductIds([]);
@@ -357,7 +673,6 @@ export default function AppsPublishClient() {
     setVersionMinOs("");
     setVersionArchs("Web / 跨平台");
     setPrivacySummary("");
-    setPermissionsText("");
     setStep(0);
     setPhase("editor");
   };
@@ -370,10 +685,15 @@ export default function AppsPublishClient() {
   };
 
   const handleSave = async (submitForReview: boolean) => {
-    if (busy) return;
+    if (busy || uploadingSlot) return;
     if (!appName.trim()) {
       setStep(0);
       setFeedback("请先填写应用名称");
+      return;
+    }
+    if (licenseMode === "oss_custom" && !appLicense.trim()) {
+      setStep(0);
+      setFeedback("请填写自定义开源协议名称");
       return;
     }
     setBusy(true);
@@ -392,17 +712,17 @@ export default function AppsPublishClient() {
         tagline: appTagline.trim(),
         description: appDesc.trim(),
         categoryId: appCategoryId ? Number(appCategoryId) : null,
+        tags: appTags,
         iconUrl: appIconUrl.trim() || null,
         coverUrl: appCoverUrl.trim() || null,
-        videoUrl: appVideoUrl.trim() || null,
-        screenshots: screenshotsList,
-        features: featuresList,
+        screenshots,
+        features: cleanFeatures,
         pricingType: appPricing,
         storeProductId: storeProductIds[0] || null,
         isOpenSource: appOpenSource,
-        license: appLicense.trim() || null,
+        license: resolvedLicense || null,
         privacySummary: privacySummary.trim(),
-        permissionsSummary: permissionsText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 12),
+        permissionsSummary: [],
         submitForReview,
         channels,
       })) as { appId?: string } | null;
@@ -462,14 +782,19 @@ export default function AppsPublishClient() {
     }
   };
 
+  const licenseSummary = useMemo(() => {
+    if (licenseMode === "closed") return "闭源";
+    return resolvedLicense || "开源";
+  }, [licenseMode, resolvedLicense]);
+
   const renderCardPreview = () => (
     <div style={{ display: "grid", gap: 12 }}>
       <AppGallery
         appName={appName.trim() || "未命名应用"}
         tagline={appTagline.trim() || "一句话亮点"}
         coverUrl={appCoverUrl.trim() || null}
-        screenshots={screenshotsList}
-        features={featuresList}
+        screenshots={screenshots}
+        features={cleanFeatures}
       />
       <div className="apps-card featured-hairline" style={{ pointerEvents: "none" }}>
         <div style={{ display: "flex", gap: 11, alignItems: "center" }}>
@@ -486,12 +811,19 @@ export default function AppsPublishClient() {
         <p style={{ margin: 0, fontSize: 12.5, color: "var(--apps-ink-2)", lineHeight: 1.5 }}>
           {appTagline.trim() || "一句话亮点"}
         </p>
+        {appTags.length > 0 && (
+          <div className="apps-chip-row">
+            {appTags.map((t) => (
+              <span key={t} className="apps-tag-pill">{t}</span>
+            ))}
+          </div>
+        )}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 7, borderTop: "1px solid var(--apps-line)", fontSize: 11.5, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <span>{categoryName}</span>
             {appOpenSource && (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: "var(--apps-jade)" }}>
-                <IpCode size={12} /> 开源
+                <IpCode size={12} /> {resolvedLicense || "开源"}
               </span>
             )}
             {validChannels.some((c) => c.channelType === "web_app") && (
@@ -508,33 +840,85 @@ export default function AppsPublishClient() {
 
   return (
     <div className="apps-publish-shell">
+      <input
+        ref={iconInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        onChange={(e) => {
+          void handleIconFileChange(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={coverInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        onChange={(e) => {
+          void handleCoverFileChange(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={shotsInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        multiple
+        hidden
+        onChange={(e) => {
+          void handleShotsFilesChange(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={replaceShotInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+        onChange={(e) => {
+          void handleReplaceShotFileChange(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+
       <header className="apps-publish-header">
         <div className="apps-publish-header-inner">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost" style={{ padding: "6px 10px", fontSize: 12.5 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost apps-pub-hdr-btn">
               <IpArrowLeft size={14} /> 返回
             </Link>
-            <div style={{ display: "grid", gap: 1 }}>
-              <strong style={{ fontSize: 14.5, fontWeight: 600 }}>
+            <div style={{ display: "grid", gap: 1, minWidth: 0 }}>
+              <strong style={{ fontSize: 14.5, fontWeight: 600, whiteSpace: "nowrap" }}>
                 {editingAppId ? "编辑修订" : "发布应用"}
               </strong>
               {draftState !== "idle" && (
                 <span style={{ fontSize: 11, color: "var(--apps-ink-3)" }}>
-                  {draftState === "saving" ? "保存中…" : "草稿已自动保存"}
+                  {draftState === "saving" ? "保存中…" : "草稿已保存"}
                 </span>
               )}
             </div>
           </div>
           {phase === "editor" && (
-            <button
-              type="button"
-              className="apps-btn-ghost"
-              style={{ fontSize: 12.5, padding: "6px 11px" }}
-              onClick={() => setPreviewOpen((v) => !v)}
-            >
-              {previewOpen ? <IpPreviewClose size={14} /> : <IpPreviewOpen size={14} />}
-              <span>{previewOpen ? "收起预览" : "预览"}</span>
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              {!editingAppId && (
+                <button
+                  type="button"
+                  className="apps-btn-ghost apps-pub-hdr-btn"
+                  onClick={fillExampleTemplate}
+                >
+                  <IpSparkles size={13} /> 填入示例
+                </button>
+              )}
+              <button
+                type="button"
+                className="apps-btn-ghost apps-pub-hdr-btn"
+                onClick={() => setPreviewOpen((v) => !v)}
+              >
+                {previewOpen ? <IpPreviewClose size={14} /> : <IpPreviewOpen size={14} />}
+                <span>{previewOpen ? "收起预览" : "预览"}</span>
+              </button>
+            </div>
           )}
         </div>
       </header>
@@ -554,21 +938,20 @@ export default function AppsPublishClient() {
           </div>
         ) : phase === "intro" ? (
           <div style={{ display: "grid", gap: 16, paddingTop: 8 }}>
-            <h1 className="apps-masthead-title">选择创作方式</h1>
+            <h1 className="apps-masthead-title">发布应用</h1>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
               <button type="button" className="apps-card" style={{ textAlign: "left", cursor: "pointer" }} onClick={startBlank}>
                 <div className="apps-empty-icon"><IpPlus size={18} /></div>
                 <strong style={{ fontSize: 15 }}>新建空白应用</strong>
-                <span style={{ fontSize: 12.5, color: "var(--apps-ink-2)" }}>按四步完成定位、多图与分发配置</span>
               </button>
 
               {savedDraftMeta && (
                 <button type="button" className="apps-card featured-hairline" style={{ textAlign: "left", cursor: "pointer" }} onClick={resumeDraft}>
                   <div className="apps-empty-icon"><IpFileText size={18} /></div>
                   <strong style={{ fontSize: 15 }}>继续草稿：{savedDraftMeta.name}</strong>
-                  <span style={{ fontSize: 12.5, color: "var(--apps-ink-2)" }}>
-                    {savedDraftMeta.updatedAt ? `上次保存 ${savedDraftMeta.updatedAt}` : "恢复本地暂存进度"}
-                  </span>
+                  {savedDraftMeta.updatedAt && (
+                    <span style={{ fontSize: 12, color: "var(--apps-ink-3)" }}>{savedDraftMeta.updatedAt}</span>
+                  )}
                 </button>
               )}
             </div>
@@ -629,46 +1012,48 @@ export default function AppsPublishClient() {
                   key={s.num}
                   type="button"
                   className={`apps-publish-step${step === idx ? " active" : step > idx ? " done" : ""}`}
+                  aria-current={step === idx ? "step" : undefined}
                   onClick={() => setStep(idx)}
                 >
-                  <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11, opacity: 0.85 }}>
-                    <span>第{s.num}步</span>
-                    {step > idx && <IpCheck size={12} color="var(--apps-gold)" />}
+                  <span className="apps-step-index">
+                    {step > idx ? <IpCheck size={11} color="var(--apps-gold)" /> : s.num}
                   </span>
-                  <strong style={{ fontSize: 12.5, fontWeight: 600 }}>{s.title}</strong>
+                  <span className="apps-step-label">{s.short}</span>
                 </button>
               ))}
             </nav>
 
-            {rejectionNote && <div className="apps-notice-bar error" role="alert">上次审核驳回原因：{rejectionNote}</div>}
+            {rejectionNote && <div className="apps-notice-bar error" role="alert">上次驳回原因：{rejectionNote}</div>}
             {errorMsg && <div className="apps-notice-bar error" role="alert">{errorMsg}</div>}
             {feedback && <div className="apps-notice-bar" role="status">{feedback}</div>}
 
             {previewOpen && (
               <section className="apps-panel" aria-label="实时预览">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <strong style={{ fontSize: 13.5 }}>多图与卡片预览</strong>
-                  <span className="apps-badge-gold">实时</span>
+                  <strong style={{ fontSize: 13.5 }}>实时预览</strong>
+                  <span className="apps-badge-gold">预览</span>
                 </div>
                 {renderCardPreview()}
               </section>
             )}
 
-            <section className="apps-panel" style={{ padding: 18, gap: 14 }}>
-              <h2 style={{ margin: 0, fontSize: 16.5, fontWeight: 600, paddingBottom: 10, borderBottom: "1px solid var(--apps-line)" }}>
+            <section className="apps-panel apps-pub-stage">
+              <h2 className="apps-pub-stage-title">
                 {GUIDED_STEPS[step].title}
               </h2>
 
               {step === 0 && (
-                <div style={{ display: "grid", gap: 12 }}>
+                <div className="apps-pub-stack">
                   <div className="apps-field">
-                    <label className="apps-label" htmlFor="pub-name">应用名称 *</label>
+                    <label className="apps-label" htmlFor="pub-name">应用名称</label>
                     <input id="pub-name" className="apps-input" value={appName} onChange={(e) => setAppName(e.target.value)} placeholder="输入应用名称" />
                   </div>
+
                   <div className="apps-field">
                     <label className="apps-label" htmlFor="pub-tagline">一句话亮点</label>
-                    <input id="pub-tagline" className="apps-input" value={appTagline} onChange={(e) => setAppTagline(e.target.value)} placeholder="简明说明核心价值" />
+                    <input id="pub-tagline" className="apps-input" value={appTagline} onChange={(e) => setAppTagline(e.target.value)} placeholder="简明概括核心价值" />
                   </div>
+
                   <div className="apps-field">
                     <span className="apps-label">所属分类</span>
                     <ChoiceSelect
@@ -681,86 +1066,269 @@ export default function AppsPublishClient() {
                       ]}
                     />
                   </div>
-                  <div className="apps-toggle-row">
-                    <strong style={{ fontSize: 13.5, fontWeight: 500 }}>开源项目</strong>
-                    <IosSwitch checked={appOpenSource} onChange={setAppOpenSource} ariaLabel="开源项目" />
-                  </div>
-                  {appOpenSource && (
-                    <div className="apps-field">
-                      <label className="apps-label" htmlFor="pub-license">开源协议</label>
-                      <input id="pub-license" className="apps-input" value={appLicense} onChange={(e) => setAppLicense(e.target.value)} placeholder="MIT / Apache-2.0 / GPL-3.0" />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {step === 1 && (
-                <div style={{ display: "grid", gap: 12 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-                    <div className="apps-field">
-                      <label className="apps-label" htmlFor="pub-icon">应用图标 URL</label>
-                      <input id="pub-icon" className="apps-input" value={appIconUrl} onChange={(e) => setAppIconUrl(e.target.value)} placeholder="https://..." />
-                    </div>
-                    <div className="apps-field">
-                      <label className="apps-label" htmlFor="pub-cover">封面图 URL</label>
-                      <input id="pub-cover" className="apps-input" value={appCoverUrl} onChange={(e) => setAppCoverUrl(e.target.value)} placeholder="https://..." />
-                    </div>
-                  </div>
 
                   <div className="apps-field">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <label className="apps-label" htmlFor="pub-shot-add">多图展示管理（最多 8 张）</label>
-                      <span style={{ fontSize: 11.5, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-                        {screenshotsList.length} / 8
-                      </span>
+                    <div className="apps-label-row">
+                      <span className="apps-label">应用标签</span>
+                      <span className="apps-pub-counter">{appTags.length} / 6</span>
                     </div>
-                    <div style={{ display: "flex", gap: 8 }}>
+                    <div className="apps-chip-row">
+                      {PRESET_TAGS.map((tag) => {
+                        const selected = appTags.includes(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            className={`apps-choice-chip${selected ? " active" : ""}`}
+                            onClick={() => toggleTag(tag)}
+                          >
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="apps-inline-add">
                       <input
-                        id="pub-shot-add"
                         className="apps-input"
-                        style={{ flex: 1 }}
-                        value={newShotInput}
-                        onChange={(e) => setNewShotInput(e.target.value)}
+                        value={customTagInput}
+                        maxLength={12}
+                        onChange={(e) => setCustomTagInput(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
-                            addScreenshot();
+                            addCustomTag();
                           }
                         }}
-                        placeholder="粘贴截图 URL 后点击添加"
+                        placeholder="输入自定义短标签"
                       />
                       <button
                         type="button"
-                        className="apps-btn-ghost"
-                        disabled={!newShotInput.trim() || screenshotsList.length >= 8}
-                        onClick={addScreenshot}
+                        className="apps-btn-ghost apps-ctrl-btn"
+                        disabled={!customTagInput.trim() || appTags.length >= 6}
+                        onClick={addCustomTag}
                       >
                         <IpPlus size={14} /> 添加
                       </button>
                     </div>
+                    {appTags.length > 0 && (
+                      <div className="apps-chip-row">
+                        {appTags.map((tag) => (
+                          <span key={tag} className="apps-selected-chip">
+                            <span>{tag}</span>
+                            <button type="button" aria-label={`移除标签 ${tag}`} onClick={() => toggleTag(tag)}>
+                              <IpClose size={11} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
-                    {screenshotsList.length > 0 && (
-                      <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
-                        {screenshotsList.map((url, idx) => (
-                          <div key={`${url}-${idx}`} className="apps-toggle-row" style={{ padding: "8px 10px" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-                              <img src={url} alt="" style={{ width: 32, height: 22, objectFit: "cover", borderRadius: 5, background: "var(--apps-surface-2)", flexShrink: 0 }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
-                              <span className="apps-badge-gold" style={{ fontVariantNumeric: "tabular-nums" }}>#{idx + 1}</span>
-                              <span style={{ fontSize: 12, color: "var(--apps-ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {url}
+                  <div className="apps-field">
+                    <span className="apps-label">开源与协议模式</span>
+                    <div className="apps-seg-group" role="radiogroup" aria-label="开源与协议模式">
+                      {(
+                        [
+                          { id: "closed", label: "闭源" },
+                          { id: "oss_preset", label: "主流开源协议" },
+                          { id: "oss_custom", label: "自定义开源" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={licenseMode === opt.id}
+                          className={`apps-seg-btn${licenseMode === opt.id ? " active" : ""}`}
+                          onClick={() => handleLicenseModeChange(opt.id)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {licenseMode === "oss_preset" && (
+                      <div className="apps-chip-row" style={{ marginTop: 4 }}>
+                        {PRESET_LICENSES.map((lic) => (
+                          <button
+                            key={lic}
+                            type="button"
+                            className={`apps-choice-chip${appLicense === lic ? " active" : ""}`}
+                            onClick={() => setAppLicense(lic)}
+                          >
+                            {lic}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {licenseMode === "oss_custom" && (
+                      <input
+                        id="pub-license"
+                        className="apps-input"
+                        style={{ marginTop: 4 }}
+                        value={appLicense}
+                        onChange={(e) => setAppLicense(e.target.value)}
+                        placeholder="填写自定义开源协议名称，如 BUSL-1.1"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {step === 1 && (
+                <div className="apps-pub-stack">
+                  <div className="apps-upload-grid">
+                    <div className="apps-upload-slot">
+                      <span className="apps-label">应用图标</span>
+                      <div className="apps-upload-box icon-box">
+                        <AppImage
+                          src={appIconUrl || null}
+                          alt="应用图标"
+                          squircle
+                          fallbackSize={22}
+                          style={{ width: 64, height: 64, objectFit: "cover" }}
+                        />
+                        <div className="apps-upload-actions">
+                          <button
+                            type="button"
+                            className="apps-btn-ghost apps-ctrl-btn"
+                            disabled={uploadingSlot !== null}
+                            onClick={() => iconInputRef.current?.click()}
+                          >
+                            {uploadingSlot === "icon" ? `上传中 ${uploadPercent}%` : appIconUrl ? <><IpRefresh size={13} /> 重新上传</> : <><IpUpload size={13} /> 选择图片</>}
+                          </button>
+                          {appIconUrl && (
+                            <button
+                              type="button"
+                              className="apps-icon-btn"
+                              aria-label="删除图标"
+                              onClick={() => setAppIconUrl("")}
+                            >
+                              <IpDelete size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="apps-upload-slot">
+                      <span className="apps-label">封面图</span>
+                      <div className="apps-upload-box cover-box">
+                        <div className="apps-upload-cover-preview">
+                          <AppImage
+                            src={appCoverUrl || null}
+                            alt="应用封面"
+                            fallbackSize={22}
+                            style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 8 }}
+                          />
+                        </div>
+                        <div className="apps-upload-actions">
+                          <button
+                            type="button"
+                            className="apps-btn-ghost apps-ctrl-btn"
+                            disabled={uploadingSlot !== null}
+                            onClick={() => coverInputRef.current?.click()}
+                          >
+                            {uploadingSlot === "cover" ? `上传中 ${uploadPercent}%` : appCoverUrl ? <><IpRefresh size={13} /> 重新上传</> : <><IpUpload size={13} /> 选择图片</>}
+                          </button>
+                          {appCoverUrl && (
+                            <button
+                              type="button"
+                              className="apps-icon-btn"
+                              aria-label="删除封面"
+                              onClick={() => setAppCoverUrl("")}
+                            >
+                              <IpDelete size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="apps-field">
+                    <div className="apps-label-row">
+                      <span className="apps-label">多图展示</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className="apps-pub-counter">{screenshots.length} / 8</span>
+                        <button
+                          type="button"
+                          className="apps-btn-ghost apps-ctrl-btn-sm"
+                          disabled={uploadingSlot !== null || screenshots.length >= 8}
+                          onClick={() => shotsInputRef.current?.click()}
+                        >
+                          <IpUpload size={13} />
+                          <span>{uploadingSlot === "shots" ? `上传中 ${uploadPercent}%` : "本地选图"}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {screenshots.length === 0 ? (
+                      <button
+                        type="button"
+                        className="apps-upload-dropzone"
+                        disabled={uploadingSlot !== null}
+                        onClick={() => shotsInputRef.current?.click()}
+                      >
+                        <IpUpload size={18} />
+                        <span>选择本地图片上传，最多 8 张</span>
+                      </button>
+                    ) : (
+                      <div className="apps-shot-grid">
+                        {screenshots.map((url, idx) => (
+                          <div key={`${url}-${idx}`} className="apps-shot-item">
+                            <div className="apps-shot-thumb-wrap">
+                              <img src={url} alt={`展示图 ${idx + 1}`} className="apps-shot-thumb" />
+                              <span className={idx === 0 ? "apps-badge-gold apps-shot-badge" : "apps-shot-badge"}>
+                                {idx === 0 ? "首图" : `#${idx + 1}`}
                               </span>
                             </div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-                              <button type="button" className="apps-btn-ghost" style={{ fontSize: 11, padding: "3px 7px" }} onClick={() => promoteScreenshotToCover(idx)}>
-                                设为封面
+                            <div className="apps-shot-tools">
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  className="apps-btn-ghost apps-shot-mini-btn"
+                                  onClick={() => setAsFirstScreenshot(idx)}
+                                >
+                                  设为首图
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="apps-btn-ghost apps-shot-mini-btn"
+                                disabled={uploadingSlot !== null}
+                                onClick={() => {
+                                  replaceShotIdxRef.current = idx;
+                                  replaceShotInputRef.current?.click();
+                                }}
+                              >
+                                {uploadingSlot === `shot-${idx}` ? `${uploadPercent}%` : "重传"}
                               </button>
-                              <button type="button" className="apps-icon-btn" style={{ width: 28, height: 28 }} disabled={idx === 0} onClick={() => moveScreenshot(idx, -1)} aria-label="上移">
+                              <button
+                                type="button"
+                                className="apps-icon-btn apps-shot-icon-btn"
+                                disabled={idx === 0}
+                                aria-label="上移"
+                                onClick={() => moveScreenshot(idx, -1)}
+                              >
                                 <IpArrowUp size={12} />
                               </button>
-                              <button type="button" className="apps-icon-btn" style={{ width: 28, height: 28 }} disabled={idx === screenshotsList.length - 1} onClick={() => moveScreenshot(idx, 1)} aria-label="下移">
+                              <button
+                                type="button"
+                                className="apps-icon-btn apps-shot-icon-btn"
+                                disabled={idx === screenshots.length - 1}
+                                aria-label="下移"
+                                onClick={() => moveScreenshot(idx, 1)}
+                              >
                                 <IpArrowDown size={12} />
                               </button>
-                              <button type="button" className="apps-icon-btn" style={{ width: 28, height: 28 }} onClick={() => removeScreenshot(idx)} aria-label="删除截图">
+                              <button
+                                type="button"
+                                className="apps-icon-btn apps-shot-icon-btn"
+                                aria-label="删除图片"
+                                onClick={() => removeScreenshot(idx)}
+                              >
                                 <IpDelete size={12} />
                               </button>
                             </div>
@@ -771,62 +1339,208 @@ export default function AppsPublishClient() {
                   </div>
 
                   <div className="apps-field">
-                    <label className="apps-label" htmlFor="pub-desc">核心功能说明与使用场景</label>
-                    <textarea id="pub-desc" className="apps-textarea" rows={5} value={appDesc} onChange={(e) => setAppDesc(e.target.value)} placeholder="介绍核心工作流与适用场景" />
+                    <label className="apps-label" htmlFor="pub-desc">功能说明与使用场景</label>
+                    <textarea
+                      id="pub-desc"
+                      className="apps-textarea"
+                      rows={4}
+                      value={appDesc}
+                      onChange={(e) => setAppDesc(e.target.value)}
+                      placeholder="介绍核心工作流与适用场景"
+                    />
                   </div>
+
                   <div className="apps-field">
-                    <label className="apps-label" htmlFor="pub-features">亮点清单（每行一条）</label>
-                    <textarea id="pub-features" className="apps-textarea" rows={3} value={featuresText} onChange={(e) => setFeaturesText(e.target.value)} placeholder={"本地优先\n一键导出 Markdown"} />
+                    <div className="apps-label-row">
+                      <span className="apps-label">亮点清单</span>
+                      <span className="apps-pub-counter">{cleanFeatures.length} / 12</span>
+                    </div>
+                    <div className="apps-inline-add">
+                      <input
+                        className="apps-input"
+                        value={newFeatureInput}
+                        onChange={(e) => setNewFeatureInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addFeatureItem();
+                          }
+                        }}
+                        placeholder="输入单条核心亮点后添加"
+                      />
+                      <button
+                        type="button"
+                        className="apps-btn-ghost apps-ctrl-btn"
+                        disabled={!newFeatureInput.trim() || featureItems.length >= 12}
+                        onClick={addFeatureItem}
+                      >
+                        <IpPlus size={14} /> 添加
+                      </button>
+                    </div>
+
+                    {featureItems.length > 0 && (
+                      <div className="apps-feature-list">
+                        {featureItems.map((item, idx) => (
+                          <div key={idx} className="apps-feature-row">
+                            <span className="apps-feature-idx">{String(idx + 1).padStart(2, "0")}</span>
+                            <input
+                              className="apps-input apps-feature-input"
+                              value={item}
+                              onChange={(e) => updateFeatureItem(idx, e.target.value)}
+                              aria-label={`亮点 ${idx + 1}`}
+                            />
+                            <button
+                              type="button"
+                              className="apps-icon-btn apps-shot-icon-btn"
+                              disabled={idx === 0}
+                              aria-label="上移亮点"
+                              onClick={() => moveFeatureItem(idx, -1)}
+                            >
+                              <IpArrowUp size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className="apps-icon-btn apps-shot-icon-btn"
+                              disabled={idx === featureItems.length - 1}
+                              aria-label="下移亮点"
+                              onClick={() => moveFeatureItem(idx, 1)}
+                            >
+                              <IpArrowDown size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className="apps-icon-btn apps-shot-icon-btn"
+                              aria-label="删除亮点"
+                              onClick={() => removeFeatureItem(idx)}
+                            >
+                              <IpDelete size={12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
 
               {step === 2 && (
-                <div style={{ display: "grid", gap: 14 }}>
-                  <div style={{ display: "grid", gap: 8 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span className="apps-label">访问与分发渠道</span>
-                      <button
-                        type="button"
-                        className="apps-btn-ghost"
-                        style={{ fontSize: 12, padding: "4px 10px" }}
-                        onClick={() => setChannelsList((prev) => [...prev, { channelType: "github", label: "GitHub", url: "" }])}
-                      >
-                        <IpPlus size={13} /> 新增渠道
-                      </button>
+                <div className="apps-pub-stack">
+                  <div className="apps-field">
+                    <div className="apps-label-row">
+                      <span className="apps-label">选择分发渠道</span>
+                      <span className="apps-pub-counter">已选 {channelsList.length} 项</span>
                     </div>
-                    {channelsList.map((ch, idx) => (
-                      <div key={idx} className="apps-channel-edit-grid">
-                        <ChoiceSelect
-                          label="渠道类型"
-                          value={ch.channelType}
-                          onChange={(val) => setChannelsList((prev) => prev.map((x, i) => (i === idx ? { ...x, channelType: val } : x)))}
-                          options={CHANNEL_TYPES}
-                        />
-                        <input className="apps-input" value={ch.label} onChange={(e) => setChannelsList((prev) => prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))} placeholder="标签" />
-                        <input className="apps-input" value={ch.url} onChange={(e) => setChannelsList((prev) => prev.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)))} placeholder="https://..." />
-                        {channelsList.length > 1 && (
-                          <button type="button" className="apps-icon-btn" aria-label="删除渠道" onClick={() => setChannelsList((prev) => prev.filter((_, i) => i !== idx))}>
-                            <IpDelete size={14} />
+                    <div className="apps-chip-row">
+                      {CHANNEL_CONFIGS.map((cfg) => {
+                        const active = channelsList.some((c) => c.channelType === cfg.type);
+                        return (
+                          <button
+                            key={cfg.type}
+                            type="button"
+                            className={`apps-choice-chip${active ? " active" : ""}`}
+                            onClick={() => toggleChannelType(cfg.type)}
+                          >
+                            {cfg.shortLabel}
                           </button>
-                        )}
+                        );
+                      })}
+                    </div>
+
+                    {channelsList.length > 0 && (
+                      <div className="apps-channel-cards">
+                        {channelsList.map((ch) => {
+                          const cfg = CHANNEL_CONFIGS.find((c) => c.type === ch.channelType);
+                          return (
+                            <div key={ch.channelType} className="apps-channel-card">
+                              <div className="apps-channel-card-head">
+                                <strong>{cfg?.shortLabel || ch.channelType}</strong>
+                                <button
+                                  type="button"
+                                  className="apps-icon-btn apps-shot-icon-btn"
+                                  aria-label={`移除 ${cfg?.shortLabel || ch.channelType}`}
+                                  onClick={() => toggleChannelType(ch.channelType)}
+                                >
+                                  <IpClose size={12} />
+                                </button>
+                              </div>
+                              <div className="apps-channel-card-fields">
+                                <input
+                                  className="apps-input"
+                                  value={ch.label}
+                                  onChange={(e) => updateChannelField(ch.channelType, "label", e.target.value)}
+                                  placeholder="展示名称"
+                                />
+                                <input
+                                  className="apps-input"
+                                  value={ch.url}
+                                  onChange={(e) => updateChannelField(ch.channelType, "url", e.target.value)}
+                                  placeholder={cfg?.urlPlaceholder || "https://..."}
+                                  aria-label={cfg?.urlLabel || "渠道地址"}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                    ))}
+                    )}
                   </div>
 
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
-                    <div className="apps-field">
+                  <div className="apps-field">
+                    <div className="apps-label-row">
                       <label className="apps-label" htmlFor="pub-ver">版本号</label>
-                      <input id="pub-ver" className="apps-input" value={versionName} onChange={(e) => setVersionName(e.target.value)} placeholder="1.0.0" />
+                      {baseVersion && (
+                        <span className="apps-pub-counter">当前线上 v{baseVersion}</span>
+                      )}
                     </div>
-                    <div className="apps-field">
-                      <label className="apps-label" htmlFor="pub-archs">支持平台</label>
-                      <input id="pub-archs" className="apps-input" value={versionArchs} onChange={(e) => setVersionArchs(e.target.value)} placeholder="Web / macOS / Android" />
+                    <div className="apps-ver-grid">
+                      <input
+                        id="pub-ver"
+                        className="apps-input"
+                        value={versionName}
+                        onChange={(e) => setVersionName(e.target.value)}
+                        placeholder="1.0.0"
+                      />
+                      <input
+                        id="pub-archs"
+                        className="apps-input"
+                        value={versionArchs}
+                        onChange={(e) => setVersionArchs(e.target.value)}
+                        placeholder="支持平台，如 Web / macOS"
+                      />
+                      <input
+                        id="pub-minos"
+                        className="apps-input"
+                        value={versionMinOs}
+                        onChange={(e) => setVersionMinOs(e.target.value)}
+                        placeholder="最低系统（可选）"
+                      />
                     </div>
-                    <div className="apps-field">
-                      <label className="apps-label" htmlFor="pub-minos">最低系统</label>
-                      <input id="pub-minos" className="apps-input" value={versionMinOs} onChange={(e) => setVersionMinOs(e.target.value)} placeholder="可选" />
-                    </div>
+                    {versionSuggestions.length > 0 && (
+                      <div className="apps-chip-row" style={{ marginTop: 4 }}>
+                        {versionSuggestions.map((s) => (
+                          <button
+                            key={s.value}
+                            type="button"
+                            className={`apps-choice-chip${versionName === s.value ? " active" : ""}`}
+                            onClick={() => setVersionName(s.value)}
+                          >
+                            {s.label} v{s.value}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="apps-field">
+                    <label className="apps-label" htmlFor="pub-changelog">更新日志</label>
+                    <textarea
+                      id="pub-changelog"
+                      className="apps-textarea"
+                      rows={2}
+                      value={versionChangelog}
+                      onChange={(e) => setVersionChangelog(e.target.value)}
+                      placeholder="简述本次新增或修复内容"
+                    />
                   </div>
 
                   <div className="apps-field">
@@ -859,33 +1573,61 @@ export default function AppsPublishClient() {
                   )}
 
                   <div className="apps-field">
-                    <label className="apps-label" htmlFor="pub-changelog">更新日志</label>
-                    <textarea id="pub-changelog" className="apps-textarea" rows={2} value={versionChangelog} onChange={(e) => setVersionChangelog(e.target.value)} placeholder="本版本更新说明" />
-                  </div>
-
-                  <div className="apps-field">
                     <label className="apps-label" htmlFor="pub-privacy">隐私说明</label>
-                    <textarea id="pub-privacy" className="apps-textarea" rows={2} value={privacySummary} onChange={(e) => setPrivacySummary(e.target.value)} placeholder="数据存储与隐私策略" />
+                    <textarea
+                      id="pub-privacy"
+                      className="apps-textarea"
+                      rows={2}
+                      value={privacySummary}
+                      onChange={(e) => setPrivacySummary(e.target.value)}
+                      placeholder="数据存储与隐私策略"
+                    />
                   </div>
                 </div>
               )}
 
               {step === 3 && (
-                <div style={{ display: "grid", gap: 14 }}>
+                <div className="apps-pub-stack">
                   {renderCardPreview()}
-                  <div className="apps-panel" style={{ background: "var(--apps-surface-2)" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13.5, fontWeight: 600 }}>
-                      <IpLayers size={14} /> 核对信息
+                  <div className="apps-review-card">
+                    <div className="apps-review-head">
+                      <IpLayers size={14} />
+                      <strong>提交前核对</strong>
                     </div>
-                    <div style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--apps-ink-2)", fontVariantNumeric: "tabular-nums" }}>
-                      <div>名称：{appName.trim() || "未填写"} · {categoryName}</div>
-                      <div>开源：{appOpenSource ? appLicense.trim() || "开源" : "闭源分发"}</div>
-                      <div>资源：截图 {screenshotsList.length} 张 · 渠道 {validChannels.length} 个 · v{versionName || "1.0.0"}</div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
-                        <span className={appName.trim() ? "apps-badge-jade" : "apps-tag-pill"}>{appName.trim() ? "名称已填" : "待填名称"}</span>
-                        <span className={appCoverUrl.trim() || screenshotsList.length ? "apps-badge-jade" : "apps-tag-pill"}>{appCoverUrl.trim() || screenshotsList.length ? "视觉素材就绪" : "建议补充封面/截图"}</span>
-                        <span className={validChannels.length ? "apps-badge-jade" : "apps-tag-pill"}>{validChannels.length ? "渠道有效" : "待配置渠道"}</span>
+                    <div className="apps-review-grid">
+                      <div className="apps-review-row">
+                        <span>应用定位</span>
+                        <strong>{appName.trim() || "未填写"} · {categoryName}</strong>
                       </div>
+                      <div className="apps-review-row">
+                        <span>开源协议</span>
+                        <strong>{licenseSummary}</strong>
+                      </div>
+                      <div className="apps-review-row">
+                        <span>标签与亮点</span>
+                        <strong>标签 {appTags.length} 个 · 亮点 {cleanFeatures.length} 条</strong>
+                      </div>
+                      <div className="apps-review-row">
+                        <span>视觉素材</span>
+                        <strong>
+                          图标 {appIconUrl ? "已传" : "未传"} · 封面 {appCoverUrl ? "已传" : "未传"} · 展示图 {screenshots.length} 张
+                        </strong>
+                      </div>
+                      <div className="apps-review-row">
+                        <span>渠道与版本</span>
+                        <strong>有效渠道 {validChannels.length} 个 · v{versionName || "1.0.0"}</strong>
+                      </div>
+                    </div>
+                    <div className="apps-chip-row" style={{ paddingTop: 4 }}>
+                      <button type="button" className={appName.trim() ? "apps-badge-jade" : "apps-choice-chip"} onClick={() => setStep(0)}>
+                        {appName.trim() ? "名称就绪" : "去填名称"}
+                      </button>
+                      <button type="button" className={appCoverUrl || screenshots.length ? "apps-badge-jade" : "apps-choice-chip"} onClick={() => setStep(1)}>
+                        {appCoverUrl || screenshots.length ? "图片就绪" : "去传图片"}
+                      </button>
+                      <button type="button" className={validChannels.length ? "apps-badge-jade" : "apps-choice-chip"} onClick={() => setStep(2)}>
+                        {validChannels.length ? "渠道就绪" : "去配渠道"}
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -899,16 +1641,16 @@ export default function AppsPublishClient() {
         <footer className="apps-publish-footer">
           <div className="apps-publish-footer-inner">
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="apps-btn-ghost" disabled={step <= 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>上一步</button>
+              <button type="button" className="apps-btn-ghost apps-ctrl-btn" disabled={step <= 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>上一步</button>
               {step < GUIDED_STEPS.length - 1 && (
-                <button type="button" className="apps-btn-ghost" onClick={() => setStep((s) => Math.min(GUIDED_STEPS.length - 1, s + 1))}>下一步</button>
+                <button type="button" className="apps-btn-ghost apps-ctrl-btn" onClick={() => setStep((s) => Math.min(GUIDED_STEPS.length - 1, s + 1))}>下一步</button>
               )}
             </div>
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="apps-btn-ghost" disabled={busy || !appName.trim()} onClick={() => void handleSave(false)}>
+              <button type="button" className="apps-btn-ghost apps-ctrl-btn" disabled={busy || uploadingSlot !== null || !appName.trim()} onClick={() => void handleSave(false)}>
                 <IpSave size={14} /> 存草稿
               </button>
-              <button type="button" className="apps-btn-primary" disabled={busy || !appName.trim()} onClick={() => void handleSave(true)}>
+              <button type="button" className="apps-btn-primary apps-ctrl-btn" disabled={busy || uploadingSlot !== null || !appName.trim()} onClick={() => void handleSave(true)}>
                 提交审核
               </button>
             </div>

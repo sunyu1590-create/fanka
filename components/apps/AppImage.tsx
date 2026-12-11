@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { cloudRequest } from "@/lib/cloud";
 import { IpApplication } from "./IconParkIcons";
 
 /** 带优雅哑光画板兜底的应用图片组件（绝不显示“图片暂不可用”或生硬黑框）。 */
@@ -22,9 +23,40 @@ export function AppImage({
   artboardTitle?: string;
 }) {
   const [broken, setBroken] = useState(false);
+  const [resolved, setResolved] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+
+  // 草稿素材只在登录态下可读：<img> 不携带鉴权头，失败时换一次签名地址。
+  useEffect(() => {
+    setBroken(false);
+    setResolved(null);
+    setRetrying(false);
+  }, [src]);
+
+  const retryWithSignature = (current: string) => {
+    if (retrying || !current.startsWith("/api/v1/media?")) {
+      setBroken(true);
+      return;
+    }
+    setRetrying(true);
+    const path = new URL(current, window.location.origin).searchParams.get("path");
+    if (!path) {
+      setBroken(true);
+      return;
+    }
+    void cloudRequest(`/api/v1/media?path=${encodeURIComponent(path)}`)
+      .then((data) => {
+        const url = (data as { url?: string } | null)?.url;
+        if (url) setResolved(url);
+        else setBroken(true);
+      })
+      .catch(() => setBroken(true));
+  };
+
   const mergedClass = [squircle ? "apps-squircle" : "", className || ""].filter(Boolean).join(" ") || undefined;
 
-  if (!src || broken) {
+  const effectiveSrc = resolved || src;
+  if (!effectiveSrc || broken) {
     return (
       <div
         className={`apps-artboard-fallback ${mergedClass || ""}`.trim()}
@@ -41,12 +73,12 @@ export function AppImage({
 
   return (
     <img
-      src={src}
+      src={effectiveSrc}
       alt={alt}
       className={mergedClass}
       style={style}
       loading="lazy"
-      onError={() => setBroken(true)}
+      onError={() => retryWithSignature(effectiveSrc)}
     />
   );
 }

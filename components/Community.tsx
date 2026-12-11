@@ -4,6 +4,7 @@ import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, u
 import AppLoginGate from "./AppLoginGate";
 import HomeBannerCarousel from "./HomeBannerCarousel";
 import AdSlot from "./AdSlot";
+import { IpChevronRight, IpDownload, IpLayers, IpSparkles, IpUpload } from "./apps/IconParkIcons";
 import { flushSync } from "react-dom";
 import {
   Home,
@@ -1963,9 +1964,9 @@ export default function Community({
     setTab("about");
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
-  const openNetworkNotice = useCallback(() => {
-    window.dispatchEvent(new Event("heika:network-notice:open"));
-  }, []);
+  const openNetworkNotice = () => {
+    openSettingsDetail("networkCheck", "settings");
+  };
   const closeAboutPage = () => {
     if (goBackInAppHistory()) return;
     setTab("settings");
@@ -4596,6 +4597,7 @@ export default function Community({
     try { await navigator.clipboard.writeText(markdownOptimizeOutput); toast("已复制优化结果"); }
     catch { toast("复制失败，请检查剪贴板权限"); }
   };
+  const hideSecondaryHeader = tab === "settings" && settingsDetail === "networkCheck";
   const secondaryTitle = modal === "write"
     ? "取消"
     : tab === "settings"
@@ -5844,7 +5846,7 @@ export default function Community({
   const storeChannelActive = tab === "discover" && discoverChannel === "mall";
   const storeDeep = storeChannelActive && isStoreDeep(storeRoute);
   const content = (
-    <main className={`app${detailPageMode ? " is-detail-page" : ""}${tab === "discover" ? " app-discover" : ""}${secondaryTitle ? " has-secondary-header" : ""}${isImmersive ? " app-immersive" : ""}${adminConsole ? " app-admin-console" : ""}${storeChannelActive && !storeDeep ? " app-store-home" : ""}${storeDeep ? " app-store-deep" : ""}${secondaryTitle || tab === "search" || (tab === "settings" && settingsDetail !== null) ? " app-nav-hidden-mobile" : ""}`}>
+    <main className={`app${detailPageMode ? " is-detail-page" : ""}${tab === "discover" ? " app-discover" : ""}${secondaryTitle && !hideSecondaryHeader ? " has-secondary-header" : ""}${isImmersive ? " app-immersive" : ""}${adminConsole ? " app-admin-console" : ""}${storeChannelActive && !storeDeep ? " app-store-home" : ""}${storeDeep ? " app-store-deep" : ""}${secondaryTitle || tab === "search" || (tab === "settings" && settingsDetail !== null) ? " app-nav-hidden-mobile" : ""}`}>
       {adminConsole ? null : (
       <>
       <header className="desktop-topbar" aria-label="桌面主导航">
@@ -5894,7 +5896,7 @@ export default function Community({
           </div>
         </div>
       </header>
-      <header className={`topline${secondaryTitle ? " secondary-topline" : ""}${tab === "mine" && !secondaryTitle ? " mine-topline" : ""}${tab === "discover" && !secondaryTitle ? " is-discover-topline" : ""}${tab === "discover" && discoverNavCollapsed ? " is-nav-collapsed" : ""}`}>
+      {!hideSecondaryHeader && <header className={`topline${secondaryTitle ? " secondary-topline" : ""}${tab === "mine" && !secondaryTitle ? " mine-topline" : ""}${tab === "discover" && !secondaryTitle ? " is-discover-topline" : ""}${tab === "discover" && discoverNavCollapsed ? " is-nav-collapsed" : ""}`}>
         {secondaryTitle ? <button type="button" className="topline-back" onClick={handleSecondaryBack} aria-label={`返回，当前页面：${secondaryTitle}`}><ArrowLeft size={19}/><strong>{secondaryTitle}</strong></button> : <><PlatformBrandDropdown current="heika" />
         {tab === "discover" && !secondaryTitle ? <div className="discover-channel-tabs topline-channel-tabs" role="tablist" aria-label="发现频道">
             <button type="button" role="tab" aria-selected={discoverChannel === "community"} className={discoverChannel === "community" ? "selected" : ""} onClick={() => switchDiscoverChannel("community")}><span>精选</span></button>
@@ -5909,10 +5911,9 @@ export default function Community({
         </div> : tab === "mine" && !secondaryTitle ? <div className="mine-topline-actions"><button type="button" className="mine-membership-button" aria-label={`会员中心，当前${membershipTier === "pro" ? "Pro" : membershipTier === "plus" ? "Plus" : "免费版"}`} onClick={() => openSettingsDetail("membership", "mine")}><Crown size={16}/><span>会员中心</span></button><button type="button" className="mine-settings-button" aria-label="打开设置" onClick={openMineSettings}><Settings size={19}/></button></div> : null}
         {!secondaryTitle && tab === "today" && appDownloadUrl && !(typeof window !== "undefined" && "HeikaNative" in window) && <a className="app-download-link" href={appDownloadUrl} target="_blank" rel="noopener noreferrer" aria-label="下载黑卡 Android App"><Smartphone size={16}/><span>下载 App</span></a>}
         </div>
-      </header>
+      </header>}
       </>
       )}
-      {!isPublishing && !fullscreenPublishKey && !announcement && <NetworkAccessNotice />}
       {/* 列表与详情独立：桌面进入详情时列表只隐藏不卸载，返回后频道、筛选、分页与滚动位置都还在。 */}
       <div className="app-views" hidden={detailPageMode || detailRouteState !== null}>
       {tab === "today" && (
@@ -6211,10 +6212,13 @@ export default function Community({
           }}
         />
       )}
-      {tab === "settings" && settingsDetail !== null && (
+      {tab === "settings" && settingsDetail === "networkCheck" && (
+        <NetworkAccessNotice onBack={closeSettingsDetail} onNotice={toast} />
+      )}
+      {tab === "settings" && settingsDetail !== null && settingsDetail !== "networkCheck" && (
         <section key={settingsDetail} className={`page settings-page settings-detail-page${settingsDetail === "membership" ? " membership-settings-page" : ""}`}>
           <button className="back settings-back" onClick={closeSettingsDetail}><ArrowLeft size={18} /> {settingsReturnTab === "mine" ? "我的" : "设置"}</button>
-          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好"})[settingsDetail]}</h1><p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p></>}
+          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1><p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p></>}
           {settingsDetail === "progression" && (() => {
             const progress = experienceProgress(experienceSummary.total);
             return <div className="experience-page-content">
@@ -6386,25 +6390,34 @@ export default function Community({
                 <small>好友 · 月报 · 接龙</small>
               </button>
             </div>
-            <div className="mine-exploration-row" style={{ marginTop: 8 }}>
-              <Link href="/apps/developer/publish" className="mine-exploration-entry" style={{ textDecoration: "none", color: "inherit" }}>
+            <DailyMissions accountId={accountId} onNotice={toast} hideToggle open={missionsOpen} onOpenChange={setMissionsOpen} onSummary={setMissionSummary} />
+          </section>
+          <section className="mine-apps-card" aria-label="应用中心">
+            <div className="mine-apps-card-head">
+              <h2>应用中心</h2>
+              <Link href="/apps" className="mine-apps-card-more" aria-label="进入应用中心">
+                <span>进入</span>
+                <IpChevronRight size={14} strokeWidth={3.8} />
+              </Link>
+            </div>
+            <div className="mine-apps-grid">
+              <Link href="/apps/developer/publish" className="mine-apps-entry">
+                <span className="mine-apps-entry-icon"><IpUpload size={18} strokeWidth={3.8} /></span>
                 <strong>发布应用</strong>
-                <small>应用中心</small>
               </Link>
-              <Link href="/apps/developer" className="mine-exploration-entry" style={{ textDecoration: "none", color: "inherit" }}>
+              <Link href="/apps/developer" className="mine-apps-entry">
+                <span className="mine-apps-entry-icon"><IpLayers size={18} strokeWidth={3.8} /></span>
                 <strong>开发者工作台</strong>
-                <small>版本与修订</small>
               </Link>
-              <Link href="/apps/acquisitions" className="mine-exploration-entry" style={{ textDecoration: "none", color: "inherit" }}>
+              <Link href="/apps/acquisitions" className="mine-apps-entry">
+                <span className="mine-apps-entry-icon"><IpDownload size={18} strokeWidth={3.8} /></span>
                 <strong>已获取应用</strong>
-                <small>下载与更新</small>
               </Link>
-              <button type="button" className="mine-exploration-entry" onClick={() => openSettingsDetail("curatedPlayback", "mine")}>
+              <button type="button" className="mine-apps-entry" onClick={() => openSettingsDetail("curatedPlayback", "mine")}>
+                <span className="mine-apps-entry-icon"><IpSparkles size={18} strokeWidth={3.8} /></span>
                 <strong>精选播放</strong>
-                <small>偏好设置</small>
               </button>
             </div>
-            <DailyMissions accountId={accountId} onNotice={toast} hideToggle open={missionsOpen} onOpenChange={setMissionsOpen} onSummary={setMissionSummary} />
           </section>
           <div className="mine-tabs-shell">
             <div className="mine-tabs mine-content-tabs" role="tablist" aria-label="个人内容分类">

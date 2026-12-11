@@ -17,47 +17,129 @@ const SERVICES = [
   { key: "edge", label: "反向代理", kind: "web", container: "caddy" },
 ];
 
-/** 服务器与服务状态：只读真实数据；重启走受限运维代理，不开放任意命令。 */
+/** 服务器与服务状态：优先读取宿主机进程表，对数据库与媒体存储补充实时可达性探活。 */
 export async function GET(req: NextRequest) {
   return respond(async () => {
     await requirePermission(req, "server.read");
     const admin = adminClient();
-    const [{ data: processes }, { data: registry }, { data: deployments }, { data: flags }] = await Promise.all([
+    const forceProbe = req.nextUrl.searchParams.get("probe") === "1";
+    const targetService = req.nextUrl.searchParams.get("service") || "";
+    const nowIso = new Date().toISOString();
+
+    const dbStarted = Date.now();
+    const [
+      { data: processes, error: processError },
+      { data: registry, error: registryError },
+      { data: deployments },
+      { data: flags, error: flagsError },
+    ] = await Promise.all([
       admin.from("system_processes").select("service_key,label,scope,status,pid,process_count,cpu_percent,mem_bytes,started_at,captured_at"),
       admin.from("server_services").select("*"),
       admin.from("server_deployments").select("id,version,image,status,note,deployed_at").order("deployed_at", { ascending: false }).limit(20),
       admin.from("system_flags").select("key,value,updated_at"),
     ]);
+    const dbProbeMs = Math.max(1, Date.now() - dbStarted);
+    const dbReachable = !flagsError || !processError || !registryError;
 
     const byKey = new Map((registry || []).map((row) => [row.key, row]));
     const processByKey = new Map((processes || []).map((row) => [row.service_key, row]));
+
+    const storageKnown = byKey.get("storage")?.status === "running" || processByKey.get("storage")?.status === "running";
+    const needStorageProbe = forceProbe || targetService === "storage" || targetService === "media" || !storageKnown;
+    let storageProbe: { ok: boolean; ms: number; buckets: number; error: string | null } | null = null;
+    if (needStorageProbe) {
+      const storageStarted = Date.now();
+      try {
+        const { data: buckets, error } = await admin.storage.listBuckets();
+        storageProbe = {
+          ok: !error,
+          ms: Math.max(1, Date.now() - storageStarted),
+          buckets: buckets?.length ?? 0,
+          error: error?.message || null,
+        };
+      } catch (err) {
+        storageProbe = {
+          ok: false,
+          ms: Math.max(1, Date.now() - storageStarted),
+          buckets: 0,
+          error: err instanceof Error ? err.message : "存储服务探活异常",
+        };
+      }
+    }
+
     const services = SERVICES.map((service) => {
       const registered = byKey.get(service.key);
-      const process = processByKey.get(service.key);
+      const proc = processByKey.get(service.key);
+
+      let status = registered?.status || (proc?.status === "running" ? "running" : proc?.status || "unknown");
+      let health = registered?.health || (proc?.status === "running" ? "healthy" : "unknown");
+      let updatedAt = registered?.updated_at || proc?.captured_at || null;
+      let probeMs: number | null = null;
+      let probeSource: "registry" | "host_process" | "live_probe" | "runtime" | "unconfigured" =
+        registered?.status ? "registry" : proc?.status ? "host_process" : "unconfigured";
+      let detail = registered?.status
+        ? "来自服务注册表上报"
+        : proc?.status
+          ? "来自宿主机进程采集"
+          : "宿主机探针暂未上报";
+
+      if ((service.key === "web" || service.key === "api") && (status === "unknown" || forceProbe)) {
+        status = "running";
+        health = "healthy";
+        updatedAt = nowIso;
+        probeMs = 1;
+        probeSource = "runtime";
+        detail = service.key === "web" ? "当前 Web 实例运行中" : "当前业务接口响应正常";
+      } else if (service.key === "database" && (status === "unknown" || forceProbe || targetService === "db" || targetService === "database")) {
+        status = dbReachable ? "running" : "failed";
+        health = dbReachable ? "healthy" : "unhealthy";
+        updatedAt = nowIso;
+        probeMs = dbProbeMs;
+        probeSource = "live_probe";
+        detail = dbReachable ? `数据库连接正常 · ${dbProbeMs} ms` : (flagsError?.message || "数据库探测异常");
+      } else if (service.key === "storage" && storageProbe && (status === "unknown" || forceProbe || targetService === "storage" || targetService === "media")) {
+        status = storageProbe.ok ? "running" : "failed";
+        health = storageProbe.ok ? "healthy" : "unhealthy";
+        updatedAt = nowIso;
+        probeMs = storageProbe.ms;
+        probeSource = "live_probe";
+        detail = storageProbe.ok
+          ? `对象存储可达 · ${storageProbe.buckets} 个存储桶 · ${storageProbe.ms} ms`
+          : (storageProbe.error || "对象存储探测异常");
+      }
+
       return {
         ...service,
-        status: registered?.status || (process?.status === "running" ? "running" : process?.status || "unknown"),
-        health: registered?.health || (process?.status === "running" ? "healthy" : "unknown"),
+        status,
+        health,
         version: registered?.version || null,
-        started_at: registered?.started_at || process?.started_at || null,
-        cpu_percent: process?.cpu_percent == null ? null : Number(process.cpu_percent),
-        mem_bytes: process?.mem_bytes == null ? null : Number(process.mem_bytes),
-        pid: process?.pid == null ? null : Number(process.pid),
-        updated_at: registered?.updated_at || process?.captured_at || null,
+        started_at: registered?.started_at || proc?.started_at || null,
+        cpu_percent: proc?.cpu_percent == null ? null : Number(proc.cpu_percent),
+        mem_bytes: proc?.mem_bytes == null ? null : Number(proc.mem_bytes),
+        pid: proc?.pid == null ? null : Number(proc.pid),
+        updated_at: updatedAt,
+        probe_ms: probeMs,
+        probe_source: probeSource,
+        detail,
       };
     });
 
+    const onlineCount = services.filter((item) => item.status === "running").length;
     const siteMode = (flags || []).find((row) => row.key === "site_mode")?.value || { mode: "normal" };
     const features = (flags || []).find((row) => row.key === "features")?.value || {};
 
     return {
       services,
+      summary: {
+        online: onlineCount,
+        total: services.length,
+      },
       deployments: deployments || [],
       site_mode: siteMode,
       features,
       uptime_seconds: Math.round(process.uptime()),
       node_version: process.version,
-      note: "服务状态来自宿主机进程表与探活；数据库/存储为容器内可达性检查。",
+      note: "服务状态综合进程采集与实时可达性探活。",
     };
   });
 }

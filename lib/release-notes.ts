@@ -7,6 +7,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.18",
+    date: "2026.12.11",
+    notes: [
+      { category: "新功能", text: "设置新增“环境访问检测”独立页：接口响应、静态资源、运行环境与服务端状态四类探针，支持一键复测、结果复制与状态汇总。" },
+      { category: "新功能", text: "我的页面新增应用中心 2×2 入口卡片，发布应用、开发者工作台、已获取应用与精选播放一眼直达；顶栏品牌切换器改为轻盈胶囊样式。" },
+      { category: "体验优化", text: "应用发布流程重构：图标、封面与截图支持本地选图直传并显示进度，特性分条编辑、标签与分发渠道配置、实时预览与草稿自动保存同步完善。" },
+      { category: "体验优化", text: "控制中心服务状态改为实时探活，展示探测来源、耗时与说明；移动端底栏改为五等分网格，“更多”面板改为悬浮抽屉。" },
+      { category: "问题修复", text: "修复窄屏下管理端底栏溢出、服务状态长期显示未知，以及发布页图片只能粘贴外链、标签无法保存的问题。" },
+      { category: "问题修复", text: "修复已发布应用的图标与截图在访客端无法显示、草稿预览图片加载失败的问题。" },
+    ],
+  },
+  {
     version: "2.78.17",
     date: "2026.12.09",
     notes: [

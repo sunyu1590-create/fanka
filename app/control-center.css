@@ -285,24 +285,24 @@
 
 /* ---------- 服务列表 ---------- */
 .admin-shell .cc2-svc { display: flex; flex-direction: column; }
+.admin-shell .cc2-svc__item { border-top: 1px solid var(--ab-line); }
+.admin-shell .cc2-svc__item:first-child { border-top: 0; }
 .admin-shell .cc2-svc__row {
   display: grid;
-  grid-template-columns: 26px minmax(96px, 1.1fr) minmax(0, 2fr) auto 14px;
+  grid-template-columns: 26px minmax(92px, 1.05fr) minmax(0, 2fr) auto 14px;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 9px 14px;
+  padding: 10px 14px;
   border: 0;
-  border-top: 1px solid var(--ab-line);
   background: transparent;
   text-align: left;
   color: var(--ab-ink);
   font-size: 12px;
   cursor: pointer;
 }
-.admin-shell .cc2-svc__row:first-child { border-top: 0; }
 .admin-shell .cc2-svc__row:hover { background: var(--ab-fill); }
-.admin-shell .cc2-svc__icon { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--ab-fill); color: var(--ab-ink-2); }
+.admin-shell .cc2-svc__icon { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--ab-fill); color: var(--ab-ink-2); }
 .admin-shell .cc2-svc__name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-shell .cc2-svc__metric { min-width: 0; font-size: 11px; color: var(--ab-ink-3); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-shell .cc2-svc__state { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
@@ -310,7 +310,69 @@
 .admin-shell .cc2-svc__state[data-tone="warn"] { color: var(--ab-amber); }
 .admin-shell .cc2-svc__state[data-tone="bad"] { color: var(--ab-coral); }
 .admin-shell .cc2-svc__state[data-tone="idle"] { color: var(--ab-ink-3); }
-.admin-shell .cc2-svc__chev { color: var(--ab-ink-3); }
+.admin-shell .cc2-svc__chev { color: var(--ab-ink-3); flex: none; }
+.admin-shell .cc2-svc__detail {
+  padding: 10px 14px 12px;
+  border-top: 1px dashed var(--ab-line);
+  background: color-mix(in srgb, var(--ab-fill) 55%, var(--ab-surface));
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.admin-shell .cc2-svc__detail-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ab-ink-2);
+  line-height: 1.5;
+}
+.admin-shell .cc2-svc__meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+.admin-shell .cc2-svc__meta > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+.admin-shell .cc2-svc__meta dt { color: var(--ab-ink-3); flex: none; }
+.admin-shell .cc2-svc__meta dd {
+  margin: 0;
+  color: var(--ab-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-shell .cc2-svc__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.admin-shell .cc2-svc__action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--ab-line);
+  border-radius: 9px;
+  background: var(--ab-surface);
+  color: var(--ab-ink);
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.admin-shell .cc2-svc__action-btn--primary {
+  border-color: color-mix(in srgb, var(--ab-blue) 42%, var(--ab-line));
+  color: var(--ab-blue);
+}
+.admin-shell .cc2-svc__action-btn:disabled { opacity: 0.55; cursor: progress; }
 
 /* ---------- 快捷入口 ---------- */
 .admin-shell .cc2-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 12px 14px; }
@@ -416,8 +478,7 @@
   .admin-shell .cc2-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-shell .cc2-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 12px; }
   .admin-shell .cc2-chart { height: 170px; min-height: 170px; }
-  .admin-shell .cc2-svc__row { grid-template-columns: 24px minmax(78px, 1.2fr) minmax(0, 1.6fr) auto; gap: 8px; padding: 9px 12px; }
-  .admin-shell .cc2-svc__chev { display: none; }
+  .admin-shell .cc2-svc__row { grid-template-columns: 24px minmax(74px, 1.05fr) minmax(0, 1.5fr) auto 14px; gap: 7px; padding: 9px 12px; }
   .admin-shell .cc2-kpi b { font-size: 24px; }
   .admin-shell .cc2-todo__row { padding: 9px 12px; }
   .admin-shell .cc2-drawer__panel { border-left: 0; }

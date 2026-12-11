@@ -1127,14 +1127,70 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
    整套显示规则限定在 <1024px，避免再次与桌面侧栏并存。 */
 @media (max-width: 1023px) {
   .ab-bottomnav {
-    display: flex;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: 0 6px;
     gap: 2px;
   }
-  .ab-bottomnav button { flex: 0 0 62px; min-width: 62px; }
+  .ab-bottomnav button {
+    min-width: 0;
+    padding: 0 4px;
+  }
+  .ab-bottomnav button span {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ab-morenav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: rgba(0, 0, 0, 0.28);
+  }
+  .ab-morenav-sheet {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px;
+    border-radius: 16px;
+    border: 1px solid var(--ab-glass-brd);
+    background: var(--ab-glass);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  }
+  .ab-morenav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 54px;
+    padding: 6px 4px;
+    border: 1px solid var(--ab-line);
+    border-radius: 11px;
+    background: var(--ab-surface);
+    color: var(--ab-ink-2);
+    font-size: 10.5px;
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .ab-morenav-item.active {
+    border-color: color-mix(in srgb, var(--ab-gold) 55%, var(--ab-line));
+    color: var(--ab-gold);
+  }
+  .ab-morenav-item span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* 底栏常驻后，主内容底部要让出 60px 底栏 + 10px 悬浮间距，否则最后一张卡片被遮。 */
   .ab-main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
 }

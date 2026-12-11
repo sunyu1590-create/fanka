@@ -6,6 +6,7 @@ import { createFeedThumbnail } from "@/lib/server/feed-thumbnail";
 import { verifyStoredMedia, upsertMediaAsset, sha256Hex } from "@/lib/server/media-assets";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
+import { adminClient } from "@/lib/server/admin-client";
 
 export const runtime = "nodejs";
 
@@ -51,6 +52,39 @@ async function findMedia(db: Awaited<ReturnType<typeof context>>["db"], path: st
   return null;
 }
 
+/**
+ * 应用素材公开性：只有「已发布应用」当前公开修订里的图标/封面/截图允许匿名读取。
+ * 草稿修订与未发布应用仍走鉴权路径，避免草稿素材被外部访问。
+ */
+async function isPublishedAppMedia(path: string): Promise<boolean> {
+  const admin = adminClient();
+  const url = `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
+  const fileId = (path.split("/")[1] || "").replace(/\.[a-z0-9]+$/i, "");
+  if (!fileId) return false;
+  const { data: rows } = await admin
+    .from("app_revisions")
+    .select("id,icon_url,cover_url,apps!app_revisions_app_id_fkey!inner(status,public_revision_id)")
+    .eq("apps.status", "published")
+    .or(`icon_url.like.%${fileId}%,cover_url.like.%${fileId}%`)
+    .limit(20);
+  const direct = (rows || []).some((row) => {
+    const app = row.apps as unknown as { status?: string; public_revision_id?: string | null } | null;
+    return Boolean(app && app.status === "published" && app.public_revision_id === row.id
+      && (row.icon_url === url || row.cover_url === url));
+  });
+  if (direct) return true;
+  const { data: shots } = await admin
+    .from("app_revisions")
+    .select("id,screenshots,apps!app_revisions_app_id_fkey!inner(status,public_revision_id)")
+    .eq("apps.status", "published")
+    .contains("screenshots", [url])
+    .limit(5);
+  return (shots || []).some((row) => {
+    const app = row.apps as unknown as { status?: string; public_revision_id?: string | null } | null;
+    return Boolean(app && app.status === "published" && app.public_revision_id === row.id);
+  });
+}
+
 export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("redirect") === "1") {
     try {
@@ -61,8 +95,12 @@ export async function GET(req: NextRequest) {
       // 只有 feed 会走缩略图重绘，其他值一律视为非法。
       if (variant && variant !== "feed" && variant !== "card") throw new ApiError(400, "图片尺寸无效");
       const media = await findMedia(db, path, variant === "feed");
-      if (!media) throw new ApiError(404, "媒体不存在");
-      const { data, error } = await db.storage.from(mediaBucketForPath(path)).createSignedUrl(path, 604800);
+      // 公开应用素材：未携带登录态的 <img> 请求也能读取已发布应用的图片。
+      const publicAppMedia = !media && !req.headers.get("authorization") && await isPublishedAppMedia(path);
+      if (!media && !publicAppMedia) throw new ApiError(404, "媒体不存在");
+      // 公开应用素材的签名必须用服务角色，匿名用户对 storage.objects 没有读权限。
+      const signer = publicAppMedia ? adminClient() : db;
+      const { data, error } = await signer.storage.from(mediaBucketForPath(path)).createSignedUrl(path, 604800);
       dbError(error);
       if (!data?.signedUrl) throw new ApiError(404, "媒体不存在");
       if (variant === "feed") {

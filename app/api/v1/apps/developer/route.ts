@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
-import { validateSafeExternalUrl } from "@/lib/server/apps";
+import { validateSafeExternalUrl, validateSafeMediaUrl } from "@/lib/server/apps";
 
 export const dynamic = "force-dynamic";
 
@@ -91,15 +91,16 @@ export async function GET(req: NextRequest) {
     const myApps = myAppsRes.data || [];
     const appIds = myApps.map((a) => a.id);
 
-    const [revsRes, versRes, chRes, prodLinksRes, filesRes] = appIds.length
+    const [revsRes, versRes, chRes, prodLinksRes, filesRes, tagLinksRes] = appIds.length
       ? await Promise.all([
           admin.from("app_revisions").select("*").in("app_id", appIds).order("revision_number", { ascending: false }),
           admin.from("app_versions").select("*").in("app_id", appIds).order("version_code", { ascending: false }),
           admin.from("app_channels").select("*").in("app_id", appIds).order("priority"),
           admin.from("app_product_links").select("app_id,product_id,entitlement_key,active").in("app_id", appIds).eq("active", true),
           admin.from("app_files").select("id,app_id,file_name,size_bytes,sha256,scan_status,recalled,created_at").in("app_id", appIds).order("created_at", { ascending: false }),
+          admin.from("app_tag_links").select("app_id,app_tags(name)").in("app_id", appIds),
         ])
-      : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
+      : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
 
     const storageUsedBytes = (filesRes.data || [])
       .filter((f: { recalled?: boolean }) => !f.recalled)
@@ -126,6 +127,13 @@ export async function GET(req: NextRequest) {
         channels: (chRes.data || []).filter((c) => c.app_id === a.id),
         productLinks: (prodLinksRes.data || []).filter((p) => p.app_id === a.id),
         files: (filesRes.data || []).filter((f) => f.app_id === a.id),
+        tags: ((tagLinksRes.data || []) as Array<{ app_id: string; app_tags?: { name?: string } | { name?: string }[] | null }>)
+          .filter((t) => t.app_id === a.id)
+          .flatMap((t) => {
+            if (!t.app_tags) return [];
+            return Array.isArray(t.app_tags) ? t.app_tags.map((x) => x.name || "") : [t.app_tags.name || ""];
+          })
+          .filter(Boolean),
       })),
       stats,
     };
@@ -190,11 +198,11 @@ export async function POST(req: NextRequest) {
       const license = typeof body.license === "string" ? body.license.trim().slice(0, 60) || null : null;
       const pricingType = ["free", "paid", "freemium"].includes(String(body.pricingType)) ? String(body.pricingType) : "free";
       const submitForReview = Boolean(body.submitForReview);
-      const iconUrl = body.iconUrl ? validateSafeExternalUrl(String(body.iconUrl), "图标地址") : null;
-      const coverUrl = body.coverUrl ? validateSafeExternalUrl(String(body.coverUrl), "封面地址") : null;
+      const iconUrl = body.iconUrl ? validateSafeMediaUrl(String(body.iconUrl), "图标地址") : null;
+      const coverUrl = body.coverUrl ? validateSafeMediaUrl(String(body.coverUrl), "封面地址") : null;
       const videoUrl = body.videoUrl ? validateSafeExternalUrl(String(body.videoUrl), "演示视频地址") : null;
       const screenshots = Array.isArray(body.screenshots)
-        ? body.screenshots.filter((s): s is string => typeof s === "string").slice(0, 8).map((u) => validateSafeExternalUrl(u, "截图地址"))
+        ? body.screenshots.filter((s): s is string => typeof s === "string").slice(0, 8).map((u) => validateSafeMediaUrl(u, "截图地址"))
         : [];
       const features = Array.isArray(body.features)
         ? body.features.filter((f): f is string => typeof f === "string").map((f) => f.trim()).filter(Boolean).slice(0, 12)
@@ -321,6 +329,29 @@ export async function POST(req: NextRequest) {
           entitlement_key: "pro_access",
           active: true,
         }, { onConflict: "app_id,product_id" });
+      }
+
+      if (Array.isArray(body.tags)) {
+        const cleanTags = Array.from(
+          new Set(
+            body.tags
+              .filter((t): t is string => typeof t === "string")
+              .map((t) => t.trim().slice(0, 16))
+              .filter(Boolean),
+          ),
+        ).slice(0, 6);
+        await admin.from("app_tag_links").delete().eq("app_id", appId);
+        if (cleanTags.length > 0) {
+          const { data: tagRows } = await admin
+            .from("app_tags")
+            .upsert(cleanTags.map((name) => ({ name })), { onConflict: "name" })
+            .select("id,name");
+          if (tagRows && tagRows.length > 0) {
+            await admin.from("app_tag_links").insert(
+              tagRows.map((tr) => ({ app_id: appId, tag_id: tr.id })),
+            );
+          }
+        }
       }
 
       if (Array.isArray(body.channels) && body.channels.length > 0) {

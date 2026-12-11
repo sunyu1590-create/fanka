@@ -71,6 +71,31 @@ export function validateSafeExternalUrl(raw: string, fieldName = "外部链接")
   return parsed.toString();
 }
 
+const SAFE_INTERNAL_MEDIA_PATH =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-(?:480|960))?\.(?:jpg|png|webp|gif)$/i;
+
+/**
+ * 媒体图片地址校验：允许站内 /api/v1/media 签名路由，或经 SSRF 校验的外部 HTTP/HTTPS 链接。
+ */
+export function validateSafeMediaUrl(raw: string, fieldName = "图片地址"): string {
+  const trimmed = String(raw || "").trim();
+  if (trimmed.startsWith("/api/v1/media?")) {
+    try {
+      const parsed = new URL(trimmed, "https://heika.local");
+      const mediaPath = parsed.searchParams.get("path") || "";
+      if (parsed.pathname === "/api/v1/media" && SAFE_INTERNAL_MEDIA_PATH.test(mediaPath)) {
+        const variant = parsed.searchParams.get("variant");
+        const safeVariant = variant === "card" || variant === "feed" ? `&variant=${variant}` : "";
+        return `/api/v1/media?path=${encodeURIComponent(mediaPath)}&redirect=1${safeVariant}`;
+      }
+    } catch {
+      /* fall through to error */
+    }
+    throw new ApiError(400, `${fieldName}路径无效`);
+  }
+  return validateSafeExternalUrl(trimmed, fieldName);
+}
+
 export function sanitizeAppFileName(rawName: string): string {
   const base = String(rawName || "").split(/[/\\]/).pop() || "package";
   const cleaned = base.replace(/[\u0000-\u001f<>:"|?*]/g, "_").replace(/\.\.+/g, ".").trim();

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, BarChart3, Bell, ChevronDown, ChevronRight, ChevronUp,
   Cpu, Flag, Gauge, GitBranch, Globe, GripVertical, HardDrive, LayoutGrid, ListChecks, Loader2, Network,
-  Orbit, Power, RotateCcw, ScrollText, Server, Settings2, ShieldCheck, Sparkles, Trash2, UserX, Users, X,
+  Orbit, Power, RefreshCw, RotateCcw, ScrollText, Server, Settings2, ShieldCheck, Sparkles, Trash2, UserX, Users, X,
 } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { useRealtime } from "@/lib/admin-live";
@@ -52,9 +52,11 @@ type ServiceRow = {
   key: string; label: string; kind: string; container: string;
   status: string; health: string; version: string | null; started_at: string | null;
   cpu_percent: number | null; mem_bytes: number | null; pid: number | null; updated_at: string | null;
+  probe_ms?: number | null; probe_source?: string | null; detail?: string | null;
 };
 type ServicesResponse = {
   services: ServiceRow[];
+  summary?: { online: number; total: number };
   deployments: Array<{ id: string; version: string; image: string; status: string; note: string | null; deployed_at: string }>;
   site_mode: { mode?: string };
   features: Record<string, boolean>;
@@ -276,6 +278,45 @@ export default function ControlCenter2({
   const media = useJson<MediaOverview>("/api/v1/admin/media-service?view=overview", 60_000);
   const cost = useJson<CostResponse>("/api/v1/admin/cost", 300_000);
   const storage = useJson<StorageResponse>("/api/v1/admin/storage", 300_000);
+  const [probedServices, setProbedServices] = useState<ServicesResponse | null>(null);
+  const [probingServiceKey, setProbingServiceKey] = useState<string | null>(null);
+  const liveSnapshot = useRealtime().snapshot;
+
+  const effectiveServices = probedServices || services.data;
+  const serviceRows = useMemo(
+    () => buildServiceRows({
+      services: effectiveServices,
+      media: media.data,
+      mediaError: media.error,
+      cost: cost.data,
+      costError: cost.error,
+      storage: storage.data,
+      storageError: storage.error,
+      snapshot: liveSnapshot,
+    }),
+    [effectiveServices, media.data, media.error, cost.data, cost.error, storage.data, storage.error, liveSnapshot],
+  );
+  const onlineServiceCount = useMemo(
+    () => serviceRows.filter((row) => row.state === "ok" || row.state === "warn").length,
+    [serviceRows],
+  );
+
+  const probeService = useCallback(async (serviceKey?: string) => {
+    const token = serviceKey || "__all__";
+    setProbingServiceKey(token);
+    try {
+      const qs = serviceKey ? `?probe=1&service=${encodeURIComponent(serviceKey)}` : "?probe=1";
+      const fresh = await cloudRequest(`/api/v1/admin/services${qs}`) as ServicesResponse;
+      setProbedServices(fresh);
+      if (!serviceKey || serviceKey === "media") media.reload();
+      if (!serviceKey || serviceKey === "storage") storage.reload();
+      if (!serviceKey || serviceKey === "ai") cost.reload();
+    } catch {
+      services.reload();
+    } finally {
+      setProbingServiceKey(null);
+    }
+  }, [cost, media, services, storage]);
   const overview = useJson<OverviewResponse>("/api/v1/admin/overview", 60_000);
   const dm = useJson<Array<{ status: string }>>("/api/v1/admin/message-reports", 60_000);
   const tcp = useJson<TcpSummary>("/api/v1/admin/network/tcp?summary=1", 5_000);
@@ -353,14 +394,15 @@ export default function ControlCenter2({
         <div>
           <div className="cc2-head__sub">
             <span className="cc2-chip" data-on="1">{mode === "pro" ? "专业模式" : "精简模式"}</span>
-            <span>最后更新 {lastUpdate ? new Date(lastUpdate).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—"}</span>
-            {errorSources > 0 ? <span style={{ color: "var(--ab-coral)" }}>{errorSources} 个数据源读取失败</span> : null}
+            {effectiveServices ? <span className="cc2-chip">{onlineServiceCount}/{serviceRows.length} 服务在线</span> : null}
+            <span>更新 {lastUpdate ? new Date(lastUpdate).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—"}</span>
+            {errorSources > 0 ? <span style={{ color: "var(--ab-coral)" }}>{errorSources} 项读取异常</span> : null}
           </div>
         </div>
         <div className="cc2-head__actions">
           {!prefsReady ? <span className="cc2-head__date">读取布局…</span> : null}
-          <button type="button" className="cc2-btn cc2-btn--nexus" onClick={() => onNavigate("nexus")} title="进入三维数字孪生控制中心">
-            <Orbit size={14} aria-hidden="true" />HEIKA Nexus
+          <button type="button" className="cc2-btn cc2-btn--nexus" onClick={() => onNavigate("nexus")} title="进入数字孪生视图">
+            <Orbit size={14} aria-hidden="true" />数字孪生
           </button>
           <button type="button" className="cc2-btn" onClick={() => setEditing(true)}>
             <Settings2 size={14} aria-hidden="true" />编辑控制台
@@ -414,9 +456,28 @@ export default function ControlCenter2({
           if (key === "services") {
             return (
               <Module key={key} id={key} title={meta.title} icon={<Icon size={14} />} span={2}
-                footer={<><span>{services.data ? `进程运行 ${formatUptime(services.data.uptime_seconds)} · ${services.data.services.filter((item) => item.status === "running").length}/${services.data.services.length} 服务在线` : "等待健康检查"}</span><button type="button" className="cc2-link" onClick={() => onNavigate("services")}>服务管理<ChevronRight size={12} /></button></>}
+                headRight={
+                  <button
+                    type="button"
+                    className="cc2-link"
+                    disabled={probingServiceKey !== null}
+                    onClick={() => void probeService()}
+                  >
+                    <RefreshCw size={11} className={probingServiceKey === "__all__" ? "ab-spin" : undefined} aria-hidden="true" />
+                    {probingServiceKey === "__all__" ? "探活中" : "全部探测"}
+                  </button>
+                }
+                footer={<><span>{effectiveServices ? `运行 ${formatUptime(effectiveServices.uptime_seconds)} · ${onlineServiceCount}/${serviceRows.length} 服务在线` : "等待探活"}</span><button type="button" className="cc2-link" onClick={() => onNavigate("services")}>服务管理<ChevronRight size={12} /></button></>}
               >
-                <ServicePanel services={services.data} servicesError={services.error} media={media.data} cost={cost.data} storage={storage.data} role={role} onNavigate={onNavigate} />
+                <ServicePanel
+                  services={effectiveServices}
+                  servicesError={services.error}
+                  rows={serviceRows}
+                  role={role}
+                  probingKey={probingServiceKey}
+                  onProbe={(svcKey) => void probeService(svcKey)}
+                  onNavigate={onNavigate}
+                />
               </Module>
             );
           }
@@ -824,10 +885,11 @@ function OpsPanel({
         <div className="cc2-col"><dt>会员构成</dt><dd style={{ fontSize: 12, fontWeight: 550 }}>{tierText || "—"}</dd></div>
       </div>
 
-      <p className="cc2-note">
-        阅读/点赞为累计口径，收藏/评论按区间统计；独立 IP 不等于真实用户数。
-        {s.meta?.logSince ? ` 访问日志自 ${new Date(s.meta.logSince).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })} 起。` : ""}
-      </p>
+      {s.meta?.logSince ? (
+        <p className="cc2-note">
+          日志起始 {new Date(s.meta.logSince).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -840,20 +902,54 @@ function tierLabel(tier: string) {
 /* 服务运行状态                                                                */
 /* ========================================================================== */
 
-function ServicePanel({
-  services, servicesError, media, cost, storage, role, onNavigate,
-}: {
-  services: ServicesResponse | null; servicesError: string;
-  media: MediaOverview | null; cost: CostResponse | null; storage: StorageResponse | null;
-  role: string; onNavigate: (section: string) => void;
-}) {
-  const live = useRealtime();
-  const counts = live.snapshot?.counts;
-  if (servicesError && !services) {
-    return <div className="cc2-chart__empty" style={{ minHeight: 120 }}>服务状态读取失败：{shortError(servicesError)}（当前角色 {role}）</div>;
-  }
-  if (!services) return <div className="cc2-skel" style={{ height: 220 }} />;
+type StatusTone = "ok" | "warn" | "bad" | "idle";
 
+type ServiceDisplayRow = {
+  key: string;
+  probeKey: string;
+  label: string;
+  icon: typeof Server;
+  metric: string;
+  state: StatusTone;
+  stateText: string;
+  section: string;
+  container: string;
+  sourceLabel: string;
+  probeMs: number | null;
+  updatedAt: string | null;
+  detailText: string;
+  extraMeta: Array<{ label: string; value: string }>;
+};
+
+function sourceText(source?: string | null): string {
+  if (source === "live_probe") return "实时探活";
+  if (source === "host_process") return "宿主机进程";
+  if (source === "registry") return "服务注册表";
+  if (source === "runtime") return "当前实例";
+  return "待接入探针";
+}
+
+function buildServiceRows({
+  services,
+  media,
+  mediaError,
+  cost,
+  costError,
+  storage,
+  storageError,
+  snapshot,
+}: {
+  services: ServicesResponse | null;
+  media: MediaOverview | null;
+  mediaError: string;
+  cost: CostResponse | null;
+  costError: string;
+  storage: StorageResponse | null;
+  storageError: string;
+  snapshot: ReturnType<typeof useRealtime>["snapshot"];
+}): ServiceDisplayRow[] {
+  if (!services) return [];
+  const counts = snapshot?.counts;
   const byKey = new Map(services.services.map((item) => [item.key, item]));
   const web = byKey.get("web");
   const api = byKey.get("api");
@@ -861,85 +957,291 @@ function ServicePanel({
   const storageService = byKey.get("storage");
   const ai = byKey.get("ai-worker");
 
-  const storageFiles = storage?.buckets?.reduce((sum, item) => sum + (item.files || 0), 0) ?? null;
-  const storageBytes = storage?.buckets?.reduce((sum, item) => sum + (item.bytes || 0), 0) ?? null;
+  const storageBuckets = storage?.buckets || [];
+  const storageFiles = storage ? storageBuckets.reduce((sum, item) => sum + (item.files || 0), 0) : null;
+  const storageBytes = storage ? storageBuckets.reduce((sum, item) => sum + (item.bytes || 0), 0) : null;
+  const failedBuckets = storageBuckets.filter((item) => Boolean(item.error));
 
-  const rows: Array<{ key: string; label: string; icon: typeof Server; metric: string; state: StatusTone; stateText: string; section: string }> = [
+  const mediaStatus: { state: StatusTone; stateText: string; detail: string; source: string } = (() => {
+    if (mediaError && !media) {
+      return { state: "bad", stateText: "读取异常", detail: shortError(mediaError), source: "接口统计" };
+    }
+    if (media) {
+      if ((media.failed || 0) > 0) {
+        return {
+          state: "warn",
+          stateText: "有失败任务",
+          detail: `近 24h 失败 ${fmtNum(media.failed)} 项，平均耗时 ${media.avg_duration_ms != null ? `${media.avg_duration_ms} ms` : "—"}`,
+          source: "接口统计",
+        };
+      }
+      if (storageService?.status === "failed" || storageService?.status === "stopped") {
+        return { state: "bad", stateText: "存储异常", detail: storageService.detail || "底层对象存储不可达", source: "实时探活" };
+      }
+      return {
+        state: "ok",
+        stateText: "运行正常",
+        detail: (media.total_tasks || 0) > 0
+          ? `24h 任务 ${fmtNum(media.total_tasks)} · 首次成功率 ${fmtPct(media.first_attempt_success_rate)}`
+          : "24h 无异常任务，上传链路就绪",
+        source: storageService?.probe_source === "live_probe" ? "接口 + 探活" : "接口统计",
+      };
+    }
+    const base = statusOf(storageService);
+    return { state: base.state, stateText: base.stateText, detail: storageService?.detail || "等待统计返回", source: sourceText(storageService?.probe_source) };
+  })();
+
+  const storageStatus: { state: StatusTone; stateText: string; detail: string; source: string } = (() => {
+    if (storageError && !storage) {
+      return { state: "bad", stateText: "读取异常", detail: shortError(storageError), source: "接口统计" };
+    }
+    if (storage) {
+      if (failedBuckets.length > 0) {
+        return {
+          state: "warn",
+          stateText: `${failedBuckets.length} 个桶异常`,
+          detail: failedBuckets.map((b) => `${b.bucket}: ${b.error}`).join("；"),
+          source: "桶遍历统计",
+        };
+      }
+      return {
+        state: "ok",
+        stateText: "运行正常",
+        detail: storageService?.detail || `已连通 ${storageBuckets.length} 个存储桶`,
+        source: storageService?.probe_source === "live_probe" ? "实时探活" : "桶遍历统计",
+      };
+    }
+    const base = statusOf(storageService);
+    return { state: base.state, stateText: base.stateText, detail: storageService?.detail || "等待存储桶统计", source: sourceText(storageService?.probe_source) };
+  })();
+
+  const aiStatus: { state: StatusTone; stateText: string; detail: string; source: string } = (() => {
+    const base = statusOf(ai);
+    if (base.state === "ok" || base.state === "bad") {
+      return { state: base.state, stateText: base.stateText, detail: ai?.detail || "AI 工作进程状态正常", source: sourceText(ai?.probe_source) };
+    }
+    if (costError && !cost) {
+      return { state: "bad", stateText: "读取异常", detail: shortError(costError), source: "用量接口" };
+    }
+    if (cost) {
+      return { state: "ok", stateText: "接口可用", detail: `本月已记录 ${fmtNum(cost.ai.requests)} 次模型调用`, source: "用量接口" };
+    }
+    return { state: "idle", stateText: "待接入探针", detail: ai?.detail || "未检测到独立 AI Worker 进程", source: "待接入探针" };
+  })();
+
+  const webStat = statusOf(web);
+  const apiSource = api && api.status !== "unknown" ? api : web;
+  const apiStat = statusOf(apiSource);
+  const dbStat = statusOf(db);
+  const runningCoreCount = services.services.filter((item) => item.status === "running").length;
+
+  return [
     {
-      key: "web", label: "Web 服务", icon: Globe,
-      metric: `运行 ${formatUptime(services.uptime_seconds)} · 进程 CPU ${percent(web?.cpu_percent)}`,
-      ...statusOf(web), section: "services",
+      key: "web", probeKey: "web", label: "Web 服务", icon: Globe,
+      metric: `运行 ${formatUptime(services.uptime_seconds)} · CPU ${percent(web?.cpu_percent)}`,
+      ...webStat, section: "services",
+      container: web?.container || "fanka",
+      sourceLabel: sourceText(web?.probe_source),
+      probeMs: web?.probe_ms ?? null,
+      updatedAt: web?.updated_at ?? null,
+      detailText: web?.detail || "Web 服务运行中",
+      extraMeta: [
+        { label: "进程 PID", value: web?.pid != null ? String(web.pid) : "—" },
+        { label: "内存占用", value: web?.mem_bytes != null ? fmtBytes(web.mem_bytes) : "—" },
+      ],
     },
     {
-      key: "api", label: "业务 API", icon: Activity,
-      metric: `5 分钟 ${fmtNum(live.snapshot?.live.requests)} 次 · 延迟 ${live.snapshot?.live.avg_ms != null ? `${Math.round(live.snapshot.live.avg_ms)} ms` : "—"}`,
-      ...statusOf(api && api.status !== "unknown" ? api : web), section: "services",
+      key: "api", probeKey: "api", label: "业务 API", icon: Activity,
+      metric: `5 分钟 ${fmtNum(snapshot?.live.requests)} 次 · ${snapshot?.live.avg_ms != null ? `${Math.round(snapshot.live.avg_ms)} ms` : "—"}`,
+      ...apiStat, section: "services",
+      container: apiSource?.container || "fanka",
+      sourceLabel: sourceText(apiSource?.probe_source),
+      probeMs: apiSource?.probe_ms ?? (snapshot?.live.avg_ms != null ? Math.round(snapshot.live.avg_ms) : null),
+      updatedAt: apiSource?.updated_at ?? null,
+      detailText: apiSource?.detail || "业务接口响应正常",
+      extraMeta: [
+        { label: "P95 延迟", value: snapshot?.live.p95_ms != null ? `${Math.round(snapshot.live.p95_ms)} ms` : "—" },
+        { label: "错误率", value: snapshot?.live.error_rate != null ? `${(Number(snapshot.live.error_rate) * 100).toFixed(1)}%` : "—" },
+      ],
     },
     {
-      key: "db", label: "数据库", icon: HardDrive,
-      metric: db?.updated_at ? `最近探测 ${fmtTime(db.updated_at)}` : "等待探测",
-      ...statusOf(db), section: "services",
+      key: "db", probeKey: "database", label: "数据库", icon: HardDrive,
+      metric: db?.probe_ms != null ? `探活 ${db.probe_ms} ms` : db?.updated_at ? `更新 ${fmtTime(db.updated_at)}` : "点击探测",
+      ...dbStat, section: "services",
+      container: db?.container || "supabase-db",
+      sourceLabel: sourceText(db?.probe_source),
+      probeMs: db?.probe_ms ?? null,
+      updatedAt: db?.updated_at ?? null,
+      detailText: db?.detail || "数据库连接状态",
+      extraMeta: [],
     },
     {
-      key: "media", label: "媒体服务", icon: HardDrive,
+      key: "media", probeKey: "media", label: "媒体服务", icon: HardDrive,
       metric: media
-        ? `24h 成功 ${fmtNum(media.ready)} · 失败 ${fmtNum(media.failed)} · 成功率 ${fmtPct(media.final_success_rate)} · 进行中 ${fmtNum(live.snapshot?.counts.uploadActive)}`
-        : "等待统计",
-      ...(media && (media.failed || 0) > 0 ? { state: "warn" as StatusTone, stateText: "有失败任务" } : statusOf(storageService)), section: "media-service",
+        ? (media.total_tasks || 0) > 0
+          ? `24h 成功 ${fmtNum(media.ready)} · 失败 ${fmtNum(media.failed)} · ${fmtPct(media.final_success_rate)}`
+          : `24h 无任务 · 进行中 ${fmtNum(counts?.uploadActive)}`
+        : "点击探测",
+      state: mediaStatus.state,
+      stateText: mediaStatus.stateText,
+      section: "media-service",
+      container: "supabase-storage",
+      sourceLabel: mediaStatus.source,
+      probeMs: media?.avg_duration_ms ?? storageService?.probe_ms ?? null,
+      updatedAt: storageService?.updated_at ?? null,
+      detailText: mediaStatus.detail,
+      extraMeta: media ? [
+        { label: "24h 流量", value: fmtBytes(media.total_bytes || 0) },
+        { label: "平均耗时", value: media.avg_duration_ms != null ? `${media.avg_duration_ms} ms` : "—" },
+      ] : [],
     },
     {
-      key: "ai", label: "AI 服务", icon: Sparkles,
-      metric: cost ? `本月 ${fmtNum((cost.ai.inputTokens || 0) + (cost.ai.outputTokens || 0))} Token · ${fmtNum(cost.ai.requests)} 次调用` : "等待用量",
-      ...statusOf(ai), section: "ai-usage",
+      key: "ai", probeKey: "ai-worker", label: "AI 服务", icon: Sparkles,
+      metric: cost ? `本月 ${fmtNum((cost.ai.inputTokens || 0) + (cost.ai.outputTokens || 0))} Token · ${fmtNum(cost.ai.requests)} 次` : "点击探测",
+      state: aiStatus.state,
+      stateText: aiStatus.stateText,
+      section: "ai-usage",
+      container: ai?.container || "fanka-ai-worker",
+      sourceLabel: aiStatus.source,
+      probeMs: ai?.probe_ms ?? null,
+      updatedAt: ai?.updated_at ?? null,
+      detailText: aiStatus.detail,
+      extraMeta: cost ? [
+        { label: "输入 Token", value: fmtNum(cost.ai.inputTokens) },
+        { label: "输出 Token", value: fmtNum(cost.ai.outputTokens) },
+      ] : [],
     },
     {
-      key: "storage", label: "存储服务", icon: HardDrive,
+      key: "storage", probeKey: "storage", label: "存储服务", icon: HardDrive,
       metric: storage
-        ? `${fmtNum(storageFiles)} 个对象 · ${fmtBytes(storageBytes)} · 磁盘 ${percent(live.snapshot?.server?.disk_percent)}`
-        : "等待统计",
-      ...statusOf(storageService), section: "storage",
+        ? `${fmtNum(storageFiles)} 对象 · ${fmtBytes(storageBytes)}${snapshot?.server?.disk_percent != null ? ` · 磁盘 ${percent(snapshot.server.disk_percent)}` : ""}`
+        : storageService?.probe_ms != null
+          ? `探活 ${storageService.probe_ms} ms`
+          : "点击探测",
+      state: storageStatus.state,
+      stateText: storageStatus.stateText,
+      section: "storage",
+      container: storageService?.container || "supabase-storage",
+      sourceLabel: storageStatus.source,
+      probeMs: storageService?.probe_ms ?? null,
+      updatedAt: storageService?.updated_at ?? null,
+      detailText: storageStatus.detail,
+      extraMeta: storage ? [
+        { label: "存储桶", value: `${storageBuckets.length} 个（正常 ${storageBuckets.length - failedBuckets.length}）` },
+        { label: "登记资产", value: fmtNum(storage.media_assets) },
+      ] : [],
     },
     {
-      key: "process", label: "服务器进程", icon: Cpu,
-      metric: `负载 ${live.snapshot?.server?.load1 != null ? live.snapshot.server.load1.toFixed(2) : "—"} · ${services.services.filter((item) => item.status === "running").length} 个服务运行`,
-      ...statusOf(web), section: "process",
+      key: "process", probeKey: "web", label: "服务器进程", icon: Cpu,
+      metric: `负载 ${snapshot?.server?.load1 != null ? snapshot.server.load1.toFixed(2) : "—"} · ${runningCoreCount}/${services.services.length} 实例运行`,
+      ...webStat, section: "process",
+      container: "host",
+      sourceLabel: sourceText(web?.probe_source),
+      probeMs: null,
+      updatedAt: web?.updated_at ?? null,
+      detailText: `宿主机运行 ${runningCoreCount} 个核心实例`,
+      extraMeta: [],
     },
     {
-      key: "queue", label: "后台任务队列", icon: ListChecks,
-      metric: `运行中 ${fmtNum(counts?.tasksRunning)} · 上传 ${fmtNum(counts?.uploadActive)} · 扫描 ${fmtNum(counts?.scanRunning)}`,
-      state: counts?.tasksRunning ? "ok" : "idle", stateText: counts?.tasksRunning ? "执行中" : "空闲", section: "tasks",
+      key: "queue", probeKey: "web", label: "后台任务队列", icon: ListChecks,
+      metric: `运行 ${fmtNum(counts?.tasksRunning)} · 上传 ${fmtNum(counts?.uploadActive)} · 扫描 ${fmtNum(counts?.scanRunning)}`,
+      state: counts?.tasksRunning ? "ok" : "idle",
+      stateText: counts?.tasksRunning ? "执行中" : "空闲",
+      section: "tasks",
+      container: "worker-queue",
+      sourceLabel: "实时通道",
+      probeMs: null,
+      updatedAt: null,
+      detailText: counts?.tasksRunning ? `当前有 ${counts.tasksRunning} 个后台任务执行中` : "当前队列空闲",
+      extraMeta: [],
     },
   ];
+}
+
+function ServicePanel({
+  services, servicesError, rows, role, probingKey, onProbe, onNavigate,
+}: {
+  services: ServicesResponse | null;
+  servicesError: string;
+  rows: ServiceDisplayRow[];
+  role: string;
+  probingKey: string | null;
+  onProbe: (serviceKey: string) => void;
+  onNavigate: (section: string) => void;
+}) {
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+
+  if (servicesError && !services) {
+    return <div className="cc2-chart__empty" style={{ minHeight: 120 }}>服务状态读取失败：{shortError(servicesError)}（{role}）</div>;
+  }
+  if (!services) return <div className="cc2-skel" style={{ height: 220 }} />;
 
   return (
     <div className="cc2-svc">
       {rows.map((row) => {
         const Icon = row.icon;
+        const expanded = expandedKey === row.key;
+        const busy = probingKey === "__all__" || probingKey === row.probeKey;
         return (
-          <button key={row.key} type="button" className="cc2-svc__row" onClick={() => onNavigate(row.section)}>
-            <span className="cc2-svc__icon"><Icon size={14} aria-hidden="true" /></span>
-            <span className="cc2-svc__name">{row.label}</span>
-            <span className="cc2-svc__metric">{row.metric}</span>
-            <span className="cc2-svc__state" data-tone={row.state}><i className="cc2-dot" data-tone={row.state} />{row.stateText}</span>
-            <ChevronRight size={13} className="cc2-svc__chev" aria-hidden="true" />
-          </button>
+          <div key={row.key} className="cc2-svc__item" data-expanded={expanded ? "1" : "0"}>
+            <button
+              type="button"
+              className="cc2-svc__row"
+              aria-expanded={expanded}
+              onClick={() => setExpandedKey(expanded ? null : row.key)}
+            >
+              <span className="cc2-svc__icon"><Icon size={14} aria-hidden="true" /></span>
+              <span className="cc2-svc__name">{row.label}</span>
+              <span className="cc2-svc__metric">{row.metric}</span>
+              <span className="cc2-svc__state" data-tone={row.state}><i className="cc2-dot" data-tone={row.state} />{row.stateText}</span>
+              {expanded ? <ChevronUp size={13} className="cc2-svc__chev" aria-hidden="true" /> : <ChevronDown size={13} className="cc2-svc__chev" aria-hidden="true" />}
+            </button>
+            {expanded ? (
+              <div className="cc2-svc__detail">
+                <p className="cc2-svc__detail-note">{row.detailText}</p>
+                <dl className="cc2-svc__meta">
+                  <div><dt>标识</dt><dd>{row.container}</dd></div>
+                  <div><dt>来源</dt><dd>{row.sourceLabel}</dd></div>
+                  <div><dt>耗时</dt><dd>{row.probeMs != null ? `${row.probeMs} ms` : "—"}</dd></div>
+                  <div><dt>更新</dt><dd>{row.updatedAt ? fmtTime(row.updatedAt) : "实时"}</dd></div>
+                  {row.extraMeta.map((meta) => (
+                    <div key={meta.label}><dt>{meta.label}</dt><dd>{meta.value}</dd></div>
+                  ))}
+                </dl>
+                <div className="cc2-svc__actions">
+                  <button
+                    type="button"
+                    className="cc2-svc__action-btn"
+                    disabled={probingKey !== null}
+                    onClick={() => onProbe(row.probeKey)}
+                  >
+                    <RefreshCw size={12} className={busy ? "ab-spin" : undefined} aria-hidden="true" />
+                    {busy ? "检测中" : "单项重新检测"}
+                  </button>
+                  <button
+                    type="button"
+                    className="cc2-svc__action-btn cc2-svc__action-btn--primary"
+                    onClick={() => onNavigate(row.section)}
+                  >
+                    进入管理
+                    <ChevronRight size={12} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
         );
       })}
-      <p className="cc2-note" style={{ padding: "0 14px 12px" }}>
-        状态来自宿主机进程表、容器可达性与真实任务执行结果；未接入的指标显示「等待探测」，不以静态文字冒充正常。
-      </p>
     </div>
   );
 }
 
-type StatusTone = "ok" | "warn" | "bad" | "idle";
-
 function statusOf(row?: ServiceRow | null): { state: StatusTone; stateText: string } {
-  if (!row) return { state: "idle", stateText: "未上报" };
+  if (!row) return { state: "idle", stateText: "待探测" };
   if (row.status === "running" && row.health === "healthy") return { state: "ok", stateText: "运行正常" };
-  if (row.status === "running") return { state: "warn", stateText: "运行中 · 待探活" };
-  if (row.status === "stopped" || row.status === "failed") return { state: "bad", stateText: "已停止" };
-  return { state: "idle", stateText: "状态未知" };
+  if (row.status === "running") return { state: "warn", stateText: "运行中" };
+  if (row.status === "stopped" || row.status === "failed") return { state: "bad", stateText: "异常停止" };
+  return { state: "idle", stateText: "待探测" };
 }
 
 /* ========================================================================== */
@@ -961,7 +1263,7 @@ function AiPanel({ cost, costError, onNavigate }: { cost: CostResponse | null; c
         <div className="cc2-col"><dt>复审异常</dt><dd>{fmtNum(live.snapshot?.counts.reviewAnomaly)}</dd></div>
       </dl>
       <p className="cc2-note">
-        {cost?.configured ? `按已配置单价估算：${cost.totals.estimate == null ? "—" : `${cost.totals.estimate} ${cost.currency}`}` : "尚未配置计费单价，仅显示真实 Token 与调用次数。"}
+        {cost?.configured ? `估算费用 ${cost.totals.estimate == null ? "—" : `${cost.totals.estimate} ${cost.currency}`}` : "未配置单价，仅统计真实用量"}
       </p>
       <button type="button" className="cc2-link" onClick={() => onNavigate("ai-review")}>进入 AI 审核中心<ChevronRight size={12} /></button>
     </>

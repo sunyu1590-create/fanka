@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, Network, Orbit, RefreshCw, ScrollText, Server, Settings2, ShieldAlert, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, MoreHorizontal, Network, Orbit, RefreshCw, ScrollText, Server, Settings2, ShieldAlert, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
 import { tabOfSection, type AdminTab } from "@/lib/admin-navigation";
@@ -245,6 +245,7 @@ export function AdminShell({
   // 后台底栏常驻：进入任何二级页面都不卸载，避免“进去后底栏消失”；
   // 仅在窄屏显示，桌面继续用侧栏导航。
   const showBottomNav = narrow;
+  const [moreNavOpen, setMoreNavOpen] = useState(false);
   const title = titleOf(section);
 
   // 进入控制中心即启动全局实时通道，离开时停止；切换二级页面不会重建连接。
@@ -340,19 +341,69 @@ export function AdminShell({
         </main>
       </div>
 
-      {showBottomNav ? (
-        <nav className="ab-bottomnav" aria-label="控制中心导航">
-          {ADMIN_NAV.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button key={item.key} type="button" className={tab === item.key ? "active" : ""} onClick={() => onNavigate(item.key)}>
-                <Icon size={19} aria-hidden="true" />
-                {item.label}
+      {showBottomNav ? (() => {
+        const primaryKeys: AdminTab[] = ["overview", "monitor", "server", "media"];
+        const primaryItems = ADMIN_NAV.filter((item) => primaryKeys.includes(item.key));
+        const extraItems = ADMIN_NAV.filter((item) => !primaryKeys.includes(item.key));
+        const extraActive = extraItems.some((item) => item.key === tab);
+        return (
+          <>
+            {moreNavOpen ? (
+              <div className="ab-morenav-backdrop" onClick={() => setMoreNavOpen(false)}>
+                <div className="ab-morenav-sheet" role="menu" aria-label="更多控制中心模块" onClick={(event) => event.stopPropagation()}>
+                  {extraItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        role="menuitem"
+                        className={`ab-morenav-item${tab === item.key ? " active" : ""}`}
+                        onClick={() => {
+                          setMoreNavOpen(false);
+                          onNavigate(item.key);
+                        }}
+                      >
+                        <Icon size={17} aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+            <nav className="ab-bottomnav" aria-label="控制中心导航">
+              {primaryItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={tab === item.key ? "active" : ""}
+                    onClick={() => {
+                      setMoreNavOpen(false);
+                      onNavigate(item.key);
+                    }}
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className={moreNavOpen || extraActive ? "active" : ""}
+                aria-expanded={moreNavOpen}
+                aria-haspopup="menu"
+                onClick={() => setMoreNavOpen((open) => !open)}
+              >
+                <MoreHorizontal size={18} aria-hidden="true" />
+                <span>更多</span>
               </button>
-            );
-          })}
-        </nav>
-      ) : null}
+            </nav>
+          </>
+        );
+      })() : null}
       <style>{".ab-spin{animation:ab-spin 1s linear infinite}@keyframes ab-spin{to{transform:rotate(360deg)}}"}</style>
     </section>
   );

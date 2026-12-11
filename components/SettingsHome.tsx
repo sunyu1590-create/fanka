@@ -9,7 +9,7 @@ import {
 import { APP_VERSION } from "@/lib/version";
 import { ensureHistoryEntryId, isStalePopState, pushHistoryEntry, replaceHistoryEntry } from "@/lib/app-page-history";
 
-export type SettingsDetail = "theme" | "font" | "motion" | "discoverLayout" | "profileLayout" | "homeMode" | "reading" | "detailTransition" | "notifications" | "profile" | "interests" | "security" | "membership" | "progression" | "creator" | "cache" | "feedback" | "announcement" | "certification" | "curatedPlayback";
+export type SettingsDetail = "theme" | "font" | "motion" | "discoverLayout" | "profileLayout" | "homeMode" | "reading" | "detailTransition" | "notifications" | "profile" | "interests" | "security" | "membership" | "progression" | "creator" | "cache" | "feedback" | "announcement" | "certification" | "curatedPlayback" | "networkCheck";
 type Row = { label: string; value?: string; icon: typeof Moon; action: () => void };
 type Group = { title?: string; rows: Row[] };
 type Props = {
