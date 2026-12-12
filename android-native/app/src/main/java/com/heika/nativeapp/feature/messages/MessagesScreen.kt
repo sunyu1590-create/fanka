@@ -970,7 +970,7 @@ private fun MessageBubble(
                     if (favorited) Icon(HeikaIcons.SaveFilled, "已收藏", Modifier.size(11.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 if (!replyPreview.isNullOrBlank()) {
-                    val replyBg = customPalette?.surface?.copy(alpha = .72f) ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .08f)
+                    val replyBg = customPalette?.panel?.copy(alpha = .72f) ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .08f)
                     Text(replyPreview, Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(replyBg).padding(horizontal = 8.dp, vertical = 5.dp), color = metaTint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val interaction = remember { MutableInteractionSource() }
