@@ -394,8 +394,7 @@ class NetworkRegionNoticeViewModel @Inject constructor(
     fun buildRedactedDiagnosticReport(): String {
         val d = mutableDiagnostic.value
         val summary = buildDiagnosticSummary()
-        val historyLines = if (d.history.isEmpty()) "无历史记录" else d.history.joinToString("
-") { h ->
+        val historyLines = if (d.history.isEmpty()) "无历史记录" else d.history.joinToString("\n") { h ->
             val t = SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(Date(h.timestamp))
             "  - $t | ${h.transport} | API ${h.apiLatencyMs?.let { "${it}ms" } ?: "超时/失败"} | 静态 ${h.staticLatencyMs?.let { "${it}ms" } ?: "—"}"
         }
