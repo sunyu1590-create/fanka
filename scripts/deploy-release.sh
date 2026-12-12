@@ -5,7 +5,7 @@
 #   1. 构建上下文由 .dockerignore 收缩，安卓工程不进 Web 构建；
 #   2. deps 层按 package-lock 命中，.next/cache 跨构建复用，只重编译改动过的路由；
 #   3. APK 仅在 android-native/ 有变更时构建，纯 Web 发版自动跳过；
-#   4. BuildKit 缓存保留在本地并设上限（默认 6GB，LRU 淘汰），不再每次清空；
+#   4. BuildKit 缓存保留在本地并设上限（默认 4GB，LRU 淘汰），不再每次清空；
 #   5. 发版后只保留当前版本 + 一个回滚点，备份保留最近 3 份。
 #
 # 用法：bash scripts/deploy-release.sh <web版本号> ["安卓更新说明|第二条"] [上一版本号]
@@ -13,7 +13,7 @@
 #   SKIP_ANDROID=1     强制跳过 APK
 #   FORCE_APK=1        强制构建 APK（即使 android-native 无改动）
 #   FULL_REBUILD=1     放弃所有层缓存，全量重建（怀疑缓存污染时使用）
-#   BUILD_CACHE_KEEP   构建缓存上限，默认 6GB
+#   BUILD_CACHE_KEEP   构建缓存上限，默认 4GB
 #
 # 约定：脚本开始前仓库必须已提交并推送到 origin/main（APK 构建会 git pull 校验）。
 set -euo pipefail
@@ -371,8 +371,11 @@ done
 ls -1t "$BACKUP_DIR"/pre-*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f || true
 
 # 构建缓存设上限而不是清空：保留热层，超出部分按 LRU 淘汰。
-CACHE_KEEP="${BUILD_CACHE_KEEP:-6GB}"
-docker builder prune -f --keep-storage "$CACHE_KEEP" >/dev/null 2>&1 || true
+CACHE_KEEP="${BUILD_CACHE_KEEP:-4GB}"
+# 新版 BuildKit 用 --max-used-space 限制缓存总量，旧版回退到 --keep-storage（已废弃）。
+if ! docker builder prune -f --max-used-space "$CACHE_KEEP" >/dev/null 2>&1; then
+  docker builder prune -f --keep-storage "$CACHE_KEEP" >/dev/null 2>&1 || true
+fi
 docker image prune -f >/dev/null 2>&1 || true
 
 # ---------- 10. 耗时汇总 ----------

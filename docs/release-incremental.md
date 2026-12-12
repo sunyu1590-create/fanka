@@ -32,7 +32,7 @@ Web 构建期不再重复执行 ESLint 与 TypeScript 检查（`next.config.mjs`
 | `FULL_REBUILD=1` | 丢弃所有层缓存，全量重建 | 怀疑缓存污染、依赖解析异常 |
 | `FORCE_APK=1` | 即使安卓无改动也重新打包 | 需要重签、改签名配置、补发安装包 |
 | `SKIP_ANDROID=1` | 强制跳过 APK | 确认本次不涉及原生 |
-| `BUILD_CACHE_KEEP` | 构建缓存上限，默认 `6GB` | 磁盘紧张时下调，如 `4GB` |
+| `BUILD_CACHE_KEEP` | 构建缓存上限，默认 `4GB` | 磁盘紧张时下调，如 `3GB` |
 | `NEXT_BUILD_STRICT=1` | 构建期恢复 ESLint + 类型检查 | 需要 CI 式双重校验时 |
 
 例：
@@ -94,7 +94,7 @@ apk               0s  跳过 · 本次未改动安卓代码，沿用现有安装
 
 - 镜像：只保留 `fanka:latest`、当前版本 tag、当前与上一版回滚点
 - 数据库备份：保留最近 3 份 `pre-*.dump`
-- 构建缓存：`docker builder prune --keep-storage 6GB`，超出部分按 LRU 淘汰
+- 构建缓存：`docker builder prune --max-used-space 4GB`，超出部分按 LRU 淘汰
 - 安装包：保留最新一个（由 `build-native.sh` 负责）
 
 构建缓存**不要手动清空**。清空后下一次发版会退化为全量编译，时间反而更长。
