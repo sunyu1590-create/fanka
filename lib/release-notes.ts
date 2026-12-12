@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.23",
+    date: "2026.12.12",
+    notes: [
+      { category: "体验优化", text: "发版流程改为增量构建：Web 镜像复用依赖层与编译缓存，只重新编译改动的部分，更新等待时间约缩短一半。" },
+      { category: "体验优化", text: "安卓安装包仅在原生代码有变更时重新打包，纯 Web 更新不再触发完整的 Gradle 构建，更新更快。" },
+      { category: "体验优化", text: "发版结束后自动轮转旧镜像与数据库备份、收敛构建缓存，服务器磁盘占用不再逐次上涨。" },
+    ],
+  },
+  {
     version: "2.78.22",
     date: "2026.12.12",
     notes: [

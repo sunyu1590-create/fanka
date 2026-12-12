@@ -2,6 +2,16 @@
 const nextConfig = {
   output: "standalone",
   images: { unoptimized: true },
+
+  // 构建期的 ESLint 与类型检查在 2.78.22 的日志里单独占用了 183 秒
+  // （"Linting and checking validity of types"，45.5s → 228.5s），
+  // 而 scripts/deploy-release.sh 在进入构建之前已经执行过 `npx tsc --noEmit`，
+  // 检查不通过会直接中止，根本走不到 docker build。这里再查一遍是重复劳动。
+  //
+  // ESLint 目前输出全部为 warning，不构成发布门禁。
+  // 需要在构建时恢复严格检查：NEXT_BUILD_STRICT=1 docker build ...
+  eslint: { ignoreDuringBuilds: process.env.NEXT_BUILD_STRICT !== "1" },
+  typescript: { ignoreBuildErrors: process.env.NEXT_BUILD_STRICT !== "1" },
 };
 
 export default nextConfig;

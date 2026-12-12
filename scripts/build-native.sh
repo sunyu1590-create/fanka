@@ -17,11 +17,16 @@ echo "== 1/6 同步源码 =="
 cd "$REPO"
 git pull --ff-only origin main
 
-echo "== 2/6 清理缓存并编译 release =="
+echo "== 2/6 干净编译（Gradle 任务级缓存）=="
 cd "$SRC"
 # Hilt 的注解处理在增量构建下会漏掉新增的 @HiltViewModel，运行时表现为
 # NoSuchMethodException: <init>[] 并直接把 App 崩在启动路径上（2.5.0/2.6.0 事故）。
-# 发布包一律全量编译，宁可多花两分钟，也不让漏项进包。
+# 因此 build 目录仍然每次清空，保证不会残留上一次的中间产物。
+#
+# 但"清空 build 目录"不等于"重算所有任务"：--build-cache 会让输入未变的任务
+# 直接从 ~/.gradle/caches/build-cache-1 解压输出（FROM-CACHE），
+# 只重跑真正受源码改动影响的任务。安全性由 gradle.properties 的
+# org.gradle.caching=true 与上面的全量清理共同保证。
 rm -rf app/build
 # 口令不进仓库：放在 $KEYS/keystore.env（权限 600），缺失就中止，绝不用默认值兜底。
 KEYENV="$KEYS/keystore.env"
@@ -31,7 +36,9 @@ set -a; . "$KEYENV"; set +a
 : "${HEIKA_KEY_PASSWORD:?签名口令未配置}"
 export HEIKA_KEYSTORE_PATH="$KEYS/heika-release.jks"
 export HEIKA_KEY_ALIAS="${HEIKA_KEY_ALIAS:-heika}"
-./gradlew assembleRelease -x lintVitalRelease --no-daemon --max-workers=1 --console=plain
+# 内存只有 2GB，不常驻 daemon；--build-cache 已在 gradle.properties 开启，这里显式重申，
+# 避免有人删掉配置项后悄悄退化成全量编译。
+./gradlew assembleRelease -x lintVitalRelease --no-daemon --max-workers=1 --console=plain --build-cache
 
 APK="$SRC/app/build/outputs/apk/release/app-release.apk"
 test -f "$APK" || { echo "构建产物缺失"; exit 1; }

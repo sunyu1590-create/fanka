@@ -1,14 +1,40 @@
+# 构建上下文最小化：每一项排除都在减少 BuildKit 的传输量与 COPY 层哈希范围。
+# 上下文越大，源码任何微小改动都会放大成一次更贵的层失效——这是构建变慢的首要原因。
+
+# 版本控制与本地环境
 .git
 .gitignore
 .env
 .env.*
 !.env.example
+.DS_Store
+
+# 依赖与构建产物（builder 阶段内部重新安装 / 编译）
 node_modules
+**/node_modules
 .next
+**/.next
+*.tsbuildinfo
+
+# 安卓工程：约 49 MB，Web 镜像完全不需要。
+# 注意目录名是 android-native，不是 android——历史规则只写了 android，导致它一直混在上下文里，
+# 且任何安卓改动都会让 COPY . . 的层哈希变化，连带 Web 编译缓存失效。
 android
+android-lite
+android-native
 mobile
+
+# 非运行时资产
+design
 docs
 tests
 playwright-report
 test-results
-*.tsbuildinfo
+supabase
+maintenance
+
+# 日志、备份与临时归档
+*.log
+*.dump
+*.zip
+downloads
