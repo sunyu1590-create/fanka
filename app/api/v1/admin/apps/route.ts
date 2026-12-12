@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     await requirePermission(req, "content.read");
     const admin = adminClient();
     const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews] = await Promise.all([
-      admin.from("app_revisions").select("*,apps(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(50),
+      admin.from("app_revisions").select("*,apps!app_revisions_app_id_fkey(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(50),
       admin.from("apps").select("id,slug,status,featured,pricing_type,acquisition_count,created_at,public_revision_id").order("updated_at", { ascending: false }).limit(60),
       admin.from("app_home_sections").select("*").order("sort_order"),
       getAppPlatformSettings(),

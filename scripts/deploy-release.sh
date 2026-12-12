@@ -6,8 +6,9 @@
 set -euo pipefail
 
 REPO=/home/ubuntu/fanka
-TAG="${1:?用法: bash scripts/deploy-release.sh <tag> [android notes]}"
+TAG="${1:?用法: bash scripts/deploy-release.sh <tag> [android notes] [previous version]}"
 ANDROID_NOTES="${2:-}"
+PREV_VERSION_OVERRIDE="${3:-}"
 MAINT_DIR=/home/ubuntu/maintenance
 BACKUP_DIR=/home/ubuntu/backups
 PROGRESS_FILE="$MAINT_DIR/progress.json"
@@ -114,7 +115,8 @@ restore_on_failure() {
 trap restore_on_failure EXIT
 
 # ---------- 0. 前置检查 ----------
-PREV_VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "")
+PREV_VERSION="${PREV_VERSION_OVERRIDE:-$(git show HEAD~1:package.json 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(String(JSON.parse(s).version))}catch(e){}})")}"
+[ -n "$PREV_VERSION" ] || PREV_VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "")
 progress init --version "$TAG" --previous "$PREV_VERSION"
 progress stage prepare --detail "校验仓库与发版参数"
 
