@@ -160,6 +160,7 @@ import NoticeBanner, { type NoticeBannerItem, type NoticeKind, type NoticeOption
 import SettingsHome, { type SettingsDetail } from "./SettingsHome";
 import CuratedPlaybackSettings from "./CuratedPlaybackSettings";
 import MotionSettings from "./MotionSettings";
+import { closeNativeWebView } from "@/lib/native-bridge";
 import { readMotionSettings, motionDuration, prefersReducedMotion, type MotionSettings as MotionSettingsValue } from "@/lib/motion";
 import { createEditorSession, type EditorSession } from "@/lib/editor-session";
 import DecorCenter from "./DecorCenter";
@@ -4616,6 +4617,13 @@ export default function Community({
   const handleSecondaryBack = () => {
     if (modal === "write") { void closeComposer(); return; }
     if (goBackInAppHistory()) return;
+    if (isAppEmbed() && (tab === "settings" || tab === "moderation" || tab === "about")) {
+      if (tab === "settings" && settingsDetail && !new URLSearchParams(window.location.search).get("settings")) {
+        closeSettingsDetail();
+        return;
+      }
+      if (closeNativeWebView()) return;
+    }
     if (tab === "settings" && settingsDetail) { closeSettingsDetail(); return; }
     if (tab === "settings" && settingsPersonalOpen) { setSettingsPersonalOpen(false); return; }
     if (tab === "settings") { setSettingsPersonalOpen(false); setTab("mine"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.mine || 0, behavior: "instant" })); return; }
@@ -6218,7 +6226,7 @@ export default function Community({
       {tab === "settings" && settingsDetail !== null && settingsDetail !== "networkCheck" && (
         <section key={settingsDetail} className={`page settings-page settings-detail-page${settingsDetail === "membership" ? " membership-settings-page" : ""}`}>
           <button className="back settings-back" onClick={closeSettingsDetail}><ArrowLeft size={18} /> {settingsReturnTab === "mine" ? "我的" : "设置"}</button>
-          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1><p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p></>}
+          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1>{settingsDetail !== "curatedPlayback" && <p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p>}</>}
           {settingsDetail === "progression" && (() => {
             const progress = experienceProgress(experienceSummary.total);
             return <div className="experience-page-content">

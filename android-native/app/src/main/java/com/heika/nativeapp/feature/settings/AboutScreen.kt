@@ -43,6 +43,15 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(119, "2026.12.12", listOf(
+        "APP 端 WebView 增加返回防卡死守卫：重定向死循环与入口页返回不再卡住容器，设置页可直接关闭原生页面。",
+        "应用中心上线合集、更新订阅、同类对比与统一搜索；开发者工作台支持数据趋势、版本洞察与审核修订。",
+        "服务端缓存与低配性能守护同步生效，社区页面交互保持不变。",
+    )),
+    NativeRelease(118, "2026.12.11", listOf(
+        "发版维护页与实时构建进度上线，更新期间可查看真实构建阶段。",
+        "应用中心视觉重构、全站动效分级与发布创作台升级。",
+    )),
     NativeRelease(117, "2026.12.08", listOf(
         "应用中心全新界面：首页、发现、获取与开发者页面按 Apple 风格重构，卡片与圆角体系统一。",
         "详情页改为封面与信息双栏，桌面顶部导航与移动底部导航同步上线。",

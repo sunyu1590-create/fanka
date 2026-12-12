@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { cloudRequest } from "@/lib/cloud";
 import AppsShell from "./AppsShell";
+import MonthlyReportAndTasks from "./MonthlyReportAndTasks";
+import AppCollectionsPanel from "./AppCollectionsDrawer";
 import { AppImage } from "./AppImage";
 import {
   IpBookmark,

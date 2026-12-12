@@ -84,6 +84,8 @@ fun NativeWebScreen(
     var reloadKey by remember(path) { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var canGoBack by remember(path) { mutableStateOf(false) }
+    var lastBackUrl by remember(path) { mutableStateOf<String?>(null) }
+    val entryPath = remember(path) { path.substringBefore("?").trimEnd('/').ifEmpty { "/" } }
     // 会话是异步恢复的：桥接对象在 factory 里创建一次，用 State 读取最新值，
     // 避免网页脚本拿到创建时还没准备好的空会话。
     val latestSession = rememberUpdatedState(sessionJson)
@@ -91,9 +93,20 @@ fun NativeWebScreen(
 
     // 需求五：APP 内网页的文件选择支持。网页 <input type="file"> 由系统选择器接管，
     // 选中的图片回传给 WebView；取消时必须回传 null，否则网页侧回调泄漏。
-    // 系统返回键：网页内部还有历史时先在容器内后退（商城首页 → 商品详情 → 首页），
-    // 退到容器入口后再交给原生导航，避免一次返回直接丢掉整个商城。
-    BackHandler(enabled = canGoBack) { webView?.goBack() }
+    // 系统返回键防卡死协议：若当前已处于入口路径或连续后退未发生 URL 变化（SPA/设置页重定向死循环），
+    // 立即调用 onBack() 退回原生 APP，避免卡死在网页设置页。
+    BackHandler(enabled = canGoBack) {
+        val current = webView?.url.orEmpty()
+        val currentPath = runCatching { Uri.parse(current).path.orEmpty().trimEnd('/').ifEmpty { "/" } }.getOrDefault("/")
+        val atEntry = current.isBlank() || (currentPath == entryPath && !current.contains("settings="))
+        if (atEntry || current == lastBackUrl) {
+            lastBackUrl = null
+            onBack()
+        } else {
+            lastBackUrl = current
+            webView?.goBack()
+        }
+    }
     var pendingFileChooser by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val fileChooserLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -411,6 +424,12 @@ private class Bridge(
     @JavascriptInterface
     fun close() {
         onEvent("close", JSONObject())
+    }
+
+    /** 网页触发轻量触感反馈。 */
+    @JavascriptInterface
+    fun haptic(style: String) {
+        onEvent("haptic", JSONObject().put("style", style))
     }
 }
 

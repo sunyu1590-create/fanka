@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
+import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
 import { getAppPlatformSettings } from "@/lib/server/apps";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export async function GET(req: NextRequest) {
     await requirePermission(req, "content.read");
     const admin = adminClient();
     const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews] = await Promise.all([
-      admin.from("app_revisions").select("*,apps(id,slug,status,owner_user_id,public_revision_id)").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(50),
+      admin.from("app_revisions").select("*,apps(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(50),
       admin.from("apps").select("id,slug,status,featured,pricing_type,acquisition_count,created_at,public_revision_id").order("updated_at", { ascending: false }).limit(60),
       admin.from("app_home_sections").select("*").order("sort_order"),
       getAppPlatformSettings(),
@@ -32,11 +33,33 @@ export async function GET(req: NextRequest) {
       ? await admin.from("app_revisions").select("id,name,tagline,description,icon_url,cover_url,screenshots,privacy_summary").in("id", publicIds)
       : { data: [] };
     const pubMap = new Map((pubRevs || []).map((r) => [r.id, r]));
+    const pendingAppIds = Array.from(
+      new Set(
+        (pendingRevs.data || [])
+          .map((r: Record<string, unknown>) => String(r.app_id || ""))
+          .filter(Boolean),
+      ),
+    );
+    const { data: pendingChannels } = pendingAppIds.length
+      ? await admin.from("app_channels").select("id,app_id,channel_type,label,url,safety_status,is_available,priority").in("app_id", pendingAppIds).order("priority")
+      : { data: [] };
+    const channelMap = new Map<string, Array<Record<string, unknown>>>();
+    for (const ch of pendingChannels || []) {
+      const aid = String((ch as Record<string, unknown>).app_id || "");
+      const arr = channelMap.get(aid) || [];
+      arr.push(ch as Record<string, unknown>);
+      channelMap.set(aid, arr);
+    }
 
     return {
       pendingRevisions: (pendingRevs.data || []).map((rev: Record<string, unknown>) => {
         const pubId = (rev.apps as { public_revision_id?: string } | null)?.public_revision_id;
-        return { ...rev, previousPublic: pubId ? pubMap.get(pubId) || null : null };
+        const appId = String(rev.app_id || "");
+        return {
+          ...rev,
+          channels: channelMap.get(appId) || [],
+          previousPublic: pubId ? pubMap.get(pubId) || null : null,
+        };
       }),
       apps: allApps.data || [],
       sections: sections.data || [],
@@ -46,6 +69,11 @@ export async function GET(req: NextRequest) {
       quarantinedFiles: quarantinedFiles.data || [],
       developers: developers.data || [],
       reviews: reviews.data || [],
+      diagnostics: {
+        pendingRevisionCount: (pendingRevs.data || []).length,
+        quarantinedFileCount: (quarantinedFiles.data || []).length,
+        openReportCount: (reports.data || []).length,
+      },
     };
   });
 }
@@ -69,6 +97,13 @@ export async function PATCH(req: NextRequest) {
         throw new ApiError(409, "该修订已被其他审核员处理，请刷新列表");
       }
       dbError(error);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app_revision",
+        target_id: revisionId,
+        action: "revision_approved",
+        reason: note || "审核通过上架",
+      });
       return data;
     }
 
@@ -332,6 +367,49 @@ export async function PATCH(req: NextRequest) {
         .single();
       dbError(error);
       return { category: data };
+    }
+
+    if (action === "emergency_recall") {
+      const appId = uuid(body.appId, "应用 ID");
+      const reason = String(body.reason || "发现安全风险，管理员已触发紧急召回").trim().slice(0, 240);
+      const now = new Date().toISOString();
+      await Promise.all([
+        admin.from("apps").update({ status: "suspended", updated_at: now }).eq("id", appId),
+        admin.from("app_files").update({ recalled: true }).eq("app_id", appId),
+        admin.from("app_versions").update({ status: "recalled" }).eq("app_id", appId).eq("is_latest", true),
+      ]);
+      const { data: revRow } = await admin
+        .from("app_revisions")
+        .select("name")
+        .eq("app_id", appId)
+        .order("revision_number", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const appName = String(revRow?.name || appId.slice(0, 8));
+      const { data: existingRecalls } = await admin
+        .from("app_platform_settings")
+        .select("value")
+        .eq("key", "app_emergency_recalls")
+        .maybeSingle();
+      const prevItems = Array.isArray((existingRecalls?.value as { items?: unknown } | null)?.items)
+        ? ((existingRecalls?.value as { items: unknown[] }).items)
+        : [];
+      const nextItems = [{ appId, appName, reason, createdAt: now, operatorId: user!.id }, ...prevItems].slice(0, 20);
+      await admin.from("app_platform_settings").upsert({
+        key: "app_emergency_recalls",
+        value: { items: nextItems },
+        updated_by: user!.id,
+        updated_at: now,
+      });
+      await admin.from("app_audit_events").insert({
+        actor_id: user!.id,
+        target_type: "app",
+        target_id: appId,
+        action: "emergency_recall",
+        reason,
+      });
+      invalidateCachePrefix("unified_search:");
+      return { recalled: true, appId, appName };
     }
 
     throw new ApiError(400, "不支持的管理操作");

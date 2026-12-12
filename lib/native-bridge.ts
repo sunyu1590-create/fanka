@@ -23,8 +23,11 @@ type NativeMessage = {
 };
 
 type NativeMessageObject = {
-  postMessage(message: string): void;
-  onmessage: ((event: MessageEvent<string>) => void) | null;
+  postMessage?: (message: string) => void;
+  post?: (message: string) => void;
+  close?: () => void;
+  haptic?: (style: string) => void;
+  onmessage?: ((event: MessageEvent<string>) => void) | null;
 };
 
 declare global {
@@ -59,7 +62,7 @@ function post(type: string, payload: Record<string, unknown> = {}) {
   const bridge = typeof window === "undefined" ? undefined : window.HeikaNative;
   if (!bridge) return false;
   try {
-    bridge.postMessage(JSON.stringify({ version: PROTOCOL_VERSION, id: newId(), type, payload }));
+    bridge.postMessage?.(JSON.stringify({ version: PROTOCOL_VERSION, id: newId(), type, payload }));
     return true;
   } catch {
     return false;
@@ -309,7 +312,7 @@ function request(type: string, payload: Record<string, unknown> = {}, timeoutMs 
     }, timeoutMs);
     pendingRequests.set(id, { requestType: type, resolve, reject, timeout });
     try {
-      bridge.postMessage(JSON.stringify({ version: PROTOCOL_VERSION, id, type, payload }));
+      bridge.postMessage?.(JSON.stringify({ version: PROTOCOL_VERSION, id, type, payload }));
     } catch {
       window.clearTimeout(timeout);
       pendingRequests.delete(id);
@@ -421,4 +424,87 @@ function isTransitionRect(rect: NativeTransitionRect) {
 
 function normalizeNotificationPermission(value: unknown): NativePermissionResult["permission"] {
   return value === "default" || value === "granted" || value === "denied" ? value : undefined;
+}
+
+
+/** 检测当前是否运行在原生 APP 内嵌 WebView（?app=1 或原生桥接已注入）。 */
+export function isAppEmbedRuntime(): boolean {
+  if (typeof window === "undefined") return false;
+  if (document.documentElement.dataset.appEmbed === "1") return true;
+  if (new URLSearchParams(window.location.search).get("app") === "1") return true;
+  return Boolean(window.HeikaNative?.close || window.HeikaNative?.post);
+}
+
+/**
+ * 统一关闭原生 WebView 容器返回 APP。
+ * 兼容 HeikaNative.close()、HeikaNative.post({type:"close"}) 与 postMessage 协议。
+ */
+export function closeNativeWebView(): boolean {
+  if (typeof window === "undefined") return false;
+  const bridge = window.HeikaNative;
+  try {
+    if (typeof bridge?.close === "function") {
+      bridge.close();
+      return true;
+    }
+    if (typeof bridge?.post === "function") {
+      bridge.post(JSON.stringify({ type: "close" }));
+      return true;
+    }
+    if (typeof bridge?.postMessage === "function") {
+      bridge.postMessage?.(JSON.stringify({ version: PROTOCOL_VERSION, id: newId(), type: "close", payload: {} }));
+      return true;
+    }
+  } catch {
+    /* ignore bridge errors */
+  }
+  return false;
+}
+
+/** 触发原生轻触震动反馈（非原生环境静默降级）。 */
+export function triggerNativeHaptic(style: "light" | "medium" = "light"): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (typeof window.HeikaNative?.haptic === "function") {
+      window.HeikaNative.haptic(style);
+      return;
+    }
+    if (typeof window.HeikaNative?.post === "function") {
+      window.HeikaNative.post(JSON.stringify({ type: "haptic", style }));
+      return;
+    }
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(style === "medium" ? 18 : 10);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+const ENTRY_PATH_KEY = "__heika_app_embed_entry_path";
+
+/** 记录 APP 内嵌打开 WebView 时的首个入口路径，用于防止返回卡死在设置页。 */
+export function rememberAppEmbedEntry(): string {
+  if (typeof window === "undefined") return "/";
+  try {
+    const existing = window.sessionStorage.getItem(ENTRY_PATH_KEY);
+    if (existing) return existing;
+    const current = `${window.location.pathname}${window.location.search}`;
+    window.sessionStorage.setItem(ENTRY_PATH_KEY, current);
+    return current;
+  } catch {
+    return `${window.location.pathname}${window.location.search}`;
+  }
+}
+
+export function isAtAppEmbedEntry(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const entry = window.sessionStorage.getItem(ENTRY_PATH_KEY);
+    if (!entry) return true;
+    const current = `${window.location.pathname}${window.location.search}`;
+    return current === entry || window.location.pathname === entry.split("?")[0];
+  } catch {
+    return true;
+  }
 }

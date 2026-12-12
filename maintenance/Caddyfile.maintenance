@@ -1,7 +1,8 @@
-# 维护模式配置：发版期间由 Caddy 直接提供静态页，不依赖 app / 数据库。
+# 维护模式配置：发版期间由 Caddy 直接提供静态更新页与实时进度，不依赖 app / 数据库。
 # 切换方式见 scripts/deploy-release.sh：
 #   docker cp Caddyfile.maintenance caddy:/tmp/Caddyfile.maintenance
-#   docker exec caddy caddy reload --config /tmp/Caddyfile.maintenance
+#   docker exec caddy caddy validate --config /tmp/Caddyfile.maintenance --adapter caddyfile
+#   docker exec caddy caddy reload --config /tmp/Caddyfile.maintenance --adapter caddyfile
 moonclean.shop {
 	encode gzip
 
@@ -12,9 +13,18 @@ moonclean.shop {
 		Retry-After "30"
 	}
 
-	# handle 按书写顺序匹配，确保探针与接口优先于兜底的静态页。
+	# handle 按书写顺序匹配，确保探针、进度与接口优先于兜底的静态页。
 	handle /__maintenance_probe {
 		respond "maintenance" 200
+	}
+
+	# 实时进度：由 scripts/progress.py 原子写入同一挂载目录下的 progress.json。
+	handle /__progress {
+		root * /srv/maintenance
+		rewrite * /progress.json
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control "no-store, max-age=0"
+		file_server
 	}
 
 	# 接口与下载在维护期间直接返回 503，避免客户端把 HTML 当成 JSON 解析。

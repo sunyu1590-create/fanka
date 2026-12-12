@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCuratedPrefs, type SearchCuratedModuleKey } from "@/lib/apps-curated-prefs";
+import { resolveCuratedCover, useCuratedPrefs, type SearchCuratedModuleKey } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
+import AppCompareModal, { type CompareAppItem } from "./AppCompareModal";
 import { AppImage } from "./AppImage";
 import { IosSwitch } from "./IosSwitch";
 import {
@@ -71,6 +72,8 @@ export default function AppsDiscoverClient() {
   const [curatedPool, setCuratedPool] = useState<AppCardItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [compareItems, setCompareItems] = useState<CompareAppItem[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [error, setError] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
@@ -438,13 +441,26 @@ export default function AppsDiscoverClient() {
                   <span style={{ fontSize: 11.5, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>{group.items.length}</span>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
-                  {group.items.map((item) => (
+                  {group.items.map((item) => {
+                    const cardCover = resolveCuratedCover(item.coverUrl || item.screenshots?.[0], prefs);
+                    return (
                     <Link
                       key={`${group.key}-${item.id}`}
                       href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
-                      className={`apps-card${item.featured ? " featured-hairline" : ""}`}
-                      style={{ padding: 12, gap: 8 }}
+                      className={`apps-card curated-cover-card mode-${cardCover.mode}${item.featured ? " featured-hairline" : ""}`}
+                      style={{ padding: 12, gap: 10 }}
                     >
+                      {cardCover.visible && (
+                        <div className={`curated-mini-cover mode-${cardCover.mode} preset-${cardCover.preset}`}>
+                          {cardCover.imageUrl ? (
+                            <img src={cardCover.imageUrl} alt={item.name} loading="lazy" />
+                          ) : (
+                            <div className={`curated-mini-cover-fallback preset-${cardCover.preset}`}>
+                              <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={16} style={{ width: 32, height: 32, objectFit: "cover" }} />
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                         <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 40, height: 40, objectFit: "cover" }} />
                         <div style={{ minWidth: 0, flex: 1 }}>
@@ -460,9 +476,39 @@ export default function AppsDiscoverClient() {
                             <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
                           </span>
                         )}
+                        <button
+                          type="button"
+                          className={`apps-compare-pick${compareItems.some((c) => c.id === item.id) ? " active" : ""}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setCompareItems((prev) => {
+                              if (prev.some((c) => c.id === item.id)) return prev.filter((c) => c.id !== item.id);
+                              if (prev.length >= 3) return prev;
+                              return [
+                                ...prev,
+                                {
+                                  id: item.id,
+                                  slug: item.slug,
+                                  name: item.name,
+                                  tagline: item.tagline,
+                                  iconUrl: item.iconUrl,
+                                  categoryName: item.category?.name,
+                                  isOpenSource: item.isOpenSource,
+                                  ratingAverage: item.ratingAverage,
+                                  ratingCount: item.ratingCount,
+                                  acquisitionCount: item.acquisitionCount,
+                                },
+                              ];
+                            });
+                          }}
+                        >
+                          {compareItems.some((c) => c.id === item.id) ? "已选" : "对比"}
+                        </button>
                       </div>
                     </Link>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -853,6 +899,41 @@ export default function AppsDiscoverClient() {
           </div>
         </div>
       )}
+          {compareItems.length > 0 && (
+        <div className="apps-compare-bar" role="region" aria-label="应用对比栏">
+          <span style={{ fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
+            已选 <strong>{compareItems.length}</strong> / 3 款应用
+          </span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {compareItems.map((c) => (
+              <span key={c.id} className="apps-tag-pill">
+                {c.name}
+              </span>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
+            <button type="button" className="apps-btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => setCompareItems([])}>
+              清空
+            </button>
+            <button
+              type="button"
+              className="apps-btn-primary"
+              style={{ fontSize: 12, padding: "5px 12px" }}
+              disabled={compareItems.length < 2}
+              onClick={() => setCompareOpen(true)}
+            >
+              开始对比
+            </button>
+          </div>
+        </div>
+      )}
+      <AppCompareModal
+        open={compareOpen}
+        items={compareItems}
+        suffix={suffix}
+        onRemove={(id) => setCompareItems((prev) => prev.filter((x) => x.id !== id))}
+        onClose={() => setCompareOpen(false)}
+      />
     </AppsShell>
   );
 }

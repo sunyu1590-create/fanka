@@ -27,8 +27,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // 每次发布同时递增 versionName 与 versionCode，保证覆盖安装与版本可追溯。
-        versionCode = 118
-        versionName = "2.38.10"
+        versionCode = 119
+        versionName = "2.38.11"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"https://moonclean.shop\"")
         buildConfigField("String", "GITHUB_URL", "\"https://github.com/sunyu1590-create/fanka\"")

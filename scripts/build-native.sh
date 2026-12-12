@@ -31,7 +31,7 @@ set -a; . "$KEYENV"; set +a
 : "${HEIKA_KEY_PASSWORD:?签名口令未配置}"
 export HEIKA_KEYSTORE_PATH="$KEYS/heika-release.jks"
 export HEIKA_KEY_ALIAS="${HEIKA_KEY_ALIAS:-heika}"
-./gradlew assembleRelease -x lintVitalRelease --no-daemon --max-workers=1
+./gradlew assembleRelease -x lintVitalRelease --no-daemon --max-workers=1 --console=plain
 
 APK="$SRC/app/build/outputs/apk/release/app-release.apk"
 test -f "$APK" || { echo "构建产物缺失"; exit 1; }

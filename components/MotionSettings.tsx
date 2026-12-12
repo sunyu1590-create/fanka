@@ -9,6 +9,7 @@ import {
   resetMotionSettings,
   type MotionSettings,
 } from "@/lib/motion";
+import { usePrefsSyncStatus } from "@/lib/user-prefs-sync";
 
 type Props = {
   settings: MotionSettings;
@@ -20,6 +21,7 @@ type Props = {
 export default function MotionSettings({ settings, onChange, onNotice }: Props) {
   const [busy, setBusy] = useState(false);
   const [pulseCount, setPulseCount] = useState(0);
+  const { status: syncStatus, syncNow } = usePrefsSyncStatus();
 
   const update = (patch: Partial<MotionSettings>) => {
     const next = { ...settings, ...patch };
@@ -45,6 +47,11 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
     onChange(next);
     onNotice("动效与材质已恢复默认设置");
     setBusy(false);
+  };
+
+  const handleSync = async () => {
+    await syncNow();
+    onNotice("偏好设置已同步至云端");
   };
 
   const activeModeLabel = MOTION_MODES.find((m) => m.value === settings.mode)?.label || "标准";
@@ -174,6 +181,14 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
       <div className="motion-actions">
         <button type="button" className="motion-preset-btn" onClick={applyLowSpecPreset}>
           一键开启低配流畅模式
+        </button>
+        <button
+          type="button"
+          className="soft-button motion-reset-btn"
+          disabled={syncStatus.state === "syncing"}
+          onClick={() => void handleSync()}
+        >
+          {syncStatus.state === "syncing" ? "同步中…" : syncStatus.state === "synced" ? "已云端同步" : "同步至云端"}
         </button>
         <button type="button" className="soft-button motion-reset-btn" disabled={busy} onClick={reset}>
           恢复默认（{DEFAULT_MOTION.mode === "standard" ? "标准" : DEFAULT_MOTION.mode}）

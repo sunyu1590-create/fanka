@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { browserDb } from "@/lib/browser-db";
 import { cloudRequest } from "@/lib/cloud";
+import { runAppPrecheck } from "@/lib/apps-precheck";
 import { uploadMediaWithRetry } from "@/lib/media-upload";
 import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
 import { AppImage } from "./AppImage";
@@ -233,6 +234,9 @@ export default function AppsPublishClient() {
   const [appPricing, setAppPricing] = useState("free");
   const [storeProductIds, setStoreProductIds] = useState<string[]>([]);
   const [versionName, setVersionName] = useState("1.0.0");
+  const [githubSyncUrl, setGithubSyncUrl] = useState("");
+  const [githubSyncBusy, setGithubSyncBusy] = useState(false);
+  const [scheduledReleaseAt, setScheduledReleaseAt] = useState("");
   const [versionChangelog, setVersionChangelog] = useState("");
   const [versionMinOs, setVersionMinOs] = useState("");
   const [versionArchs, setVersionArchs] = useState("Web / 跨平台");
@@ -1493,6 +1497,38 @@ export default function AppsPublishClient() {
                         <span className="apps-pub-counter">当前线上 v{baseVersion}</span>
                       )}
                     </div>
+                    <div className="apps-gh-sync-row">
+                      <input
+                        className="apps-input"
+                        value={githubSyncUrl}
+                        onChange={(e) => setGithubSyncUrl(e.target.value)}
+                        placeholder="粘贴 GitHub 仓库地址一键同步最新 Release（可选）"
+                        style={{ flex: 1, minWidth: 200 }}
+                      />
+                      <button
+                        type="button"
+                        className="apps-btn-ghost"
+                        disabled={githubSyncBusy || !githubSyncUrl.trim()}
+                        onClick={async () => {
+                          setGithubSyncBusy(true);
+                          try {
+                            const res = (await cloudRequest("/api/v1/apps/developer", {
+                              action: "sync_github_release",
+                              repoUrl: githubSyncUrl.trim(),
+                            })) as { versionName?: string; changelog?: string } | null;
+                            if (res?.versionName) setVersionName(res.versionName);
+                            if (res?.changelog) setVersionChangelog(res.changelog);
+                            setFeedback(`已从 GitHub Release 同步 v${res?.versionName || "最新版"} 更新日志`);
+                          } catch (e) {
+                            setErrorMsg(e instanceof Error ? e.message : "GitHub 同步失败");
+                          } finally {
+                            setGithubSyncBusy(false);
+                          }
+                        }}
+                      >
+                        {githubSyncBusy ? "同步中…" : "同步 Release"}
+                      </button>
+                    </div>
                     <div className="apps-ver-grid">
                       <input
                         id="pub-ver"
@@ -1590,6 +1626,44 @@ export default function AppsPublishClient() {
               {step === 3 && (
                 <div className="apps-pub-stack">
                   {renderCardPreview()}
+                  {(() => {
+                    const precheck = runAppPrecheck({
+                      name: appName,
+                      tagline: appTagline,
+                      description: appDesc,
+                      iconUrl: appIconUrl,
+                      screenshots,
+                      channels: channelsList.map((c) => ({ url: c.url, channel_type: c.channelType })),
+                    });
+                    return (
+                      <div className="apps-precheck-card">
+                        <div className="apps-precheck-head">
+                          <strong>自动预审规则体检</strong>
+                          <span className={`apps-precheck-score${precheck.failures === 0 ? " pass" : " fail"}`}>
+                            {precheck.score} 分 · {precheck.failures === 0 ? "可提交" : `${precheck.failures} 项待修`}
+                          </span>
+                        </div>
+                        <div className="apps-precheck-list">
+                          {precheck.items.map((it) => (
+                            <div key={it.id} className={`apps-precheck-row is-${it.status}`}>
+                              <span>{it.label}</span>
+                              <small>{it.detail}</small>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  <div className="apps-field">
+                    <label className="apps-label" htmlFor="pub-schedule">定时上线预热时间（留空则审核通过后立即上架）</label>
+                    <input
+                      id="pub-schedule"
+                      type="datetime-local"
+                      className="apps-input"
+                      value={scheduledReleaseAt}
+                      onChange={(e) => setScheduledReleaseAt(e.target.value)}
+                    />
+                  </div>
                   <div className="apps-review-card">
                     <div className="apps-review-head">
                       <IpLayers size={14} />

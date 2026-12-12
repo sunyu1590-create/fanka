@@ -7,6 +7,19 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.20",
+    date: "2026.12.12",
+    notes: [
+      { category: "新功能", text: "应用中心 v13 二十项能力集中上线：应用合集、更新订阅、同类对比、统一搜索、月度报告与激励任务、Beta 内测邀请码与审核修订。" },
+      { category: "新功能", text: "开发者工作台重构：数据趋势与版本洞察、认证开发者主页、审核退回修改、原子切换公开版本，作品数据与任务进度一屏掌握。" },
+      { category: "新功能", text: "管理中心新增全站服务健康与慢接口看板；应用提交接入自动预审规则引擎，提前拦截敏感词、高危脚本扩展名与缺失的版本校验。" },
+      { category: "体验优化", text: "服务端上线 LRU + TTL + SWR 缓存，重复查询直接命中内存并支持前缀失效，健康看板可追踪接口 P95 延迟与近 24 小时失败任务。" },
+      { category: "体验优化", text: "低配设备自动守护：检测到软渲染图形通道时提示开启低配流畅模式，按 GPU 与 FPS 自动降级动效、模糊与离屏内容渲染。" },
+      { category: "问题修复", text: "APP 端 WebView 增加返回防卡死守卫：重定向死循环与入口页返回不再卡住容器，社区设置页在 ?app=1 下可直接关闭原生页面。" },
+      { category: "问题修复", text: "修复应用详情图片重复请求与精选封面偶发破图、社区页面加载状态不一致，以及窄屏下对比栏与合集抽屉的遮挡问题。" },
+    ],
+  },
+  {
     version: "2.78.19",
     date: "2026.12.11",
     notes: [

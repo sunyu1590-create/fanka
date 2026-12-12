@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, BarChart3, Bell, ChevronDown, ChevronRight, ChevronUp,
   Cpu, Flag, Gauge, GitBranch, Globe, GripVertical, HardDrive, LayoutGrid, ListChecks, Loader2, Network,
-  Orbit, Power, RefreshCw, RotateCcw, ScrollText, Server, Settings2, ShieldCheck, Sparkles, Trash2, UserX, Users, X,
+  Orbit, PackageCheck, Power, RefreshCw, RotateCcw, ScrollText, Server, Settings2, ShieldCheck, Sparkles, Trash2, UserX, Users, X,
 } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { useRealtime } from "@/lib/admin-live";
@@ -93,17 +93,17 @@ type TcpSummary = {
 };
 
 const QUICK_GROUPS: Array<{ label: string; keys: string[] }> = [
-  { label: "模块总览", keys: ["monitor", "network", "access", "server", "media", "ai", "business", "logs"] },
+  { label: "模块总览", keys: ["apps-center", "monitor", "network", "access", "server", "media", "ai", "business", "logs"] },
   { label: "监控与安全", keys: ["system-monitor", "process", "tcp", "ips", "traffic", "ip-rules", "account-limits", "alerts", "alert-rules"] },
   { label: "资源与服务", keys: ["services", "deployments", "emergency", "storage", "trash", "media-service", "tasks"] },
-  { label: "内容与用户", keys: ["ai-review", "review-stats", "review-policy", "ai-usage", "users", "reports", "messages", "access-logs", "audit"] },
+  { label: "内容与用户", keys: ["apps-center", "ai-review", "review-stats", "review-policy", "ai-usage", "users", "reports", "messages", "access-logs", "audit"] },
 ];
 
 const DEFAULT_LAYOUT: ConsoleLayout = {
   order: ["resource", "todo", "ops", "services", "quick", "ai", "activity"],
   hidden: [],
   width: { resource: 2, todo: 1, ops: 1, services: 2, quick: 2, ai: 1, activity: 1 },
-  quick: ["monitor", "network", "access", "server", "media", "ai", "business", "logs"],
+  quick: ["apps-center", "ai-review", "monitor", "network", "server", "media", "business", "logs"],
 };
 
 const CORE_MODULES: ModuleKey[] = ["resource", "todo", "services", "quick"];
@@ -167,6 +167,7 @@ const QUICK_LIBRARY: Record<string, { label: string; icon: typeof Activity }> = 
   storage: { label: "资源管理", icon: HardDrive },
   trash: { label: "资源回收站", icon: Trash2 },
   "media-service": { label: "媒体服务", icon: HardDrive },
+  "apps-center": { label: "审核应用", icon: PackageCheck },
   "ai-review": { label: "AI 审核中心", icon: Sparkles },
   "review-stats": { label: "审核质量", icon: BarChart3 },
   "review-policy": { label: "审核策略", icon: ShieldCheck },
@@ -320,6 +321,10 @@ export default function ControlCenter2({
   const overview = useJson<OverviewResponse>("/api/v1/admin/overview", 60_000);
   const dm = useJson<Array<{ status: string }>>("/api/v1/admin/message-reports", 60_000);
   const tcp = useJson<TcpSummary>("/api/v1/admin/network/tcp?summary=1", 5_000);
+  const appsReview = useJson<{ pendingRevisions?: unknown[]; diagnostics?: { pendingRevisionCount?: number } }>("/api/v1/admin/apps", 60_000);
+  const pendingAppsCount = appsReview.data?.diagnostics?.pendingRevisionCount ?? appsReview.data?.pendingRevisions?.length ?? 0;
+  const healthRes = useJson<{ dbLatencyMs: number; apiP95Ms: number; cacheHitRatePct: number; totalHostedMb: number; runtimeMemoryMb: number }>("/api/v1/admin/health", 30_000);
+  const healthData = healthRes.data;
 
   /* ---- 布局偏好：本地缓存优先，服务端覆盖 ---- */
   useEffect(() => {
@@ -433,7 +438,18 @@ export default function ControlCenter2({
           if (key === "todo") {
             return (
               <Module key={key} id={key} title={meta.title} icon={<Icon size={14} />} span={span}>
-                <TodoPanel dm={dm.data} dmError={dm.error} overview={overview.data} overviewError={overview.error} media={media.data} onNavigate={onNavigate} />
+                <>
+                  {healthData && (
+                    <div className="admin-health-strip" aria-label="全站服务健康与慢接口看板">
+                      <div><span>数据库延迟</span><strong>{healthData.dbLatencyMs} ms</strong></div>
+                      <div><span>API P95</span><strong>{healthData.apiP95Ms} ms</strong></div>
+                      <div><span>缓存命中率</span><strong style={{ color: "#34D399" }}>{healthData.cacheHitRatePct}%</strong></div>
+                      <div><span>托管存储</span><strong>{healthData.totalHostedMb} MB</strong></div>
+                      <div><span>运行内存</span><strong>{healthData.runtimeMemoryMb} MB</strong></div>
+                    </div>
+                  )}
+                  <TodoPanel dm={dm.data} dmError={dm.error} overview={overview.data} overviewError={overview.error} media={media.data} pendingApps={pendingAppsCount} onNavigate={onNavigate} />
+                </>
               </Module>
             );
           }
@@ -493,7 +509,11 @@ export default function ControlCenter2({
                     const EntryIcon = entry.icon;
                     return (
                       <button key={item} type="button" className="cc2-quick__item" onClick={() => onNavigate(item)}>
-                        <EntryIcon size={16} aria-hidden="true" /><span>{entry.label}</span>
+                        <EntryIcon size={16} aria-hidden="true" />
+                        <span>{entry.label}</span>
+                        {item === "apps-center" && pendingAppsCount > 0 ? (
+                          <span className="cc2-todo__count" data-tone="warn" style={{ marginLeft: "auto", fontSize: 11 }}>{fmtNum(pendingAppsCount)}</span>
+                        ) : null}
                       </button>
                     );
                   })}
@@ -697,11 +717,11 @@ type TodoItem = {
 };
 
 function TodoPanel({
-  dm, dmError, overview, overviewError, media, onNavigate,
+  dm, dmError, overview, overviewError, media, pendingApps = 0, onNavigate,
 }: {
   dm: Array<{ status: string }> | null; dmError: string;
   overview: OverviewResponse | null; overviewError: string;
-  media: MediaOverview | null; onNavigate: (section: string) => void;
+  media: MediaOverview | null; pendingApps?: number; onNavigate: (section: string) => void;
 }) {
   const live = useRealtime();
   const counts = live.snapshot?.counts;
@@ -729,6 +749,9 @@ function TodoPanel({
     if (counts.uploadFailed) {
       items.push({ key: "upload", name: "上传失败", count: counts.uploadFailed, severity: 1, meta: "近 24 小时失败任务", section: "media-service", icon: HardDrive });
     }
+  }
+  if (pendingApps > 0) {
+    items.push({ key: "apps-center", name: "审核应用", count: pendingApps, severity: 2, meta: "待审核应用与修订等待核验上架", section: "apps-center", icon: PackageCheck });
   }
   if (overview?.pending) {
     items.push({ key: "content", name: "待审内容", count: overview.pending, severity: 2, meta: "投稿与修改稿等待审核", section: "content", icon: ListChecks });

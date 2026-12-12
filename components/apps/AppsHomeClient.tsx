@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCuratedPrefs } from "@/lib/apps-curated-prefs";
+import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
 import { AppImage } from "./AppImage";
 import {
@@ -234,16 +234,20 @@ export default function AppsHomeClient() {
           <>
             {hasGoldenStage && activeHero && (
               <section className={`apps-home-stage${trendingSection ? "" : " single"}`} aria-label="首屏精选与热门">
-                <div className="apps-spotlight-banner">
-                  <div className="apps-spotlight-visual">
-                    {activeHero.coverUrl || activeHero.screenshots?.[0] ? (
+                {(() => {
+                  const heroCover = resolveCuratedCover(activeHero.coverUrl || activeHero.screenshots?.[0], prefs);
+                  return (
+                <div className={`apps-spotlight-banner mode-${heroCover.mode}`}>
+                  {heroCover.visible ? (
+                  <div className={`apps-spotlight-visual mode-${heroCover.mode} preset-${heroCover.preset}`}>
+                    {heroCover.imageUrl ? (
                       <img
-                        src={activeHero.coverUrl || activeHero.screenshots?.[0] || ""}
+                        src={heroCover.imageUrl}
                         alt={activeHero.name}
                         className="apps-spotlight-img"
                       />
                     ) : (
-                      <div className="apps-spotlight-ambient">
+                      <div className={`apps-spotlight-ambient preset-${heroCover.preset}`}>
                         <AppImage
                           src={activeHero.iconUrl}
                           alt={activeHero.name}
@@ -260,6 +264,13 @@ export default function AppsHomeClient() {
                       {activeHero.category && <span className="apps-media-badge">{activeHero.category.name}</span>}
                     </div>
                   </div>
+                  ) : (
+                    <div className="apps-spotlight-textonly-head">
+                      <span className="apps-spotlight-kicker">编辑精选</span>
+                      {activeHero.isOpenSource && <span className="apps-media-badge jade">开源</span>}
+                      {activeHero.category && <span className="apps-media-badge">{activeHero.category.name}</span>}
+                    </div>
+                  )}
 
                   <div className="apps-spotlight-content">
                     <div className="apps-spotlight-meta">
@@ -311,6 +322,8 @@ export default function AppsHomeClient() {
                     </div>
                   </div>
                 </div>
+                  );
+                })()}
 
                 {trendingSection && (
                   <aside className="apps-rank-board" aria-label={trendingSection.title}>

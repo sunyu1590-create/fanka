@@ -34,6 +34,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "ai-usage": "Token、费用与响应时间",
   "ai-settings": "模型与密钥配置",
   audit: "管理员操作历史",
+  "apps-center": "待审应用核验、多图预览、协议与分发渠道审核及上架管理",
   "app-download": "网页与 APP 版本信息",
   "home-banners": "首页图片与视频轮播、尺寸与运营数据",
   "cover-templates": "官方封面模板与历史补齐",

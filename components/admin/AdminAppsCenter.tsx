@@ -1,28 +1,68 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { IpApplication, IpCheck, IpClose, IpRefresh, IpShield } from "../apps/IconParkIcons";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  IpApplication,
+  IpCertified,
+  IpCheck,
+  IpClose,
+  IpCode,
+  IpExternal,
+  IpImage,
+  IpRefresh,
+  IpShield,
+} from "../apps/IconParkIcons";
 import { cloudRequest } from "@/lib/cloud";
+import { runAppPrecheck } from "@/lib/apps-precheck";
 import { promptInApp } from "@/lib/in-app-dialog";
-import { useCuratedPrefs } from "@/lib/apps-curated-prefs";
+import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
+import "../apps/apps.css";
 
-type AdminAppsState = {
-  pendingRevisions: {
-    id: string;
-    app_id: string;
-    revision_number: number;
+type PendingRevision = {
+  id: string;
+  app_id: string;
+  revision_number: number;
+  name: string;
+  tagline: string;
+  description: string;
+  submitted_at: string;
+  apps?: {
+    id?: string;
+    slug: string;
+    status?: string;
+    is_open_source?: boolean;
+    license?: string | null;
+    pricing_type?: string;
+    price_coins?: number;
+    platforms?: string[];
+    tags?: string[];
+    developers?: { display_name: string; slug: string; verified?: boolean } | null;
+  } | null;
+  icon_url?: string | null;
+  cover_url?: string | null;
+  screenshots?: string[];
+  privacy_summary?: string;
+  channels?: {
+    id?: string;
+    channel_type: string;
+    label: string;
+    url: string | null;
+    safety_status: string;
+    is_available?: boolean;
+  }[];
+  previousPublic?: {
     name: string;
     tagline: string;
     description: string;
-    submitted_at: string;
-    apps?: { slug: string } | null;
     icon_url?: string | null;
     cover_url?: string | null;
     screenshots?: string[];
     privacy_summary?: string;
-    channels?: { channel_type: string; label: string; url: string | null; safety_status: string }[];
-    previousPublic?: { name: string; tagline: string; description: string; icon_url?: string | null; cover_url?: string | null; screenshots?: string[]; privacy_summary?: string } | null;
-  }[];
+  } | null;
+};
+
+type AdminAppsState = {
+  pendingRevisions: PendingRevision[];
   apps: { id: string; slug: string; status: string; featured: boolean; pricing_type: string; acquisition_count: number }[];
   sections: { section_key: string; title: string; enabled: boolean; sort_order: number; max_items: number }[];
   settings: { appsEnabled: boolean; maxFileBytes: number };
@@ -34,13 +74,49 @@ type AdminAppsState = {
   diagnostics?: { pendingRevisionCount: number; quarantinedFileCount: number; openReportCount: number };
 };
 
-export default function AdminAppsCenter() {
+const APP_STATUS_LABEL: Record<string, string> = {
+  all: "全部",
+  published: "已上架",
+  pending_review: "待审核",
+  draft: "草稿",
+  suspended: "已暂停",
+  rejected: "已驳回",
+};
+
+const CHANNEL_TYPE_LABEL: Record<string, string> = {
+  heika_hosted: "黑卡托管包",
+  web_app: "Web 应用",
+  github: "GitHub 发行版",
+  wechat_miniprogram: "微信小程序",
+  agent_platform: "Agent 平台",
+  external_link: "外部官方链接",
+};
+
+const SAFETY_STATUS_LABEL: Record<string, string> = {
+  verified: "已核验",
+  pending: "待核验",
+  blocked: "已拦截",
+  clean: "安全",
+};
+
+const PRICING_LABEL: Record<string, string> = {
+  free: "免费",
+  paid: "付费",
+  freemium: "免费+增值",
+};
+
+type AdminAppsTab = "review" | "catalog" | "safety" | "config";
+
+export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => void }) {
   const { prefs: curatedPrefs } = useCuratedPrefs();
   const [data, setData] = useState<AdminAppsState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState<AdminAppsTab>("review");
+  const [selectedRevId, setSelectedRevId] = useState<string>("");
+  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const [maxMb, setMaxMb] = useState("100");
   const [appSearch, setAppSearch] = useState("");
   const [appStatusFilter, setAppStatusFilter] = useState("all");
@@ -49,10 +125,14 @@ export default function AdminAppsCenter() {
     setLoading(true);
     setError("");
     try {
-      const res = await cloudRequest("/api/v1/admin/apps") as AdminAppsState | null;
-      if (!res) throw new Error("应用中心管理数据加载失败");
+      const res = (await cloudRequest("/api/v1/admin/apps")) as AdminAppsState | null;
+      if (!res) throw new Error("应用审核数据加载失败");
       setData(res);
       setMaxMb(String(Math.round((res.settings?.maxFileBytes || 104857600) / (1024 * 1024))));
+      setSelectedRevId((prev) => {
+        if (prev && res.pendingRevisions.some((r) => r.id === prev)) return prev;
+        return res.pendingRevisions[0]?.id || "";
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
     } finally {
@@ -72,6 +152,7 @@ export default function AdminAppsCenter() {
       await cloudRequest("/api/v1/admin/apps", payload, "PATCH");
       setNotice(msg);
       await load();
+      onReviewed?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作失败");
     } finally {
@@ -79,12 +160,57 @@ export default function AdminAppsCenter() {
     }
   };
 
+  const pendingList = data?.pendingRevisions || [];
+  const selectedRev = useMemo(
+    () => pendingList.find((r) => r.id === selectedRevId) || pendingList[0] || null,
+    [pendingList, selectedRevId],
+  );
+
+  const safetyPendingTotal = (data?.quarantinedFiles?.length || 0) + (data?.reports?.length || 0);
+
   return (
-    <div className="admin-users-wb">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h2 style={{ margin: 0, fontSize: 16, display: "flex", alignItems: "center", gap: 6 }}>
-          <IpApplication size={16} /> 应用分发管理
-        </h2>
+    <div className="admin-users-wb admin-apps-review-wrap">
+      <div className="admin-apps-topbar">
+        <div className="admin-apps-tabs" role="tablist" aria-label="应用审核视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "review"}
+            className={`admin-apps-tab${activeTab === "review" ? " active" : ""}`}
+            onClick={() => setActiveTab("review")}
+          >
+            待审核应用
+            {pendingList.length > 0 && <span className="admin-apps-tab-badge">{pendingList.length}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "catalog"}
+            className={`admin-apps-tab${activeTab === "catalog" ? " active" : ""}`}
+            onClick={() => setActiveTab("catalog")}
+          >
+            应用目录（{data?.apps.length || 0}）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "safety"}
+            className={`admin-apps-tab${activeTab === "safety" ? " active" : ""}`}
+            onClick={() => setActiveTab("safety")}
+          >
+            安全与举报{safetyPendingTotal > 0 ? `（${safetyPendingTotal}）` : ""}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "config"}
+            className={`admin-apps-tab${activeTab === "config" ? " active" : ""}`}
+            onClick={() => setActiveTab("config")}
+          >
+            平台配置
+          </button>
+        </div>
+
         <button type="button" className="soft-button" onClick={() => void load()} disabled={loading}>
           <IpRefresh size={14} /> 刷新
         </button>
@@ -94,205 +220,352 @@ export default function AdminAppsCenter() {
       {notice && <p className="moderation-feedback" role="status">{notice}</p>}
 
       {loading || !data ? (
-        <p className="moderation-empty">正在加载应用管理数据…</p>
-      ) : (
+        <p className="moderation-empty">正在加载应用审核队列…</p>
+      ) : activeTab === "review" ? (
         <>
-          {data.diagnostics && (
-            <div className="admin-users-stats">
-              <div className="admin-users-stat-card"><strong>{data.diagnostics.pendingRevisionCount}</strong><span>待审修订</span></div>
-              <div className="admin-users-stat-card"><strong>{data.diagnostics.quarantinedFileCount}</strong><span>待核验安装包</span></div>
-              <div className="admin-users-stat-card"><strong>{data.diagnostics.openReportCount}</strong><span>待处理举报</span></div>
-            </div>
-          )}
-          <section className="admin-user-detail-section">
-            <h3>全局开关与上传上限</h3>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-              <button
-                type="button"
-                className="soft-button"
-                disabled={busy}
-                onClick={() => void act({ action: "update_settings", appsEnabled: !data.settings.appsEnabled }, "已更新应用中心开关")}
-              >
-                {data.settings.appsEnabled ? "当前已开启（点击关闭）" : "当前已关闭（点击开启）"}
-              </button>
-              <input type="number" min={1} max={2048} value={maxMb} onChange={(e) => setMaxMb(e.target.value)} style={{ width: 90 }} aria-label="单文件上限 MB" />
-              <button
-                type="button"
-                className="primary-button"
-                disabled={busy}
-                onClick={() => void act({ action: "update_settings", maxFileMb: Number(maxMb) }, `已更新单文件上限为 ${maxMb} MB`)}
-              >
-                保存上限 (MB)
-              </button>
-            </div>
-          </section>
+          <div className="admin-users-stats">
+            <div className="admin-users-stat-card"><strong>{pendingList.length}</strong><span>待审核应用</span></div>
+            <div className="admin-users-stat-card"><strong>{data.quarantinedFiles?.length || 0}</strong><span>待核验安装包</span></div>
+            <div className="admin-users-stat-card"><strong>{data.reports?.length || 0}</strong><span>待处理举报</span></div>
+          </div>
 
-          <section className="admin-user-detail-section">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <h3 style={{ margin: 0 }}>待审核修订队列（{data.pendingRevisions.length}）</h3>
-              <span style={{ fontSize: 11.5, color: "var(--muted)", border: "1px solid var(--line)", padding: "2px 8px", borderRadius: 7 }}>
-                审核精选预览：{curatedPrefs.audit.enableCuratedPreview ? "已开启" : "已关闭（默认客观审核）"}{curatedPrefs.audit.showCuratedBadgeOverlay ? " · 叠加精选标识" : ""}
-              </span>
-            </div>
-            {data.pendingRevisions.length ? data.pendingRevisions.map((rev) => (
-              <div key={rev.id} style={{ display: "grid", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <div>
-                    <strong>{rev.name}</strong> <small style={{ color: "var(--muted)" }}>({rev.apps?.slug}) · 修订 #{rev.revision_number}</small>
-                    <div style={{ fontSize: 12, color: "var(--muted)" }}>{rev.tagline}</div>
-                    {curatedPrefs.audit.showCuratedBadgeOverlay && (
-                      <span style={{ display: "inline-block", marginTop: 4, fontSize: 11, color: "var(--apps-gold, #C9A86A)", border: "1px solid rgba(197,166,101,0.38)", borderRadius: 10, padding: "1px 7px" }}>
-                        精选位预览辅助
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button type="button" className="primary-button" disabled={busy} onClick={() => void act({ action: "approve_revision", revisionId: rev.id, note: "审核通过" }, "已原子切换公开版本")}>
-                      <IpCheck size={13} /> 通过
-                    </button>
+          {pendingList.length === 0 ? (
+            <section className="admin-user-detail-section" style={{ textAlign: "center", padding: "32px 16px" }}>
+              <IpApplication size={24} color="var(--muted)" />
+              <div style={{ fontSize: 14, fontWeight: 600, marginTop: 8 }}>暂无待审核应用</div>
+              <small style={{ color: "var(--muted)" }}>开发者提交新应用或修订版本后，将自动进入此队列</small>
+            </section>
+          ) : (
+            <div className="admin-review-split">
+              <div className="admin-review-list" role="listbox" aria-label="待审核应用列表">
+                {pendingList.map((rev) => {
+                  const active = selectedRev?.id === rev.id;
+                  const dev = rev.apps?.developers;
+                  return (
                     <button
+                      key={rev.id}
                       type="button"
-                      className="soft-button"
-                      disabled={busy}
-                      onClick={async () => {
-                        const reason = await promptInApp("请输入驳回原因（至少 3 个字）", "", { title: "驳回应用修订" });
-                        if (reason && reason.trim().length >= 3) {
-                          void act({ action: "reject_revision", revisionId: rev.id, reason: reason.trim() }, "已驳回该修订（不影响原公开版本）");
-                        }
-                      }}
+                      role="option"
+                      aria-selected={active}
+                      className={`admin-review-item${active ? " active" : ""}`}
+                      onClick={() => setSelectedRevId(rev.id)}
                     >
-                      <IpClose size={13} /> 驳回
+                      <div className="admin-review-item-head">
+                        {rev.icon_url ? (
+                          <img src={rev.icon_url} alt={rev.name} className="admin-review-item-icon" />
+                        ) : (
+                          <span className="admin-review-item-icon placeholder">
+                            <IpApplication size={18} />
+                          </span>
+                        )}
+                        <div className="admin-review-item-meta">
+                          <strong>{rev.name}</strong>
+                          <span>
+                            {dev?.display_name || rev.apps?.slug || "独立开发者"} · 修订 #{rev.revision_number}
+                          </span>
+                        </div>
+                        <span className="admin-review-pill">待审</span>
+                      </div>
+                      <p className="admin-review-item-tagline">{rev.tagline || "未填写一句话简介"}</p>
+                      <div className="admin-review-item-foot">
+                        <span>{rev.apps?.is_open_source ? `开源 · ${rev.apps?.license || "开源协议"}` : (rev.apps?.license || "专有授权")}</span>
+                        <span>{rev.channels?.length || 0} 个渠道 · {(rev.screenshots?.length || 0) + (rev.cover_url ? 1 : 0)} 图</span>
+                      </div>
                     </button>
-                    <button
-                      type="button"
-                      className="soft-button"
-                      disabled={busy}
-                      onClick={async () => {
-                        const reason = await promptInApp("请输入需修改的建议（至少 3 字）", "", { title: "退回修改" });
-                        if (reason && reason.trim().length >= 3) {
-                          void act({ action: "request_changes", revisionId: rev.id, reason: reason.trim() }, "已退回开发者修改");
-                        }
-                      }}
-                    >
-                      退回修改
-                    </button>
-                  </div>
-                </div>
-                {curatedPrefs.audit.enableCuratedPreview && (rev.cover_url || rev.icon_url) && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 9, border: "1px solid rgba(197,166,101,0.3)", background: "rgba(255,255,255,0.02)", fontSize: 12 }}>
-                    {rev.cover_url && <img src={rev.cover_url} alt="精选封面预览" style={{ width: 96, height: 54, objectFit: "cover", borderRadius: 7 }} />}
-                    <div>
-                      <strong>精选播放预览（由设置中心控制）</strong>
-                      <div style={{ color: "var(--muted)", fontSize: 11.5 }}>{rev.name} · {rev.tagline || "无简介"}</div>
+                  );
+                })}
+              </div>
+
+              {selectedRev && (() => {
+                const allMedia = [
+                  ...(selectedRev.cover_url ? [{ url: selectedRev.cover_url, label: "封面图" }] : []),
+                  ...(selectedRev.screenshots || []).map((url, idx) => ({ url, label: `截图 ${idx + 1}` })),
+                ];
+                const resolvedCover = resolveCuratedCover(selectedRev.cover_url || selectedRev.screenshots?.[0], curatedPrefs);
+                const dev = selectedRev.apps?.developers;
+                const pricingType = selectedRev.apps?.pricing_type || "free";
+                const priceCoins = selectedRev.apps?.price_coins || 0;
+
+                return (
+                  <section className="admin-review-detail" aria-label="应用详情核验">
+                    <div className="admin-review-detail-head">
+                      <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                        {selectedRev.icon_url ? (
+                          <img src={selectedRev.icon_url} alt={selectedRev.name} className="admin-review-detail-icon" />
+                        ) : (
+                          <span className="admin-review-detail-icon placeholder">
+                            <IpApplication size={22} />
+                          </span>
+                        )}
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <h3 style={{ margin: 0, fontSize: 16 }}>{selectedRev.name}</h3>
+                            <span className="admin-review-pill">修订 #{selectedRev.revision_number}</span>
+                            {selectedRev.previousPublic ? <span className="admin-review-pill subtle">版本更新</span> : <span className="admin-review-pill subtle">首次上架</span>}
+                          </div>
+                          <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span>标识：{selectedRev.apps?.slug || "—"}</span>
+                            <span>·</span>
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                              开发者：{dev?.display_name || "独立开发者"}
+                              {dev?.verified && <IpCertified size={12} color="var(--apps-gold, #C5A665)" />}
+                            </span>
+                            <span>·</span>
+                            <span>提交于 {new Date(selectedRev.submitted_at).toLocaleString("zh-CN")}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const report = runAppPrecheck({
+                          name: selectedRev.name,
+                          tagline: selectedRev.tagline,
+                          description: selectedRev.description,
+                          iconUrl: selectedRev.icon_url,
+                          screenshots: selectedRev.screenshots || [],
+                          channels: selectedRev.channels || [],
+                        });
+                        return (
+                          <div className="apps-precheck-card" style={{ marginBottom: 12 }}>
+                            <div className="apps-precheck-head">
+                              <strong>自动预审规则体检单</strong>
+                              <span className={`apps-precheck-score${report.failures === 0 ? " pass" : " fail"}`}>
+                                {report.score} 分 · 通过 {report.passed} / 警告 {report.warnings} / 拦截 {report.failures}
+                              </span>
+                            </div>
+                            <div className="apps-precheck-list">
+                              {report.items.map((it) => (
+                                <div key={it.id} className={`apps-precheck-row is-${it.status}`}>
+                                  <span>{it.label}</span>
+                                  <small>{it.detail}</small>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      <div className="admin-review-actions">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          disabled={busy}
+                          onClick={() => void act({ action: "approve_revision", revisionId: selectedRev.id, note: "核验通过上架" }, `已通过「${selectedRev.name}」并实时同步至应用目录与开发者工作台`)}
+                        >
+                          <IpCheck size={14} /> 通过上架
+                        </button>
+                        <button
+                          type="button"
+                          className="soft-button"
+                          style={{ color: "#F87171", borderColor: "rgba(248,113,113,0.35)" }}
+                          disabled={busy}
+                          onClick={async () => {
+                            const reason = await promptInApp("请输入紧急召回原因（将立即下架并向已获取用户推送风险提醒）", "发现高危安全风险，已紧急召回", { title: "紧急一键召回（二次确认）" });
+                            if (!reason || !reason.trim()) return;
+                            void act({ action: "emergency_recall", appId: selectedRev.app_id, reason: reason.trim() }, `已触发「${selectedRev.name}」紧急召回并推送风险公告`);
+                          }}
+                        >
+                          紧急一键召回
+                        </button>
+                        <button
+                          type="button"
+                          className="soft-button"
+                          onClick={() => {
+                            const rows = [["RevisionID", "AppID", "Name", "RevisionNumber", "Status", "CreatedAt"], ...(data?.pendingRevisions || []).map((r) => [r.id, r.app_id, r.name, String(r.revision_number), "pending_review", r.submitted_at || ""])];
+                            const csv = rows.map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
+                            const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = `heika-app-review-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                            setNotice("已导出审核队列审计 CSV");
+                          }}
+                        >
+                          导出审计 CSV
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-user-delete"
+                          disabled={busy}
+                          onClick={async () => {
+                            const reason = await promptInApp("请输入驳回原因（至少 3 个字，将同步展示给开发者）", "", { title: "驳回应用审核", danger: true });
+                            if (reason && reason.trim().length >= 3) {
+                              void act({ action: "reject_revision", revisionId: selectedRev.id, reason: reason.trim() }, `已驳回「${selectedRev.name}」，审核意见已同步至开发者工作台`);
+                            }
+                          }}
+                        >
+                          <IpClose size={14} /> 驳回
+                        </button>
+                        <button
+                          type="button"
+                          className="soft-button"
+                          disabled={busy}
+                          onClick={async () => {
+                            const reason = await promptInApp("请输入需修改的建议（至少 3 个字）", "", { title: "退回修改" });
+                            if (reason && reason.trim().length >= 3) {
+                              void act({ action: "request_changes", revisionId: selectedRev.id, reason: reason.trim() }, "已退回开发者修改");
+                            }
+                          }}
+                        >
+                          退回修改
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
-                {rev.channels && rev.channels.length > 0 && (
-                  <div style={{ fontSize: 12, color: "var(--muted)", display: "grid", gap: 3 }}>
-                    <strong>关联分发渠道：</strong>
-                    {rev.channels.map((ch, idx) => (
-                      <div key={idx}>• [{ch.channel_type}] {ch.label} {ch.url ? `→ ${ch.url}` : "(黑卡托管文件)"}</div>
-                    ))}
-                  </div>
-                )}
-                {rev.previousPublic && (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 12, padding: 8, borderRadius: 11, background: "color-mix(in srgb, var(--ink) 4%, var(--surface))" }}>
-                    <div>
-                      <strong>当前公开版本</strong>
-                      <div>名称：{rev.previousPublic.name}</div>
-                      <div>简介：{rev.previousPublic.tagline}</div>
-                      <div>正文：{(rev.previousPublic.description || "").slice(0, 100)}</div>
-                      <div>截图：{rev.previousPublic.screenshots?.length || 0} 张 · 隐私：{(rev.previousPublic.privacy_summary || "无").slice(0, 40)}</div>
-                    </div>
-                    <div>
-                      <strong>待审新修订</strong>
-                      <div>名称：{rev.name}</div>
-                      <div>简介：{rev.tagline}</div>
-                      <div>正文：{(rev.description || "").slice(0, 100)}</div>
-                      <div>截图：{rev.screenshots?.length || 0} 张 · 隐私：{(rev.privacy_summary || "无").slice(0, 40)}</div>
-                      {rev.screenshots && rev.screenshots.length > 0 && (
-                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
-                          {rev.screenshots.slice(0, 4).map((u) => <img key={u} src={u} alt="待审截图" style={{ width: 54, height: 36, objectFit: "cover", borderRadius: 7 }} />)}
+
+                    <div className="admin-review-block">
+                      <h4>基本信息</h4>
+                      <div className="admin-review-kv-grid">
+                        <div><span>一句话简介</span><strong>{selectedRev.tagline || "未填写"}</strong></div>
+                        <div><span>定价方式</span><strong>{PRICING_LABEL[pricingType] || pricingType}{priceCoins > 0 ? ` · ${priceCoins} 黑卡币` : ""}</strong></div>
+                        <div><span>支持平台</span><strong>{selectedRev.apps?.platforms?.length ? selectedRev.apps.platforms.join(" / ") : "未标注"}</strong></div>
+                        <div><span>应用标签</span><strong>{selectedRev.apps?.tags?.length ? selectedRev.apps.tags.join("、") : "未标注"}</strong></div>
+                      </div>
+                      <div className="admin-review-desc">
+                        <span>应用说明</span>
+                        <p>{selectedRev.description || "开发者未填写详细说明"}</p>
+                      </div>
+                      {selectedRev.privacy_summary && (
+                        <div className="admin-review-desc">
+                          <span>隐私与权限说明</span>
+                          <p>{selectedRev.privacy_summary}</p>
                         </div>
                       )}
                     </div>
-                  </div>
-                )}
-              </div>
-            )) : <small style={{ color: "var(--muted)" }}>暂无待审核应用修订</small>}
-          </section>
 
-          <section className="admin-user-detail-section">
-            <h3>待人工安全放行安装包（{data.quarantinedFiles?.length || 0}）</h3>
-            {data.quarantinedFiles && data.quarantinedFiles.length > 0 ? data.quarantinedFiles.map((f) => (
-              <div key={f.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 8, fontSize: 13 }}>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <strong>{f.file_name}</strong> <small style={{ color: "var(--muted)" }}>({(f.size_bytes / (1024 * 1024)).toFixed(2)} MB · {f.scan_status})</small>
-                  <div style={{ fontSize: 11, color: "var(--muted)", wordBreak: "break-all" }}>SHA-256: {f.sha256}</div>
-                  {f.scan_summary && <div style={{ fontSize: 12, color: "var(--muted)" }}>{f.scan_summary}</div>}
-                </div>
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={busy}
-                  onClick={async () => {
-                    const note = await promptInApp("请输入安全核验备注（可选）", "人工核验通过", { title: "放行托管安装包" });
-                    if (note !== null) {
-                      void act({ action: "approve_file_scan", fileId: f.id, reason: note.trim() || "人工核验通过" }, `已放行安装包 ${f.file_name}`);
-                    }
-                  }}
-                >
-                  <IpCheck size={13} /> 标记安全并放行
-                </button>
-                <button
-                  type="button"
-                  className="admin-user-delete"
-                  disabled={busy}
-                  onClick={async () => {
-                    const reason = await promptInApp("请输入拒绝/召回原因（至少 2 字）", "安全核验未通过", { title: "拒绝并召回安装包", danger: true });
-                    if (reason && reason.trim().length >= 2) {
-                      void act({ action: "reject_file_scan", fileId: f.id, reason: reason.trim() }, `已标记恶意并召回 ${f.file_name}`);
-                    }
-                  }}
-                >
-                  <IpClose size={13} /> 拒绝召回
-                </button>
-              </div>
-            )) : <small style={{ color: "var(--muted)" }}>当前无待放行的隔离安装包</small>}
-          </section>
+                    <div className="admin-review-block">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <h4>多图展示（{allMedia.length} 张）</h4>
+                        <span style={{ fontSize: 11.5, color: "var(--muted)" }}>点击图片可放大核验</span>
+                      </div>
+                      {allMedia.length > 0 ? (
+                        <div className="admin-review-gallery">
+                          {allMedia.map((m, idx) => (
+                            <button
+                              key={`${m.url}-${idx}`}
+                              type="button"
+                              className="admin-review-thumb"
+                              onClick={() => setLightboxImg(m.url)}
+                            >
+                              <img src={m.url} alt={`${selectedRev.name} ${m.label}`} />
+                              <span>{m.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="admin-review-empty-box">
+                          <IpImage size={16} /> 暂未上传封面或应用截图
+                        </div>
+                      )}
+                    </div>
 
-          <section className="admin-user-detail-section">
-            <h3>首页栏目配置</h3>
-            {data.sections.map((sec) => (
-              <div key={sec.section_key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
-                <span><strong>{sec.title}</strong> ({sec.section_key}) · 上限 {sec.max_items}</span>
-                <button
-                  type="button"
-                  className="soft-button"
-                  disabled={busy}
-                  onClick={() => void act({ action: "update_section", sectionKey: sec.section_key, enabled: !sec.enabled }, `已${sec.enabled ? "停用" : "启用"}栏目「${sec.title}」`)}
-                >
-                  {sec.enabled ? "已启用" : "已停用"}
-                </button>
-              </div>
-            ))}
-          </section>
+                    <div className="admin-review-block">
+                      <h4>协议与分发渠道配置</h4>
+                      <div className="admin-review-license-row">
+                        <span className="admin-review-pill subtle">
+                          <IpCode size={12} /> {selectedRev.apps?.is_open_source ? "开源项目" : "闭源 / 专有软件"}
+                        </span>
+                        <span className="admin-review-pill subtle">
+                          授权协议：{selectedRev.apps?.license || (selectedRev.apps?.is_open_source ? "未注明开源协议" : "标准用户协议")}
+                        </span>
+                      </div>
+                      {selectedRev.channels && selectedRev.channels.length > 0 ? (
+                        <div className="admin-review-channels">
+                          {selectedRev.channels.map((ch, idx) => (
+                            <div key={ch.id || idx} className="admin-review-channel-row">
+                              <div>
+                                <strong>{ch.label || CHANNEL_TYPE_LABEL[ch.channel_type] || ch.channel_type}</strong>
+                                <span className="admin-review-channel-type">{CHANNEL_TYPE_LABEL[ch.channel_type] || ch.channel_type}</span>
+                                <div className="admin-review-channel-url">
+                                  {ch.url ? (
+                                    <a href={ch.url} target="_blank" rel="noreferrer">
+                                      {ch.url} <IpExternal size={11} />
+                                    </a>
+                                  ) : (
+                                    "黑卡平台托管安装包"
+                                  )}
+                                </div>
+                              </div>
+                              <span className={`admin-review-safety ${ch.safety_status || "pending"}`}>
+                                {SAFETY_STATUS_LABEL[ch.safety_status] || ch.safety_status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="admin-review-empty-box">尚未配置分发渠道</div>
+                      )}
+                    </div>
 
-          <section className="admin-user-detail-section">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <h3 style={{ margin: 0 }}>已登记应用（{data.apps.length}）</h3>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <input value={appSearch} onChange={(e) => setAppSearch(e.target.value)} placeholder="按 slug 筛选…" style={{ width: 150, fontSize: 12 }} />
-                {(["all", "published", "pending_review", "draft", "suspended"] as const).map((st) => (
-                  <button key={st} type="button" className={appStatusFilter === st ? "primary-button" : "soft-button"} style={{ fontSize: 11, padding: "3px 8px" }} onClick={() => setAppStatusFilter(st)}>
-                    {st === "all" ? "全部" : st}
-                  </button>
-                ))}
-              </div>
+                    {curatedPrefs.audit.enableCuratedPreview && (
+                      <div className="admin-review-block">
+                        <h4>精选播放预览（由偏好设置控制）</h4>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          {resolvedCover.visible && resolvedCover.imageUrl ? (
+                            <img src={resolvedCover.imageUrl} alt="精选封面预览" style={{ width: 96, height: 54, objectFit: "cover", borderRadius: 10 }} />
+                          ) : null}
+                          <div style={{ fontSize: 12.5 }}>
+                            <strong>{selectedRev.name}</strong>
+                            <div style={{ color: "var(--muted)" }}>{selectedRev.tagline || "无简介"}</div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedRev.previousPublic && (
+                      <div className="admin-review-block">
+                        <h4>线上公开版本对比</h4>
+                        <div className="admin-review-diff-grid">
+                          <div>
+                            <strong>当前线上版本</strong>
+                            <div>名称：{selectedRev.previousPublic.name}</div>
+                            <div>简介：{selectedRev.previousPublic.tagline}</div>
+                            <div>正文：{(selectedRev.previousPublic.description || "").slice(0, 120)}</div>
+                            <div>截图：{selectedRev.previousPublic.screenshots?.length || 0} 张</div>
+                          </div>
+                          <div>
+                            <strong>待审新修订</strong>
+                            <div>名称：{selectedRev.name}</div>
+                            <div>简介：{selectedRev.tagline}</div>
+                            <div>正文：{(selectedRev.description || "").slice(0, 120)}</div>
+                            <div>截图：{selectedRev.screenshots?.length || 0} 张</div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
             </div>
-            {data.apps.filter((a) => (appStatusFilter === "all" || a.status === appStatusFilter) && (!appSearch.trim() || a.slug.toLowerCase().includes(appSearch.trim().toLowerCase()))).map((a) => (
-              <div key={a.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
-                <span><strong>{a.slug}</strong> · {a.status}{a.featured ? " · ★精选" : ""} · 获取 {a.acquisition_count}</span>
+          )}
+        </>
+      ) : activeTab === "catalog" ? (
+        <section className="admin-user-detail-section">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>已登记应用（{data.apps.length}）</h3>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <input value={appSearch} onChange={(e) => setAppSearch(e.target.value)} placeholder="按应用标识筛选…" style={{ width: 150, fontSize: 12 }} />
+              {(["all", "published", "pending_review", "draft", "suspended"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={appStatusFilter === st ? "primary-button" : "soft-button"}
+                  style={{ fontSize: 11.5, padding: "4px 10px" }}
+                  onClick={() => setAppStatusFilter(st)}
+                >
+                  {APP_STATUS_LABEL[st] || st}
+                </button>
+              ))}
+            </div>
+          </div>
+          {data.apps
+            .filter((a) => (appStatusFilter === "all" || a.status === appStatusFilter) && (!appSearch.trim() || a.slug.toLowerCase().includes(appSearch.trim().toLowerCase())))
+            .map((a) => (
+              <div key={a.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                  <strong>{a.slug}</strong> · {APP_STATUS_LABEL[a.status] || a.status}{a.featured ? " · 精选" : ""} · 获取 {a.acquisition_count}
+                </span>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {a.status === "published" && (
                     <button
@@ -337,6 +610,46 @@ export default function AdminAppsCenter() {
                 </div>
               </div>
             ))}
+        </section>
+      ) : activeTab === "safety" ? (
+        <>
+          <section className="admin-user-detail-section">
+            <h3>待人工安全放行安装包（{data.quarantinedFiles?.length || 0}）</h3>
+            {data.quarantinedFiles && data.quarantinedFiles.length > 0 ? data.quarantinedFiles.map((f) => (
+              <div key={f.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 8, fontSize: 13 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong>{f.file_name}</strong> <small style={{ color: "var(--muted)" }}>({(f.size_bytes / (1024 * 1024)).toFixed(2)} MB · {SAFETY_STATUS_LABEL[f.scan_status] || f.scan_status})</small>
+                  <div style={{ fontSize: 11, color: "var(--muted)", wordBreak: "break-all" }}>SHA-256: {f.sha256}</div>
+                  {f.scan_summary && <div style={{ fontSize: 12, color: "var(--muted)" }}>{f.scan_summary}</div>}
+                </div>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const note = await promptInApp("请输入安全核验备注（可选）", "人工核验通过", { title: "放行托管安装包" });
+                    if (note !== null) {
+                      void act({ action: "approve_file_scan", fileId: f.id, reason: note.trim() || "人工核验通过" }, `已放行安装包 ${f.file_name}`);
+                    }
+                  }}
+                >
+                  <IpCheck size={13} /> 放行
+                </button>
+                <button
+                  type="button"
+                  className="admin-user-delete"
+                  disabled={busy}
+                  onClick={async () => {
+                    const reason = await promptInApp("请输入拒绝/召回原因（至少 2 字）", "安全核验未通过", { title: "拒绝并召回安装包", danger: true });
+                    if (reason && reason.trim().length >= 2) {
+                      void act({ action: "reject_file_scan", fileId: f.id, reason: reason.trim() }, `已拦截并召回 ${f.file_name}`);
+                    }
+                  }}
+                >
+                  <IpClose size={13} /> 拒绝召回
+                </button>
+              </div>
+            )) : <small style={{ color: "var(--muted)" }}>当前无待放行的隔离安装包</small>}
           </section>
 
           <section className="admin-user-detail-section">
@@ -353,10 +666,70 @@ export default function AdminAppsCenter() {
           </section>
 
           <section className="admin-user-detail-section">
+            <h3>应用评价审核（{data.reviews?.length || 0}）</h3>
+            {data.reviews && data.reviews.length > 0 ? data.reviews.slice(0, 15).map((rv) => (
+              <div key={rv.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
+                <span><strong>{rv.profiles?.nickname || "用户"}</strong> · {"★".repeat(rv.rating)} · {rv.body.slice(0, 80)} <small style={{ color: "var(--muted)" }}>({rv.status === "visible" ? "可见" : "已隐藏"})</small></span>
+                <button
+                  type="button"
+                  className="soft-button"
+                  style={{ fontSize: 11 }}
+                  disabled={busy}
+                  onClick={() => void act({ action: "moderate_review", reviewId: rv.id, status: rv.status === "visible" ? "hidden" : "visible" }, rv.status === "visible" ? "已隐藏该评价" : "已恢复该评价")}
+                >
+                  {rv.status === "visible" ? "隐藏" : "恢复"}
+                </button>
+              </div>
+            )) : <small style={{ color: "var(--muted)" }}>暂无用户评价</small>}
+          </section>
+        </>
+      ) : (
+        <>
+          <section className="admin-user-detail-section">
+            <h3>全局开关与上传上限</h3>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="soft-button"
+                disabled={busy}
+                onClick={() => void act({ action: "update_settings", appsEnabled: !data.settings.appsEnabled }, "已更新应用中心开关")}
+              >
+                {data.settings.appsEnabled ? "当前已开启（点击关闭）" : "当前已关闭（点击开启）"}
+              </button>
+              <input type="number" min={1} max={2048} value={maxMb} onChange={(e) => setMaxMb(e.target.value)} style={{ width: 90 }} aria-label="单文件上限 MB" />
+              <button
+                type="button"
+                className="primary-button"
+                disabled={busy}
+                onClick={() => void act({ action: "update_settings", maxFileMb: Number(maxMb) }, `已更新单文件上限为 ${maxMb} MB`)}
+              >
+                保存上限 (MB)
+              </button>
+            </div>
+          </section>
+
+          <section className="admin-user-detail-section">
+            <h3>首页栏目配置</h3>
+            {data.sections.map((sec) => (
+              <div key={sec.section_key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
+                <span><strong>{sec.title}</strong> · 上限 {sec.max_items}</span>
+                <button
+                  type="button"
+                  className="soft-button"
+                  disabled={busy}
+                  onClick={() => void act({ action: "update_section", sectionKey: sec.section_key, enabled: !sec.enabled }, `已${sec.enabled ? "停用" : "启用"}栏目「${sec.title}」`)}
+                >
+                  {sec.enabled ? "已启用" : "已停用"}
+                </button>
+              </div>
+            ))}
+          </section>
+
+          <section className="admin-user-detail-section">
             <h3>开发者认证管理（{data.developers?.length || 0}）</h3>
             {data.developers && data.developers.length > 0 ? data.developers.map((d) => (
               <div key={d.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
-                <span><strong>{d.display_name}</strong> ({d.slug}) · {d.verified ? "已认证" : "未认证"}</span>
+                <span><strong>{d.display_name}</strong> · {d.verified ? "已认证" : "未认证"}</span>
                 <div style={{ display: "flex", gap: 6 }}>
                   <button
                     type="button"
@@ -380,24 +753,6 @@ export default function AdminAppsCenter() {
           </section>
 
           <section className="admin-user-detail-section">
-            <h3>应用评价审核（{data.reviews?.length || 0}）</h3>
-            {data.reviews && data.reviews.length > 0 ? data.reviews.slice(0, 15).map((rv) => (
-              <div key={rv.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
-                <span><strong>{rv.profiles?.nickname || "用户"}</strong> · {"★".repeat(rv.rating)} · {rv.body.slice(0, 80)} <small style={{ color: "var(--muted)" }}>({rv.status})</small></span>
-                <button
-                  type="button"
-                  className="soft-button"
-                  style={{ fontSize: 11 }}
-                  disabled={busy}
-                  onClick={() => void act({ action: "moderate_review", reviewId: rv.id, status: rv.status === "visible" ? "hidden" : "visible" }, rv.status === "visible" ? "已隐藏该评价" : "已恢复该评价")}
-                >
-                  {rv.status === "visible" ? "隐藏" : "恢复"}
-                </button>
-              </div>
-            )) : <small style={{ color: "var(--muted)" }}>暂无用户评价</small>}
-          </section>
-
-          <section className="admin-user-detail-section">
             <h3>最近审计日志（{data.audits?.length || 0}）</h3>
             {data.audits && data.audits.length > 0 ? data.audits.slice(0, 15).map((ev) => (
               <div key={ev.id} style={{ fontSize: 12, color: "var(--muted)", borderTop: "1px solid var(--line)", paddingTop: 5 }}>
@@ -406,6 +761,15 @@ export default function AdminAppsCenter() {
             )) : <small style={{ color: "var(--muted)" }}>暂无审计日志</small>}
           </section>
         </>
+      )}
+
+      {lightboxImg && (
+        <div className="admin-review-lightbox" role="dialog" aria-modal="true" aria-label="图片放大预览" onClick={() => setLightboxImg(null)}>
+          <button type="button" className="admin-review-lightbox-close" aria-label="关闭预览" onClick={() => setLightboxImg(null)}>
+            <IpClose size={18} />
+          </button>
+          <img src={lightboxImg} alt="应用核验大图" onClick={(e) => e.stopPropagation()} />
+        </div>
       )}
     </div>
   );

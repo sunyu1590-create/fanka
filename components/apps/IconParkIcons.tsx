@@ -376,3 +376,19 @@ export const IpLogIn = createIcon(() => (
     <path d="M22 16L30 24L22 32" />
   </>
 ));
+
+export const IpMore = createIcon(() => (
+  <>
+    <circle cx="12" cy="24" r="2.5" fill="currentColor" stroke="none" />
+    <circle cx="24" cy="24" r="2.5" fill="currentColor" stroke="none" />
+    <circle cx="36" cy="24" r="2.5" fill="currentColor" stroke="none" />
+  </>
+));
+
+export const IpImage = createIcon(() => (
+  <>
+    <rect x="6" y="8" width="36" height="32" rx="4" />
+    <circle cx="16" cy="18" r="3" />
+    <path d="M42 32L31 21L18 34L13 29L6 36" />
+  </>
+));

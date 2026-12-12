@@ -5,6 +5,7 @@ import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, MoreHorizonta
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
 import { tabOfSection, type AdminTab } from "@/lib/admin-navigation";
+import CommandPalette, { type CommandItem } from "../apps/CommandPalette";
 
 export type { AdminTab } from "@/lib/admin-navigation";
 
@@ -75,6 +76,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "运营位管理", items: ["home-banners", "cover-templates", "topic-events", "official-notices"] },
   ],
   business: [
+    { title: "应用审核", items: ["apps-center"] },
     { title: "用户", items: ["users", "community-access"] },
     { title: "社区治理", items: ["reports", "messages", "appeals", "comments"] },
     { title: "版本", items: ["app-download"] },
@@ -175,6 +177,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   "ai-usage": "模型用量",
   "ai-settings": "AI 服务",
   audit: "操作记录",
+  "apps-center": "审核应用",
   "app-download": "版本发布",
   distribution: "内容分发",
   "home-banners": "首页推荐位",
@@ -246,12 +249,23 @@ export function AdminShell({
   // 仅在窄屏显示，桌面继续用侧栏导航。
   const showBottomNav = narrow;
   const [moreNavOpen, setMoreNavOpen] = useState(false);
+  const [cmdkOpen, setCmdkOpen] = useState(false);
   const title = titleOf(section);
 
   // 进入控制中心即启动全局实时通道，离开时停止；切换二级页面不会重建连接。
   useEffect(() => {
     startRealtime();
-    return () => stopRealtime();
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdkOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      stopRealtime();
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   const goBack = () => {
@@ -274,6 +288,11 @@ export function AdminShell({
             <Orbit size={16} aria-hidden="true" />
             <span><b>HEIKA Nexus</b><small>全域数字孪生</small></span>
           </button>
+          <button type="button" className={`ab-side-item${section === "apps-center" ? " active" : ""}`} onClick={() => onNavigate("apps-center")}>
+            <LayoutGrid size={15} aria-hidden="true" />
+            <span className="ab-side-item__label">审核应用</span>
+            {(counts?.["apps-center"] || 0) > 0 ? <span className="ab-side-item__count">{counts?.["apps-center"]}</span> : null}
+          </button>
           {ADMIN_NAV.map((item) => {
             const Icon = item.icon;
             return (
@@ -293,6 +312,7 @@ export function AdminShell({
                   <span className="ab-side-item__label">{titleOf(key)}</span>
                   {key === "content" && (counts?.content || 0) > 0 ? <span className="ab-side-item__count">{counts?.content}</span> : null}
                   {key === "reports" && (counts?.reports || 0) > 0 ? <span className="ab-side-item__count">{counts?.reports}</span> : null}
+                  {key === "apps-center" && (counts?.["apps-center"] || 0) > 0 ? <span className="ab-side-item__count">{counts?.["apps-center"]}</span> : null}
                 </button>
               ))}
             </div>
@@ -351,6 +371,18 @@ export function AdminShell({
             {moreNavOpen ? (
               <div className="ab-morenav-backdrop" onClick={() => setMoreNavOpen(false)}>
                 <div className="ab-morenav-sheet" role="menu" aria-label="更多控制中心模块" onClick={(event) => event.stopPropagation()}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`ab-morenav-item${section === "apps-center" ? " active" : ""}`}
+                    onClick={() => {
+                      setMoreNavOpen(false);
+                      onNavigate("apps-center");
+                    }}
+                  >
+                    <LayoutGrid size={17} aria-hidden="true" />
+                    <span>审核应用{(counts?.["apps-center"] || 0) > 0 ? ` (${counts?.["apps-center"]})` : ""}</span>
+                  </button>
                   {extraItems.map((item) => {
                     const Icon = item.icon;
                     return (
@@ -405,6 +437,22 @@ export function AdminShell({
         );
       })() : null}
       <style>{".ab-spin{animation:ab-spin 1s linear infinite}@keyframes ab-spin{to{transform:rotate(360deg)}}"}</style>
+      <CommandPalette
+        open={cmdkOpen}
+        onClose={() => setCmdkOpen(false)}
+        enableAppSearch={false}
+        placeholder="输入管理模块或审核入口…"
+        extraCommands={([
+          { id: "adm-apps", label: "审核应用", hint: "待审核应用核验、多图预览与上架", group: "高频审核", icon: "admin", onSelect: () => onNavigate("apps-center") },
+          { id: "adm-overview", label: "控制中心总览", hint: "资源曲线、待处理事项与服务状态", group: "高频审核", icon: "home", onSelect: () => onNavigate("overview") },
+          { id: "adm-ai", label: "AI 审核中心", hint: "AI 初审与人工复审队列", group: "高频审核", icon: "admin", onSelect: () => onNavigate("ai-review") },
+          { id: "adm-content", label: "人工复审", hint: "社区作品与修改稿审核", group: "高频审核", icon: "admin", onSelect: () => onNavigate("content") },
+          { id: "adm-users", label: "用户管理", hint: "账号权限、会员与社区限制", group: "常用模块", icon: "dev", onSelect: () => onNavigate("users") },
+          { id: "adm-reports", label: "内容举报", hint: "作品与评论举报处理", group: "常用模块", icon: "admin", onSelect: () => onNavigate("reports") },
+          { id: "adm-services", label: "服务状态", hint: "实时探活与部署版本", group: "常用模块", icon: "discover", onSelect: () => onNavigate("services") },
+          { id: "adm-audit", label: "操作记录", hint: "管理员审计日志", group: "常用模块", icon: "download", onSelect: () => onNavigate("audit") },
+        ] as CommandItem[])}
+      />
     </section>
   );
 }

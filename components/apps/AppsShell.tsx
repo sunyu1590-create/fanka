@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { IpCompass, IpDownload, IpHome, IpPlus, IpSearch, IpUser } from "./IconParkIcons";
 import { PlatformBrandDropdown, usePlatformSwipe } from "../PlatformSwitcher";
 import { applyStoredMotionSettings } from "@/lib/motion";
+import { pullPrefsFromCloud } from "@/lib/user-prefs-sync";
+import CommandPalette from "./CommandPalette";
+import LowSpecPerfBanner from "./LowSpecPerfBanner";
+import { rememberAppEmbedEntry } from "@/lib/native-bridge";
 import "./apps.css";
 
 export default function AppsShell({
@@ -15,16 +19,18 @@ export default function AppsShell({
   children: ReactNode;
   showBottomNav?: boolean;
 }) {
-  const router = useRouter();
   const pathname = usePathname() || "/apps";
   const searchParams = useSearchParams();
   const isEmbed = searchParams?.get("app") === "1";
   const suffix = isEmbed ? "?app=1" : "";
   const isDiscoverPage = pathname.startsWith("/apps/discover");
   const swipe = usePlatformSwipe({ current: "heika_apps" });
+  const [cmdkOpen, setCmdkOpen] = useState(false);
 
   useEffect(() => {
     applyStoredMotionSettings();
+    void pullPrefsFromCloud();
+    if (isEmbed) rememberAppEmbedEntry();
     const onStorage = (e: StorageEvent) => {
       if (e.key === "heika-motion-v2") applyStoredMotionSettings();
     };
@@ -36,12 +42,12 @@ export default function AppsShell({
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        router.push(`/apps/discover${suffix}`);
+        setCmdkOpen((v) => !v);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, suffix]);
+  }, []);
 
   const navItems = [
     { href: `/apps${suffix}`, match: "/apps", label: "首页", icon: IpHome, exact: true },
@@ -86,11 +92,11 @@ export default function AppsShell({
         </Link>
 
         <div className="apps-sidebar-foot">
-          <Link href={`/apps/discover${suffix}`} className="apps-sidebar-search">
+          <button type="button" onClick={() => setCmdkOpen(true)} className="apps-sidebar-search">
             <IpSearch size={15} />
-            <span>搜索应用</span>
+            <span>快捷搜索</span>
             <kbd>⌘K</kbd>
-          </Link>
+          </button>
         </div>
       </aside>
 
@@ -117,21 +123,25 @@ export default function AppsShell({
             </nav>
           </div>
           {!isDiscoverPage && (
-            <Link
-              href={`/apps/discover${suffix}`}
-              aria-label="搜索应用"
-              title="搜索应用"
+            <button
+              type="button"
+              onClick={() => setCmdkOpen(true)}
+              aria-label="打开快捷搜索面板"
+              title="快捷搜索 (⌘K)"
               className="apps-header-search-pill"
             >
               <IpSearch size={15} />
               <span className="apps-header-search-label">搜索</span>
               <kbd>⌘K</kbd>
-            </Link>
+            </button>
           )}
         </div>
       </header>
 
-      <main className="apps-main">{children}</main>
+      <main className="apps-main">
+        <LowSpecPerfBanner />{children}</main>
+
+      <CommandPalette open={cmdkOpen} onClose={() => setCmdkOpen(false)} suffix={suffix} />
 
       {showBottomNav && (
         <>

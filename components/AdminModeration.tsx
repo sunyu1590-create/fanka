@@ -138,6 +138,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
   const [appDownloadBusy, setAppDownloadBusy] = useState(false);
   const [versionInfo, setVersionInfo] = useState<{ version: string; code: number; size: number; updated: string; notes: string[] } | null>(null);
   const [reviewCount, setReviewCount] = useState(0);
+  const [pendingAppsCount, setPendingAppsCount] = useState(0);
   const [sectionKey, setSectionKey] = useState(0);
 
   const loadTopicEvents = useCallback(async () => {
@@ -256,6 +257,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
       setUserTotal(accountSummary.total || 0);
       setMessageReports(dmReportData || []);
       cloudRequest("/api/v1/admin/ai-tasks").then((result) => setReviewCount(((result as { reviewItems?: unknown[] }).reviewItems || []).length)).catch(() => {});
+      cloudRequest("/api/v1/admin/apps").then((result) => setPendingAppsCount(((result as { pendingRevisions?: unknown[] }).pendingRevisions || []).length)).catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "审核队列加载失败");
     } finally {
@@ -388,6 +390,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     review: reviewCount + submissionTotal,
     content: submissionTotal,
     reports: pendingReportTotal + pendingMessageReports,
+    "apps-center": pendingAppsCount,
     alerts: 0,
   };
 
@@ -437,6 +440,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
       {contentSection === "alerts" ? <AdminAlerts refreshKey={sectionKey} /> : null}
       {contentSection === "traffic" ? <AdminTraffic /> : null}
       {contentSection === "alert-rules" ? <AdminAlertRules /> : null}
+      {contentSection === "apps-center" ? <AdminAppsCenter onReviewed={() => void load()} /> : null}
 
       {["reports", "messages", "comm-messages", "content", "users", "topic-events", "ai-settings", "exploration-ad", "app-download"].includes(section) ? (
         <div className="ab-legacy" style={{ marginTop: 16 }}>
@@ -473,7 +477,6 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
             <div className="moderation-actions"><button disabled={saving === post.id} onClick={() => void processSubmission(post, "published")}><Check size={15} /> {post.kind === "revision" ? "通过并替换公开版" : "审核通过并公开"}</button><button disabled={saving === post.id} onClick={() => void processSubmission(post, "hidden")}><X size={15} /> {post.kind === "revision" ? "驳回修改，保留原版" : "驳回并保持隐藏"}</button></div>
           </article>)}</div> : <p className="moderation-empty">目前没有待审核的新内容。</p>) : null}
           {section === "users" ? <AdminUsersWorkbench /> : null}
-          {section === "apps-center" ? <AdminAppsCenter /> : null}
           {section === "topic-events" ? <>
             <form className="admin-topic-event-form" onSubmit={(event) => void saveTopicEvent(event)}>
               <div className="admin-topic-event-form-heading"><div><h2>{editingEvent ? "编辑共创活动" : "新增共创活动"}</h2></div>{editingEvent && <button type="button" className="soft-button" onClick={resetTopicEventForm}>取消编辑</button>}</div>

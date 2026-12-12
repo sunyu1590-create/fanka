@@ -78,6 +78,7 @@ export function AppImage({
       className={mergedClass}
       style={style}
       loading="lazy"
+      decoding="async"
       onError={() => retryWithSignature(effectiveSrc)}
     />
   );

@@ -12,6 +12,10 @@ export type SearchCuratedModule = {
 
 export type BlenderMixMode = "editor_first" | "interleave" | "user_first";
 
+export type CuratedCoverMode = "immersive" | "compact" | "text_only";
+
+export type CuratedCoverFallback = "ambient_icon" | "midnight_gold" | "carbon_grid" | "custom";
+
 export type CuratedPlaybackPrefs = {
   searchCurated: {
     enabled: boolean;
@@ -22,6 +26,13 @@ export type CuratedPlaybackPrefs = {
     allowUserCurated: boolean;
     allowEditorCurated: boolean;
     mixMode: BlenderMixMode;
+  };
+  cover: {
+    showCover: boolean;
+    displayMode: CuratedCoverMode;
+    fallbackPreset: CuratedCoverFallback;
+    customFallbackUrl: string;
+    overrideAppCover: boolean;
   };
   audit: {
     enableCuratedPreview: boolean;
@@ -47,11 +58,44 @@ export const DEFAULT_CURATED_PREFS: CuratedPlaybackPrefs = {
     allowEditorCurated: true,
     mixMode: "editor_first",
   },
+  cover: {
+    showCover: true,
+    displayMode: "immersive",
+    fallbackPreset: "ambient_icon",
+    customFallbackUrl: "",
+    overrideAppCover: false,
+  },
   audit: {
     enableCuratedPreview: false,
     showCuratedBadgeOverlay: false,
   },
 };
+
+export function resolveCuratedCover(
+  rawCoverUrl: string | null | undefined,
+  prefs: CuratedPlaybackPrefs,
+): {
+  visible: boolean;
+  mode: CuratedCoverMode;
+  imageUrl: string | null;
+  preset: CuratedCoverFallback;
+} {
+  const { showCover, displayMode, fallbackPreset, customFallbackUrl, overrideAppCover } = prefs.cover;
+  if (!showCover || displayMode === "text_only") {
+    return { visible: false, mode: "text_only", imageUrl: null, preset: fallbackPreset };
+  }
+  const cleanCustom = customFallbackUrl.trim();
+  const cleanRaw = (rawCoverUrl || "").trim() || null;
+  if (fallbackPreset === "custom" && cleanCustom && (overrideAppCover || !cleanRaw)) {
+    return { visible: true, mode: displayMode, imageUrl: cleanCustom, preset: "custom" };
+  }
+  return {
+    visible: true,
+    mode: displayMode,
+    imageUrl: cleanRaw,
+    preset: fallbackPreset,
+  };
+}
 
 export function readCuratedPrefs(): CuratedPlaybackPrefs {
   if (typeof window === "undefined") return DEFAULT_CURATED_PREFS;
@@ -60,6 +104,7 @@ export function readCuratedPrefs(): CuratedPlaybackPrefs {
     if (!raw || typeof raw !== "object") return DEFAULT_CURATED_PREFS;
     const sc = raw.searchCurated || {};
     const bl = raw.blender || {};
+    const cv = raw.cover || {};
     const au = raw.audit || {};
     const defaultKeys = DEFAULT_CURATED_PREFS.searchCurated.modules;
     const savedMods: SearchCuratedModule[] = Array.isArray(sc.modules)
@@ -69,6 +114,12 @@ export function readCuratedPrefs(): CuratedPlaybackPrefs {
       ...savedMods.filter((m) => defaultKeys.some((d) => d.key === m.key)),
       ...defaultKeys.filter((d) => !savedMods.some((m) => m.key === d.key)),
     ];
+    const displayMode: CuratedCoverMode =
+      cv.displayMode === "compact" || cv.displayMode === "text_only" ? cv.displayMode : "immersive";
+    const fallbackPreset: CuratedCoverFallback =
+      cv.fallbackPreset === "midnight_gold" || cv.fallbackPreset === "carbon_grid" || cv.fallbackPreset === "custom"
+        ? cv.fallbackPreset
+        : "ambient_icon";
     return {
       searchCurated: {
         enabled: sc.enabled !== false,
@@ -79,6 +130,13 @@ export function readCuratedPrefs(): CuratedPlaybackPrefs {
         allowUserCurated: bl.allowUserCurated !== false,
         allowEditorCurated: bl.allowEditorCurated !== false,
         mixMode: bl.mixMode === "interleave" || bl.mixMode === "user_first" ? bl.mixMode : "editor_first",
+      },
+      cover: {
+        showCover: cv.showCover !== false,
+        displayMode,
+        fallbackPreset,
+        customFallbackUrl: typeof cv.customFallbackUrl === "string" ? cv.customFallbackUrl.slice(0, 500) : "",
+        overrideAppCover: Boolean(cv.overrideAppCover),
       },
       audit: {
         enableCuratedPreview: Boolean(au.enableCuratedPreview),
