@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.25",
+    date: "2026.12.12",
+    notes: [
+      { category: "新功能", text: "网页端支持阅读与聊天背景自定义：纯色或图片、裁切缩放、模糊与暗度，并按背景自动调整文字对比色。" },
+      { category: "体验优化", text: "聊天设置改为分组卡片与双气泡实时预览；顶栏与消息页去掉重边框，信息层级更安静。" },
+      { category: "体验优化", text: "全站环境光背景与页面转场统一，应用中心切换采用磨砂玻璃指示，个人页头部随滚动收敛。" },
+      { category: "问题修复", text: "修复每日翻卡 openedIds 丢失的问题，数据库函数、接口与客户端三处补齐兜底。" },
+      { category: "体验优化", text: "发版维护页改为纯静态构建页，构建期间实时显示真实阶段与进度。" },
+    ],
+  },
+  {
     version: "2.78.24",
     date: "2026.12.12",
     notes: [

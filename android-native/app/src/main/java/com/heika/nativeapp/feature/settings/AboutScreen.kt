@@ -43,6 +43,12 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(121, "2026.12.12", listOf(
+        "阅读与聊天背景支持自定义：纯色或图片、裁切缩放、高斯模糊、暗度与自动对比色，网页端与原生端效果保持一致。",
+        "顶栏、消息页与聊天设置重构：去掉重边框与多余分隔，聊天设置改为分组卡片与双气泡实时预览。",
+        "全站环境光背景、滚动感知的个人页头部与应用中心磨砂转场，动效更安静克制。",
+        "修复每日翻卡 openedIds 丢失导致客户端提示“服务端未返回已翻记录”的问题。",
+    )),
     NativeRelease(120, "2026.12.12", listOf(
         "阅读页重构：顶栏与收藏卡统一、相关推荐去重，新增纯色与图片自定义阅读背景，支持裁切缩放、高斯模糊、暗度与自动对比色。",
         "修复首页翻卡加载死锁并补齐超时保护；首页、消息与个人页支持下拉刷新，消息页新增快捷操作面板与侧滑手势。",
