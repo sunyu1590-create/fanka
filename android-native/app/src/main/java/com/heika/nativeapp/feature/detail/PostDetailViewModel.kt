@@ -7,6 +7,7 @@ import com.heika.nativeapp.auth.AuthRepository
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.ui.NativePreferences
+import com.heika.nativeapp.ui.ReadingBackgroundConfig
 import com.heika.nativeapp.data.jsonObjects
 import com.heika.nativeapp.data.HeikaRelated
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -93,6 +94,8 @@ data class PostDetailState(
     val nextChapterKey: String? = null,
     // 正文后的关联内容：同主题、作者其他、AI 资源、话题，全部来自真实关联查询。
     val related: HeikaRelated = HeikaRelated(),
+    val offlineCached: Boolean = false,
+    val loadedFromOfflineCache: Boolean = false,
 )
 
 data class ShareContact(
@@ -122,6 +125,13 @@ class PostDetailViewModel @Inject constructor(
 ) : ViewModel() {
     val readingMode = preferences.readingMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "standard")
     val readingProgressVisible = preferences.readingProgressVisible.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val readingBackground = preferences.readingBackground.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingBackgroundConfig())
+    val readingLineSpacingScale = preferences.readingLineSpacingScale.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1.0f)
+    val bodyTextScale = preferences.bodyTextScale.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1.0f)
+    fun setReadingBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setReadingBackground(config) }
+    fun setReadingMode(mode: String) = viewModelScope.launch { preferences.setReadingMode(mode) }
+    fun setBodyTextScale(scale: Float) = viewModelScope.launch { preferences.setBodyTextScale(scale) }
+    fun setReadingLineSpacingScale(scale: Float) = viewModelScope.launch { preferences.setReadingLineSpacingScale(scale) }
     private val mutableState = MutableStateFlow(PostDetailState())
     private val mutableShare = MutableStateFlow(ShareUiState())
     val shareState = mutableShare.asStateFlow()
@@ -251,13 +261,24 @@ class PostDetailViewModel @Inject constructor(
             runCatching { repository.postDetail(post) }
                 .onSuccess { detail ->
                     if (version != requestVersion) return@onSuccess
-                    mutableState.update { it.copy(post = detail, likeCount = detail.likeCount, loading = false, refreshing = false, error = null) }
+                    preferences.markOfflineReadable(detail.cloudId.ifBlank { detail.id.toString() })
+                    mutableState.update { it.copy(post = detail, likeCount = detail.likeCount, loading = false, refreshing = false, error = null, offlineCached = true, loadedFromOfflineCache = false) }
                     loadComments(detail, version)
                     loadInteractions(detail, version)
                     loadRelated(detail)
                     if (detail.seriesId != null) loadSeriesContext(detail)
                 }
-                .onFailure { if (version == requestVersion) mutableState.update { it.copy(loading = false, refreshing = false, error = "内容暂时无法加载，请重试") } }
+                .onFailure {
+                    if (version == requestVersion) {
+                        val fallbackKey = post.cloudId.ifBlank { post.id.toString() }
+                        val offline = runCatching { repository.cachedPostDetail(fallbackKey) }.getOrNull()
+                        if (offline != null) {
+                            mutableState.update { it.copy(post = offline, likeCount = offline.likeCount, loading = false, refreshing = false, error = null, offlineCached = true, loadedFromOfflineCache = true) }
+                        } else {
+                            mutableState.update { it.copy(loading = false, refreshing = false, error = "内容暂时无法加载，请重试") }
+                        }
+                    }
+                }
         }
     }
 
@@ -278,14 +299,23 @@ class PostDetailViewModel @Inject constructor(
             runCatching { repository.postDetailByKey(key) }
                 .onSuccess { detail ->
                     if (version != requestVersion) return@onSuccess
-                    mutableState.update { it.copy(post = detail, likeCount = detail.likeCount, loading = false, refreshing = false, error = null) }
+                    preferences.markOfflineReadable(detail.cloudId.ifBlank { key })
+                    mutableState.update { it.copy(post = detail, likeCount = detail.likeCount, loading = false, refreshing = false, error = null, offlineCached = true, loadedFromOfflineCache = false) }
                     loadComments(detail, version)
                     loadInteractions(detail, version)
                     if (detail.channel == "ai") loadAiVersions(detail)
                     loadRelated(detail)
                     if (detail.seriesId != null) loadSeriesContext(detail)
                 }
-                .onFailure { if (version == requestVersion) mutableState.update { it.copy(loading = false, refreshing = false, error = "内容暂时无法加载，请重试") } }
+                .onFailure {
+                    if (version == requestVersion) {
+                        if (mutableState.value.post != null) {
+                            mutableState.update { it.copy(loading = false, refreshing = false, error = null, offlineCached = true, loadedFromOfflineCache = true) }
+                        } else {
+                            mutableState.update { it.copy(loading = false, refreshing = false, error = "内容暂时无法加载，请重试") }
+                        }
+                    }
+                }
         }
     }
 

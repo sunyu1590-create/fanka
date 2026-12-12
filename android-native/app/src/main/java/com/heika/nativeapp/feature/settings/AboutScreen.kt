@@ -43,6 +43,12 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(120, "2026.12.12", listOf(
+        "阅读页重构：顶栏与收藏卡统一、相关推荐去重，新增纯色与图片自定义阅读背景，支持裁切缩放、高斯模糊、暗度与自动对比色。",
+        "修复首页翻卡加载死锁并补齐超时保护；首页、消息与个人页支持下拉刷新，消息页新增快捷操作面板与侧滑手势。",
+        "资料编辑支持封面手势裁切，个人页新增 HEIKA APPS 入口；网络诊断升级为独立页面，支持自动复测、趋势、根因建议与脱敏反馈导出。",
+        "新增原生平台切换转场、WebView 深浅色实时同步与定时主题；应用中心支持统一搜索与 8 位 ID 直达。",
+    )),
     NativeRelease(119, "2026.12.12", listOf(
         "APP 端 WebView 增加返回防卡死守卫：重定向死循环与入口页返回不再卡住容器，设置页可直接关闭原生页面。",
         "应用中心上线合集、更新订阅、同类对比与统一搜索；开发者工作台支持数据趋势、版本洞察与审核修订。",

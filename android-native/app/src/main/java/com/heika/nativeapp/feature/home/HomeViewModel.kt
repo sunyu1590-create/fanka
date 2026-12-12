@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -78,10 +80,9 @@ class HomeViewModel @Inject constructor(
         if (System.currentTimeMillis() - lastSyncAt >= RESUME_REFRESH_INTERVAL_MS) reload()
     }
 
-    // Serialize cache/network refreshes with flips so an older refresh cannot replace
-    // a card reveal that completed while the refresh was still in flight.
-    private suspend fun load(userId: String) = openMutex.withLock {
-        loadMutex.withLock { loadLatest(userId) }
+    // Do not block interactive flips behind slow background refreshes.
+    private suspend fun load(userId: String) = loadMutex.withLock {
+        loadLatest(userId)
     }
 
     private suspend fun loadLatest(userId: String) {
@@ -179,18 +180,22 @@ class HomeViewModel @Inject constructor(
         }
         val activeUserId = runCatching { auth.restore()?.userId ?: HomeUiState.GUEST_ID }.getOrDefault(userId)
         if (activeUserId != userId) return
+        val prev = mutableState.value
+        val mergedOpened = (opened + prev.openedIds).distinct()
+        val mergedPosts = prev.posts + posts
         mutableState.value = HomeUiState(
             userId = userId,
             day = day,
             candidateIds = candidates,
-            openedIds = opened,
-            posts = posts,
+            openedIds = if (prev.userId == userId) mergedOpened else opened,
+            posts = if (prev.userId == userId) mergedPosts else posts,
             allowance = allowance,
             luckyBonus = luckyBonus,
             cycleHoursLeft = cycleHoursLeft,
             loading = false,
+            openingId = if (prev.userId == userId) prev.openingId else null,
             error = contentRecoveryError
-                ?: if (candidates.isEmpty() && posts.isEmpty()) mutableState.value.error else null,
+                ?: if (candidates.isEmpty() && posts.isEmpty()) prev.error else null,
         )
         persist()
         Log.i(TAG, "requestId=$requestId phase=load_daily_deck elapsedMs=${elapsedMs(startedAt)} candidates=${candidates.size} opened=${opened.size} cachedContent=${posts.size}")
@@ -209,7 +214,7 @@ class HomeViewModel @Inject constructor(
                 val requestId = UUID.randomUUID().toString()
                 val startedAt = System.nanoTime()
                 mutableState.value = current.copy(openingId = id, error = null, notice = null)
-                runCatching { confirmFlip(current, id, requestId) }
+                runCatching { withTimeout(FLIP_TIMEOUT_MS) { confirmFlip(current, id, requestId) } }
                     .onSuccess { confirmed ->
                         Log.i(TAG, "requestId=$requestId phase=confirm_flip elapsedMs=${elapsedMs(startedAt)} result=ok")
                         val latest = mutableState.value
@@ -234,24 +239,35 @@ class HomeViewModel @Inject constructor(
                         Log.w(TAG, "requestId=$requestId phase=confirm_flip elapsedMs=${elapsedMs(startedAt)} result=error type=${errorType(error)}")
                         val latest = mutableState.value
                         if (latest.userId != current.userId || latest.openingId != id) return@onFailure
+                        val friendlyError = when {
+                            error is TimeoutCancellationException -> "翻卡请求超时，请检查网络连接后重试"
+                            error.message?.contains("401") == true -> "登录状态已失效，请重新登录后再翻卡"
+                            error.message?.contains("409") == true || error.message?.contains("次数已用完") == true ->
+                                error.message?.take(120) ?: "本周期翻卡次数已用完"
+                            error.message?.contains("404") == true -> "该卡片暂不可用，请换一张尝试"
+                            else -> error.message?.take(120)?.takeIf { it.isNotBlank() } ?: "卡片暂时无法翻开，请检查网络后重试"
+                        }
                         mutableState.value = latest.copy(
                             openingId = null,
-                            error = if (current.userId == HomeUiState.GUEST_ID) "卡片暂时无法翻开，请检查网络后重试" else "正在核对翻卡结果，请稍候…",
+                            error = friendlyError,
                         )
                         // The server may have committed before a timeout. Re-read its
-                        // authoritative state and fetch only content already authorized;
-                        // this path never submits another flip or spends another allowance.
+                        // authoritative state; if still not opened, preserve the failure reason
+                        // so the card overlay never stalls on a spinner.
                         if (current.userId != HomeUiState.GUEST_ID) {
-                            runCatching { loadLatest(current.userId) }.onFailure { recoveryError ->
+                            val reconcile = runCatching { withTimeout(RECONCILE_TIMEOUT_MS) { loadLatest(current.userId) } }
+                            reconcile.onSuccess {
+                                val after = mutableState.value
+                                if (after.userId == current.userId && id !in after.openedIds && after.error == null) {
+                                    mutableState.value = after.copy(error = friendlyError)
+                                }
+                            }.onFailure { recoveryError ->
                                 val state = mutableState.value
                                 if (state.userId == current.userId) {
-                                    mutableState.value = state.copy(error = "翻卡结果暂未确认，请重试同步")
+                                    mutableState.value = state.copy(error = friendlyError)
                                 }
                                 Log.w(TAG, "requestId=$requestId phase=reconcile_flip elapsedMs=${elapsedMs(startedAt)} result=error type=${errorType(recoveryError)}")
                             }
-                        } else {
-                            val state = mutableState.value
-                            mutableState.value = state.copy(error = error.message?.take(120) ?: "卡片暂时无法翻开，请重试")
                         }
                     }
             }
@@ -347,6 +363,8 @@ class HomeViewModel @Inject constructor(
     private companion object {
         const val TAG = "HeikaDailyDeck"
         const val RESUME_REFRESH_INTERVAL_MS = 60_000L
+        const val FLIP_TIMEOUT_MS = 12_000L
+        const val RECONCILE_TIMEOUT_MS = 8_000L
     }
 
 }

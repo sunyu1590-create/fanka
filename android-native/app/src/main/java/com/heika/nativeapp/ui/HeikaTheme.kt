@@ -240,17 +240,38 @@ object HeikaReadingSizes {
 val LocalHeikaBodyTextScale = staticCompositionLocalOf { 1f }
 val LocalHeikaTitleTextScale = staticCompositionLocalOf { 1f }
 
+fun isScheduledDarkNow(schedule: ThemeScheduleConfig, hourNow: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)): Boolean {
+    val start = schedule.darkStartHour.coerceIn(0, 23)
+    val end = schedule.darkEndHour.coerceIn(0, 23)
+    return if (start == end) true
+    else if (start > end) (hourNow >= start || hourNow < end)
+    else (hourNow in start until end)
+}
+
 @Composable
 fun HeikaTheme(
     theme: String,
     fontChoice: String = "oppo_sans",
     bodyTextScale: Float = 1f,
     titleTextScale: Float = 1f,
+    themeSchedule: ThemeScheduleConfig = ThemeScheduleConfig(),
     content: @Composable () -> Unit,
 ) {
+    val currentHourState = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableIntStateOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+    }
+    androidx.compose.runtime.LaunchedEffect(theme, themeSchedule) {
+        if (theme == "schedule") {
+            while (true) {
+                currentHourState.intValue = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                kotlinx.coroutines.delay(60_000L)
+            }
+        }
+    }
     val dark = when (theme) {
         "light" -> false
         "system" -> isSystemInDarkTheme()
+        "schedule" -> isScheduledDarkNow(themeSchedule, currentHourState.intValue)
         else -> true
     }
     val targetScheme = if (dark) darkColorScheme(

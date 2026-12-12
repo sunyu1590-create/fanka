@@ -166,7 +166,10 @@ fun PostDetailScreen(
     val shareState by viewModel.shareState.collectAsStateWithLifecycle()
     val readingMode by viewModel.readingMode.collectAsStateWithLifecycle()
     val readingProgressVisible by viewModel.readingProgressVisible.collectAsStateWithLifecycle()
+    val readingBg by viewModel.readingBackground.collectAsStateWithLifecycle()
+    val readingLineSpacingScale by viewModel.readingLineSpacingScale.collectAsStateWithLifecycle()
     val bodyTextScale = LocalHeikaBodyTextScale.current
+    var typographySheetOpen by remember { mutableStateOf(false) }
     val titleTextScale = LocalHeikaTitleTextScale.current
     LaunchedEffect(state.notice) {
         val message = state.notice
@@ -202,8 +205,9 @@ fun PostDetailScreen(
     var postDeleteConfirm by remember { mutableStateOf(false) }
     var expandedReplyThreads by remember { mutableStateOf(setOf<String>()) }
     // 阅读系统 2.0：评论/目录改为独立面板，正文里不再常驻评论列表。
-    val reading = heikaReadingPalette()
+    val reading = heikaReadingPalette(readingBg)
     var commentsOpen by remember { mutableStateOf(false) }
+    var readingBgSheetOpen by remember { mutableStateOf(false) }
     var commentFocusOnOpen by remember { mutableStateOf(false) }
     var tocOpen by remember { mutableStateOf(false) }
     val headingOffsets = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
@@ -274,7 +278,8 @@ fun PostDetailScreen(
     val visiblePost = if (post != null && state.post?.sharedImageKey() != post.sharedImageKey()) post else state.post ?: post
     val dockHaze = rememberHazeState()
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    ReadingBackgroundLayer(config = readingBg)
+    Column(Modifier.fillMaxSize()) {
         if (state.loading && visiblePost == null) {
             HeikaPulsePage(cards = 2, cardHeight = 132.dp)
         } else if (visiblePost == null) {
@@ -355,7 +360,7 @@ fun PostDetailScreen(
                                 if (sharedElementsEnabled) with(sharedTransitionScope) {
                                     Modifier.heikaSharedPostMeta(sharedTransitionScope, animatedVisibilityScope, item.sharedTagKey())
                                 } else Modifier.detailContentReveal(enabled = true, delayMillis = 20),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = reading.accent,
                                 fontSize = 11.sp,
                             )
                             Row(
@@ -365,21 +370,35 @@ fun PostDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(HeikaIcons.StarOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                                if (item.hasRating) Text(String.format(java.util.Locale.US, "%.1f", item.ratingAverage), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
-                                else Text("待评级", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Icon(HeikaIcons.StarOutline, contentDescription = null, tint = reading.accent, modifier = Modifier.size(14.dp))
+                                if (item.hasRating) Text(String.format(java.util.Locale.US, "%.1f", item.ratingAverage), color = reading.accent, fontSize = 11.sp)
+                                else Text("待评级", color = reading.muted, fontSize = 11.sp)
                             }
                             Spacer(Modifier.weight(1f))
-                            Text("${item.viewCount} 阅读", Modifier.detailContentReveal(sharedElementsEnabled, delayMillis = 30), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            Text("${item.viewCount} 阅读", Modifier.detailContentReveal(sharedElementsEnabled, delayMillis = 30), color = reading.muted, fontSize = 10.sp)
                         }
                         // 标题不再做跨页共享：15sp 卡面标题与 22sp 详情标题字号差距太大，
                         // 共享过程里字号会出现跳变，不如让它随正文一起淡入。
                         // 只读正文与标题允许选择复制；不做成输入框，避免误改。
+                        if (state.offlineCached || state.loadedFromOfflineCache) {
+                            Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (state.loadedFromOfflineCache) "离线模式 · 已从本地缓存加载（断网可读）" else "已缓存 · 断网可读",
+                                    color = reading.accent,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(reading.accent.copy(alpha = 0.12f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                         SelectionContainer {
                             Text(
                                 item.title,
                                 Modifier.detailContentReveal(enabled = true, delayMillis = 45),
-                                color = MaterialTheme.colorScheme.onBackground,
+                                color = reading.title,
                                 fontSize = 22.sp * titleTextScale,
                                 lineHeight = 31.sp * titleTextScale,
                                 fontWeight = FontWeight.SemiBold,
@@ -401,12 +420,12 @@ fun PostDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    Icon(HeikaIcons.Robot, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                                    Text("AI 摘要", color = MaterialTheme.colorScheme.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Icon(HeikaIcons.Robot, contentDescription = null, tint = reading.accent, modifier = Modifier.size(12.dp))
+                                    Text("AI 摘要", color = reading.accent, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                                     if (summaryCollapsible) {
                                         Text(
                                             if (summaryExpanded) "收起" else "展开",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = reading.muted,
                                             fontSize = 10.sp,
                                         )
                                     }
@@ -414,7 +433,7 @@ fun PostDetailScreen(
                                 Text(
                                     summary,
                                     Modifier.animateContentSize(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = reading.secondary,
                                     fontSize = 12.5.sp,
                                     lineHeight = 19.sp,
                                     maxLines = if (summaryExpanded || !summaryCollapsible) Int.MAX_VALUE else 3,
@@ -485,6 +504,7 @@ fun PostDetailScreen(
                             HeikaMarkdown(
                                 source = item.body,
                                 baseSize = bodyFont,
+                                lineHeightScale = readingLineSpacingScale,
                                 palette = reading,
                                 onLinkClick = { linkWarning = it },
                                 onHeadingPositioned = { ordinal, y -> headingOffsets[ordinal] = y },
@@ -506,76 +526,9 @@ fun PostDetailScreen(
                                 onActionClose = { aiMoreAction = null },
                             )
                         }
-                        item.tags.takeIf { it.isNotEmpty() }?.let { tags ->
-                            Text(tags.joinToString("  ") { "#$it" }, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
-                        }
-                        // 合集上下文：章节号 + 回目录 + 上一章/下一章，保证连载与教程能连续读完。
-                        val seriesId = state.seriesId
-                        val seriesTitle = state.seriesTitle
-                        if (seriesId != null && seriesTitle != null) {
-                            // 顶部只留一张轻量合集卡：合集名 + 章节进度 + 目录。
-                            // 上一章/下一章移到正文末尾，阅读时不必一直被两个按钮占位。
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.chip))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .4f), RoundedCornerShape(HeikaRadii.chip))
-                                    .clickable { onOpenCollection(seriesId) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(HeikaIcons.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    if (state.chapterIndex > 0) {
-                                        Text("第 ${state.chapterIndex} / ${state.chapterCount} 章 · 合集", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp)
-                                    }
-                                    Text(
-                                        seriesTitle,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Text("目录", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
-                                Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("评分", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            (1..5).forEach { score ->
-                                RatingStar(score, (state.rating ?: 0) >= score, ratingColor(score), state.ratingAnimationKey, state.ratingAnimationScore, !state.ratingSending, onClick = { viewModel.rate(score) })
-                            }
-                            Spacer(Modifier.weight(1f))
-                            val average by animateFloatAsState(state.average?.toFloat() ?: 0f, tween(HeikaMotion.rating, easing = HeikaMotion.standard), label = "post-rating-average")
-                            Text(state.average?.let { String.format(java.util.Locale.US, "%.1f", average) } ?: "—", color = if (state.average != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            if (state.ratingSending) CircularProgressIndicator(Modifier.padding(start = 4.dp).size(14.dp), strokeWidth = 1.8.dp)
-                        }
-                        state.ratingError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
-                        val prevKey = state.prevChapterKey
-                        val nextKey = state.nextChapterKey
-                        if (state.seriesId != null && (prevKey != null || nextKey != null)) {
-                            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (prevKey != null) ChapterNavButton("上一章", prevKey, Modifier.weight(1f), onOpenChapter)
-                                if (prevKey != null && nextKey != null) {
-                                    Row(
-                                        Modifier.clip(RoundedCornerShape(HeikaRadii.chip))
-                                            .background(MaterialTheme.colorScheme.surface)
-                                            .clickable { state.seriesId?.let(onOpenCollection) }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(HeikaIcons.List, contentDescription = "目录", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                                    }
-                                }
-                                if (nextKey != null) ChapterNavButton("下一章", nextKey, Modifier.weight(1f), onOpenChapter)
-                            }
-                        }
-                        // 文章末尾：全文完 → 话题 → 所属合集 → 参与讨论 → 相关推荐。
-                        // 评论列表已经搬到独立面板，这里只留一个轻量入口。
+                        // 文章末尾精简三段式收尾：全文完与话题 → 紧凑评分条 → 唯一合四为一的合集连读卡 → 去重延伸阅读
                         Row(
-                            Modifier.fillMaxWidth().padding(top = 24.dp),
+                            Modifier.fillMaxWidth().padding(top = 20.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -584,71 +537,106 @@ fun PostDetailScreen(
                             Box(Modifier.weight(1f).height(1.dp).background(reading.line))
                         }
                         item.tags.takeIf { it.isNotEmpty() }?.let { tags ->
-                            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 tags.distinct().take(6).forEach { topic ->
                                     Text(
                                         "#$topic",
                                         Modifier.clip(RoundedCornerShape(999.dp))
                                             .border(.8.dp, reading.line, RoundedCornerShape(999.dp))
                                             .clickable { onOpenTopic(topic) }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            .padding(horizontal = 10.dp, vertical = 4.5.dp),
                                         color = reading.secondary,
                                         fontSize = 11.sp,
                                     )
                                 }
                             }
                         }
-                        if (state.seriesId != null && state.seriesTitle != null) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 18.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(reading.field)
-                                    .clickable { state.seriesId?.let(onOpenCollection) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(HeikaIcons.List, contentDescription = null, tint = reading.accent, modifier = Modifier.size(18.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("所属合集", color = reading.muted, fontSize = 10.sp)
-                                    Text(
-                                        state.seriesTitle.orEmpty(),
-                                        color = reading.title,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (state.chapterCount > 0) Text(
-                                        "共 ${state.chapterCount} 章 · 当前第 ${state.chapterIndex} 章",
-                                        color = reading.muted,
-                                        fontSize = 10.5.sp,
-                                    )
-                                }
-                                Text("查看合集", color = reading.accent, fontSize = 11.sp)
-                                Icon(HeikaIcons.Forward, contentDescription = null, tint = reading.accent, modifier = Modifier.size(12.dp))
-                            }
-                        }
                         Row(
-                            Modifier.fillMaxWidth().padding(top = 18.dp)
+                            Modifier.fillMaxWidth().padding(top = 14.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(reading.field)
-                                .clickable { commentsOpen = true }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .background(reading.panel.copy(alpha = if (readingBg.mode == "image") .82f else 1f))
+                                .border(.75.dp, reading.line, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Icon(HeikaIcons.Comment, contentDescription = null, tint = reading.accent, modifier = Modifier.size(17.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    if (state.comments.isNotEmpty() || commentTotal > 0) "参与讨论 · ${if (commentTotal > 0) commentTotal else state.comments.size} 条" else "参与讨论",
-                                    color = reading.title,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text("在底部评论面板里查看与回复", color = reading.muted, fontSize = 11.sp)
+                            Text("评分", color = reading.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            (1..5).forEach { score ->
+                                RatingStar(score, (state.rating ?: 0) >= score, ratingColor(score), state.ratingAnimationKey, state.ratingAnimationScore, !state.ratingSending, onClick = { viewModel.rate(score) })
                             }
-                            Icon(HeikaIcons.Forward, contentDescription = null, tint = reading.muted, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.weight(1f))
+                            val average by animateFloatAsState(state.average?.toFloat() ?: 0f, tween(HeikaMotion.rating, easing = HeikaMotion.standard), label = "post-rating-average")
+                            Text(state.average?.let { String.format(java.util.Locale.US, "%.1f", average) } ?: "—", color = if (state.average != null) reading.accent else reading.muted, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                            if (state.ratingSending) CircularProgressIndicator(Modifier.padding(start = 4.dp).size(14.dp), strokeWidth = 1.8.dp)
+                        }
+                        state.ratingError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                        val seriesId = state.seriesId
+                        val seriesTitle = state.seriesTitle
+                        val prevKey = state.prevChapterKey
+                        val nextKey = state.nextChapterKey
+                        val relSeries = state.related.series
+                        if (seriesId != null && seriesTitle != null) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(top = 14.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(reading.panel.copy(alpha = if (readingBg.mode == "image") .84f else 1f))
+                                    .border(.75.dp, reading.line, RoundedCornerShape(16.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { onOpenCollection(seriesId) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(HeikaIcons.List, contentDescription = null, tint = reading.accent, modifier = Modifier.size(16.dp))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            seriesTitle,
+                                            color = reading.title,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (state.chapterCount > 0) {
+                                            Text("合集连载 · 第 ${state.chapterIndex} / ${state.chapterCount} 章", color = reading.muted, fontSize = 10.5.sp)
+                                        }
+                                    }
+                                    Text("目录", color = reading.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                    Icon(HeikaIcons.Forward, contentDescription = null, tint = reading.accent, modifier = Modifier.size(13.dp))
+                                }
+                                if (prevKey != null || nextKey != null) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (prevKey != null) {
+                                            Column(
+                                                Modifier.weight(1f)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(reading.field)
+                                                    .clickable { onOpenChapter(prevKey) }
+                                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text("上一章", color = reading.accent, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+                                                Text(relSeries?.prevTitle ?: "阅读上一章", color = reading.title, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        if (nextKey != null) {
+                                            Column(
+                                                Modifier.weight(1f)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(reading.field)
+                                                    .clickable { onOpenChapter(nextKey) }
+                                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text("下一章", color = reading.accent, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+                                                Text(relSeries?.nextTitle ?: "阅读下一章", color = reading.title, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                         state.notice?.takeIf { it.contains("登录") }?.let { message ->
@@ -662,6 +650,8 @@ fun PostDetailScreen(
                             onOpenPost = onOpenPostById,
                             onOpenSeries = onOpenCollection,
                             onOpenTopic = onOpenTopic,
+                            currentPostId = item.cloudId,
+                            showSeriesNav = false,
                         )
                             }
                         }
@@ -682,6 +672,7 @@ fun PostDetailScreen(
                 onSave = viewModel::toggleSaved,
                 onShare = { if (item.status == "published") { viewModel.resetShare(); shareOpen = true } },
                 modifier = Modifier.align(Alignment.BottomCenter),
+                customPalette = reading,
             )
             }
         }
@@ -696,9 +687,10 @@ fun PostDetailScreen(
         onBack = onBack,
         onToc = { tocOpen = true },
         modifier = Modifier.align(Alignment.TopCenter),
+        customPalette = reading,
         trailing = {
             Box {
-                androidx.compose.material3.IconButton(onClick = { moreOpen = true }) { Icon(HeikaIcons.More, "更多操作", tint = MaterialTheme.colorScheme.onBackground) }
+                androidx.compose.material3.IconButton(onClick = { moreOpen = true }) { Icon(HeikaIcons.More, "更多操作", tint = reading.title) }
                 BackHandler(enabled = moreOpen) { moreOpen = false }
                 val current = state.post
                 // 菜单淡入并轻微放大，收起时反向播放。Popup 在退出动画结束后才移除，
@@ -725,6 +717,14 @@ fun PostDetailScreen(
                     ) {
                     Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                         Text("常用操作", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        DropdownMenuItem(text = { Text("排版与阅读") }, leadingIcon = { Icon(HeikaIcons.Text, null) }, onClick = {
+                            moreOpen = false
+                            typographySheetOpen = true
+                        })
+                        DropdownMenuItem(text = { Text("阅读背景") }, leadingIcon = { Icon(HeikaIcons.Magic, null) }, onClick = {
+                            moreOpen = false
+                            readingBgSheetOpen = true
+                        })
                         DropdownMenuItem(text = { Text("复制链接") }, leadingIcon = { Icon(HeikaIcons.Copy, null) }, onClick = {
                             moreOpen = false
                             val url = if (current.channel == "ai") "https://moonclean.shop/?aiPost=${current.id}&cloudId=${android.net.Uri.encode(current.cloudId)}" else "https://moonclean.shop/?post=${current.id}"
@@ -792,6 +792,7 @@ fun PostDetailScreen(
                 scope.launch { listState.scrollToItem(0, (target - headerOffsetPx).toInt().coerceAtLeast(0)) }
             },
             onClose = { tocOpen = false },
+                customPalette = reading,
         )
     }
     if (commentsOpen) {
@@ -932,31 +933,155 @@ fun PostDetailScreen(
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { HeikaNoticeBus.show("没有能打开该附件的应用", HeikaNoticeKind.ERROR) }
     }
+    if (typographySheetOpen) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { typographySheetOpen = false },
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("排版与阅读设置", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { typographySheetOpen = false }) { Text("完成", fontSize = 12.sp) }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("正文字号", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text("${(bodyTextScale * 100).toInt()}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("紧凑 90%" to 0.90f, "标准 100%" to 1.0f, "舒适 112%" to 1.12f, "大号 125%" to 1.25f).forEach { (label, scale) ->
+                            val active = kotlin.math.abs(bodyTextScale - scale) < 0.04f
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { viewModel.setBodyTextScale(scale) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("行距密度", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text("${String.format("%.2f", readingLineSpacingScale)}x", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("紧凑" to 0.90f, "舒适" to 1.00f, "宽松" to 1.20f, "疏朗" to 1.35f).forEach { (label, spScale) ->
+                            val active = kotlin.math.abs(readingLineSpacingScale - spScale) < 0.04f
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { viewModel.setReadingLineSpacingScale(spScale) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 11.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("阅读模式", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("standard" to "标准阅读", "focus" to "专注大图", "night" to "护眼夜间").forEach { (modeKey, label) ->
+                            val active = readingMode == modeKey
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { viewModel.setReadingMode(modeKey) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 11.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                        .clickable {
+                            typographySheetOpen = false
+                            readingBgSheetOpen = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(HeikaIcons.Magic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("自定义阅读背景", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("纯色纸感 · 自定义图片裁切与高斯模糊", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    Icon(HeikaIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+    }
+    if (readingBgSheetOpen) {
+        BackHandler(enabled = true) { readingBgSheetOpen = false }
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { readingBgSheetOpen = false },
+                )
+                .zIndex(20f),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("自定义阅读背景", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { readingBgSheetOpen = false }) { Text("收起", fontSize = 12.sp) }
+                }
+                ReadingBackgroundEditorContent(
+                    config = readingBg,
+                    onUpdate = viewModel::setReadingBackground,
+                    onDone = { readingBgSheetOpen = false },
+                )
+            }
+        }
+    }
     linkWarning?.let { url ->
         // 整页提示，和网页端 /link-warning 保持一致，不再用弹窗。
         LinkWarningPage(url = url, onDismiss = { linkWarning = null })
     }
 }
 
-@Composable
-private fun ChapterNavButton(
-    label: String,
-    targetKey: String?,
-    modifier: Modifier = Modifier,
-    onOpenChapter: (String) -> Unit,
-) {
-    val enabled = !targetKey.isNullOrBlank()
-    Text(
-        label,
-        modifier.clip(RoundedCornerShape(9.dp))
-            .background(if (enabled) MaterialTheme.colorScheme.surface else Color.Transparent)
-            .then(if (enabled) Modifier.clickable { targetKey?.let(onOpenChapter) } else Modifier)
-            .padding(vertical = 8.dp),
-        color = if (enabled) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f),
-        fontSize = 11.sp,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-    )
-}
 
 @Composable
 private fun InteractionIconButton(selected: Boolean, sending: Boolean, outline: androidx.compose.ui.graphics.vector.ImageVector, filled: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
