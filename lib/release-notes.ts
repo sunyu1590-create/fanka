@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.22",
+    date: "2026.12.12",
+    notes: [
+      { category: "新功能", text: "已获取与权益页接入月度报告与激励任务、应用清单管理，月度获取、评测与黑卡币进度可在同一页查看。" },
+      { category: "体验优化", text: "快捷搜索输入框去掉浏览器默认焦点边框，与暗色命令面板的视觉保持一致。" },
+    ],
+  },
+  {
     version: "2.78.21",
     date: "2026.12.12",
     notes: [

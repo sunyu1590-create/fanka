@@ -5055,6 +5055,8 @@ html[data-motion-mode="lite"] .apps-media-badge {
   font-family: inherit;
 }
 
+.apps-cmdk-input:focus-visible { outline: none; }
+
 .apps-cmdk-input::placeholder {
   color: var(--apps-ink-3, #8A93A2);
 }

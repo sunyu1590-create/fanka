@@ -215,6 +215,8 @@ export default function AppsAcquisitionsClient() {
               </div>
             </div>
 
+            <MonthlyReportAndTasks suffix={suffix} onNotice={setActionNotice} />
+
             <div className="apps-underline-tabs" role="tablist" aria-label="记录分类">
               {([
                 ["all", "全部"],
@@ -393,6 +395,7 @@ export default function AppsAcquisitionsClient() {
                 )}
               </>
             )}
+            <AppCollectionsPanel suffix={suffix} onNotice={setActionNotice} />
           </>
         )}
       </div>

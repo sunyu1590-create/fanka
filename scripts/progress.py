@@ -276,6 +276,9 @@ def write_pipe(state: dict, percent: float, detail: str, last: dict) -> None:
         last["at"] = stamp
 
 
+DOCKER_STAGE_WEIGHTS = [("deps", 0.22), ("builder", 0.54), ("runner", 0.24)]
+
+
 def command_pipe_web(_: argparse.Namespace) -> None:
     state = load()
     if not state:
@@ -285,6 +288,8 @@ def command_pipe_web(_: argparse.Namespace) -> None:
     state["title"] = "构建 Web 服务"
     best = 0.0
     last: dict = {}
+    stage_names = [name for name, _ in DOCKER_STAGE_WEIGHTS]
+    stage_weights = dict(DOCKER_STAGE_WEIGHTS)
     pattern = re.compile(r"#\d+\s+\[([A-Za-z0-9_.\-/]+)\s+(\d+)/(\d+)\]")
     for line in sys.stdin:
         sys.stdout.write(line)
@@ -292,18 +297,19 @@ def command_pipe_web(_: argparse.Namespace) -> None:
         match = pattern.search(line)
         if match:
             name, index, total = match.group(1), int(match.group(2)), int(match.group(3))
-            if name not in ("internal",) and total > 0:
+            if name in stage_weights and total > 0:
+                base = sum(stage_weights[n] for n in stage_names[:stage_names.index(name)])
                 fraction = (index - 1 + 0.7) / total
-                if fraction > best:
-                    best = fraction
-                    write_pipe(state, best * 96.0, f"Docker · {name} 第 {index}/{total} 步", last)
+                percent = (base + stage_weights[name] * fraction) * 96.0
+                if percent > best:
+                    best = percent
+                    write_pipe(state, percent, f"Docker · {name} 第 {index}/{total} 步", last)
         elif "exporting to image" in line:
             write_pipe(state, 98.0, "Docker · 正在导出镜像层", last)
         elif "naming to" in line or "writing image" in line:
             write_pipe(state, 98.8, "Docker · 正在写入镜像", last)
     recalc(state)
     save(state)
-
 
 GRADLE_MILESTONES = [
     (":app:preBuild", 4.0),
@@ -339,7 +345,7 @@ def command_pipe_apk(_: argparse.Namespace) -> None:
             task = match.group(1)
             tasks += 1
             for marker, percent in GRADLE_MILESTONES:
-                if task.startswith(marker) and percent > best:
+                if task == marker and percent > best:
                     best = percent
                     write_pipe(state, best, f"Gradle · {task} · 已执行 {tasks} 个任务", last)
                     break
