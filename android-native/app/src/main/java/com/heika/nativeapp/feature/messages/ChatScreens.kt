@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -213,7 +214,7 @@ internal fun ChatSettingsScreen(
                 val customActive = chatBackground.mode != "default"
                 val previewPalette = heikaReadingPalette(chatBackground)
                 val timeColor = if (customActive) previewPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
-                val peerBubbleBg = if (customActive) previewPalette.card else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                val peerBubbleBg = if (customActive) previewPalette.panel else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
                 val peerBubbleFg = if (customActive) previewPalette.body else MaterialTheme.colorScheme.onSurface
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp)
@@ -623,7 +624,7 @@ fun ChatBackgroundSettingsScreen(
 ) {
     val customActive = config.mode != "default"
     val previewPalette = heikaReadingPalette(config)
-    val peerBubbleBg = if (customActive) previewPalette.surface.copy(alpha = 0.86f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+    val peerBubbleBg = if (customActive) previewPalette.panel.copy(alpha = 0.86f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
     val peerBubbleFg = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface
     val timeColor = if (customActive) previewPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {

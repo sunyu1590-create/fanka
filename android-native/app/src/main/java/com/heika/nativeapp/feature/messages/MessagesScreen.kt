@@ -504,7 +504,7 @@ fun MessagesScreen(
                         Text(
                             if (state.loadingHistory) "正在加载…" else "加载更早消息",
                             Modifier.clip(RoundedCornerShape(12.dp))
-                                .then(if (customChatBgActive) Modifier.background(customChatPalette.surface.copy(alpha = 0.72f)) else Modifier)
+                                .then(if (customChatBgActive) Modifier.background(customChatPalette.panel.copy(alpha = 0.72f)) else Modifier)
                                 .clickable(enabled = !state.loadingHistory) { viewModel.loadOlderMessages() }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             color = if (customChatBgActive) customChatPalette.title else MaterialTheme.colorScheme.primary,
@@ -940,7 +940,7 @@ private fun MessageBubble(
     myAvatar: String?,
     scale: Float,
     bubbleTint: Color,
-    customPalette: com.heika.nativeapp.ui.ReadingPalette? = null,
+    customPalette: com.heika.nativeapp.ui.HeikaReadingPalette? = null,
     multiSelect: Boolean,
     selected: Boolean,
     replyPreview: String?,
@@ -980,7 +980,7 @@ private fun MessageBubble(
                 val background = when {
                     mine && customPalette != null -> bubbleTint.copy(alpha = .30f)
                     mine -> bubbleTint.copy(alpha = .20f)
-                    customPalette != null -> customPalette.surface.copy(alpha = .88f)
+                    customPalette != null -> customPalette.panel.copy(alpha = .88f)
                     else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .92f)
                 }
                 val bubbleModifier = Modifier.graphicsLayer { scaleX = bubbleScale; scaleY = bubbleScale }
