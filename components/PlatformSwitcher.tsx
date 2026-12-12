@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AppWindow, Check, ChevronDown, Sparkles, X } from "lucide-react";
+import { resolvePlatformHref, triggerPlatformTransition } from "@/lib/platform-transition";
 
 export type PlatformId = "heika" | "heika_apps";
 
@@ -60,11 +61,25 @@ export function usePlatformSwipe({
     if (Math.abs(dy) > Math.abs(dx) * 0.6) return;
 
     if (current === "heika" && dx < 0) {
-      if (onNavigate) onNavigate("heika_apps", "/apps");
-      else router.push("/apps");
+      const dest = resolvePlatformHref("/apps");
+      triggerPlatformTransition({
+        direction: "to-apps",
+        href: dest,
+        navigate: () => {
+          if (onNavigate) onNavigate("heika_apps", dest);
+          else router.push(dest);
+        },
+      });
     } else if (current === "heika_apps" && dx > 0) {
-      if (onNavigate) onNavigate("heika", "/");
-      else router.push("/");
+      const dest = resolvePlatformHref("/");
+      triggerPlatformTransition({
+        direction: "to-heika",
+        href: dest,
+        navigate: () => {
+          if (onNavigate) onNavigate("heika", dest);
+          else router.push(dest);
+        },
+      });
     }
   }, [current, onNavigate, router]);
 
@@ -102,9 +117,12 @@ export function PlatformBrandDropdown({
     setMenuOpen(false);
     setFullscreenOpen(false);
     if (p.id === current) return;
-    const isEmbed = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("app") === "1";
-    const dest = isEmbed ? `${p.href}${p.href.includes("?") ? "&" : "?"}app=1` : p.href;
-    router.push(dest);
+    const dest = resolvePlatformHref(p.href);
+    triggerPlatformTransition({
+      direction: p.id === "heika_apps" ? "to-apps" : "to-heika",
+      href: dest,
+      navigate: () => router.push(dest),
+    });
   };
 
   const currentInfo = PLATFORMS.find((p) => p.id === current) || PLATFORMS[0];

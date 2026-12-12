@@ -1,0 +1,273 @@
+/* ========================================================================== */
+/* Apple-grade Spatial Zoom & Blur Transition (HEIKA <-> HEIKA APPS)          */
+/* Total Forward Duration: ~780ms | Reverse Duration: ~380ms                  */
+/* ========================================================================== */
+
+:root {
+  --heika-pt-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --heika-pt-ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 1. Spatial Depth Zoom on Active Page Root (GPU-composited only) */
+html[data-platform-transition="to-apps-exit"] body > :not(.heika-pt-overlay) {
+  transform: scale(0.94) translateZ(0);
+  opacity: 0.72;
+  transform-origin: 50% 48%;
+  will-change: transform, opacity;
+  transition:
+    transform 240ms var(--heika-pt-ease),
+    opacity 220ms var(--heika-pt-ease);
+  pointer-events: none;
+}
+
+html[data-platform-transition="to-apps-enter"] body > :not(.heika-pt-overlay) {
+  animation: heika-pt-settle-apps 240ms var(--heika-pt-ease) both;
+  transform-origin: 50% 48%;
+  will-change: transform, opacity;
+}
+
+html[data-platform-transition="to-heika-exit"] body > :not(.heika-pt-overlay) {
+  transform: scale(0.97) translateZ(0);
+  opacity: 0.82;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+  transition:
+    transform 150ms var(--heika-pt-ease-out),
+    opacity 150ms var(--heika-pt-ease-out);
+  pointer-events: none;
+}
+
+html[data-platform-transition="to-heika-enter"] body > :not(.heika-pt-overlay) {
+  animation: heika-pt-settle-heika 210ms var(--heika-pt-ease) both;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+@keyframes heika-pt-settle-apps {
+  from {
+    transform: scale(1.03) translateZ(0);
+    opacity: 0.86;
+  }
+  to {
+    transform: scale(1) translateZ(0);
+    opacity: 1;
+  }
+}
+
+@keyframes heika-pt-settle-heika {
+  from {
+    transform: scale(1.02) translateZ(0);
+    opacity: 0.88;
+  }
+  to {
+    transform: scale(1) translateZ(0);
+    opacity: 1;
+  }
+}
+
+/* 2. Fullscreen Dark Veil + Gaussian Blur Layer */
+.heika-pt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 1200);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: all;
+  background: rgba(9, 10, 13, 0.56);
+  -webkit-backdrop-filter: blur(18px) saturate(1.08);
+  backdrop-filter: blur(18px) saturate(1.08);
+  will-change: opacity, backdrop-filter;
+}
+
+.heika-pt-overlay.is-to-apps.is-entering {
+  animation: heika-pt-veil-in 240ms var(--heika-pt-ease) both;
+}
+
+.heika-pt-overlay.is-to-apps.is-leaving {
+  animation: heika-pt-veil-out 220ms var(--heika-pt-ease-out) both;
+  pointer-events: none;
+}
+
+.heika-pt-overlay.is-to-heika {
+  background: rgba(9, 10, 13, 0.42);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.heika-pt-overlay.is-to-heika.is-entering {
+  animation: heika-pt-veil-in-fast 150ms var(--heika-pt-ease-out) both;
+}
+
+.heika-pt-overlay.is-to-heika.is-leaving {
+  animation: heika-pt-veil-out 190ms var(--heika-pt-ease-out) both;
+  pointer-events: none;
+}
+
+@keyframes heika-pt-veil-in {
+  from {
+    opacity: 0;
+    -webkit-backdrop-filter: blur(0px);
+    backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    -webkit-backdrop-filter: blur(18px) saturate(1.08);
+    backdrop-filter: blur(18px) saturate(1.08);
+  }
+}
+
+@keyframes heika-pt-veil-in-fast {
+  from {
+    opacity: 0;
+    -webkit-backdrop-filter: blur(0px);
+    backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+
+@keyframes heika-pt-veil-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    -webkit-backdrop-filter: blur(0px);
+    backdrop-filter: blur(0px);
+  }
+}
+
+/* Subtle radial edge vignette focusing attention to screen center */
+.heika-pt-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 68% 58% at 50% 48%,
+    rgba(11, 12, 16, 0.08) 0%,
+    rgba(5, 6, 9, 0.62) 100%
+  );
+}
+
+/* 3. Center Pure-Chinese Prompt & Slender High-Contrast Loading Bar */
+.heika-pt-center {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  animation: heika-pt-center-in 240ms var(--heika-pt-ease) both;
+}
+
+.heika-pt-overlay.is-leaving .heika-pt-center {
+  animation: heika-pt-center-out 180ms var(--heika-pt-ease-out) both;
+}
+
+@keyframes heika-pt-center-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(4px) translateZ(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0) translateZ(0);
+  }
+}
+
+@keyframes heika-pt-center-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.03) translateZ(0);
+  }
+}
+
+.heika-pt-label {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  color: #F5F6F8;
+  text-align: center;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45);
+  user-select: none;
+}
+
+.heika-pt-track {
+  position: relative;
+  width: min(176px, 46vw);
+  height: 2.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.heika-pt-bar {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: #FFFFFF;
+  transform-origin: left center;
+  will-change: transform;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
+  overflow: hidden;
+}
+
+.heika-pt-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.85) 50%,
+    transparent 100%
+  );
+  animation: heika-pt-shimmer 640ms linear infinite;
+}
+
+@keyframes heika-pt-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* 4. Low-Spec / Glass-Off / Reduced-Motion Graceful Adaptation */
+html[data-motion-glass="off"] .heika-pt-overlay,
+html[data-motion-mode="lite"] .heika-pt-overlay {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(10, 11, 15, 0.86);
+}
+
+html[data-motion-mode="reduce"] body > :not(.heika-pt-overlay) {
+  transform: none !important;
+  animation: none !important;
+}
+
+html[data-motion-mode="reduce"] .heika-pt-bar::after {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-platform-transition] body > :not(.heika-pt-overlay) {
+    transform: none !important;
+    animation: none !important;
+  }
+  .heika-pt-bar::after {
+    animation: none !important;
+  }
+}

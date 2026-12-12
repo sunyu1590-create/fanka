@@ -4,11 +4,13 @@ import ServiceWorkerRegistration from '../components/ServiceWorkerRegistration';
 import InAppDialogHost from '../components/InAppDialogHost';
 import NativeSessionBridge from '../components/NativeSessionBridge';
 import LiteRuntimeBridge from '../components/LiteRuntimeBridge';
+import PlatformTransitionOverlay from '../components/PlatformTransitionOverlay';
 import './tokens.css';
 import './style.css';
 import './design-system.css';
 import './chat2.css';
 import './motion.css';
+import './platform-transition.css';
 import './settings.css';
 import './composer.css';
 import './admin-bento.css';
@@ -96,6 +98,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <NativeSessionBridge />
         <LiteRuntimeBridge />
         <InAppDialogHost />
+        <PlatformTransitionOverlay />
         <ServiceWorkerRegistration />
       </body>
     </html>

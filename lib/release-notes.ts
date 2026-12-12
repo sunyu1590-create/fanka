@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.24",
+    date: "2026.12.12",
+    notes: [
+      { category: "新功能", text: "黑卡主站与黑卡应用中心支持双向空间缩放转场：切换时旧页面轻缩放渐隐、背景高斯模糊，顶部进度条随加载推进，返回主站更轻快。" },
+      { category: "体验优化", text: "下拉菜单、手势滑动与站内跨平台链接统一由转场层接管，动效节奏一致，并自动适配系统“减弱动态效果”设置。" },
+    ],
+  },
+  {
     version: "2.78.23",
     date: "2026.12.12",
     notes: [
