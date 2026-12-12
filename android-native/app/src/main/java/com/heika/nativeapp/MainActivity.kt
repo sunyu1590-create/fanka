@@ -56,9 +56,9 @@ class MainActivity : ComponentActivity() {
             val titleTextScale by preferences.titleTextScale.collectAsState(initial = 1f)
             val loader by imageCache.loader.collectAsState()
             val motionSettings by preferences.motionSettings.collectAsState(initial = HeikaMotionSettings())
-            val systemDark = isSystemInDarkTheme()
-            val lightSystemBars = theme == "light" || (theme == "system" && !systemDark)
-            HeikaTheme(theme, fontChoice, bodyTextScale, titleTextScale) {
+            val themeSchedule by preferences.themeSchedule.collectAsState(initial = com.heika.nativeapp.ui.ThemeScheduleConfig())
+            HeikaTheme(theme, fontChoice, bodyTextScale, titleTextScale, themeSchedule) {
+                val lightSystemBars = !com.heika.nativeapp.ui.LocalHeikaDark.current
                 SideEffect {
                     window.statusBarColor = android.graphics.Color.TRANSPARENT
                     window.navigationBarColor = android.graphics.Color.TRANSPARENT

@@ -65,10 +65,11 @@ fun ReadingTopBar(
     onToc: () -> Unit,
     trailing: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    customPalette: HeikaReadingPalette? = null,
 ) {
-    val palette = heikaReadingPalette()
+    val palette = customPalette ?: heikaReadingPalette()
     val animated by animateFloatAsState(progress.coerceIn(0f, 1f), tween(160), label = "reading-progress")
-    Column(modifier.fillMaxWidth().background(palette.page.copy(alpha = .97f)).zIndex(2f)) {
+    Column(modifier.fillMaxWidth().background(palette.page).zIndex(2f)) {
         Box(Modifier.fillMaxWidth().height(56.dp)) {
             // 品牌字样绝对居中，不参与左右按钮的宽度分配；目录在右侧倒数第二，更多在最右。
             Row(
@@ -116,8 +117,9 @@ fun ReadingTocSheet(
     currentOrdinal: Int,
     onSelect: (MdHeading) -> Unit,
     onClose: () -> Unit,
+    customPalette: HeikaReadingPalette? = null,
 ) {
-    val palette = heikaReadingPalette()
+    val palette = customPalette ?: heikaReadingPalette()
     Box(Modifier.fillMaxSize().zIndex(21f)) {
         Box(
             Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .36f))
@@ -188,8 +190,9 @@ fun ReadingDock(
     onSave: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
+    customPalette: HeikaReadingPalette? = null,
 ) {
-    val palette = heikaReadingPalette()
+    val palette = customPalette ?: heikaReadingPalette()
     Row(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -225,9 +228,10 @@ fun ReadingDock(
                 likeSending,
                 onLike,
                 count = likeCount,
+                customPalette = palette,
             )
-            DockAction(if (saved) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline, "收藏", saved, saveSending, onSave)
-            DockAction(HeikaIcons.Share, "分享", false, false, onShare)
+            DockAction(if (saved) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline, "收藏", saved, saveSending, onSave, customPalette = palette)
+            DockAction(HeikaIcons.Share, "分享", false, false, onShare, customPalette = palette)
         }
     }
 }
@@ -240,8 +244,9 @@ private fun DockAction(
     sending: Boolean,
     onClick: () -> Unit,
     count: Int? = null,
+    customPalette: HeikaReadingPalette? = null,
 ) {
-    val palette = heikaReadingPalette()
+    val palette = customPalette ?: heikaReadingPalette()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .9f else 1f, tween(120), label = "dock-$label")

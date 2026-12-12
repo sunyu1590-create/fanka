@@ -90,7 +90,10 @@ import com.heika.nativeapp.feature.FeedbackScreen
 import com.heika.nativeapp.feature.MembershipScreen
 import com.heika.nativeapp.feature.MembershipRedeemScreen
 import com.heika.nativeapp.feature.settings.AboutScreen
+import com.heika.nativeapp.feature.settings.NetworkDiagnosticScreen
 import com.heika.nativeapp.feature.settings.SettingsScreen
+import com.heika.nativeapp.feature.settings.SettingsViewModel
+import com.heika.nativeapp.feature.detail.ReadingBackgroundScreen
 import com.heika.nativeapp.feature.settings.SettingsDetailScreen
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -116,6 +119,21 @@ fun HeikaNativeApp(
         val appUpdate by appUpdateViewModel.update.collectAsState()
         AnnouncementHost()
         val nav = rememberNavController()
+    var platformTransition by remember { mutableStateOf(PlatformTransitionDirection.NONE) }
+    var pendingPlatformAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun navigateToAppsWithTransition(path: String = "/apps?app=1") {
+        if (platformTransition != PlatformTransitionDirection.NONE) return
+        pendingPlatformAction = { nav.navigate("apps?path=${Uri.encode(path)}") }
+        platformTransition = PlatformTransitionDirection.TO_APPS
+    }
+    fun returnFromAppsWithTransition() {
+        if (platformTransition != PlatformTransitionDirection.NONE) {
+            nav.popBackStack()
+            return
+        }
+        pendingPlatformAction = { nav.popBackStack() }
+        platformTransition = PlatformTransitionDirection.TO_MAIN
+    }
         val hazeState = rememberHazeState()
         val backStack by nav.currentBackStackEntryAsState()
         val route = backStack?.destination?.route.orEmpty()
@@ -329,6 +347,8 @@ fun HeikaNativeApp(
                         onManageWorks = { nav.navigate("manage-works") },
                         onDrafts = { nav.navigate("drafts") },
                         onCollection = { id -> nav.navigate("collection/${Uri.encode(id)}") },
+                        onOpenAppsPath = { p -> navigateToAppsWithTransition(p) },
+                        onOpenCuratedPlayback = { nav.navigate("apps?path=${Uri.encode("/?settings=curatedPlayback&app=1")}") },
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled && !mainTabSwitchActive,
@@ -341,6 +361,7 @@ fun HeikaNativeApp(
                         onPost = openPost,
                         onProfile = { id -> openDestination(HeikaDestination.UserProfile(id)) },
                         onSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
+                        onOpenApps = navigateToAppsWithTransition,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled,
@@ -363,9 +384,9 @@ fun HeikaNativeApp(
                         path = path,
                         sessionJson = appsSession,
                         showHeader = false,
-                        onBack = { nav.popBackStack() },
+                        onBack = { returnFromAppsWithTransition() },
                         onEvent = { type, _ ->
-                            if (type == "close") nav.popBackStack()
+                            if (type == "close") returnFromAppsWithTransition()
                         },
                     )
                 }
@@ -559,14 +580,31 @@ fun HeikaNativeApp(
                         onSection = { section ->
                             when (section) {
                                 "about" -> nav.navigate("about")
-                                "network-access" -> networkRegionNoticeViewModel.openManual()
+                                "network-access" -> nav.navigate("network-diagnostic")
                                 // 管理员中心统一指向网页端：APP 不再维护原生管理界面。
                                 "admin" -> nav.navigate("admin/web")
                                 // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
                                 "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
+                                "decor-reading-bg" -> nav.navigate("reading-bg")
                                 else -> nav.navigate("settings/$section")
                             }
                         },
+                    )
+                }
+                composable("network-diagnostic") {
+                    NetworkDiagnosticScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenFeedback = { nav.navigate("feedback") },
+                        viewModel = networkRegionNoticeViewModel,
+                    )
+                }
+                composable("reading-bg") {
+                    val settingsVm: SettingsViewModel = hiltViewModel()
+                    val readingBg by settingsVm.readingBackground.collectAsState()
+                    ReadingBackgroundScreen(
+                        config = readingBg,
+                        onUpdate = settingsVm::setReadingBackground,
+                        onBack = { nav.popBackStack() },
                     )
                 }
                 composable(
@@ -652,8 +690,25 @@ fun HeikaNativeApp(
                     )
                 }
                 composable("edit-profile") {
-                    // 需求 4.2：APP 小铅笔打开应用内网页编辑个人资料（头像/封面/昵称/签名），
-                    // 会话经桥接衔接不重复登录；保存真实成功后返回并强制刷新原生主页。
+                    val currentEntry by nav.currentBackStackEntryAsState()
+                    val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
+                    val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
+                    val profileState by profileViewModel.state.collectAsState()
+                    val p = profileState.profile
+                    com.heika.nativeapp.feature.profile.EditProfileNativeScreen(
+                        initialNickname = p?.nickname.orEmpty(),
+                        initialBio = p?.bio.orEmpty(),
+                        initialAvatar = p?.avatar,
+                        initialCover = p?.cover,
+                        initialFocusX = p?.coverMeta?.focusX ?: 50f,
+                        initialFocusY = p?.coverMeta?.focusY ?: 50f,
+                        initialZoom = p?.coverMeta?.zoom ?: 1f,
+                        onBack = { nav.popBackStack() },
+                        onOpenWebEditor = { nav.navigate("edit-profile-web") },
+                        onSaved = { profileViewModel.load(null, force = true) },
+                    )
+                }
+                composable("edit-profile-web") {
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webSession by webViewModel.session.collectAsState()
                     val currentEntry by nav.currentBackStackEntryAsState()
@@ -666,7 +721,6 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                         onEvent = { type, _ ->
                             when (type) {
-                                // 网页保存真实成功：原生立即重拉主页数据（昵称/头像/签名/封面及取景）。
                                 "profile-updated" -> profileViewModel.load(null, force = true)
                                 "close" -> nav.popBackStack()
                             }
@@ -852,10 +906,23 @@ fun HeikaNativeApp(
                     }
                 },
             )
+            PlatformTransitionOverlay(
+                direction = platformTransition,
+                onMidpoint = {
+                    val action = pendingPlatformAction
+                    pendingPlatformAction = null
+                    action?.invoke()
+                },
+                onFinished = { platformTransition = PlatformTransitionDirection.NONE },
+            )
             networkNotice?.let { notice ->
                 NetworkAccessNoticeBanner(
                     state = notice,
                     onRecheck = networkRegionNoticeViewModel::recheck,
+                    onOpenDiagnostic = {
+                        networkRegionNoticeViewModel.dismissForNow()
+                        nav.navigate("network-diagnostic")
+                    },
                     onDismiss = networkRegionNoticeViewModel::dismissForNow,
                     onDisable = networkRegionNoticeViewModel::doNotRemind,
                     modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),

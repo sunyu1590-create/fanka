@@ -19,6 +19,21 @@ import org.json.JSONObject
 
 private val Context.userPrefs by preferencesDataStore("heika_native_preferences")
 
+data class ReadingBackgroundConfig(
+    val mode: String = "default",
+    val solidColorHex: String = "#121316",
+    val imagePath: String = "",
+    val blurDp: Float = 12f,
+    val dimAlpha: Float = 0.46f,
+)
+
+data class ThemeScheduleConfig(
+    val enabled: Boolean = false,
+    val darkStartHour: Int = 22,
+    val darkEndHour: Int = 7,
+    val pairReadingBackground: Boolean = false,
+)
+
 @Singleton
 class NativePreferences @Inject constructor(@ApplicationContext context: Context) {
     private val dataStore = context.userPrefs
@@ -53,6 +68,10 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val readingProgressKey = stringPreferencesKey("reading_progress")
     /** 聊天装扮：{ "userId": {"theme":..,"bubble":..,"scale":..} }，按账号隔离。 */
     private val chatDecorKey = stringPreferencesKey("chat_decor")
+    private val readingBgKey = stringPreferencesKey("reading_bg_config")
+    private val themeScheduleKey = stringPreferencesKey("theme_schedule_config")
+    private val readingLineSpacingKey = floatPreferencesKey("reading_line_spacing_scale")
+    private val offlineReadableKeysKey = stringPreferencesKey("offline_readable_post_keys")
 
     val theme: Flow<String> = dataStore.data.map { it[themeKey] ?: "system" }
     val imageCacheMb: Flow<Int> = dataStore.data.map { it[imageCacheKey] ?: 256 }
@@ -81,6 +100,40 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }
     /** 阅读进度条默认关闭；关闭时不渲染，也不为它留出任何高度。 */
     val readingProgressVisible: Flow<Boolean> = dataStore.data.map { it[readingProgressVisibleKey] ?: false }
+    val readingLineSpacingScale: Flow<Float> = dataStore.data.map { (it[readingLineSpacingKey] ?: 1.0f).coerceIn(0.85f, 1.45f) }
+    val themeSchedule: Flow<ThemeScheduleConfig> = dataStore.data.map { prefs ->
+        val raw = prefs[themeScheduleKey]
+        if (raw.isNullOrBlank()) ThemeScheduleConfig()
+        else runCatching {
+            val obj = JSONObject(raw)
+            ThemeScheduleConfig(
+                enabled = obj.optBoolean("enabled", false),
+                darkStartHour = obj.optInt("darkStartHour", 22).coerceIn(0, 23),
+                darkEndHour = obj.optInt("darkEndHour", 7).coerceIn(0, 23),
+                pairReadingBackground = obj.optBoolean("pairReadingBackground", false),
+            )
+        }.getOrDefault(ThemeScheduleConfig())
+    }
+    val offlineReadableKeys: Flow<Set<String>> = dataStore.data.map { prefs ->
+        runCatching {
+            val arr = JSONArray(prefs[offlineReadableKeysKey].orEmpty())
+            buildSet { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
+        }.getOrDefault(emptySet())
+    }
+    val readingBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
+        val raw = prefs[readingBgKey]
+        if (raw.isNullOrBlank()) ReadingBackgroundConfig()
+        else runCatching {
+            val obj = JSONObject(raw)
+            ReadingBackgroundConfig(
+                mode = obj.optString("mode", "default").takeIf { it in setOf("default", "solid", "image") } ?: "default",
+                solidColorHex = obj.optString("solidColorHex", "#121316").ifBlank { "#121316" },
+                imagePath = obj.optString("imagePath", ""),
+                blurDp = obj.optDouble("blurDp", 12.0).toFloat().coerceIn(0f, 28f),
+                dimAlpha = obj.optDouble("dimAlpha", 0.46).toFloat().coerceIn(0.05f, 0.85f),
+            )
+        }.getOrDefault(ReadingBackgroundConfig())
+    }
     val searchHistory: Flow<List<String>> = dataStore.data.map { values ->
         runCatching {
             val saved = JSONArray(values[searchHistoryKey].orEmpty())
@@ -123,6 +176,40 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     suspend fun setBodyTextScale(value: Float) { dataStore.edit { it[bodyTextScaleKey] = value.coerceIn(0.85f, 1.35f) } }
     suspend fun setTitleTextScale(value: Float) { dataStore.edit { it[titleTextScaleKey] = value.coerceIn(0.85f, 1.3f) } }
     suspend fun setReadingProgressVisible(value: Boolean) { dataStore.edit { it[readingProgressVisibleKey] = value } }
+    suspend fun setReadingLineSpacingScale(value: Float) { dataStore.edit { it[readingLineSpacingKey] = value.coerceIn(0.85f, 1.45f) } }
+    suspend fun setThemeSchedule(config: ThemeScheduleConfig) {
+        dataStore.edit { prefs ->
+            prefs[themeScheduleKey] = JSONObject()
+                .put("enabled", config.enabled)
+                .put("darkStartHour", config.darkStartHour.coerceIn(0, 23))
+                .put("darkEndHour", config.darkEndHour.coerceIn(0, 23))
+                .put("pairReadingBackground", config.pairReadingBackground)
+                .toString()
+        }
+    }
+    suspend fun markOfflineReadable(key: String) {
+        val clean = key.trim()
+        if (clean.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = runCatching {
+                val arr = JSONArray(prefs[offlineReadableKeysKey].orEmpty())
+                buildList { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
+            }.getOrDefault(emptyList())
+            val next = (listOf(clean) + current.filterNot { it == clean }).take(20)
+            prefs[offlineReadableKeysKey] = JSONArray(next).toString()
+        }
+    }
+    suspend fun setReadingBackground(config: ReadingBackgroundConfig) {
+        dataStore.edit { prefs ->
+            prefs[readingBgKey] = JSONObject()
+                .put("mode", config.mode)
+                .put("solidColorHex", config.solidColorHex)
+                .put("imagePath", config.imagePath)
+                .put("blurDp", config.blurDp.coerceIn(0f, 28f).toDouble())
+                .put("dimAlpha", config.dimAlpha.coerceIn(0.05f, 0.85f).toDouble())
+                .toString()
+        }
+    }
     /** 兼容旧版三档字符串；新安装直接读 1.0。 */
     private fun legacyTextScale(value: String?, title: Boolean): Float = when (value) {
         "slightly-large" -> if (title) 1.12f else 1.14f

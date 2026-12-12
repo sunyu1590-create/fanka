@@ -49,14 +49,22 @@ fun RelatedBlocks(
     onOpenPost: (String) -> Unit,
     onOpenSeries: (String) -> Unit,
     onOpenTopic: (String) -> Unit,
+    currentPostId: String? = null,
+    showSeriesNav: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val series = related.series
-    val groups = listOf(
+    val series = if (showSeriesNav) related.series else null
+    // 严格跨组去重：同一篇文章绝不在「同主题 / 作者其他 / AI 资源」中连续重复出现。
+    val seenIds = HashSet<String>().apply { if (!currentPostId.isNullOrBlank()) add(currentPostId) }
+    val rawGroups = listOf(
         Triple("同主题", related.sameTag, "同主题作品"),
         Triple("作者其他", related.authorPosts, "作者的其它作品"),
         Triple("AI 资源", related.aiResources, "相关 AI 资源"),
-    ).filter { it.second.isNotEmpty() }
+    )
+    val groups = rawGroups.mapNotNull { (title, list, label) ->
+        val unique = list.filter { post -> seenIds.add(post.id) }
+        if (unique.isEmpty()) null else Triple(title, unique, label)
+    }
     if (series == null && groups.isEmpty() && related.topics.isEmpty()) return
 
     Column(modifier.fillMaxWidth().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -107,6 +107,7 @@ private val SettingGroups = listOf(
     "个性化" to listOf(
         SettingsEntry("decor-bar", "底栏装扮", HeikaIconRes.Magic),
         SettingsEntry("decor-card", "卡片装扮", HeikaIconRes.Image),
+        SettingsEntry("decor-reading-bg", "阅读背景", HeikaIconRes.Image),
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
     ),
     "其他" to listOf(SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy), SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info), SettingsEntry("about", "关于黑卡", HeikaIconRes.Info)),
@@ -263,6 +264,7 @@ fun SettingsDetailScreen(
     val motionSettings by viewModel.motionSettings.collectAsStateWithLifecycle()
     val fontChoice by viewModel.fontChoice.collectAsStateWithLifecycle()
     val bodyTextScale by viewModel.bodyTextScale.collectAsStateWithLifecycle()
+    val themeSchedule by viewModel.themeSchedule.collectAsStateWithLifecycle()
     val titleTextScale by viewModel.titleTextScale.collectAsStateWithLifecycle()
     val readingProgressVisible by viewModel.readingProgressVisible.collectAsStateWithLifecycle()
     val capacity by viewModel.imageCacheMb.collectAsStateWithLifecycle()
@@ -363,7 +365,92 @@ fun SettingsDetailScreen(
                         SettingsRow("字体", if (fontChoice == "oppo_sans") "OPPO Sans 4.0" else "系统默认", HeikaIconRes.Font) { onSection("font") }
                     }
                 }
-                "theme" -> item { ChoiceList(SettingIconKey.THEME, listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), theme, viewModel::setTheme) }
+                "theme" -> {
+                    item {
+                        ChoiceList(
+                            SettingIconKey.THEME,
+                            listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色", "schedule" to "定时切换"),
+                            theme,
+                            viewModel::setTheme,
+                        )
+                    }
+                    if (theme == "schedule") {
+                        item {
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text("定时深浅切换时段", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "当前规则：${String.format("%02d:00", themeSchedule.darkStartHour)} 进入深色，${String.format("%02d:00", themeSchedule.darkEndHour)} 恢复浅色。",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(20, 21, 22, 23).forEach { hour ->
+                                        val selected = themeSchedule.darkStartHour == hour
+                                        Box(
+                                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                                                .clickable { viewModel.setThemeSchedule(themeSchedule.copy(enabled = true, darkStartHour = hour)) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("晚 ${hour}:00", color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                                        }
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(6, 7, 8, 9).forEach { hour ->
+                                        val selected = themeSchedule.darkEndHour == hour
+                                        Box(
+                                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                                                .clickable { viewModel.setThemeSchedule(themeSchedule.copy(enabled = true, darkEndHour = hour)) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("早 0${hour}:00", color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                                        }
+                                    }
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                        .clickable {
+                                            val next = !themeSchedule.pairReadingBackground
+                                            viewModel.setThemeSchedule(themeSchedule.copy(enabled = true, pairReadingBackground = next))
+                                            if (next) {
+                                                val isDarkNow = com.heika.nativeapp.ui.isScheduledDarkNow(themeSchedule)
+                                                viewModel.setReadingBackground(
+                                                    com.heika.nativeapp.ui.ReadingBackgroundConfig(
+                                                        mode = "solid",
+                                                        solidColorHex = if (isDarkNow) "#121316" else "#F8F5EE",
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("日夜联动阅读背景", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("白天自动配暖纸白，夜间自动配深墨黑", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                    }
+                                    Text(
+                                        if (themeSchedule.pairReadingBackground) "已开启" else "未开启",
+                                        color = if (themeSchedule.pairReadingBackground) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 "layout" -> item { ChoiceList(SettingIconKey.LAYOUT, listOf("waterfall" to "双列瀑布流", "single" to "单列列表"), layout, viewModel::setFeedLayout) }
                 "reading" -> {
                     item { ChoiceList(SettingIconKey.READING, listOf("standard" to "标准", "focus" to "专注", "night" to "夜读"), reading, viewModel::setReadingMode) }

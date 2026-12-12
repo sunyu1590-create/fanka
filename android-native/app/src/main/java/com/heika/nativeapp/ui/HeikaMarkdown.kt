@@ -320,6 +320,7 @@ fun HeikaMarkdown(
     source: String,
     modifier: Modifier = Modifier,
     baseSize: TextUnit = HeikaReadingType.body,
+    lineHeightScale: Float = 1f,
     palette: HeikaReadingPalette = heikaReadingPalette(),
     onLinkClick: (String) -> Unit = {},
     /** 标题落位回调：ordinal 与 [markdownHeadings] 的顺序一致，offset 是相对正文顶部的像素。 */
@@ -329,6 +330,7 @@ fun HeikaMarkdown(
     val linkColor = palette.link
     val codeColor = palette.link
     val bodyColor = palette.body
+    val lineScale = lineHeightScale.coerceIn(0.85f, 1.45f)
     var previewImage by remember { mutableStateOf<String?>(null) }
     var headingOrdinal by remember(source) { mutableStateOf(0) }
 
@@ -388,7 +390,7 @@ fun HeikaMarkdown(
                     text = buildInline(block.text, linkColor, codeColor, onLinkClick),
                     color = bodyColor,
                     fontSize = baseSize,
-                    lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight).sp,
+                    lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
                 )
                 is MdBlock.Quote -> Row(
                     Modifier.fillMaxWidth()
@@ -407,7 +409,7 @@ fun HeikaMarkdown(
                         text = buildInline(block.lines.joinToString("\n"), linkColor, codeColor, onLinkClick),
                         color = palette.body,
                         fontSize = baseSize * .96f,
-                        lineHeight = (baseSize.value * 1.72f).sp,
+                        lineHeight = (baseSize.value * 1.72f * lineScale).sp,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -416,14 +418,14 @@ fun HeikaMarkdown(
                         text = if (block.ordered) "${block.index}." else if (block.depth == 0) "·" else "◦",
                         color = palette.muted,
                         fontSize = baseSize,
-                        lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight).sp,
+                        lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
                         modifier = Modifier.width(if (block.ordered) 26.dp else 16.dp),
                     )
                     Text(
                         text = buildInline(block.text, linkColor, codeColor, onLinkClick),
                         color = bodyColor,
                         fontSize = baseSize,
-                        lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight).sp,
+                        lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -446,7 +448,7 @@ fun HeikaMarkdown(
                         text = buildInline(block.text, linkColor, codeColor, onLinkClick),
                         color = if (block.checked) palette.secondary else bodyColor,
                         fontSize = baseSize,
-                        lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight).sp,
+                        lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
                         modifier = Modifier.weight(1f),
                     )
                 }

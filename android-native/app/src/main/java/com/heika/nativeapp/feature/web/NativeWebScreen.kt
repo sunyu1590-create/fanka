@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.heika.nativeapp.BuildConfig
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaRadii
 import org.json.JSONObject
@@ -83,6 +84,12 @@ fun NativeWebScreen(
     var failed by remember(path) { mutableStateOf<String?>(null) }
     var reloadKey by remember(path) { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val isDarkTheme = LocalHeikaDark.current
+    val themeName = if (isDarkTheme) "dark" else "light"
+    val themeColorHex = if (isDarkTheme) "#101115" else "#F6F5F1"
+    LaunchedEffect(isDarkTheme, webView) {
+        webView?.evaluateJavascript(themeSyncJs(themeName, themeColorHex), null)
+    }
     var canGoBack by remember(path) { mutableStateOf(false) }
     var lastBackUrl by remember(path) { mutableStateOf<String?>(null) }
     val entryPath = remember(path) { path.substringBefore("?").trimEnd('/').ifEmpty { "/" } }
@@ -298,12 +305,7 @@ fun NativeWebScreen(
                             override fun onPageFinished(view: WebView, url: String?) {
                                 progress = 1f
                                 // 双保险：即使网页没读到 app=1，也不显示重复导航。
-                                view.evaluateJavascript(
-                                    "(function(){document.documentElement.dataset.appEmbed='1';" +
-                                        "var m=document.querySelector('meta[name=theme-color]');" +
-                                        "if(m){m.setAttribute('content','#0B0D0F');}})();",
-                                    null,
-                                )
+                                view.evaluateJavascript(themeSyncJs(themeName, themeColorHex), null)
                             }
 
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -441,3 +443,18 @@ private fun Context.findActivity(): Activity? {
     }
     return null
 }
+
+private fun themeSyncJs(themeName: String, themeColorHex: String): String =
+    """
+    (function(){
+      try {
+        document.documentElement.classList.add('heika-native-app');
+        document.documentElement.dataset.theme = '$themeName';
+        document.documentElement.dataset.themeMode = '$themeName';
+        try { localStorage.setItem('heika-theme', '$themeName'); } catch(e) {}
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', '$themeColorHex');
+        window.dispatchEvent(new CustomEvent('heika:theme-change', { detail: { theme: '$themeName' } }));
+      } catch (e) {}
+    })();
+    """.trimIndent()
