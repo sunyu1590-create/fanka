@@ -51,6 +51,19 @@ FORCE_APK=1 bash scripts/deploy-release.sh 2.78.24 "修复通知权限"
 - 改动 `android-native/` 任意文件 → 触发 APK 构建
 - 首次发版或基线文件丢失 → 保守构建 APK
 
+## 用 tmux 托管，避免 SSH 断连打断发版
+
+发版脚本要跑三到十分钟，SSH 在这个窗口里偶发超时。直接 `ssh host bash scripts/deploy-release.sh`
+一旦断连，远程进程会收到 SIGHUP，脚本虽有 EXIT trap 兜底回滚，但会留下中途状态。
+
+统一用 tmux 托管：
+
+```bash
+tmux new-session -d -s release "cd /home/ubuntu/fanka && bash scripts/deploy-release.sh <版本号> 2>&1 | tee /tmp/deploy-<版本号>.log"
+tmux has-session -t release            # 判断是否还在跑
+tail -f /tmp/deploy-<版本号>.log        # 看实时输出
+```
+
 ## 状态文件
 
 | 路径 | 作用 |
