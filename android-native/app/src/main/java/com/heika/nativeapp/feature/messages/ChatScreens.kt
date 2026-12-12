@@ -36,11 +36,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import androidx.compose.foundation.border
+import androidx.compose.material3.HorizontalDivider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.heika.nativeapp.feature.detail.ReadingBackgroundEditorContent
+import com.heika.nativeapp.feature.detail.ReadingBackgroundLayer
 import com.heika.nativeapp.ui.HeikaAlertDialog
+import com.heika.nativeapp.ui.heikaReadingPalette
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaIcons
@@ -174,55 +181,151 @@ internal fun ChatSettingsScreen(
     LaunchedEffect(room) { if (room != null) viewModel.loadActiveSettings(room) }
     val settings = state.activeSettings
     val decor = state.decoration
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val chatBackground by viewModel.chatBackground.collectAsStateWithLifecycle()
+    val cardShape = RoundedCornerShape(16.dp)
+    val cardSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+    val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
+    Column(Modifier.fillMaxSize()) {
         ChatSubHeader("聊天设置", onBack)
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 28.dp)) {
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             item { ChatSectionTitle("会话管理") }
             item {
-                ChatToggleRow(HeikaIcons.StarFilled, "置顶会话", "置顶后显示在消息列表顶部", settings?.pinned ?: false) { viewModel.togglePin(room) }
-                ChatToggleRow(HeikaIcons.VolumeOff, "免打扰", "关闭该会话的新消息提示", settings?.muted ?: false) { viewModel.setMuted(room, it) }
-                ChatToggleRow(HeikaIcons.Info, "标记为未读", "下次进入时显示未读标记", settings?.manualUnread ?: false) { confirmUnread = true }
-                ChatEntryRow(HeikaIcons.Storage, "归档此会话", "归档后不再出现在消息列表", onClick = { confirmArchive = true })
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        .clip(cardShape).background(cardSurface),
+                ) {
+                    ChatToggleRow(HeikaIcons.StarFilled, "置顶会话", "置顶后显示在消息列表顶部", settings?.pinned ?: false) { viewModel.togglePin(room) }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = dividerColor)
+                    ChatToggleRow(HeikaIcons.VolumeOff, "免打扰", "关闭该会话的新消息提示", settings?.muted ?: false) { viewModel.setMuted(room, it) }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = dividerColor)
+                    ChatToggleRow(HeikaIcons.Info, "标记为未读", "下次进入时显示未读标记", settings?.manualUnread ?: false) { confirmUnread = true }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = dividerColor)
+                    ChatEntryRow(HeikaIcons.Storage, "归档此会话", "归档后不再出现在消息列表", onClick = { confirmArchive = true })
+                }
             }
-            item { ChatSectionTitle("聊天装扮") }
+            item { ChatSectionTitle("聊天装扮与自定义背景") }
             item {
                 val (previewBackground, bubbleTint) = chatDecorationColors(decor.theme, decor.bubble)
-                Box(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(16.dp)).background(previewBackground)
-                        .padding(18.dp),
+                val customActive = chatBackground.mode != "default"
+                val previewPalette = heikaReadingPalette(chatBackground)
+                val timeColor = if (customActive) previewPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
+                val peerBubbleBg = if (customActive) previewPalette.card else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                val peerBubbleFg = if (customActive) previewPalette.body else MaterialTheme.colorScheme.onSurface
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        .clip(cardShape).background(cardSurface)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
-                        Text("这是一条消息预览", Modifier.clip(RoundedCornerShape(14.dp)).background(bubbleTint.copy(alpha = .24f)).padding(horizontal = 12.dp, vertical = 9.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = (14f * decor.scale).sp)
-                        Text("10:24", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    // 实时双气泡聊天预览窗
+                    val previewShape = RoundedCornerShape(14.dp)
+                    Box(
+                        Modifier.fillMaxWidth().height(164.dp)
+                            .clip(previewShape)
+                            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), previewShape),
+                    ) {
+                        if (customActive) {
+                            ReadingBackgroundLayer(config = chatBackground, modifier = Modifier.matchParentSize())
+                        } else {
+                            Box(Modifier.matchParentSize().background(previewBackground))
+                        }
+                        Column(
+                            Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "今天 10:24",
+                                Modifier.fillMaxWidth(),
+                                color = timeColor,
+                                fontSize = 10.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                                    Text(
+                                        "这张背景的柔焦和对比度刚刚好",
+                                        Modifier.clip(RoundedCornerShape(14.dp))
+                                            .background(peerBubbleBg)
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        color = peerBubbleFg,
+                                        fontSize = (13.5f * decor.scale).sp,
+                                    )
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Text(
+                                        "可以自定义纯色、裁切图片与模糊度",
+                                        Modifier.clip(RoundedCornerShape(14.dp))
+                                            .background(bubbleTint.copy(alpha = 0.28f))
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        color = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface,
+                                        fontSize = (13.5f * decor.scale).sp,
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-                Text("主题", Modifier.padding(start = 16.dp, top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    ChatDecoration.THEMES.forEach { theme ->
-                        ChatChoiceChip(ChatDecoration.THEME_NAMES[theme] ?: theme, decor.theme == theme) { viewModel.setDecoration(theme = theme) }
+
+                    // 复用与阅读页同源的自定义背景编辑器（默认跟随 / 纯色预设 / 相册上传+裁切+高斯模糊+暗度）
+                    ReadingBackgroundEditorContent(
+                        config = chatBackground,
+                        onUpdate = { viewModel.setChatBackground(it) },
+                    )
+
+                    HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("默认主题", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                            if (customActive) {
+                                Text("点选将恢复默认背景", color = MaterialTheme.colorScheme.primary, fontSize = 10.5.sp)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            ChatDecoration.THEMES.forEach { theme ->
+                                ChatChoiceChip(ChatDecoration.THEME_NAMES[theme] ?: theme, !customActive && decor.theme == theme) {
+                                    if (customActive) viewModel.setChatBackground(com.heika.nativeapp.ui.ReadingBackgroundConfig())
+                                    viewModel.setDecoration(theme = theme)
+                                }
+                            }
+                        }
                     }
-                }
-                Text("气泡颜色", Modifier.padding(start = 16.dp, top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    ChatDecoration.BUBBLES.forEach { bubble ->
-                        ChatChoiceChip(ChatDecoration.BUBBLE_NAMES[bubble] ?: bubble, decor.bubble == bubble) { viewModel.setDecoration(bubble = bubble) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("气泡颜色", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            ChatDecoration.BUBBLES.forEach { bubble ->
+                                ChatChoiceChip(ChatDecoration.BUBBLE_NAMES[bubble] ?: bubble, decor.bubble == bubble) { viewModel.setDecoration(bubble = bubble) }
+                            }
+                        }
                     }
-                }
-                Text("字号", Modifier.padding(start = 16.dp, top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    val labels = listOf("标准", "稍大", "大", "超大")
-                    ChatDecoration.SCALES.forEachIndexed { index, scale ->
-                        ChatChoiceChip(labels.getOrElse(index) { "${scale}x" }, decor.scale == scale) { viewModel.setDecoration(scale = scale) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("字号", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            val labels = listOf("标准", "稍大", "大", "超大")
+                            ChatDecoration.SCALES.forEachIndexed { index, scale ->
+                                ChatChoiceChip(labels.getOrElse(index) { "${scale}x" }, decor.scale == scale) { viewModel.setDecoration(scale = scale) }
+                            }
+                        }
                     }
                 }
             }
             item { ChatSectionTitle("更多") }
             item {
-                ChatEntryRow(HeikaIcons.Image, "聊天媒体资源库", "图片、视频、文件与分享内容") { onOpenMedia() }
-                ChatEntryRow(HeikaIcons.SaveFilled, "消息收藏", "查看收藏的消息") { onOpenFavorites() }
-                ChatEntryRow(HeikaIcons.UserSearch, "陌生人消息请求", "收到的请求与发出请求", state.pendingRequestCount) { onOpenRequests() }
-                ChatEntryRow(HeikaIcons.Privacy, "隐私与已读设置", "谁可以私信、已读回执与输入状态") { onOpenPrivacy() }
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        .clip(cardShape).background(cardSurface),
+                ) {
+                    ChatEntryRow(HeikaIcons.Image, "聊天媒体资源库", "图片、视频、文件与分享内容") { onOpenMedia() }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = dividerColor)
+                    ChatEntryRow(HeikaIcons.SaveFilled, "消息收藏", "查看收藏的消息") { onOpenFavorites() }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = dividerColor)
+                    ChatEntryRow(HeikaIcons.UserSearch, "陌生人消息请求", "收到的请求与发出请求", state.pendingRequestCount) { onOpenRequests() }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = dividerColor)
+                    ChatEntryRow(HeikaIcons.Privacy, "隐私与已读设置", "谁可以私信、已读回执与输入状态") { onOpenPrivacy() }
+                }
             }
         }
     }
@@ -501,6 +604,92 @@ internal fun ChatSearchScreen(
                 }
                 if (state.searchResults.isEmpty() && query.isNotBlank()) {
                     item { Text("没有找到相关消息", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * 装扮中心「聊天背景」独立设置页：
+ * 与私聊内「聊天设置」共用同一份 NativePreferences.chatBackground，实时预览双气泡明暗对比。
+ */
+@Composable
+fun ChatBackgroundSettingsScreen(
+    config: com.heika.nativeapp.ui.ReadingBackgroundConfig,
+    onUpdate: (com.heika.nativeapp.ui.ReadingBackgroundConfig) -> Unit,
+    onBack: () -> Unit,
+) {
+    val customActive = config.mode != "default"
+    val previewPalette = heikaReadingPalette(config)
+    val peerBubbleBg = if (customActive) previewPalette.surface.copy(alpha = 0.86f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+    val peerBubbleFg = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface
+    val timeColor = if (customActive) previewPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxSize()) {
+        ChatSubHeader("聊天背景", onBack)
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Box(
+                    Modifier.fillMaxWidth().height(172.dp).clip(RoundedCornerShape(16.dp))
+                        .border(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp)),
+                ) {
+                    if (customActive) {
+                        ReadingBackgroundLayer(config = config, modifier = Modifier.matchParentSize())
+                    } else {
+                        Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)))
+                    }
+                    Column(
+                        Modifier.fillMaxSize().padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "今天 10:24",
+                            Modifier.fillMaxWidth(),
+                            color = timeColor,
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                                Text(
+                                    "换一张柔和背景，聊天更舒心",
+                                    Modifier.clip(RoundedCornerShape(14.dp))
+                                        .background(peerBubbleBg)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    color = peerBubbleFg,
+                                    fontSize = 13.5.sp,
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Text(
+                                    "支持纯色预设、相册裁切与模糊度调节",
+                                    Modifier.clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    color = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.5.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                        .padding(14.dp),
+                ) {
+                    ReadingBackgroundEditorContent(
+                        config = config,
+                        onUpdate = onUpdate,
+                    )
                 }
             }
         }

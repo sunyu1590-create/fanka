@@ -4,6 +4,8 @@ import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, u
 import AppLoginGate from "./AppLoginGate";
 import HomeBannerCarousel from "./HomeBannerCarousel";
 import AdSlot from "./AdSlot";
+import ReadingBackgroundPanel from "./ReadingBackgroundPanel";
+import { isLightHexColor, useReadingBackground, useChatBackground } from "@/lib/readingBackground";
 import { IpChevronRight, IpDownload, IpLayers, IpSparkles, IpUpload } from "./apps/IconParkIcons";
 import { flushSync } from "react-dom";
 import {
@@ -1363,6 +1365,8 @@ export default function Community({
   const [replyTargetName, setReplyTargetName] = useState<string | undefined>();
   const [detailMoreOpen, setDetailMoreOpen] = useState(false);
   // 阅读字号是设备级偏好：标题与正文独立无极调节，进度条默认关闭。
+  const readingBg = useReadingBackground();
+  const chatBg = useChatBackground();
   const readerType = useReaderTypePrefs();
   const [sharePayloadState, setSharePayloadState] = useState<SharePayload | null>(null);
   const [shareClientId, setShareClientId] = useState<string | null>(null);
@@ -6226,7 +6230,7 @@ export default function Community({
       {tab === "settings" && settingsDetail !== null && settingsDetail !== "networkCheck" && (
         <section key={settingsDetail} className={`page settings-page settings-detail-page${settingsDetail === "membership" ? " membership-settings-page" : ""}`}>
           <button className="back settings-back" onClick={closeSettingsDetail}><ArrowLeft size={18} /> {settingsReturnTab === "mine" ? "我的" : "设置"}</button>
-          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1>{settingsDetail !== "curatedPlayback" && <p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p>}</>}
+          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",readingBg:"阅读背景",chatBg:"聊天背景",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1>{settingsDetail !== "curatedPlayback" && <p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p>}</>}
           {settingsDetail === "progression" && (() => {
             const progress = experienceProgress(experienceSummary.total);
             return <div className="experience-page-content">
@@ -6292,6 +6296,12 @@ export default function Community({
             <div className="preference-options" role="radiogroup" aria-label="阅读模式">
               {([['standard','标准','舒展排版与清晰层级'],['focus','专注','减少干扰，突出正文'],['night','夜间','深色背景，适合暗光阅读']] as const).map(([value,label,description])=><button key={value} role="radio" aria-checked={state.readingMode===value} className={`preference-option${state.readingMode===value?' selected':''}`} onClick={()=>chooseReadingMode(value)}>{renderPreferencePreview('reading',value)}<span className="preference-option-copy"><strong>{label}</strong><small>{description}</small></span><i className="preference-check">{state.readingMode===value?'✓':''}</i></button>)}
             </div>
+          )}
+          {settingsDetail === "readingBg" && (
+            <ReadingBackgroundPanel variant="reading" config={readingBg.config} onChange={readingBg.update} onReset={readingBg.reset} />
+          )}
+          {settingsDetail === "chatBg" && (
+            <ReadingBackgroundPanel variant="chat" config={chatBg.config} onChange={chatBg.update} onReset={chatBg.reset} />
           )}
           {settingsDetail === "detailTransition" && (
             <div className="preference-options" role="radiogroup" aria-label="详情过渡效果">
@@ -6937,7 +6947,47 @@ export default function Community({
                 </header>
                 <div className="detail-scroll" id="detail-scroll" key={post.id}>
                   {post.cloudId && <PostReadTracker key={post.cloudId} postId={post.cloudId} seriesId={post.seriesId} />}
-                  <div className={`detail-body reading-${state.readingMode}${readingTransition ? ` reading-${readingTransition}` : ""}${commentPanelOpen ? " comments-open" : ""}`} style={readerType.style}>
+                  <div
+                    className={`detail-body reading-${state.readingMode}${readingTransition ? ` reading-${readingTransition}` : ""}${commentPanelOpen ? " comments-open" : ""}${readingBg.config.mode !== "default" ? " has-custom-reading-bg" : ""}`}
+                    data-reading-custom-bg={readingBg.config.mode === "default" ? undefined : (readingBg.config.mode === "solid" && isLightHexColor(readingBg.config.solidColorHex) ? "light" : "dark")}
+                    style={{
+                      ...readerType.style,
+                      ...(readingBg.config.mode === "solid"
+                        ? {
+                            background: readingBg.config.solidColorHex,
+                            color: isLightHexColor(readingBg.config.solidColorHex) ? "#1C1E23" : "#F1F0ED",
+                            borderRadius: 16,
+                          }
+                        : readingBg.config.mode === "image" && readingBg.config.imageDataUrl
+                          ? {
+                              position: "relative",
+                              overflow: "hidden",
+                              color: "#F3F2EE",
+                              borderRadius: 16,
+                            }
+                          : {}),
+                    }}
+                  >
+                    {readingBg.config.mode === "image" && readingBg.config.imageDataUrl && (
+                      <>
+                        <div
+                          className="reading-custom-bg-layer"
+                          aria-hidden="true"
+                          style={{
+                            backgroundImage: `url(${readingBg.config.imageDataUrl})`,
+                            backgroundSize: "cover",
+                            backgroundPosition: "center",
+                            filter: readingBg.config.blurPx > 0 ? `blur(${readingBg.config.blurPx}px)` : undefined,
+                            transform: readingBg.config.blurPx > 0 ? "scale(1.06)" : undefined,
+                          }}
+                        />
+                        <div
+                          className="reading-custom-bg-layer"
+                          aria-hidden="true"
+                          style={{ backgroundColor: `rgba(12, 13, 16, ${readingBg.config.dimAlpha})` }}
+                        />
+                      </>
+                    )}
                     <ReaderTocAside outline={detailOutline} activeId={detailActiveHeading} onJump={(item) => jumpToHeading(item.id)} />
                     <nav className="detail-rail" aria-label="作品操作栏">
                       <button type="button" className={`detail-rail-button${state.liked?.includes(post.id) ? " selected" : ""}`} aria-pressed={!!state.liked?.includes(post.id)} aria-label={`${state.liked?.includes(post.id) ? "取消点赞" : "点赞"}，${detailLikeCounts[post.id] ?? post.likeCount ?? 0} 个赞`} disabled={likeBusy} onClick={toggleDetailLike}>
@@ -7478,6 +7528,7 @@ export default function Community({
                 </div>
                 {/* 字号与进度条：与阅读模式一起持久化在本机，滑动即作用到正文。 */}
                 <ReaderTypeControls prefs={readerType.prefs} onChange={readerType.update} onReset={readerType.reset} />
+                <ReadingBackgroundPanel config={readingBg.config} onChange={readingBg.update} onReset={readingBg.reset} />
                 <button
                   className="primary-button full"
                   onClick={() => setModal(null)}

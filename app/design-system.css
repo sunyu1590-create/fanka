@@ -10181,3 +10181,20 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   .network-diag-actions { grid-template-columns: 1fr; }
   .network-diag-btn { height: 40px; font-size: 12.5px; }
 }
+
+
+/* ---------- Web Custom Reading Background True Blur Layer (v19) ---------- */
+.detail-body.has-custom-reading-bg {
+  position: relative;
+}
+.reading-custom-bg-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: inherit;
+}
+.detail-body.has-custom-reading-bg > :not(.reading-custom-bg-layer) {
+  position: relative;
+  z-index: 1;
+}

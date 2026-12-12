@@ -108,6 +108,7 @@ private val SettingGroups = listOf(
         SettingsEntry("decor-bar", "底栏装扮", HeikaIconRes.Magic),
         SettingsEntry("decor-card", "卡片装扮", HeikaIconRes.Image),
         SettingsEntry("decor-reading-bg", "阅读背景", HeikaIconRes.Image),
+        SettingsEntry("decor-chat-bg", "聊天背景", HeikaIconRes.Image),
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
     ),
     "其他" to listOf(SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy), SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info), SettingsEntry("about", "关于黑卡", HeikaIconRes.Info)),
@@ -212,7 +213,7 @@ private fun SettingsRow(
 fun SettingsScreen(onBack: () -> Unit, onSection: (String) -> Unit) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val adminAccess by viewModel.adminAccess.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("设置", onBack)
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 110.dp)) {
             SettingGroups.forEach { (heading, entries) ->

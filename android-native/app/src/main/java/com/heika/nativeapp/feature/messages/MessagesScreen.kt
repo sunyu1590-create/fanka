@@ -88,14 +88,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.heika.nativeapp.feature.detail.ReadingBackgroundLayer
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.heikaReadingPalette
 import androidx.compose.ui.zIndex
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.HeikaSpacing
 import com.heika.nativeapp.ui.HeikaType
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaGlassSurface
-import com.heika.nativeapp.ui.heikaAmbientBackground
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.HeikaPulseDot
@@ -122,6 +123,7 @@ fun MessagesScreen(
     viewModel: MessagesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val chatBackground by viewModel.chatBackground.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val inboxListState = rememberLazyListState()
     val peopleListState = rememberLazyListState()
@@ -161,7 +163,7 @@ fun MessagesScreen(
             else -> onBack()
         }
     }
-    Column(Modifier.fillMaxSize().heikaAmbientBackground()) {
+    Column(Modifier.fillMaxSize()) {
         if (overlay != null) {
             when (overlay) {
                 ChatOverlay.Settings -> ChatSettingsScreen(
@@ -206,36 +208,18 @@ fun MessagesScreen(
                     )
                 }
                 Box {
-                    Box(
-                        Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), RoundedCornerShape(11.dp))
-                            .clickable { overlay = ChatOverlay.Requests },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(HeikaIcons.UserSearch, "消息请求", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    IconButton(onClick = { overlay = ChatOverlay.Requests }, modifier = Modifier.size(38.dp)) {
+                        Icon(HeikaIcons.UserSearch, "消息请求", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
                     }
                     if (state.pendingRequestCount > 0) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
+                        Box(Modifier.padding(top = 6.dp, end = 6.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
                     }
                 }
-                Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), RoundedCornerShape(11.dp))
-                        .clickable(onClick = onNotifications),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(HeikaIcons.Notifications, "通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                IconButton(onClick = onNotifications, modifier = Modifier.size(38.dp)) {
+                    Icon(HeikaIcons.Notifications, "通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
                 }
-                Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), RoundedCornerShape(11.dp))
-                        .clickable { viewModel.load() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(HeikaIcons.Retry, "刷新消息", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                IconButton(onClick = { viewModel.load() }, modifier = Modifier.size(38.dp)) {
+                    Icon(HeikaIcons.Retry, "刷新消息", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
             }
             if (state.error?.contains("登录") == true) {
@@ -244,12 +228,11 @@ fun MessagesScreen(
                     Button(onClick = onLogin) { Text("登录") }
                 }
             } else {
-                HeikaGlassSurface(
-                    hazeState = hazeState,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
-                    drawTopHighlight = false,
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f))
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         Icon(if (peopleMode) HeikaIcons.Profile else HeikaIcons.Search, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -281,10 +264,9 @@ fun MessagesScreen(
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = .28f), RoundedCornerShape(13.dp))
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f))
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -365,8 +347,8 @@ fun MessagesScreen(
                     LazyColumn(
                         state = inboxListState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 128.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 128.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         val query = state.query.trim().lowercase()
                         val conversations = state.conversations.filter { item ->
@@ -397,10 +379,9 @@ fun MessagesScreen(
                             if (conversations.size <= 3 && query.isEmpty() && !unreadOnly) {
                                 item(key = "chat-discover-footer") {
                                     Row(
-                                        Modifier.fillMaxWidth().padding(top = 8.dp)
-                                            .clip(RoundedCornerShape(15.dp))
-                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = .72f))
-                                            .border(.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = .24f), RoundedCornerShape(15.dp))
+                                        Modifier.fillMaxWidth().padding(top = 12.dp, start = 2.dp, end = 2.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f))
                                             .clickable { peopleMode = true; viewModel.setQuery("") }
                                             .padding(horizontal = 14.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -485,7 +466,15 @@ fun MessagesScreen(
             }
             var sessionRiskOpen by remember(state.activeId, sessionRisk?.third) { mutableStateOf(false) }
             var sessionRiskDismissed by remember(state.activeId, sessionRisk?.third) { mutableStateOf(false) }
-            LazyColumn(state = conversationListState, modifier = Modifier.weight(1f).fillMaxWidth().background(chatThemeBackground), reverseLayout = false, contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val customChatBgActive = chatBackground.mode != "default"
+            val customChatPalette = heikaReadingPalette(chatBackground)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (customChatBgActive) {
+                ReadingBackgroundLayer(config = chatBackground, modifier = Modifier.matchParentSize())
+            } else {
+                Box(Modifier.matchParentSize().background(chatThemeBackground))
+            }
+            LazyColumn(state = conversationListState, modifier = Modifier.fillMaxSize(), reverseLayout = false, contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (sessionRisk != null && !sessionRiskDismissed) {
                     item(key = "session-risk") {
                         SessionRiskBanner(
@@ -511,7 +500,18 @@ fun MessagesScreen(
                     }
                 }
                 if (state.historyHasMore) item {
-                    Text(if (state.loadingHistory) "正在加载…" else "加载更早消息", Modifier.fillMaxWidth().clickable(enabled = !state.loadingHistory) { viewModel.loadOlderMessages() }.padding(9.dp), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, textAlign = TextAlign.Center)
+                    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            if (state.loadingHistory) "正在加载…" else "加载更早消息",
+                            Modifier.clip(RoundedCornerShape(12.dp))
+                                .then(if (customChatBgActive) Modifier.background(customChatPalette.surface.copy(alpha = 0.72f)) else Modifier)
+                                .clickable(enabled = !state.loadingHistory) { viewModel.loadOlderMessages() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            color = if (customChatBgActive) customChatPalette.title else MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
                 itemsIndexed(state.messages, key = { index, it -> if (it.id.isBlank()) "blank-$index" else it.id }) { index, message ->
                     val mine = message.senderId == state.userId
@@ -524,7 +524,7 @@ fun MessagesScreen(
                     }
                     Column(Modifier.fillMaxWidth().animateItem(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (day != previousDay) {
-                            Text(messageDay(day), Modifier.fillMaxWidth().padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, textAlign = TextAlign.Center)
+                            Text(messageDay(day), Modifier.fillMaxWidth().padding(vertical = 8.dp), color = if (customChatBgActive) customChatPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, textAlign = TextAlign.Center)
                         }
                         MessageBubble(
                             message = message,
@@ -533,6 +533,7 @@ fun MessagesScreen(
                             myAvatar = state.currentUserAvatarUrl,
                             scale = state.decoration.scale,
                             bubbleTint = chatDecorationColors(state.decoration.theme, state.decoration.bubble).second,
+                            customPalette = if (customChatBgActive) customChatPalette else null,
                             multiSelect = state.multiSelect,
                             selected = message.id in state.selectedIds,
                             replyPreview = replyPreview,
@@ -563,7 +564,8 @@ fun MessagesScreen(
                         }
                     }
                 }
-                if (state.messages.isEmpty() && !state.loading) item { Text("发送第一条消息，开始交流。", Modifier.fillMaxWidth().padding(vertical = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                if (state.messages.isEmpty() && !state.loading) item { Text("发送第一条消息，开始交流。", Modifier.fillMaxWidth().padding(vertical = 20.dp), color = if (customChatBgActive) customChatPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+            }
             }
             if (state.multiSelect) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -938,6 +940,7 @@ private fun MessageBubble(
     myAvatar: String?,
     scale: Float,
     bubbleTint: Color,
+    customPalette: com.heika.nativeapp.ui.ReadingPalette? = null,
     multiSelect: Boolean,
     selected: Boolean,
     replyPreview: String?,
@@ -959,19 +962,27 @@ private fun MessageBubble(
             }
             if (!mine && peer != null) HeikaAvatar(peer.avatar, peer.name, 32.dp, modifier = Modifier.padding(top = 17.dp, end = 7.dp))
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = bubbleMaxWidth)) {
+                val metaTint = customPalette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
+                val bodyTint = customPalette?.title ?: MaterialTheme.colorScheme.onSurface
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp)) {
-                    Text(messageTime(message.createdAt), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                    if (message.editCount > 0) Text("已编辑", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                    Text(messageTime(message.createdAt), color = metaTint, fontSize = 10.sp)
+                    if (message.editCount > 0) Text("已编辑", color = metaTint, fontSize = 9.sp)
                     if (favorited) Icon(HeikaIcons.SaveFilled, "已收藏", Modifier.size(11.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 if (!replyPreview.isNullOrBlank()) {
-                    Text(replyPreview, Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .08f)).padding(horizontal = 8.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val replyBg = customPalette?.surface?.copy(alpha = .72f) ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .08f)
+                    Text(replyPreview, Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(replyBg).padding(horizontal = 8.dp, vertical = 5.dp), color = metaTint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val bubbleScale by animateFloatAsState(if (pressed) .975f else 1f, tween(chatMotionMs(HeikaMotion.quick)), label = "bubble-press")
                 val shape = RoundedCornerShape(18.dp)
-                val background = if (mine) bubbleTint.copy(alpha = .20f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .92f)
+                val background = when {
+                    mine && customPalette != null -> bubbleTint.copy(alpha = .30f)
+                    mine -> bubbleTint.copy(alpha = .20f)
+                    customPalette != null -> customPalette.surface.copy(alpha = .88f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .92f)
+                }
                 val bubbleModifier = Modifier.graphicsLayer { scaleX = bubbleScale; scaleY = bubbleScale }
                     .clip(shape)
                     .combinedClickable(interactionSource = interaction, indication = LocalIndication.current, onClick = {}, onLongClick = onLongClick)
@@ -1028,7 +1039,7 @@ private fun MessageBubble(
                         }
                     }
                 } else {
-                    Text(message.body, bubbleModifier, color = MaterialTheme.colorScheme.onSurface, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
+                    Text(message.body, bubbleModifier, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
                 }
                 // 风险提醒只提示、不拦截：L1 同事件只出现一次，L2/L3 始终展示并给处置入口。
                 if (!message.recalled) {
@@ -1066,16 +1077,12 @@ private fun MessageBubble(
 private fun ConversationRow(item: NativeConversation, onClick: () -> Unit, onLongClick: () -> Unit) {
     val unread = item.unread > 0
     val showDot = item.manualUnread && !unread
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth()) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp)
+        Modifier.fillMaxWidth().heightIn(min = 70.dp)
             .clip(cardShape)
-            .background(if (item.pinned) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
-            .border(
-                width = if (unread) 0.9.dp else 0.7.dp,
-                color = if (unread) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.26f),
-                shape = cardShape,
-            )
+            .background(if (item.pinned) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f) else Color.Transparent)
             .pointerInput(item.id) {
                 var dragX = 0f
                 detectHorizontalDragGestures(
@@ -1131,6 +1138,12 @@ private fun ConversationRow(item: NativeConversation, onClick: () -> Unit, onLon
             )
             else if (showDot) Box(Modifier.size(7.5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
         }
+    }
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 66.dp, end = 10.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f),
+    )
     }
 }
 

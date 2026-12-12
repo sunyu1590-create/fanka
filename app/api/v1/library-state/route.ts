@@ -259,9 +259,22 @@ export async function POST(req: NextRequest) {
       const presented = (await presentMany(db, [row]))[0];
       const { data: likes, error: likesError } = await db.from("post_like_stats").select("like_count").eq("post_id", row.id).maybeSingle();
       dbError(likesError);
+      const rawFlipState = (confirmed.data && typeof confirmed.data === "object")
+        ? (confirmed.data as Record<string, unknown>)
+        : {};
+      const existingOpenedIds = Array.isArray(rawFlipState.openedIds)
+        ? (rawFlipState.openedIds as unknown[]).map((v) => Number(v)).filter((v) => Number.isSafeInteger(v) && v > 0)
+        : [];
+      const normalizedOpenedIds = existingOpenedIds.includes(clientId)
+        ? existingOpenedIds
+        : [...existingOpenedIds, clientId];
+      const normalizedFlipState = {
+        ...rawFlipState,
+        openedIds: normalizedOpenedIds,
+      };
       return {
         post: { ...presented, rarityTier, ratingAverage: ratingCount ? stats!.rating_sum / ratingCount : 0, ratingCount, likeCount: likes?.like_count || 0 },
-        flipState: confirmed.data,
+        flipState: normalizedFlipState,
         experience,
       };
     }

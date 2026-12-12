@@ -92,7 +92,6 @@ import com.heika.nativeapp.ui.HeikaSpacing
 import com.heika.nativeapp.ui.HeikaType
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaIcons
-import com.heika.nativeapp.ui.heikaAmbientBackground
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaPulseBlock
@@ -161,7 +160,7 @@ fun ProfileScreen(
     }
 
     if (state.loading && state.profile == null) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize()) {
             if (userId == null) ProfileBrandHeader(onSettings, onMembership) else BackHeader("用户主页", onBack)
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -187,7 +186,7 @@ fun ProfileScreen(
         return
     }
     if (state.profile == null) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize()) {
             if (userId == null) ProfileBrandHeader(onSettings, onMembership) else BackHeader("用户主页", onBack)
             Column(Modifier.fillMaxWidth().padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.error ?: "个人主页暂不可用", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -237,7 +236,7 @@ fun ProfileScreen(
             }
         }
     }
-    Box(Modifier.fillMaxSize().heikaAmbientBackground()) {
+    Box(Modifier.fillMaxSize()) {
         // 列表从顶栏下沿开始，高度仍然一路落到屏幕底边：
         // 滚到底栏那一段时有真实内容经过，玻璃才有东西可以模糊。
         Box(Modifier.fillMaxSize().padding(top = HeikaSpacing.headerHeight)) {
@@ -556,14 +555,21 @@ fun ProfileScreen(
         // 顶栏放在内容层之上、且在根 Box 里只出现一次：
         // 旧实现把它塞进 Column 当占位项，导致列表高度少了一个顶栏，
         // 底栏那一段永远没有内容经过，玻璃自然看起来像一块实心板。
+        val headerScrolled = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 48
+        val headerBgAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (headerScrolled) 0.94f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(180),
+            label = "profile-header-bg",
+        )
+        val headerBg = MaterialTheme.colorScheme.background.copy(alpha = headerBgAlpha)
         if (userId == null && !stuckTabs) {
             ProfileBrandHeader(
                 onSettings = onSettings,
                 onMembership = onMembership,
-                modifier = Modifier.zIndex(2f).background(MaterialTheme.colorScheme.background),
+                modifier = Modifier.zIndex(2f).background(headerBg),
             )
         } else if (userId != null) {
-            BackHeader("用户主页", onBack, modifier = Modifier.zIndex(2f).background(MaterialTheme.colorScheme.background))
+            BackHeader("用户主页", onBack, modifier = Modifier.zIndex(2f).background(headerBg))
         }
     }
     LaunchedEffect(selected, gridState, state.own, state.hasMoreWorks, state.hasMoreBookmarks, state.hasMoreLiked, state.loadingMore) {

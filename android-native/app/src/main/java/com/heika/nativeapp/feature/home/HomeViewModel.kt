@@ -288,24 +288,36 @@ class HomeViewModel @Inject constructor(
         val postJson = payload.optJSONObject("post") ?: throw IOException("翻卡内容暂不可用，请重试")
         val post = HeikaPost.from(postJson)
         if (post.id != id) throw IOException("返回的卡片与所选卡片不一致")
-        val state = payload.optJSONObject("flipState") ?: throw IOException("服务端未返回翻卡状态，请重试")
-        val openedIds = state.optJSONArray("openedIds")?.let { ids ->
+        val state = payload.optJSONObject("flipState")
+        val serverOpenedIds = state?.optJSONArray("openedIds")?.let { ids ->
             buildList<Int> {
                 for (index in 0 until ids.length()) {
                     val openedId = ids.optInt(index)
                     if (openedId > 0) add(openedId)
                 }
             }
-        } ?: throw IOException("服务端未返回已翻记录，请重试")
-        val localDate = state.optString("localDate").takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
-            ?: throw IOException("服务端翻卡日期无效，请重试")
+        }.orEmpty()
+        val openedIds = if (serverOpenedIds.isNotEmpty()) {
+            (serverOpenedIds + id).distinct()
+        } else {
+            (current.openedIds + id).distinct()
+        }
+        val localDate = state?.optString("localDate")
+            ?.takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
+            ?: current.day
+        val isUnlimited = state?.optBoolean("isUnlimited", false) == true
+        val resolvedAllowance = when {
+            state == null -> current.allowance
+            isUnlimited || state.isNull("allowance") -> current.allowance.coerceAtLeast(999)
+            else -> state.optInt("allowance", current.allowance).takeIf { it >= 0 } ?: current.allowance
+        }
         return FlipConfirmation(
             post = post,
             localDate = localDate,
             openedIds = openedIds,
-            bonusAwarded = if (state.optBoolean("idempotent")) 0 else state.optInt("bonusAwarded").coerceIn(0, 10),
-            bonusTotal = state.optInt("bonus").coerceIn(0, 10),
-            allowance = state.optInt("allowance").takeIf { it >= 0 } ?: current.allowance,
+            bonusAwarded = if (state?.optBoolean("idempotent") == true) 0 else (state?.optInt("bonusAwarded") ?: 0).coerceIn(0, 10),
+            bonusTotal = (state?.optInt("bonus") ?: current.luckyBonus).coerceIn(0, 10),
+            allowance = resolvedAllowance,
         )
     }
 

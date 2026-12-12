@@ -52,7 +52,6 @@ import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.NetworkDiagnosticTone
 import com.heika.nativeapp.ui.NetworkRegionNoticeViewModel
-import com.heika.nativeapp.ui.heikaAmbientBackground
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -93,7 +92,7 @@ fun NetworkDiagnosticScreen(
         SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(Date(diag.lastCheckedAt))
     } else "检测中"
 
-    Column(Modifier.fillMaxSize().heikaAmbientBackground()) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("网络环境检测", onBack)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),

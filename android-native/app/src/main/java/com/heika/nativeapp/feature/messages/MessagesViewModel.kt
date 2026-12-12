@@ -8,6 +8,10 @@ import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.feature.profile.NativeBadge
 import com.heika.nativeapp.data.jsonObjects
 import com.heika.nativeapp.ui.NativePreferences
+import com.heika.nativeapp.ui.ReadingBackgroundConfig
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -238,6 +242,14 @@ class MessagesViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MessagesState())
     val state = mutableState.asStateFlow()
+    val chatBackground: StateFlow<ReadingBackgroundConfig> = preferences.chatBackground.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ReadingBackgroundConfig(),
+    )
+    fun setChatBackground(config: ReadingBackgroundConfig) = viewModelScope.launch(HeikaCoroutineGuard) {
+        preferences.setChatBackground(config)
+    }
     private var searchJob: Job? = null
     private var openingPeerId: String? = null
     private var authInitialized = false

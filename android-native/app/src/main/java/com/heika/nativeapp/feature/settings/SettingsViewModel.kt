@@ -35,8 +35,10 @@ class SettingsViewModel @Inject constructor(
     val titleTextScale = preferences.titleTextScale.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1f)
     val readingProgressVisible = preferences.readingProgressVisible.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val readingBackground = preferences.readingBackground.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingBackgroundConfig())
+    val chatBackground = preferences.chatBackground.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingBackgroundConfig())
     val themeSchedule = preferences.themeSchedule.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.heika.nativeapp.ui.ThemeScheduleConfig())
     fun setReadingBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setReadingBackground(config) }
+    fun setChatBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setChatBackground(config) }
     fun setThemeSchedule(config: com.heika.nativeapp.ui.ThemeScheduleConfig) = viewModelScope.launch { preferences.setThemeSchedule(config) }
     private val mutableCommentsEnabled = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
     val commentsEnabled = mutableCommentsEnabled.asStateFlow()

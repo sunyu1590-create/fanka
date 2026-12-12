@@ -77,7 +77,6 @@ import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.ReadingBackgroundConfig
-import com.heika.nativeapp.ui.heikaAmbientBackground
 import com.heika.nativeapp.ui.heikaGaussianBlur
 import com.heika.nativeapp.ui.heikaReadingPalette
 import java.io.File
@@ -173,7 +172,7 @@ fun ReadingBackgroundScreen(
     onBack: () -> Unit,
 ) {
     val previewPalette = heikaReadingPalette(config)
-    Column(Modifier.fillMaxSize().heikaAmbientBackground()) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("阅读背景", onBack)
         Column(
             Modifier

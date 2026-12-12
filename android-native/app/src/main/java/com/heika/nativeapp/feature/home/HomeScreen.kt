@@ -109,7 +109,6 @@ import com.heika.nativeapp.ui.sharedAuthorKey
 import com.heika.nativeapp.ui.sharedImageKey
 import com.heika.nativeapp.ui.sharedRatingKey
 import com.heika.nativeapp.ui.sharedTagKey
-import com.heika.nativeapp.ui.heikaAmbientBackground
 import com.heika.nativeapp.ui.heikaGaussianBlur
 import com.heika.nativeapp.ui.HeikaSolidBadgeSurface
 import com.heika.nativeapp.ui.HeikaImageRatioCache
@@ -183,7 +182,7 @@ fun HomeScreen(
     BackHandler(enabled = preview != null) { closeRequest += 1 }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().heikaAmbientBackground()
+        Modifier.fillMaxSize()
             .onGloballyPositioned { containerOrigin = it.positionInRoot() },
     ) {
         Column(

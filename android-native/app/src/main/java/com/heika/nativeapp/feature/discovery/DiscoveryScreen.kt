@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -86,7 +87,6 @@ import com.heika.nativeapp.data.HeikaCategory
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.imageCacheKey
 import com.heika.nativeapp.ui.BrandHeader
-import com.heika.nativeapp.ui.heikaAmbientBackground
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.LocalHeikaMotion
 import com.heika.nativeapp.ui.HeikaRadii
@@ -189,7 +189,7 @@ fun DiscoveryScreen(
     // 合集频道有自己的分区结构，不需要社区/AI 的分类吸顶条，避免它压住频道内容。
     val collapseRange = if (seriesActive) 0.dp else rangeDp
     val collapsePx = if (seriesActive) 0f else collapsedPx
-    Column(Modifier.fillMaxSize().heikaAmbientBackground().nestedScroll(collapseConnection)) {
+    Column(Modifier.fillMaxSize().nestedScroll(collapseConnection)) {
         BrandHeader(
             onSearch = onSearch,
             onNotifications = onNotifications,
@@ -757,6 +757,18 @@ internal fun FeedCard(
                     Text(post.tag, tagSharedModifier, color = MaterialTheme.colorScheme.onSurface, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 RatingTag(post, Modifier.align(Alignment.TopEnd).padding(6.dp), hazeState = hazeState, contentColor = MaterialTheme.colorScheme.onSurface, contentModifier = ratingSharedModifier)
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.54f)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.42f to Color.Black.copy(alpha = 0.28f),
+                                    1.0f to Color.Black.copy(alpha = 0.72f),
+                                )
+                            )
+                        )
+                )
                 Text(post.title, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White, fontSize = 15.sp * titleScale, lineHeight = 20.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         } else {

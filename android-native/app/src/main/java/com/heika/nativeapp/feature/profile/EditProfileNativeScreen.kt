@@ -62,7 +62,6 @@ import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
-import com.heika.nativeapp.ui.heikaAmbientBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -114,7 +113,7 @@ fun EditProfileNativeScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().heikaAmbientBackground().statusBarsPadding().navigationBarsPadding(),
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
     ) {
         Row(
             Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp),

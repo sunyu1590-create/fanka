@@ -116,3 +116,17 @@ export function followSystemTheme(): ResolvedTheme {
   if (mode !== "system") return resolveTheme(mode);
   return applyThemeMode("system");
 }
+
+/**
+ * 监听原生 APP WebView 实时派发的深浅主题同步事件（heika:theme-change），
+ * 确保内嵌网页（应用中心、资料编辑等）与原生端明暗切换零延迟保持一致。
+ */
+if (typeof window !== "undefined") {
+  window.addEventListener("heika:theme-change", (event: Event) => {
+    const detail = (event as CustomEvent<{ theme?: string }>).detail;
+    const next = detail?.theme;
+    if (next === "dark" || next === "light") {
+      applyThemeMode(next, { animate: true });
+    }
+  });
+}

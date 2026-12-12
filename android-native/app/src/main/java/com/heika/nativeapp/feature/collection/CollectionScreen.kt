@@ -116,7 +116,7 @@ fun CollectionScreen(
         viewModel.clearNotice()
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader(
             title = if (manageMode) "管理合集" else collection?.let { "${it.kindLabel}合集" } ?: "合集",
             onBack = { if (manageMode) manageMode = false else onBack() },

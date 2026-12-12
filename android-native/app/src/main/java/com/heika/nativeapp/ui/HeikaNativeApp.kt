@@ -31,12 +31,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -198,14 +200,22 @@ fun HeikaNativeApp(
         }
         // 所有顶层页面统一扣状态栏：个人页顶栏已改回实心条，不再需要把封面
         // 顶到状态栏后面，也就不必为它单独放宽 Top inset。
+        var transitionScale by remember { mutableFloatStateOf(1f) }
+        var transitionBlurDp by remember { mutableFloatStateOf(0f) }
         val pageSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal
         Box(
             Modifier.fillMaxSize()
-                .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+                .heikaAmbientBackground()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(pageSides)),
         ) {
             Box(
-                Modifier.fillMaxSize().hazeSource(hazeState),
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = transitionScale
+                        scaleY = transitionScale
+                    }
+                    .heikaGaussianBlur(transitionBlurDp.dp, enabled = transitionBlurDp > 0.5f)
+                    .hazeSource(hazeState),
             ) {
                 SharedTransitionLayout(Modifier.fillMaxSize()) {
                 val sharedTransitionScope = this
@@ -586,6 +596,7 @@ fun HeikaNativeApp(
                                 // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
                                 "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
                                 "decor-reading-bg" -> nav.navigate("reading-bg")
+                                "decor-chat-bg" -> nav.navigate("chat-bg")
                                 else -> nav.navigate("settings/$section")
                             }
                         },
@@ -604,6 +615,15 @@ fun HeikaNativeApp(
                     ReadingBackgroundScreen(
                         config = readingBg,
                         onUpdate = settingsVm::setReadingBackground,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+                composable("chat-bg") {
+                    val settingsVm: SettingsViewModel = hiltViewModel()
+                    val chatBg by settingsVm.chatBackground.collectAsState()
+                    com.heika.nativeapp.feature.messages.ChatBackgroundSettingsScreen(
+                        config = chatBg,
+                        onUpdate = settingsVm::setChatBackground,
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -913,7 +933,15 @@ fun HeikaNativeApp(
                     pendingPlatformAction = null
                     action?.invoke()
                 },
-                onFinished = { platformTransition = PlatformTransitionDirection.NONE },
+                onFinished = {
+                    transitionScale = 1f
+                    transitionBlurDp = 0f
+                    platformTransition = PlatformTransitionDirection.NONE
+                },
+                onContentTransform = { scale, blur ->
+                    transitionScale = scale
+                    transitionBlurDp = blur
+                },
             )
             networkNotice?.let { notice ->
                 NetworkAccessNoticeBanner(

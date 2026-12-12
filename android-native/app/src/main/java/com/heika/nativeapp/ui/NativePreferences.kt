@@ -69,6 +69,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     /** 聊天装扮：{ "userId": {"theme":..,"bubble":..,"scale":..} }，按账号隔离。 */
     private val chatDecorKey = stringPreferencesKey("chat_decor")
     private val readingBgKey = stringPreferencesKey("reading_bg_config")
+    private val chatBgKey = stringPreferencesKey("chat_bg_config")
     private val themeScheduleKey = stringPreferencesKey("theme_schedule_config")
     private val readingLineSpacingKey = floatPreferencesKey("reading_line_spacing_scale")
     private val offlineReadableKeysKey = stringPreferencesKey("offline_readable_post_keys")
@@ -121,9 +122,14 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
         }.getOrDefault(emptySet())
     }
     val readingBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
-        val raw = prefs[readingBgKey]
-        if (raw.isNullOrBlank()) ReadingBackgroundConfig()
-        else runCatching {
+        parseBackgroundConfig(prefs[readingBgKey])
+    }
+    val chatBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
+        parseBackgroundConfig(prefs[chatBgKey])
+    }
+    private fun parseBackgroundConfig(raw: String?): ReadingBackgroundConfig {
+        if (raw.isNullOrBlank()) return ReadingBackgroundConfig()
+        return runCatching {
             val obj = JSONObject(raw)
             ReadingBackgroundConfig(
                 mode = obj.optString("mode", "default").takeIf { it in setOf("default", "solid", "image") } ?: "default",
@@ -201,15 +207,21 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }
     suspend fun setReadingBackground(config: ReadingBackgroundConfig) {
         dataStore.edit { prefs ->
-            prefs[readingBgKey] = JSONObject()
-                .put("mode", config.mode)
-                .put("solidColorHex", config.solidColorHex)
-                .put("imagePath", config.imagePath)
-                .put("blurDp", config.blurDp.coerceIn(0f, 28f).toDouble())
-                .put("dimAlpha", config.dimAlpha.coerceIn(0.05f, 0.85f).toDouble())
-                .toString()
+            prefs[readingBgKey] = serializeBackgroundConfig(config)
         }
     }
+    suspend fun setChatBackground(config: ReadingBackgroundConfig) {
+        dataStore.edit { prefs ->
+            prefs[chatBgKey] = serializeBackgroundConfig(config)
+        }
+    }
+    private fun serializeBackgroundConfig(config: ReadingBackgroundConfig): String = JSONObject()
+        .put("mode", config.mode)
+        .put("solidColorHex", config.solidColorHex)
+        .put("imagePath", config.imagePath)
+        .put("blurDp", config.blurDp.coerceIn(0f, 28f).toDouble())
+        .put("dimAlpha", config.dimAlpha.coerceIn(0.05f, 0.85f).toDouble())
+        .toString()
     /** 兼容旧版三档字符串；新安装直接读 1.0。 */
     private fun legacyTextScale(value: String?, title: Boolean): Float = when (value) {
         "slightly-large" -> if (title) 1.12f else 1.14f
