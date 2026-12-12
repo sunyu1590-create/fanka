@@ -40,6 +40,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -121,7 +123,7 @@ import com.heika.nativeapp.ui.HeikaPulseLine
 import com.heika.nativeapp.ui.HeikaPulseDot
 
 @Composable
-@OptIn(ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3Api::class)
 fun HomeScreen(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
@@ -139,6 +141,7 @@ fun HomeScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val bannerState by bannerViewModel.state.collectAsStateWithLifecycle()
     var preview by remember { mutableStateOf<DailyCardPreview?>(null) }
+    var archiveSheetOpen by remember { mutableStateOf(false) }
     // 收起动画期间提前恢复原卡片可见性，避免「预览已淡出、原卡片未恢复」的黑闪空档。
     var dismissingPreviewId by remember { mutableStateOf<Int?>(null) }
     var closeRequest by remember { mutableIntStateOf(0) }
@@ -179,7 +182,7 @@ fun HomeScreen(
     BackHandler(enabled = preview != null) { closeRequest += 1 }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        Modifier.fillMaxSize()
             .onGloballyPositioned { containerOrigin = it.positionInRoot() },
     ) {
         Column(
@@ -188,10 +191,15 @@ fun HomeScreen(
                 .hazeSource(previewHaze),
         ) {
             BrandHeader(onSearch = onSearch, onNotifications = onNotifications, onOpenApps = onOpenApps)
+            PullToRefreshBox(
+                isRefreshing = state.loading && state.candidateIds.isNotEmpty(),
+                onRefresh = { viewModel.reload(); bannerViewModel.refreshIfStale() },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = 14.dp, bottom = 126.dp),
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -221,6 +229,18 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text("  $openedCount / ${state.allowance}", color = HeikaPalette.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "图鉴",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                    .clickable { archiveSheetOpen = true }
+                                    .padding(horizontal = 7.dp, vertical = 2.5.dp),
+                            )
                         }
                         Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = .38f))) {
                             Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(2.dp).background(MaterialTheme.colorScheme.primary))
@@ -283,6 +303,7 @@ fun HomeScreen(
                     )
                 }
             }
+            }
         }
         preview?.let { selected ->
             FlipPreviewOverlay(
@@ -305,6 +326,13 @@ fun HomeScreen(
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedElementsEnabled = sharedElementsEnabled,
+            )
+        }
+        if (archiveSheetOpen) {
+            FlipArchiveSheet(
+                state = state,
+                onDismiss = { archiveSheetOpen = false },
+                onOpenPost = onPost,
             )
         }
     }
@@ -436,8 +464,20 @@ private fun FlipPreviewOverlay(
             rarityPhase = false
         }
     }
-    LaunchedEffect(opening, error, opened) {
-        if (!opening && !opened && error != null) confirmSubmitted = false
+    var sawOpening by remember(preview.id) { mutableStateOf(false) }
+    LaunchedEffect(opening, error, opened, confirmSubmitted) {
+        if (opening) {
+            sawOpening = true
+        } else if (!opened && (error != null || sawOpening)) {
+            confirmSubmitted = false
+            sawOpening = false
+        } else if (confirmSubmitted && !opened) {
+            // 兜底防永久转圈：若请求未进入 opening 状态（如被节流或限额拦截），1.2 秒后自动解锁按钮。
+            delay(1_200L)
+            if (!opening && !opened) {
+                confirmSubmitted = false
+            }
+        }
     }
     LaunchedEffect(closeRequest, opening, revealing, dismissing) {
         if (closeRequest > handledCloseRequest) {
@@ -1026,13 +1066,16 @@ private fun rarityLabel(tier: String): String = when (tier) {
 
 @Composable
 private fun NoticeLine(text: String, isError: Boolean, onRetry: (() -> Unit)? = null) {
+    val dark = LocalHeikaDark.current
+    val errBg = if (dark) Color(0xFF6E3A37).copy(alpha = .22f) else Color(0xFFFCEBE9)
+    val errFg = if (dark) Color(0xFFE0A49B) else Color(0xFFA83930)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .background(if (isError) Color(0xFF6E3A37).copy(alpha = .20f) else MaterialTheme.colorScheme.primary.copy(alpha = .08f))
+            .background(if (isError) errBg else MaterialTheme.colorScheme.primary.copy(alpha = .10f))
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, Modifier.weight(1f), color = if (isError) Color(0xFFE0A49B) else MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+        Text(text, Modifier.weight(1f), color = if (isError) errFg else MaterialTheme.colorScheme.primary, fontSize = 11.sp)
         if (onRetry != null) androidx.compose.material3.IconButton(onClick = onRetry, modifier = Modifier.size(30.dp)) {
             Icon(HeikaIcons.Retry, contentDescription = "重试", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
         }

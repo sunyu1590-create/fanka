@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -188,7 +189,7 @@ fun DiscoveryScreen(
     // 合集频道有自己的分区结构，不需要社区/AI 的分类吸顶条，避免它压住频道内容。
     val collapseRange = if (seriesActive) 0.dp else rangeDp
     val collapsePx = if (seriesActive) 0f else collapsedPx
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).nestedScroll(collapseConnection)) {
+    Column(Modifier.fillMaxSize().nestedScroll(collapseConnection)) {
         BrandHeader(
             onSearch = onSearch,
             onNotifications = onNotifications,
@@ -756,6 +757,18 @@ internal fun FeedCard(
                     Text(post.tag, tagSharedModifier, color = MaterialTheme.colorScheme.onSurface, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 RatingTag(post, Modifier.align(Alignment.TopEnd).padding(6.dp), hazeState = hazeState, contentColor = MaterialTheme.colorScheme.onSurface, contentModifier = ratingSharedModifier)
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.54f)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.42f to Color.Black.copy(alpha = 0.28f),
+                                    1.0f to Color.Black.copy(alpha = 0.72f),
+                                )
+                            )
+                        )
+                )
                 Text(post.title, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White, fontSize = 15.sp * titleScale, lineHeight = 20.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         } else {
@@ -784,24 +797,30 @@ internal fun FeedCard(
                 Text(post.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
             }
         }
-        // 底部操作区：左侧作者与认证标识，右侧点赞与分享，两列卡片统一规则。
+        // 底部操作区：左侧作者与认证标识，右侧精巧克制的点赞与分享图标，两列卡片统一比例。
         Row(
-            Modifier.fillMaxWidth().padding(start = 11.dp, end = 8.dp, top = 7.dp, bottom = 7.dp).heightIn(min = 38.dp),
+            Modifier.fillMaxWidth().padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp).heightIn(min = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(post.author, Modifier.then(authorSharedModifier), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 post.authorBadges.take(3).forEach { badge ->
                     val badgeTint = runCatching { Color(android.graphics.Color.parseColor(badge.color)) }.getOrDefault(MaterialTheme.colorScheme.primary)
-                    Icon(HeikaIcons.Shield, contentDescription = "${badge.label}认证", tint = badgeTint, modifier = Modifier.size(13.dp))
+                    Icon(HeikaIcons.Shield, contentDescription = "${badge.label}认证", tint = badgeTint, modifier = Modifier.size(12.5.dp))
                 }
             }
-            Icon(HeikaIcons.LikeOutline, contentDescription = "赞", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            Text("${post.likeCount}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(end = 2.dp),
+            ) {
+                Icon(HeikaIcons.LikeOutline, contentDescription = "赞", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f), modifier = Modifier.size(13.5.dp))
+                Text("${post.likeCount}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f), fontSize = 10.5.sp)
+            }
             val shareContext = LocalContext.current
             Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).clickable {
+                Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).clickable {
                     val url = if (post.channel == "ai") "https://moonclean.shop/?aiPost=${post.id}&cloudId=${android.net.Uri.encode(post.cloudId)}" else "https://moonclean.shop/?post=${post.id}"
                     val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -811,7 +830,7 @@ internal fun FeedCard(
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HeikaIcons.Share, contentDescription = "分享", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Icon(HeikaIcons.Share, contentDescription = "分享", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f), modifier = Modifier.size(13.5.dp))
             }
         }
     }

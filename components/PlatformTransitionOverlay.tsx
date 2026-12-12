@@ -228,7 +228,9 @@ export default function PlatformTransitionOverlay() {
     >
       <div className="heika-pt-vignette" aria-hidden="true" />
       {direction === "to-apps" && (
-        <div className="heika-pt-center">
+        <div className="heika-pt-center heika-pt-glass-card">
+          <div className="heika-pt-shimmer" aria-hidden="true" />
+          <div className="heika-pt-badge" aria-hidden="true">H</div>
           <div className="heika-pt-label">正在切换至应用中心</div>
           <div className="heika-pt-track" aria-hidden="true">
             <div

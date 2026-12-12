@@ -82,8 +82,24 @@ private val LightReading = HeikaReadingPalette(
 )
 
 @Composable
-fun heikaReadingPalette(): HeikaReadingPalette =
-    if (LocalHeikaDark.current) DarkReading else LightReading
+fun heikaReadingPalette(customBg: ReadingBackgroundConfig? = null): HeikaReadingPalette {
+    val systemDark = LocalHeikaDark.current
+    if (customBg == null || customBg.mode == "default") {
+        return if (systemDark) DarkReading else LightReading
+    }
+    if (customBg.mode == "solid") {
+        val colorInt = runCatching { android.graphics.Color.parseColor(customBg.solidColorHex) }.getOrNull()
+        if (colorInt != null) {
+            val r = android.graphics.Color.red(colorInt)
+            val g = android.graphics.Color.green(colorInt)
+            val b = android.graphics.Color.blue(colorInt)
+            val luminance = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+            val base = if (luminance > 0.56f) LightReading else DarkReading
+            return base.copy(page = Color(colorInt))
+        }
+    }
+    return if (systemDark) DarkReading else LightReading
+}
 
 /** 正文排版基准：16sp / 1.75 倍行高，标题按层级递减，不做大面积粗体。 */
 object HeikaReadingType {

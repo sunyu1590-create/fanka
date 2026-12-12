@@ -131,6 +131,8 @@ fun ProfileScreen(
     onManageWorks: () -> Unit = {},
     onDrafts: () -> Unit = {},
     onCollection: (String) -> Unit = {},
+    onOpenAppsPath: (String) -> Unit = {},
+    onOpenCuratedPlayback: () -> Unit = {},
     sharedTransitionScope: androidx.compose.animation.SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     sharedElementsEnabled: Boolean = false,
@@ -158,7 +160,7 @@ fun ProfileScreen(
     }
 
     if (state.loading && state.profile == null) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize()) {
             if (userId == null) ProfileBrandHeader(onSettings, onMembership) else BackHeader("用户主页", onBack)
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -184,7 +186,7 @@ fun ProfileScreen(
         return
     }
     if (state.profile == null) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize()) {
             if (userId == null) ProfileBrandHeader(onSettings, onMembership) else BackHeader("用户主页", onBack)
             Column(Modifier.fillMaxWidth().padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.error ?: "个人主页暂不可用", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -205,8 +207,9 @@ fun ProfileScreen(
     // 不再交给 LazyGrid 做 overscroll，松手后由 spring 收回去。
     var coverPull by remember { mutableFloatStateOf(0f) }
     val maxCoverPull = with(density) { 220.dp.toPx() }
+    val refreshPullThreshold = with(density) { 86.dp.toPx() }
     val coverPullDp = with(density) { coverPull.toDp() }
-    val pullConnection = remember(gridState) {
+    val pullConnection = remember(gridState, userId) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val atTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
@@ -224,14 +227,16 @@ fun ProfileScreen(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (coverPull > 0f) {
+                    val shouldRefresh = coverPull >= refreshPullThreshold
                     animate(coverPull, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ -> coverPull = value }
+                    if (shouldRefresh) viewModel.load(userId, force = true)
                     return available
                 }
                 return Velocity.Zero
             }
         }
     }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize()) {
         // 列表从顶栏下沿开始，高度仍然一路落到屏幕底边：
         // 滚到底栏那一段时有真实内容经过，玻璃才有东西可以模糊。
         Box(Modifier.fillMaxSize().padding(top = HeikaSpacing.headerHeight)) {
@@ -305,6 +310,25 @@ fun ProfileScreen(
                                             ),
                                         ),
                                     )
+                                }
+                                if (coverPull > 16f || state.loading) {
+                                    Box(
+                                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
+                                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                                    ) {
+                                        Text(
+                                            when {
+                                                state.loading -> "正在刷新主页…"
+                                                coverPull >= refreshPullThreshold -> "松手刷新主页"
+                                                else -> "下拉刷新主页"
+                                            },
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
                                 }
                                 // 顶部压暗必须覆盖「状态栏 + 58dp 顶栏」，约封面高度的 30%；
                                 // 旧版只压到 20%，顶栏文字直接压在亮图上，看起来像没有遮罩。
@@ -431,6 +455,14 @@ fun ProfileScreen(
                                             onClick = onExplore,
                                         )
                                     }
+                                    ProfileAppsCard(
+                                        onOpenHome = { onOpenAppsPath("/apps?app=1") },
+                                        onPublishApp = { onOpenAppsPath("/apps/developer/publish?app=1") },
+                                        onDeveloperStudio = { onOpenAppsPath("/apps/developer?app=1") },
+                                        onAcquisitions = { onOpenAppsPath("/apps/acquisitions?app=1") },
+                                        onCuratedPlayback = onOpenCuratedPlayback,
+                                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                                    )
                                 } else {
                                     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         ProfileStat(state.posts.size.toString(), "作品", Modifier.weight(1f))
@@ -523,14 +555,21 @@ fun ProfileScreen(
         // 顶栏放在内容层之上、且在根 Box 里只出现一次：
         // 旧实现把它塞进 Column 当占位项，导致列表高度少了一个顶栏，
         // 底栏那一段永远没有内容经过，玻璃自然看起来像一块实心板。
+        val headerScrolled = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 48
+        val headerBgAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (headerScrolled) 0.94f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(180),
+            label = "profile-header-bg",
+        )
+        val headerBg = MaterialTheme.colorScheme.background.copy(alpha = headerBgAlpha)
         if (userId == null && !stuckTabs) {
             ProfileBrandHeader(
                 onSettings = onSettings,
                 onMembership = onMembership,
-                modifier = Modifier.zIndex(2f).background(MaterialTheme.colorScheme.background),
+                modifier = Modifier.zIndex(2f).background(headerBg),
             )
         } else if (userId != null) {
-            BackHeader("用户主页", onBack, modifier = Modifier.zIndex(2f).background(MaterialTheme.colorScheme.background))
+            BackHeader("用户主页", onBack, modifier = Modifier.zIndex(2f).background(headerBg))
         }
     }
     LaunchedEffect(selected, gridState, state.own, state.hasMoreWorks, state.hasMoreBookmarks, state.hasMoreLiked, state.loadingMore) {
@@ -697,4 +736,92 @@ private fun SkeletonBlock(width: androidx.compose.ui.unit.Dp, shape: androidx.co
 @Composable
 private fun SkeletonBlock(modifier: Modifier, height: androidx.compose.ui.unit.Dp, shape: androidx.compose.ui.graphics.Shape) {
     HeikaPulseBlock(modifier.height(height), shape)
+}
+
+
+@Composable
+private fun ProfileAppsCard(
+    onOpenHome: () -> Unit,
+    onPublishApp: () -> Unit,
+    onDeveloperStudio: () -> Unit,
+    onAcquisitions: () -> Unit,
+    onCuratedPlayback: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cardShape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), cardShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "应用中心",
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                Modifier.clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onOpenHome)
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text("进入", color = MaterialTheme.colorScheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                Icon(HeikaIcons.Forward, contentDescription = "进入应用中心", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ProfileAppsEntry(icon = HeikaIcons.Publish, label = "发布应用", modifier = Modifier.weight(1f), onClick = onPublishApp)
+            ProfileAppsEntry(icon = HeikaIcons.List, label = "开发者工作台", modifier = Modifier.weight(1f), onClick = onDeveloperStudio)
+            ProfileAppsEntry(icon = HeikaIcons.Download, label = "已获取应用", modifier = Modifier.weight(1f), onClick = onAcquisitions)
+            ProfileAppsEntry(icon = HeikaIcons.Play, label = "精选播放", modifier = Modifier.weight(1f), onClick = onCuratedPlayback)
+        }
+    }
+}
+
+@Composable
+private fun ProfileAppsEntry(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = .11f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+        }
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

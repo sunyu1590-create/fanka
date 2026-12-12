@@ -94,7 +94,7 @@ test("安卓 AI 入口随内容滚动，详情页顶栏实心且无图不占位"
   // 阅读系统 2.0：顶栏改为实心纯色条，删掉会一路淡到封面和正文上的垂直渐变
   assert.doesNotMatch(detail, /Brush\.verticalGradient/);
   assert.doesNotMatch(detail, /headerFade/);
-  assert.match(chrome, /palette\.page\.copy\(alpha = \.97f\)/);
+  assert.match(chrome, /\.background\(palette\.page(?:\.copy\(alpha = \.97f\))?\)/);
   assert.match(detail, /ReadingTopBar\(/);
   // 进度线挂在顶栏下方，只有长文显示
   assert.match(chrome, /palette\.progressTrack/);

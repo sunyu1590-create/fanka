@@ -1,0 +1,659 @@
+package com.heika.nativeapp.feature.detail
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.os.Build
+import androidx.compose.ui.graphics.asImageBitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaNoticeKind
+import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.LocalHeikaDark
+import com.heika.nativeapp.ui.ReadingBackgroundConfig
+import com.heika.nativeapp.ui.heikaGaussianBlur
+import com.heika.nativeapp.ui.heikaReadingPalette
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class ReadingSolidPreset(
+    val name: String,
+    val hex: String,
+    val isLight: Boolean,
+)
+
+val ReadingSolidPresets = listOf(
+    ReadingSolidPreset("深炭黑", "#121316", isLight = false),
+    ReadingSolidPreset("暖墨褐", "#1C1713", isLight = false),
+    ReadingSolidPreset("松石绿", "#101B18", isLight = false),
+    ReadingSolidPreset("午夜蓝", "#111622", isLight = false),
+    ReadingSolidPreset("暖纸白", "#F6F2E9", isLight = true),
+    ReadingSolidPreset("雾灰白", "#F2F4F7", isLight = true),
+)
+
+@Composable
+fun ReadingBackgroundLayer(
+    config: ReadingBackgroundConfig,
+    modifier: Modifier = Modifier,
+) {
+    val palette = heikaReadingPalette(config)
+    val dark = LocalHeikaDark.current
+    Box(modifier.fillMaxSize().background(palette.page)) {
+        if (config.mode == "image" && config.imagePath.isNotBlank()) {
+            val file = remember(config.imagePath) { File(config.imagePath) }
+            if (file.exists()) {
+                val context = LocalContext.current
+                val req = remember(config.imagePath, file.lastModified()) {
+                    ImageRequest.Builder(context)
+                        .data(file)
+                        .memoryCacheKey("reading-bg-${file.lastModified()}")
+                        .build()
+                }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && config.blurDp > 0.5f) {
+                    var compatBlurred by remember(config.imagePath, file.lastModified(), config.blurDp.toInt()) {
+                        mutableStateOf<Bitmap?>(null)
+                    }
+                    LaunchedEffect(config.imagePath, file.lastModified(), config.blurDp.toInt()) {
+                        compatBlurred = withContext(Dispatchers.IO) {
+                            buildCompatBlurredBitmap(file, config.blurDp)
+                        }
+                    }
+                    val bmp = compatBlurred
+                    if (bmp != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        AsyncImage(
+                            model = req,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                } else {
+                    AsyncImage(
+                        model = req,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .heikaGaussianBlur(config.blurDp.dp, enabled = config.blurDp > 0.5f),
+                    )
+                }
+                val scrimColor = if (dark) Color.Black else Color.White
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(scrimColor.copy(alpha = config.dimAlpha.coerceIn(0f, 0.85f))),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ReadingBackgroundScreen(
+    config: ReadingBackgroundConfig,
+    onUpdate: (ReadingBackgroundConfig) -> Unit,
+    onBack: () -> Unit,
+) {
+    val previewPalette = heikaReadingPalette(config)
+    Column(Modifier.fillMaxSize()) {
+        BackHeader("阅读背景", onBack)
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // 实时文章预览卡
+            val previewShape = RoundedCornerShape(HeikaRadii.group)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(176.dp)
+                    .clip(previewShape)
+                    .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f), previewShape),
+            ) {
+                ReadingBackgroundLayer(config = config)
+                Column(
+                    Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "黑卡阅读预览",
+                        color = previewPalette.muted,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        "当阅读回到安静与克制",
+                        color = previewPalette.title,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "你可以选择克制的纯色底色，或上传喜爱的图片自由裁切并调节柔焦模糊度与压暗强度，深浅模式均会自动适配文字对比度。",
+                        color = previewPalette.body,
+                        fontSize = 12.5.sp,
+                        lineHeight = 20.sp,
+                    )
+                }
+            }
+            ReadingBackgroundEditorContent(config = config, onUpdate = onUpdate)
+        }
+    }
+}
+
+@Composable
+fun ReadingBackgroundEditorContent(
+    config: ReadingBackgroundConfig,
+    onUpdate: (ReadingBackgroundConfig) -> Unit,
+    onDone: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) pendingCropUri = uri
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // 模式分段选择
+        val modes = listOf("default" to "默认跟随", "solid" to "纯色背景", "image" to "自定义图片")
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(13.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = .30f), RoundedCornerShape(13.dp))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            modes.forEach { (key, label) ->
+                val active = config.mode == key
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.Transparent)
+                        .clickable { onUpdate(config.copy(mode = key)) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+
+        if (config.mode == "solid") {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(HeikaRadii.group))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = .30f), RoundedCornerShape(HeikaRadii.group))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("精选纯色底色", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    ReadingSolidPresets.forEach { preset ->
+                        val swatchColor = runCatching { Color(android.graphics.Color.parseColor(preset.hex)) }.getOrDefault(Color(0xFF121316))
+                        val selected = config.solidColorHex.equals(preset.hex, ignoreCase = true)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.clickable {
+                                onUpdate(config.copy(mode = "solid", solidColorHex = preset.hex))
+                            },
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(
+                                        width = if (selected) 2.2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = .45f),
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        HeikaIcons.Check,
+                                        contentDescription = "已选中",
+                                        tint = if (preset.isLight) Color(0xFF171717) else Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            Text(preset.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (config.mode == "image") {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(HeikaRadii.group))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = .30f), RoundedCornerShape(HeikaRadii.group))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { imagePicker.launch("image/*") },
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        Icon(HeikaIcons.Image, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(if (config.imagePath.isBlank()) "选择图片并裁切" else "更换图片并重新裁切", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("模糊程度", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text("${config.blurDp.roundToInt()} dp", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Slider(
+                        value = config.blurDp,
+                        onValueChange = { onUpdate(config.copy(blurDp = it.coerceIn(0f, 28f))) },
+                        valueRange = 0f..28f,
+                        colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("护眼遮罩强度", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text("${(config.dimAlpha * 100f).roundToInt()}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Slider(
+                        value = config.dimAlpha,
+                        onValueChange = { onUpdate(config.copy(dimAlpha = it.coerceIn(0.05f, 0.80f))) },
+                        valueRange = 0.05f..0.80f,
+                        colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    onUpdate(ReadingBackgroundConfig())
+                    HeikaNoticeBus.show("已恢复默认阅读背景", HeikaNoticeKind.SUCCESS)
+                },
+                modifier = Modifier.weight(1f).height(40.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text("恢复默认", fontSize = 12.5.sp)
+            }
+            if (onDone != null) {
+                Button(
+                    onClick = onDone,
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Text("完成", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    pendingCropUri?.let { uri ->
+        ReadingImageCropDialog(
+            uri = uri,
+            onDismiss = { pendingCropUri = null },
+            onConfirmCrop = { scale, offsetX, offsetY, frameW, frameH ->
+                scope.launch {
+                    val savedPath = saveCroppedReadingBitmap(context, uri, scale, offsetX, offsetY, frameW, frameH)
+                    pendingCropUri = null
+                    if (savedPath != null) {
+                        onUpdate(config.copy(mode = "image", imagePath = savedPath))
+                        HeikaNoticeBus.show("已保存裁切后的阅读背景", HeikaNoticeKind.SUCCESS)
+                    } else {
+                        HeikaNoticeBus.show("图片裁切失败，请换一张图片重试", HeikaNoticeKind.ERROR)
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ReadingImageCropDialog(
+    uri: Uri,
+    onDismiss: () -> Unit,
+    onConfirmCrop: (scale: Float, offsetX: Float, offsetY: Float, frameW: Float, frameH: Float) -> Unit,
+) {
+    val context = LocalContext.current
+    var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var scale by remember(uri) { mutableFloatStateOf(1f) }
+    var offset by remember(uri) { mutableStateOf(Offset.Zero) }
+    var frameWidth by remember { mutableFloatStateOf(0f) }
+    var frameHeight by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(uri) {
+        bitmap = withContext(Dispatchers.IO) {
+            decodeSampledOrientedBitmap(context, uri, maxDim = 1600)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0A0B0E))
+                .padding(horizontal = 18.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) { Text("取消", color = Color.White.copy(alpha = .78f)) }
+                Text(
+                    "裁切阅读背景（双指缩放 / 拖拽）",
+                    color = Color.White,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = { onConfirmCrop(scale, offset.x, offset.y, frameWidth, frameHeight) },
+                    enabled = bitmap != null && frameWidth > 0f,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text("确认裁切", fontSize = 12.sp)
+                }
+            }
+
+            BoxWithConstraints(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.76f)
+                        .aspectRatio(9f / 16f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clipToBounds()
+                        .background(Color(0xFF14161A))
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                                scale = nextScale
+                                offset = Offset(offset.x + pan.x, offset.y + pan.y)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        frameWidth = size.width
+                        frameHeight = size.height
+                    }
+                    bitmap?.let { bmp ->
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "待裁切背景图",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = offset.x
+                                    translationY = offset.y
+                                },
+                        )
+                    }
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawRect(
+                            color = Color.White.copy(alpha = .75f),
+                            style = Stroke(width = 1.5.dp.toPx()),
+                        )
+                        val thirdW = size.width / 3f
+                        val thirdH = size.height / 3f
+                        for (i in 1..2) {
+                            drawLine(Color.White.copy(alpha = .24f), Offset(thirdW * i, 0f), Offset(thirdW * i, size.height), strokeWidth = 0.8.dp.toPx())
+                            drawLine(Color.White.copy(alpha = .24f), Offset(0f, thirdH * i), Offset(size.width, thirdH * i), strokeWidth = 0.8.dp.toPx())
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private suspend fun saveCroppedReadingBitmap(
+    context: Context,
+    uri: Uri,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float,
+    frameW: Float,
+    frameH: Float,
+): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val raw = decodeSampledOrientedBitmap(context, uri, maxDim = 2160) ?: return@runCatching null
+        val outW = 1080
+        val outH = 1920
+        val result = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(result)
+        val baseScale = maxOf(outW.toFloat() / raw.width, outH.toFloat() / raw.height)
+        val finalScale = baseScale * scale
+        val drawW = raw.width * finalScale
+        val drawH = raw.height * finalScale
+        val ratioX = if (frameW > 0f) outW / frameW else 1f
+        val ratioY = if (frameH > 0f) outH / frameH else 1f
+        val left = (outW - drawW) / 2f + offsetX * ratioX
+        val top = (outH - drawH) / 2f + offsetY * ratioY
+        val dst = android.graphics.RectF(left, top, left + drawW, top + drawH)
+        canvas.drawBitmap(raw, null, dst, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        val target = File(context.filesDir, "heika_reading_bg_${System.currentTimeMillis()}.jpg")
+        context.filesDir.listFiles()?.filter { it.name.startsWith("heika_reading_bg_") && it != target }?.forEach { it.delete() }
+        FileOutputStream(target).use { fos ->
+            result.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+        }
+        raw.recycle()
+        result.recycle()
+        target.absolutePath
+    }.getOrNull()
+}
+
+/**
+ * 安全解码相册图片：先按目标分辨率计算 inSampleSize 防止高像素原图 OOM，
+ * 再读取 EXIF 方向信息旋转纠偏，确保竖拍照片方向始终正确。
+ */
+internal fun decodeSampledOrientedBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val rawW = bounds.outWidth
+    val rawH = bounds.outHeight
+    if (rawW <= 0 || rawH <= 0) return@runCatching null
+    var sample = 1
+    while (maxOf(rawW / sample, rawH / sample) > maxDim) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        ?: return@runCatching null
+    val orientation = runCatching {
+        context.contentResolver.openInputStream(uri)?.use {
+            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+        ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+        else -> return@runCatching decoded
+    }
+    val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    if (rotated !== decoded) decoded.recycle()
+    rotated
+}.getOrNull()
+
+/**
+ * Android 11 及以下（API < 31）离屏降采样高斯模糊兜底：
+ * 先将背景图缩放到低分辨率，再执行两遍水平/垂直盒式模糊，保证低端机型零卡顿且模糊滑块实时生效。
+ */
+private fun buildCompatBlurredBitmap(file: File, blurDp: Float): Bitmap? = runCatching {
+    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+    val base = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return@runCatching null
+    val radius = (blurDp / 2.2f).toInt().coerceIn(1, 14)
+    val scaledW = (base.width / 2).coerceAtLeast(32)
+    val scaledH = (base.height / 2).coerceAtLeast(32)
+    val work = Bitmap.createScaledBitmap(base, scaledW, scaledH, true)
+    if (work !== base) base.recycle()
+    val w = work.width
+    val h = work.height
+    val pixels = IntArray(w * h)
+    val temp = IntArray(w * h)
+    work.getPixels(pixels, 0, w, 0, 0, w, h)
+    repeat(2) {
+        // Horizontal pass
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                var r = 0; var g = 0; var b = 0; var count = 0
+                val x0 = (x - radius).coerceAtLeast(0)
+                val x1 = (x + radius).coerceAtMost(w - 1)
+                for (kx in x0..x1) {
+                    val c = pixels[row + kx]
+                    r += (c shr 16) and 0xFF
+                    g += (c shr 8) and 0xFF
+                    b += c and 0xFF
+                    count++
+                }
+                temp[row + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+            }
+        }
+        // Vertical pass
+        for (x in 0 until w) {
+            for (y in 0 until h) {
+                var r = 0; var g = 0; var b = 0; var count = 0
+                val y0 = (y - radius).coerceAtLeast(0)
+                val y1 = (y + radius).coerceAtMost(h - 1)
+                for (ky in y0..y1) {
+                    val c = temp[ky * w + x]
+                    r += (c shr 16) and 0xFF
+                    g += (c shr 8) and 0xFF
+                    b += c and 0xFF
+                    count++
+                }
+                pixels[y * w + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+            }
+        }
+    }
+    work.setPixels(pixels, 0, w, 0, 0, w, h)
+    work
+}.getOrNull()

@@ -123,7 +123,7 @@ fun ExplorationCenterScreen(
     val historyGroups = remember(state.history) {
         state.history.groupBy { it.date }.toList().sortedByDescending { it.first }
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("探索中心", onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
                 androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新探索数据", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -503,7 +503,7 @@ fun ExplorationDailyTasksScreen(onBack: () -> Unit, onCompleteMission: (String) 
     LaunchedEffect(viewModel) { viewModel.load() }
     RefreshExplorationOnResume(viewModel)
     val summary = ExplorationLogic.dailySummary(state.missions)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("今日探索任务", onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
                 androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新今日任务", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -590,7 +590,7 @@ fun ExplorationRewardsScreen(onBack: () -> Unit, viewModel: ExplorationViewModel
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.load() }
     RefreshExplorationOnResume(viewModel)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("等级奖励", onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
                 androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新等级奖励", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -626,7 +626,7 @@ fun ExplorationEventsScreen(onBack: () -> Unit, viewModel: ExplorationViewModel 
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.load() }
     RefreshExplorationOnResume(viewModel)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("成长记录", onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
                 androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新成长记录", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -694,7 +694,7 @@ fun ExplorationCalendarScreen(
     val yearMonth = remember(state.month) { runCatching { YearMonth.parse(state.month) }.getOrElse { YearMonth.now() } }
     val selectedDay = state.selectedDate
     val metricsUnavailable = state.records.isEmpty() && state.counts.isEmpty() && (state.loading || state.error != null)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("探索日历", onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(refresh = true) }, enabled = !state.refreshing) {
                 androidx.compose.material3.Icon(HeikaIcons.Retry, "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -848,7 +848,7 @@ fun CoExploreScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(viewModel, inviteCode) { viewModel.initialize(inviteCode) }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("双人探索", onBack) {
             if (state.inviteCode.isNotBlank()) androidx.compose.material3.IconButton(onClick = viewModel::refresh) { androidx.compose.material3.Icon(HeikaIcons.Retry, "刷新房间") }
         }
@@ -962,7 +962,7 @@ fun StoryChainListScreen(onBack: () -> Unit, onOpen: (String) -> Unit, viewModel
     val context = LocalContext.current
     LaunchedEffect(viewModel) { viewModel.load() }
     LaunchedEffect(state.createdChainId) { state.createdChainId?.let { viewModel.clearCreatedId(); onOpen(it) } }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("故事接龙", onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) { androidx.compose.material3.Icon(HeikaIcons.Retry, "刷新") }
         }
@@ -1029,7 +1029,7 @@ fun StoryChainDetailScreen(chainId: String, onBack: () -> Unit, onSeedPost: (Str
     val context = LocalContext.current
     val chain = state.items.firstOrNull { it.id == chainId }
     LaunchedEffect(viewModel, chainId, state.items.isEmpty()) { if (state.items.none { it.id == chainId }) viewModel.load() }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("故事内容", onBack) { androidx.compose.material3.IconButton(onClick = { shareText(context, chain?.title ?: "黑卡故事接龙", "https://moonclean.shop/?chain=$chainId") }) { androidx.compose.material3.Icon(HeikaIcons.Share, "分享接龙") } }
         if (chain == null && state.loading) HeikaPulsePage(cards = 2, cardHeight = 110.dp)
         else if (chain == null) Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center) {
@@ -1184,7 +1184,7 @@ fun ExplorationRecapScreen(
         val parts = value.split("-")
         if (parts.size == 2) "${parts[0]}年${parts[1].trimStart('0')}月" else value
     } ?: "本月"
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("探索月报", onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
                 androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新探索月报", tint = MaterialTheme.colorScheme.onSurfaceVariant)

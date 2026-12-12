@@ -111,7 +111,7 @@ fun MallScreen(onBack: () -> Unit, viewModel: MallViewModel = hiltViewModel()) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = 8.dp),

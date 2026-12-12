@@ -6,6 +6,8 @@ import {
   Pin, Search, Shield, Trash2, X, Archive, MessageSquare, Users, Palette, MonitorSmartphone,
 } from "lucide-react";
 import { chatApi, CHAT_THEMES, QUICK_REACTIONS, type ChatSettings, type ChatMessage } from "@/lib/chat-api";
+import { useChatBackground } from "@/lib/readingBackground";
+import ReadingBackgroundPanel from "./ReadingBackgroundPanel";
 import type { NoticeOptions } from "./NoticeBanner";
 import MessageRiskNotice from "./MessageRiskNotice";
 
@@ -54,6 +56,7 @@ function Toggle({ checked, onChange, label, icon, hint }: { checked: boolean; on
   );
 }
 
+
 /** 独立聊天详情设置页：四组功能，统一图标/开关/细分割线。 */
 export function ChatSettingsPanel({
   conversation,
@@ -81,6 +84,7 @@ export function ChatSettingsPanel({
 }) {
   const [settings, setSettings] = useState<ChatSettings | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const { config: chatBg, update: updateChatBg, reset: resetChatBg } = useChatBackground();
   useEffect(() => {
     if (!conversation) { setSettings(null); return; }
     let alive = true;
@@ -108,6 +112,10 @@ export function ChatSettingsPanel({
           <button type="button" className="chat-setting-link" onClick={onOpenSearch}><Search size={16} />查找聊天记录<ChevronRight size={16} /></button>
           <button type="button" className="chat-setting-link" onClick={onOpenFavorites}><Bookmark size={16} />收藏的消息<ChevronRight size={16} /></button>
           <button type="button" className="chat-setting-link" onClick={onOpenPrivacy}><Shield size={16} />隐私与已读设置<ChevronRight size={16} /></button>
+        </section>
+        <section className="chat-settings-group">
+          <h3>自定义聊天背景</h3>
+          <ReadingBackgroundPanel variant="chat" config={chatBg} onChange={updateChatBg} onReset={resetChatBg} />
         </section>
         <p className="chat-panel-hint">置顶、免打扰、归档、聊天主题与字号属于单个会话：进入会话后点右上角 ⋯ 设置。</p>
       </Panel>
@@ -138,8 +146,9 @@ export function ChatSettingsPanel({
       <section className="chat-settings-group">
         <h3>隐私与个性化</h3>
         <button type="button" className="chat-setting-link" onClick={onOpenPrivacy}><Shield size={16} />隐私与已读设置<ChevronRight size={16} /></button>
+        <ReadingBackgroundPanel variant="chat" config={chatBg} onChange={updateChatBg} onReset={resetChatBg} />
         <div className="chat-theme-picker">
-          <span><Palette size={15} />聊天主题</span>
+          <span><Palette size={15} />默认主题{chatBg.mode !== "default" ? "（点选将恢复默认背景）" : ""}</span>
           <div className="chat-theme-swatches">
             {CHAT_THEMES.map((t) => (
               <button
@@ -147,10 +156,10 @@ export function ChatSettingsPanel({
                 key={t.id}
                 title={t.name}
                 aria-label={`主题 ${t.name}`}
-                className={`chat-theme-swatch${settings?.theme === t.id ? " selected" : ""}`}
+                className={`chat-theme-swatch${chatBg.mode === "default" && settings?.theme === t.id ? " selected" : ""}`}
                 style={{ background: t.swatch }}
-                onClick={() => void update({ theme: t.id })}
-              >{settings?.theme === t.id && <Check size={14} />}</button>
+                onClick={() => { if (chatBg.mode !== "default") resetChatBg(); void update({ theme: t.id }); }}
+              >{chatBg.mode === "default" && settings?.theme === t.id && <Check size={14} />}</button>
             ))}
             {settings?.theme && <button type="button" className="text-button" onClick={() => void update({ theme: null })}>恢复默认</button>}
           </div>

@@ -18,6 +18,7 @@ import MessageRiskNotice from "./MessageRiskNotice";
 import ChatComposerTools, { sizeText, type PickerItem } from "./ChatComposerTools";
 import DmShareCard, { type ShareCardData } from "./DmShareCard";
 import { ChatSettingsPanel, ChatSearchPanel, ChatMediaPanel, ChatRequestsPanel, ChatPrivacyPanel, MessageActionSheet, ConversationActionSheet } from "./ChatPanels";
+import { useChatBackground, isLightHexColor } from "@/lib/readingBackground";
 type Profile = { id: string; nickname: string; bio: string; avatar_url?: string | null; badges?: ProfileBadge[] };
 type Room = { id: string; user_a: string; user_b: string; created_at?: string };
 /** 撤回窗口（秒），与服务端 180 秒保持一致。 */
@@ -114,6 +115,7 @@ export default function Messages({
   type PanelKind = "settings" | "search" | "media" | "requests" | "privacy" | null;
   const [panel, setPanel] = useState<PanelKind>(null);
   const [settings, setSettings] = useState<ChatSettings | null>(null);
+  const { config: chatBg } = useChatBackground();
   const [reactions, setReactions] = useState<Record<string, Array<{ user_id: string; emoji: string }>>>({});
   const [quote, setQuote] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
@@ -1251,6 +1253,33 @@ export default function Messages({
             </div>
           )}
           <div
+            className="chat-log-stage"
+            data-chat-custom-bg={chatBg.mode === "default" ? undefined : (chatBg.mode === "solid" && isLightHexColor(chatBg.solidColorHex) ? "light" : "dark")}
+          >
+            {chatBg.mode === "solid" && (
+              <div className="chat-custom-bg-layer" aria-hidden="true" style={{ backgroundColor: chatBg.solidColorHex }} />
+            )}
+            {chatBg.mode === "image" && chatBg.imageDataUrl && (
+              <>
+                <div
+                  className="chat-custom-bg-layer"
+                  aria-hidden="true"
+                  style={{
+                    backgroundImage: `url(${chatBg.imageDataUrl})`,
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                    filter: chatBg.blurPx > 0 ? `blur(${chatBg.blurPx}px)` : undefined,
+                    transform: chatBg.blurPx > 0 ? "scale(1.06)" : undefined,
+                  }}
+                />
+                <div
+                  className="chat-custom-bg-layer"
+                  aria-hidden="true"
+                  style={{ backgroundColor: `rgba(0, 0, 0, ${chatBg.dimAlpha})` }}
+                />
+              </>
+            )}
+          <div
             ref={list}
             className="chat-log"
             onScroll={() => {
@@ -1425,6 +1454,7 @@ export default function Messages({
                 <button type="button" className="soft-button" onClick={() => { setError(""); void load(active); }}>重试</button>
               </div>
             )}
+          </div>
           </div>
           {newBelow && (
             <button

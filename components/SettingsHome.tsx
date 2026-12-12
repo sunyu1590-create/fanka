@@ -9,7 +9,7 @@ import {
 import { APP_VERSION } from "@/lib/version";
 import { ensureHistoryEntryId, isStalePopState, pushHistoryEntry, replaceHistoryEntry } from "@/lib/app-page-history";
 
-export type SettingsDetail = "theme" | "font" | "motion" | "discoverLayout" | "profileLayout" | "homeMode" | "reading" | "detailTransition" | "notifications" | "profile" | "interests" | "security" | "membership" | "progression" | "creator" | "cache" | "feedback" | "announcement" | "certification" | "curatedPlayback" | "networkCheck";
+export type SettingsDetail = "theme" | "font" | "motion" | "discoverLayout" | "profileLayout" | "homeMode" | "reading" | "detailTransition" | "notifications" | "profile" | "interests" | "security" | "membership" | "progression" | "creator" | "cache" | "feedback" | "announcement" | "certification" | "curatedPlayback" | "networkCheck" | "readingBg" | "chatBg";
 type Row = { label: string; value?: string; icon: typeof Moon; action: () => void };
 type Group = { title?: string; rows: Row[] };
 type Props = {
@@ -121,6 +121,8 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
             title: "个性装扮", rows: [
               { label: "底栏装扮", icon: Palette, action: () => onOpenDecor("bottom") },
               { label: "卡片装扮", icon: Layers, action: () => onOpenDecor("card") },
+              { label: "阅读背景", icon: BookOpen, action: () => onOpenDetail("readingBg") },
+              { label: "聊天背景", icon: MessageSquare, action: () => onOpenDetail("chatBg") },
               { label: "创意工坊", icon: Sparkles, action: () => onOpenDecor("official") },
             ],
           },

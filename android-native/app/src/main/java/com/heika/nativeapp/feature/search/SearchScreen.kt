@@ -79,7 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
 
-private val searchKinds = listOf("all" to "综合", "content" to "精选", "ai" to "AI", "series" to "合集", "people" to "用户", "topics" to "话题")
+private val searchKinds = listOf("all" to "综合", "content" to "精选", "ai" to "AI", "series" to "合集", "apps" to "应用中心", "people" to "用户", "topics" to "话题")
 private val searchSorts = listOf(
     "relevance" to "相关度", "hot" to "热度", "latest" to "最新", "bookmarks" to "最多收藏", "likes" to "最多点赞",
 )
@@ -90,6 +90,7 @@ fun SearchScreen(
     onPost: (HeikaPost) -> Unit,
     onProfile: (String) -> Unit,
     onSeries: (String) -> Unit,
+    onOpenApps: () -> Unit = {},
     sharedTransitionScope: androidx.compose.animation.SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     sharedElementsEnabled: Boolean = false,
@@ -99,7 +100,7 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -110,7 +111,7 @@ fun SearchScreen(
                 value = state.query,
                 onValueChange = viewModel::setQuery,
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("搜索内容、用户或话题", fontSize = 13.sp) },
+                placeholder = { Text("搜索作品、合集、应用或 8 位用户编号", fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(11.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -131,6 +132,32 @@ fun SearchScreen(
                 viewModel.search()
             }, enabled = state.query.isNotBlank() && !state.loading) {
                 Text("搜索", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            }
+        }
+
+        val trimmedInput = state.query.trim().uppercase()
+        val isUserCodeCandidate = trimmedInput.length == 8 && trimmedInput.all { it in '0'..'9' || it in 'A'..'Z' }
+        if (isUserCodeCandidate) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                    .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
+                    .clickable {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                        onProfile(trimmedInput)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(HeikaIcons.UserSearch, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    Text("直达用户编号 · $trimmedInput", color = MaterialTheme.colorScheme.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("点击直接打开该用户的黑卡主页", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+                }
+                Icon(HeikaIcons.Forward, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
             }
         }
 
@@ -160,7 +187,7 @@ fun SearchScreen(
             }
         }
 
-        if (state.submittedQuery.isNotBlank() && state.kind !in setOf("people", "topics")) {
+        if (state.submittedQuery.isNotBlank() && state.kind !in setOf("people", "topics", "apps")) {
             LazyRow(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
                 contentPadding = PaddingValues(horizontal = 18.dp),
@@ -218,6 +245,8 @@ fun SearchScreen(
             )
         } else if (state.loading && state.posts.isEmpty() && state.people.isEmpty() && state.topics.isEmpty() && state.aiPosts.isEmpty()) {
             HeikaPulsePage(cards = 3, cardHeight = 88.dp)
+        } else if (state.kind == "apps") {
+            SearchAppsTabContent(query = state.submittedQuery, onOpenApps = onOpenApps)
         } else {
             SearchResults(state, onPost, onProfile, onSeries, viewModel::setKind, viewModel::submitTopicSearch, viewModel::loadMore, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled)
         }
@@ -565,5 +594,69 @@ private fun SearchListFooter(state: SearchState, isEmpty: Boolean, onLoadMore: (
 private fun EmptySearchResult(message: String) {
     Box(Modifier.fillMaxWidth().padding(vertical = 35.dp), contentAlignment = Alignment.Center) {
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+    }
+}
+
+
+private data class HeikaAppSearchEntry(val name: String, val tag: String, val desc: String, val keywords: String)
+
+private val HeikaAppCatalog = listOf(
+    HeikaAppSearchEntry("HEIKA APPS 应用中心", "核心平台", "探索黑卡全系独立工具与轻应用生态", "app apps 应用 中心 平台"),
+    HeikaAppSearchEntry("AI 资源空间", "AI 工具", "精选提示词、模型工具与前沿 AI 专题合集", "ai 工具 提示词 模型 资源"),
+    HeikaAppSearchEntry("每日翻咔", "日常探索", "每日限量盲盒翻牌与稀有度图鉴收集", "翻卡 翻咔 每日 盲盒 抽卡"),
+    HeikaAppSearchEntry("黑卡合集连读", "深度阅读", "结构化连载专栏与体系化知识手册", "合集 专栏 连载 教程"),
+    HeikaAppSearchEntry("装扮工坊", "个性化", "底栏样式、卡片主题与阅读纸感背景定制", "装扮 主题 背景 皮肤 样式"),
+    HeikaAppSearchEntry("网络访问诊断", "实用工具", "实时测速、历史趋势与智能排障建议", "网络 测速 诊断 大陆 代理"),
+)
+
+@Composable
+private fun SearchAppsTabContent(query: String, onOpenApps: () -> Unit) {
+    val q = query.trim().lowercase()
+    val matched = remember(q) {
+        if (q.isEmpty()) HeikaAppCatalog
+        else HeikaAppCatalog.filter {
+            it.name.lowercase().contains(q) || it.tag.lowercase().contains(q) || it.desc.lowercase().contains(q) || it.keywords.lowercase().contains(q)
+        }.ifEmpty { HeikaAppCatalog }
+    }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Text(
+                "HEIKA APPS 匹配结果（${matched.size}）",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        items(matched, key = { it.name }) { entry ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenApps)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(HeikaIcons.Blocks, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(entry.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(entry.tag, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                    }
+                    Text(entry.desc, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(HeikaIcons.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
