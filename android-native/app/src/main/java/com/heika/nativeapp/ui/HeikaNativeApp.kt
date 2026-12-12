@@ -361,7 +361,7 @@ fun HeikaNativeApp(
                         onPost = openPost,
                         onProfile = { id -> openDestination(HeikaDestination.UserProfile(id)) },
                         onSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
-                        onOpenApps = navigateToAppsWithTransition,
+                        onOpenApps = { navigateToAppsWithTransition() },
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled,

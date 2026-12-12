@@ -107,7 +107,7 @@ import dev.chrisbanes.haze.HazeState
 private enum class ChatOverlay { Settings, Media, Requests, Favorites, Search, Privacy, Forward }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 fun MessagesScreen(
     initialConversationId: String? = null,
     initialPeerId: String? = null,

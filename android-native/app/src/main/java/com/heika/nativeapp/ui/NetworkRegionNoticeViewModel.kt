@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Build
+import android.net.Network
 import android.net.NetworkCapabilities
 import com.heika.nativeapp.BuildConfig
 import com.heika.nativeapp.data.HeikaApi
