@@ -102,6 +102,10 @@ export default function AppCompareModal({
                 ))}
               </tr>
               <tr>
+                <td>价格</td>
+                {items.map((item) => <td key={item.id}>{item.pricingType === "paid" ? "付费解锁" : item.pricingType === "freemium" ? "免费 + 增值" : "免费获取"}</td>)}
+              </tr>
+              <tr>
                 <td>用户评分</td>
                 {items.map((item) => (
                   <td key={item.id} style={{ fontVariantNumeric: "tabular-nums" }}>

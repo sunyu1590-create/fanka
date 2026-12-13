@@ -30,6 +30,7 @@ export default function DraftBox({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [confirmClear, setConfirmClear] = useState(false);
+  const [keyword, setKeyword] = useState("");
   const urls = useRef<string[]>([]);
 
   const load = useCallback(async () => {
@@ -124,6 +125,11 @@ export default function DraftBox({
     }
   };
 
+  const visibleItems = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((draft) => `${draft.title} ${draft.body}`.toLowerCase().includes(q));
+  }, [items, keyword]);
   const totalFiles = useMemo(() => items.reduce((sum, draft) => sum + draft.images.length, 0), [items]);
 
   if (!open) return null;
@@ -140,7 +146,12 @@ export default function DraftBox({
         ) : <span className="draft-box-head-space" />}
       </header>
 
-      <p className="draft-box-note">草稿只保存在当前设备与浏览器，不会上传云端。</p>
+      <p className="draft-box-note">草稿只保存在当前设备与浏览器，不会上传云端。{items.length > 0 ? ` 共 ${items.length} 份` : ""}</p>
+      {items.length > 3 && (
+        <div className="draft-box-search">
+          <input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="按标题或正文搜索草稿" aria-label="搜索草稿" />
+        </div>
+      )}
 
       <div className="draft-box-body">
         {loading ? <div className="draft-box-empty">正在读取本机草稿…</div> : error ? (
@@ -155,7 +166,8 @@ export default function DraftBox({
         ) : (
           <>
             <ul className="draft-list">
-              {items.map((draft) => (
+              {visibleItems.length === 0 && <li className="draft-box-nomatch">没有匹配「{keyword}」的草稿</li>}
+              {visibleItems.map((draft) => (
                 <li key={draft.id} className={selected.has(draft.id) ? "is-selected" : ""}>
                   <button
                     type="button"

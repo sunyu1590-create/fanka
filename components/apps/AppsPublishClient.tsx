@@ -248,7 +248,9 @@ export default function AppsPublishClient() {
   const [versionMinOs, setVersionMinOs] = useState("");
   const [versionArchs, setVersionArchs] = useState("Web / 跨平台");
   const [privacySummary, setPrivacySummary] = useState("");
-
+  const [appVideoUrl, setAppVideoUrl] = useState("");
+  const [pkgProgress, setPkgProgress] = useState<number | null>(null);
+  const [pkgNotice, setPkgNotice] = useState("");
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [uploadPercent, setUploadPercent] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -361,6 +363,7 @@ export default function AppsPublishClient() {
             setScreenshots(Array.isArray(latestRev?.screenshots) ? latestRev.screenshots.slice(0, 8) : []);
             setFeatureItems(Array.isArray(latestRev?.features) ? latestRev.features.slice(0, 12) : []);
             setPrivacySummary(latestRev?.privacy_summary || "");
+            setAppVideoUrl(latestRev?.video_url || "");
             setRejectionNote(latestRev?.status === "rejected" && latestRev.review_note ? latestRev.review_note : "");
             setStoreProductIds(target.productLinks.map((l) => l.product_id));
             const existingVer = target.versions[0]?.version_name || "1.0.0";
@@ -780,6 +783,7 @@ export default function AppsPublishClient() {
         tags: appTags,
         iconUrl: appIconUrl.trim() || null,
         coverUrl: appCoverUrl.trim() || null,
+        videoUrl: appVideoUrl.trim() || null,
         screenshots,
         features: cleanFeatures,
         pricingType: appPricing,
@@ -844,6 +848,48 @@ export default function AppsPublishClient() {
       setErrorMsg(e instanceof Error ? e.message : "保存失败");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const uploadInstallPackage = async (file: File) => {
+    if (!editingAppId) {
+      setErrorMsg("请先点击「存草稿」创建应用后再上传安装包");
+      return;
+    }
+    setErrorMsg("");
+    setPkgNotice("");
+    setPkgProgress(0);
+    try {
+      let token: string | null = null;
+      try {
+        const db = await browserDb();
+        const { data } = await db.auth.getSession();
+        token = data.session?.access_token || null;
+      } catch { /* fallback */ }
+      const form = new FormData();
+      form.append("appId", editingAppId);
+      form.append("file", file);
+      const json = await new Promise<{ data?: { file?: { fileName: string; sha256: string } } }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", "/api/v1/apps/upload");
+        if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+        xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) setPkgProgress(Math.round((ev.loaded / ev.total) * 100)); };
+        xhr.onload = () => {
+          try {
+            const parsed = JSON.parse(xhr.responseText || "{}");
+            if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
+            else reject(new Error(parsed.error || "安装包上传失败"));
+          } catch { reject(new Error("响应解析失败")); }
+        };
+        xhr.onerror = () => reject(new Error("网络异常，上传失败"));
+        xhr.send(form);
+      });
+      const f = json.data?.file;
+      setPkgNotice(`已托管：${f?.fileName || file.name}（SHA-256 ${(f?.sha256 || "").slice(0, 10)}…）`);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "安装包上传失败");
+    } finally {
+      setPkgProgress(null);
     }
   };
 
@@ -1905,6 +1951,25 @@ export default function AppsPublishClient() {
                       />
                     </div>
                   )}
+
+                  <div className="apps-field">
+                    <label className="apps-label" htmlFor="pub-video">演示视频地址（选填，mp4/webm 直链或 B 站/YouTube 链接）</label>
+                    <input id="pub-video" className="apps-input" value={appVideoUrl} onChange={(e) => setAppVideoUrl(e.target.value)} placeholder="https://..." />
+                  </div>
+
+                  <div className="apps-field">
+                    <div className="apps-label-row">
+                      <span className="apps-label">黑卡托管安装包（选填，≤ 100MB）</span>
+                      {pkgProgress !== null && <span className="apps-pub-counter">上传中 {pkgProgress}%</span>}
+                    </div>
+                    <label className="apps-upload-dropzone" style={{ cursor: editingAppId ? "pointer" : "not-allowed", opacity: editingAppId ? 1 : 0.7 }}>
+                      <IpUpload size={18} />
+                      <span>{editingAppId ? "选择安装包直接托管（自动病毒扫描 + SHA-256）" : "先点击底部「存草稿」，即可在此直接上传安装包"}</span>
+                      <input type="file" hidden disabled={!editingAppId || pkgProgress !== null} onChange={(e) => { const f = e.target.files?.[0]; e.currentTarget.value = ""; if (f) void uploadInstallPackage(f); }} />
+                    </label>
+                    {pkgProgress !== null && <div className="apps-quota-track"><div className="apps-quota-fill" style={{ width: `${pkgProgress}%` }} /></div>}
+                    {pkgNotice && <span style={{ fontSize: 12, color: "var(--apps-gold)" }}>{pkgNotice}</span>}
+                  </div>
 
                   <div className="apps-field">
                     <label className="apps-label" htmlFor="pub-privacy">隐私说明</label>

@@ -112,7 +112,7 @@ import { resolvePageLayout } from "../lib/page-layout";
 const DetailRecommendPanel = dynamic(() => import("./DetailRecommendPanel"));
 const EditorialArticle = dynamic(() => import("./EditorialArticle"));
 import { MarkdownContent, markdownToText } from "./MarkdownContent";
-import { LinkedAppsStrip, PostAppLinker } from "./apps/LinkedAppsStrip";
+import { LinkedAppsStrip, PostAppLinker, type LinkedAppSelection } from "./apps/LinkedAppsStrip";
 import { ReaderTypeControls, useReaderTypePrefs } from "./ReaderTypeSettings";
 import { AuthorFollowButton, CommentPanel, ReaderProgress, ReaderTocAside, ReaderTocSheet, useReaderShell } from "./ReaderPanels";
 import RecoveryCodesPage from "./RecoveryCodesPage";
@@ -879,7 +879,7 @@ export default function Community({
     [aiResourceFields, setAiResourceFields] = useState<Record<string, string>>({}),
     [writeTopics, setWriteTopics] = useState<string[]>([]),
     [writeSeriesId, setWriteSeriesId] = useState(""),
-    [writeLinkedApps, setWriteLinkedApps] = useState<{ id: string; name: string }[]>([]),
+    [writeLinkedApps, setWriteLinkedApps] = useState<LinkedAppSelection[]>([]),
     [topicSearch, setTopicSearch] = useState(""),
     [topicChoices, setTopicChoices] = useState<TopicSummary[]>([]),
     [creatingTopic, setCreatingTopic] = useState(false),
@@ -5879,6 +5879,7 @@ export default function Community({
             <button type="button" className={tab === "discover" && discoverChannel === "series" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "series" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "series"; } else if (discoverChannel !== "series") switchDiscoverChannel("series"); })}>合集</button>
             <button type="button" className={tab === "discover" && discoverChannel === "mall" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "mall" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "mall"; } else if (discoverChannel !== "mall") switchDiscoverChannel("mall"); })}>商城</button>
             <button type="button" className={tab === "messages" ? "active" : ""} aria-current={tab === "messages" ? "page" : undefined} onClick={() => leaveDetailThen(() => setTab("messages"))}>消息<InboxBadge enabled={state.notifications.messages} inAppEnabled={tab !== "messages"} onNotice={toast} onOpenConversationPeer={(peerId) => { setMessagePeer(peerId); setTab("messages"); }} /></button>
+            <button type="button" onClick={() => { window.location.assign("/apps"); }}>应用</button>
           </nav>
           <form className="dtb-search" role="search" onSubmit={(event) => { event.preventDefault(); const value = desktopSearch.trim(); if (!value) return; const returnTab = tab === "discover" ? "discover" : "today"; setSearchReturnTab(returnTab); leaveDetailThen(() => { submitSearch(value); setTab("search", { searchReturnTab: returnTab }); }); }}>
             <Search size={16} aria-hidden="true" />
@@ -7698,7 +7699,7 @@ export default function Community({
                   <button type="button" className="is-danger" onClick={() => void deleteCurrentDraft()}><Trash2 size={15} /> 删除当前草稿</button>
                   <small>草稿只保存在当前设备，不会上传云端。</small>
                 </section>
-</> : <article className="composer-preview detail-body"><small>{writeChannel === "ai" ? "AI 空间" : "社区作品"} · {writeTag}</small><h1>{title || "未填写标题"}</h1><div className="composer-preview-media">{[composerImages[coverIndex], ...composerImages.filter((_,index)=>index!==coverIndex)].filter(Boolean).map(image=><img key={image.id} src={image.url} alt="内容图片预览"/>)}</div><MarkdownContent source={body} className="article"/>{writeChannel === "ai" && <AIResourceDetails preview postId="" contentType={writeContentType} resourceData={aiResourceFields} accountId={accountId} onLogin={()=>{}} onNotice={toast}/>}<PostAttachmentsPanel resourceData={{ attachments: composerAttachments }} onNotice={toast}/><div className="composer-preview-topics">{writeTopics.map(topic=><span key={topic}>#{topic}</span>)}</div>{pollQuestion.trim() && writeChannel === "community" && <section className="composer-preview-poll"><strong>{pollQuestion}</strong>{pollOptions.filter(option=>option.trim()).map((option,index)=><p key={index}>{option}</p>)}</section>}<p className="fineprint">创作预览 · 提交后进入人工审核</p></article>}
+</> : <article className="composer-preview detail-body"><small>{writeChannel === "ai" ? "AI 空间" : "社区作品"} · {writeTag}</small><h1>{title || "未填写标题"}</h1><div className="composer-preview-media">{[composerImages[coverIndex], ...composerImages.filter((_,index)=>index!==coverIndex)].filter(Boolean).map(image=><img key={image.id} src={image.url} alt="内容图片预览"/>)}</div><MarkdownContent source={body} className="article"/><LinkedAppsStrip previewItems={writeLinkedApps}/>{writeChannel === "ai" && <AIResourceDetails preview postId="" contentType={writeContentType} resourceData={aiResourceFields} accountId={accountId} onLogin={()=>{}} onNotice={toast}/>}<PostAttachmentsPanel resourceData={{ attachments: composerAttachments }} onNotice={toast}/><div className="composer-preview-topics">{writeTopics.map(topic=><span key={topic}>#{topic}</span>)}</div>{pollQuestion.trim() && writeChannel === "community" && <section className="composer-preview-poll"><strong>{pollQuestion}</strong>{pollOptions.filter(option=>option.trim()).map((option,index)=><p key={index}>{option}</p>)}</section>}<p className="fineprint">创作预览 · 提交后进入人工审核</p></article>}
             </ComposerSheet>}
             {modal === "write" && markdownOptimizeOpen && <ComposerSheet title="Markdown 优化" full onClose={() => { if (!markdownOptimizeBusy) setMarkdownOptimizeOpen(false); }}>
               {markdownOptimizeBusy ? <section className="composer-markdown-state" aria-live="polite"><strong>正在整理 Markdown 结构…</strong><small>保持原意与事实，只调整标题层级、列表、引用和代码块。</small></section> : markdownOptimizeError ? <section className="composer-markdown-state"><p role="alert">{markdownOptimizeError}</p><div className="composer-markdown-actions"><button type="button" className="primary-button" onClick={() => void optimizeMarkdown()}>重试</button><button type="button" className="soft-button" onClick={() => setMarkdownOptimizeOpen(false)}>关闭</button></div></section> : <>

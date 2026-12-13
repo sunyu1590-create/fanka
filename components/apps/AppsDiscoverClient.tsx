@@ -342,10 +342,23 @@ export default function AppsDiscoverClient() {
           ratingAverage: item.ratingAverage,
           ratingCount: item.ratingCount,
           acquisitionCount: item.acquisitionCount,
+          platforms: Array.from(new Set(item.channels.map((c) => c.label || c.channelType))).slice(0, 4),
+          pricingType: item.pricingType,
         },
       ];
     });
   }, []);
+
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(sessionStorage.getItem("heika-apps-compare") || "[]");
+      if (Array.isArray(raw) && raw.length) setCompareItems(raw.slice(0, 3));
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    try { sessionStorage.setItem("heika-apps-compare", JSON.stringify(compareItems)); } catch { /* ignore */ }
+  }, [compareItems]);
 
   return (
     <AppsShell>

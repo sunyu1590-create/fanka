@@ -71,7 +71,26 @@ export default function CommandPalette({
   const [appHits, setAppHits] = useState<SearchAppHit[]>([]);
   const [unified, setUnified] = useState<UnifiedHits>({ apps: [], developers: [], posts: [], products: [] });
   const [searching, setSearching] = useState(false);
+  const [recentApps, setRecentApps] = useState<CommandItem[]>([]);
 
+  useEffect(() => {
+    if (!open) return;
+    try {
+      const raw = JSON.parse(localStorage.getItem("heika-apps-recent-viewed-v1") || "[]");
+      if (Array.isArray(raw)) {
+        setRecentApps(
+          raw.slice(0, 4).filter((x) => x && typeof x.slug === "string").map((x) => ({
+            id: `recent-${x.slug}`,
+            label: String(x.name || x.slug),
+            hint: String(x.tagline || "最近浏览"),
+            group: "最近浏览",
+            icon: "app" as const,
+            href: `/apps/${encodeURIComponent(x.slug)}${suffix}`,
+          })),
+        );
+      }
+    } catch { setRecentApps([]); }
+  }, [open, suffix]);
   const baseCommands = useMemo<CommandItem[]>(() => {
     if (extraCommands.length > 0) return extraCommands;
     return [
@@ -177,8 +196,12 @@ export default function CommandPalette({
       icon: "download",
       href: `/store/${encodeURIComponent(p.id)}${suffix}`,
     }));
-    return [...appItems, ...devItems, ...postItems, ...productItems, ...filteredBase];
-  }, [query, baseCommands, appHits, unified, suffix]);
+    return [...appItems, ...devItems, ...postItems, ...productItems, ...filteredBase, ...(q ? [] : [
+      ...recentApps,
+      { id: "act-theme", label: "切换深浅色主题", hint: "在黑曜石与暖纸之间切换", group: "快捷动作", icon: "discover" as const, onSelect: () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; try { localStorage.setItem("heika-theme", next); } catch { /* ignore */ } } },
+      { id: "act-main", label: "返回黑卡主站", hint: "首页 / 发现 / AI 专区", group: "快捷动作", icon: "home" as const, href: "/" },
+    ])];
+  }, [query, baseCommands, appHits, unified, suffix, recentApps]);
 
   useEffect(() => {
     setActiveIdx(0);

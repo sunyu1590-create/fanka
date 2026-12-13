@@ -4,7 +4,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AppImage } from "./AppImage";
-import { IpApplication, IpClose, IpExternal, IpSearch } from "./IconParkIcons";
+import { IpApplication, IpCertified, IpClose, IpExternal, IpSearch, IpSparkles } from "./IconParkIcons";
+
+export type LinkedAppSelection = {
+  id: string;
+  name: string;
+  tagline?: string;
+  iconUrl?: string | null;
+  slug?: string | null;
+  priceCoins?: number;
+};
 
 type LinkedApp = {
   appId: string;
@@ -16,63 +25,118 @@ type LinkedApp = {
   priceCoins: number;
 };
 
-/** 帖子详情页渲染的嵌入式应用关联卡片（应用下架时原帖保留并提示不可获取）。 */
-export function LinkedAppsStrip({ postId }: { postId?: string | null }) {
+/** 帖子详情页与文章预览页渲染的嵌入式黑卡应用关联卡片（应用下架时原帖保留并提示不可获取）。 */
+export function LinkedAppsStrip({
+  postId,
+  previewItems,
+}: {
+  postId?: string | null;
+  previewItems?: LinkedAppSelection[];
+}) {
   const searchParams = useSearchParams();
   const isAppMode = searchParams?.get("app") === "1";
-  const [items, setItems] = useState<LinkedApp[]>([]);
+  const [fetchedItems, setFetchedItems] = useState<LinkedApp[]>([]);
 
   useEffect(() => {
+    if (previewItems && previewItems.length > 0) return;
     if (!postId || !/^[0-9a-f-]{36}$/i.test(postId)) return;
     let alive = true;
     fetch(`/api/v1/apps/linked?postId=${encodeURIComponent(postId)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (alive && Array.isArray(json?.data?.items)) setItems(json.data.items);
+        if (alive && Array.isArray(json?.data?.items)) setFetchedItems(json.data.items);
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [postId]);
+  }, [postId, previewItems]);
+
+  const items: LinkedApp[] =
+    previewItems && previewItems.length > 0
+      ? previewItems.map((p) => ({
+          appId: p.id,
+          available: true,
+          slug: p.slug || null,
+          name: p.name,
+          tagline: p.tagline || "黑卡应用中心关联作品",
+          iconUrl: p.iconUrl ?? null,
+          priceCoins: p.priceCoins ?? 0,
+        }))
+      : fetchedItems;
 
   if (!items.length) return null;
 
   return (
-    <section aria-label="关联应用" style={{ display: "grid", gap: 8, margin: "16px 0" }}>
-      <small style={{ fontSize: 12, color: "var(--apps-ink-3, var(--color-ink3, var(--muted)))", fontWeight: 600 }}>关联应用</small>
-      {items.map((item) =>
-        item.available && item.slug ? (
-          <Link
-            key={item.appId}
-            href={`/apps/${encodeURIComponent(item.slug)}?from=article${isAppMode ? "&app=1" : ""}`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              padding: "11px 13px",
-              borderRadius: 14,
-              border: "1px solid var(--apps-line, var(--color-line, var(--line)))",
-              background: "var(--apps-surface, var(--color-surface, var(--surface)))",
-              textDecoration: "none",
-              color: "inherit",
-            }}
-          >
-            <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 12 }} />
+    <section aria-label="关联应用" style={{ display: "grid", gap: 9, margin: "18px 0" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <small
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            fontSize: 11.5,
+            color: "var(--action, var(--color-gold, #C5A665))",
+            fontWeight: 620,
+            letterSpacing: "0.02em",
+          }}
+        >
+          <IpSparkles size={12} /> 文中提及的黑卡应用
+        </small>
+        <Link
+          href={`/apps${isAppMode ? "?app=1" : ""}`}
+          style={{ fontSize: 11.5, color: "var(--muted, #868993)", textDecoration: "none" }}
+        >
+          应用中心 ↗
+        </Link>
+      </div>
+      {items.map((item) => {
+        const cardInner = (
+          <>
+            <AppImage
+              src={item.iconUrl}
+              alt={item.name}
+              squircle
+              fallbackSize={18}
+              style={{ width: 46, height: 46, objectFit: "cover", borderRadius: 12 }}
+            />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <strong style={{ display: "block", fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
-              <small style={{ color: "var(--apps-ink-2, var(--color-ink2, var(--muted)))", fontSize: 12, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <strong
+                style={{
+                  display: "block",
+                  fontSize: 14,
+                  fontWeight: 630,
+                  color: "var(--ink, inherit)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {item.name}
+              </strong>
+              <small
+                style={{
+                  color: "var(--muted, #777A84)",
+                  fontSize: 12,
+                  display: "block",
+                  marginTop: 2,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 {item.tagline || "独立应用"}
               </small>
             </div>
             <span
               style={{
                 fontSize: 12,
-                fontWeight: 600,
-                padding: "5px 11px",
-                borderRadius: 10,
-                color: "var(--apps-bg, var(--color-bg, #0B0C0F))",
-                background: "var(--apps-ink, var(--color-ink, #F2F3F5))",
+                fontWeight: 630,
+                padding: "5px 12px",
+                borderRadius: 999,
+                color: "var(--action, #8A6D2F)",
+                background: "color-mix(in srgb, var(--action, #C5A665) 14%, var(--surface, transparent))",
+                border: "1px solid color-mix(in srgb, var(--action, #C5A665) 36%, var(--line, rgba(0,0,0,0.1)))",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 4,
@@ -80,10 +144,42 @@ export function LinkedAppsStrip({ postId }: { postId?: string | null }) {
                 fontVariantNumeric: "tabular-nums",
               }}
             >
-              {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"} <IpExternal size={12} />
+              {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"} <IpExternal size={11} />
             </span>
-          </Link>
-        ) : (
+          </>
+        );
+
+        const cardStyle = {
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          padding: "12px 14px",
+          borderRadius: 15,
+          border: "1px solid color-mix(in srgb, var(--action, #C5A665) 28%, var(--line, rgba(0,0,0,0.1)))",
+          background: "color-mix(in srgb, var(--surface, #fff) 92%, var(--action, #C5A665) 4%)",
+          textDecoration: "none",
+          color: "inherit",
+        } as const;
+
+        if (item.available && item.slug) {
+          return (
+            <Link
+              key={item.appId}
+              href={`/apps/${encodeURIComponent(item.slug)}?from=article${isAppMode ? "&app=1" : ""}`}
+              style={cardStyle}
+            >
+              {cardInner}
+            </Link>
+          );
+        }
+        if (item.available && previewItems) {
+          return (
+            <div key={item.appId} style={cardStyle}>
+              {cardInner}
+            </div>
+          );
+        }
+        return (
           <div
             key={item.appId}
             style={{
@@ -92,8 +188,8 @@ export function LinkedAppsStrip({ postId }: { postId?: string | null }) {
               gap: 10,
               padding: "11px 13px",
               borderRadius: 14,
-              border: "1px dashed var(--apps-line, var(--color-line, var(--line)))",
-              color: "var(--apps-ink-3, var(--color-ink3, var(--muted)))",
+              border: "1px dashed var(--line, rgba(120,120,120,0.25))",
+              color: "var(--muted, #868993)",
               fontSize: 12,
             }}
           >
@@ -102,33 +198,55 @@ export function LinkedAppsStrip({ postId }: { postId?: string | null }) {
               {item.name} · {item.tagline}
             </span>
           </div>
-        ),
-      )}
+        );
+      })}
     </section>
   );
 }
 
-/** 精选发布器中的真实应用搜索关联选择器（仅保存 app_id）。 */
+type SearchResultApp = {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  iconUrl: string | null;
+  priceCoins: number;
+  category?: { name: string } | null;
+  developer?: { verified?: boolean } | null;
+};
+
+/** 精选发布器中的真实应用搜索关联选择器（带图标预览与实时结果）。 */
 export function PostAppLinker({
   selected,
   onChange,
 }: {
-  selected: { id: string; name: string }[];
-  onChange: (next: { id: string; name: string }[]) => void;
+  selected: LinkedAppSelection[];
+  onChange: (next: LinkedAppSelection[]) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<{ id: string; name: string; tagline: string }[]>([]);
+  const [results, setResults] = useState<SearchResultApp[]>([]);
   const [searching, setSearching] = useState(false);
+
+  const mapHit = (i: SearchResultApp): SearchResultApp => ({
+    id: i.id,
+    slug: i.slug,
+    name: i.name,
+    tagline: i.tagline || "",
+    iconUrl: i.iconUrl || null,
+    priceCoins: i.priceCoins || 0,
+    category: i.category || null,
+    developer: i.developer || null,
+  });
 
   useEffect(() => {
     const t = window.setTimeout(() => {
       void fetch(`/api/v1/apps?view=discover&limit=8&q=${encodeURIComponent(query.trim())}`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((json) => {
-          setResults((json?.data?.items || []).map((i: { id: string; name: string; tagline: string }) => ({ id: i.id, name: i.name, tagline: i.tagline })));
+          setResults(((json?.data?.items || []) as SearchResultApp[]).map(mapHit));
         })
         .catch(() => undefined);
-    }, query ? 260 : 0);
+    }, query ? 240 : 0);
     return () => window.clearTimeout(t);
   }, [query]);
 
@@ -137,7 +255,7 @@ export function PostAppLinker({
     try {
       const res = await fetch(`/api/v1/apps?view=discover&limit=8&q=${encodeURIComponent(query.trim())}`, { cache: "no-store" });
       const json = res.ok ? await res.json() : null;
-      setResults((json?.data?.items || []).map((i: { id: string; name: string; tagline: string }) => ({ id: i.id, name: i.name, tagline: i.tagline })));
+      setResults(((json?.data?.items || []) as SearchResultApp[]).map(mapHit));
     } catch {
       setResults([]);
     } finally {
@@ -146,11 +264,35 @@ export function PostAppLinker({
   };
 
   return (
-    <div style={{ display: "grid", gap: 10, padding: 13, borderRadius: 14, border: "1px solid var(--apps-line, var(--color-line, var(--line)))", background: "var(--apps-surface, var(--color-surface, var(--surface)))" }}>
-      <small style={{ fontWeight: 600, fontSize: 12, color: "var(--apps-ink-2, var(--color-ink2, var(--muted)))" }}>关联应用（可选，最多 5 个）</small>
+    <div
+      style={{
+        display: "grid",
+        gap: 10,
+        padding: 14,
+        borderRadius: 15,
+        border: "1px solid var(--line)",
+        background: "var(--surface)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <small style={{ fontWeight: 630, fontSize: 12.5, color: "var(--ink)" }}>关联黑卡应用（可选，最多 5 款）</small>
+        <small style={{ fontSize: 11, color: "var(--muted)" }}>{selected.length} / 5</small>
+      </div>
       <div style={{ display: "flex", gap: 8 }}>
-        <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", height: 38, borderRadius: 10, border: "1px solid var(--apps-line, var(--color-line, var(--line)))", background: "var(--apps-bg, var(--color-bg, var(--bg)))" }}>
-          <IpSearch size={14} color="var(--apps-ink-3, var(--color-ink3, var(--muted)))" />
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "0 12px",
+            height: 38,
+            borderRadius: 10,
+            border: "1px solid var(--line)",
+            background: "var(--bg)",
+          }}
+        >
+          <IpSearch size={14} color="var(--muted)" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -160,7 +302,7 @@ export function PostAppLinker({
                 void runSearch();
               }
             }}
-            placeholder="搜索已上架应用名称…"
+            placeholder="搜索已上架应用名称或能力…"
             style={{ flex: 1, minWidth: 0, border: 0, background: "transparent", color: "inherit", fontSize: 13, outline: "none" }}
           />
         </div>
@@ -176,13 +318,14 @@ export function PostAppLinker({
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 5,
+                gap: 6,
                 padding: "4px 10px",
-                borderRadius: 10,
+                borderRadius: 999,
                 fontSize: 12,
-                color: "var(--apps-gold, #C9A86A)",
-                border: "1px solid color-mix(in srgb, var(--apps-gold, #C9A86A) 45%, transparent)",
-                background: "color-mix(in srgb, var(--apps-gold, #C9A86A) 10%, transparent)",
+                fontWeight: 560,
+                color: "var(--action, #8A6D2F)",
+                border: "1px solid color-mix(in srgb, var(--action, #C5A665) 42%, var(--line))",
+                background: "color-mix(in srgb, var(--action, #C5A665) 12%, var(--bg))",
               }}
             >
               {s.name}
@@ -199,7 +342,7 @@ export function PostAppLinker({
         </div>
       )}
       {results.length > 0 && (
-        <div style={{ display: "grid", gap: 4, maxHeight: 168, overflowY: "auto" }}>
+        <div style={{ display: "grid", gap: 6, maxHeight: 210, overflowY: "auto" }}>
           {results.map((r) => {
             const picked = selected.some((s) => s.id === r.id);
             return (
@@ -207,20 +350,47 @@ export function PostAppLinker({
                 key={r.id}
                 type="button"
                 disabled={picked || selected.length >= 5}
-                onClick={() => onChange([...selected, { id: r.id, name: r.name }])}
+                onClick={() =>
+                  onChange([
+                    ...selected,
+                    {
+                      id: r.id,
+                      name: r.name,
+                      tagline: r.tagline,
+                      iconUrl: r.iconUrl,
+                      slug: r.slug,
+                      priceCoins: r.priceCoins,
+                    },
+                  ])
+                }
                 style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
                   textAlign: "left",
                   padding: "8px 10px",
-                  borderRadius: 10,
-                  border: "1px solid var(--apps-line, var(--color-line, var(--line)))",
-                  background: picked ? "color-mix(in srgb, var(--apps-gold, #C9A86A) 10%, transparent)" : "transparent",
+                  borderRadius: 11,
+                  border: "1px solid var(--line)",
+                  background: picked ? "color-mix(in srgb, var(--action, #C5A665) 10%, var(--bg))" : "var(--bg)",
                   color: "inherit",
                   cursor: picked ? "default" : "pointer",
                   fontSize: 12.5,
                 }}
               >
-                <strong>{r.name}</strong> {picked ? "（已关联）" : ""}
-                <small style={{ display: "block", color: "var(--apps-ink-3, var(--color-ink3, var(--muted)))", fontSize: 11 }}>{r.tagline}</small>
+                <AppImage src={r.iconUrl} alt={r.name} squircle fallbackSize={15} style={{ width: 34, height: 34, objectFit: "cover", borderRadius: 9 }} />
+                <span style={{ flex: 1, minWidth: 0, display: "block" }}>
+                  <strong style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 13 }}>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
+                    {r.developer?.verified && <IpCertified size={12} color="var(--action, #C5A665)" />}
+                  </strong>
+                  <small style={{ display: "block", color: "var(--muted)", fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {r.category?.name ? `${r.category.name} · ` : ""}
+                    {r.tagline || "独立应用"}
+                  </small>
+                </span>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: picked ? "var(--muted)" : "var(--action)", flexShrink: 0 }}>
+                  {picked ? "已挂载" : "+ 挂载"}
+                </span>
               </button>
             );
           })}

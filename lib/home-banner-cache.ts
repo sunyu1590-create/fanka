@@ -189,6 +189,10 @@ export async function cacheMedia(url: string, options: CacheMediaOptions): Promi
 
   const limit = options.kind === "video" ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
   if (options.kind === "video" && options.allowVideo === false) return null;
+  // 跨域资源（如本地开发连生产存储）没有 CORS 头，fetch 必然报红字：直接放弃落盘，交给 <img>/<video> 原生缓存。
+  try {
+    if (typeof window !== "undefined" && new URL(url, window.location.href).origin !== window.location.origin) return null;
+  } catch { return null; }
 
   const task = (async () => {
     const cached = await readCachedMediaUrl(url);

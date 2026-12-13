@@ -229,3 +229,18 @@
 .composer-save-state { font-size: 10.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 .composer-save-state.is-error { color: #e0897f; }
 .composer-save-state.is-saved { color: #7fbf8e; }
+
+.draft-box-search { padding: 0 14px 10px; }
+.draft-box-search input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  outline: none;
+}
+.draft-box-search input:focus { border-color: color-mix(in srgb, var(--action) 50%, var(--line)); }
+.draft-box-nomatch { padding: 22px 12px; text-align: center; color: var(--muted); font-size: 12.5px; border: 0 !important; background: transparent !important; }
