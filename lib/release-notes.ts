@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.27",
+    date: "2026.12.13",
+    notes: [
+      { category: "问题修复", text: "修复移动端发布应用页顶栏按钮与预审分数重叠的问题，重构为双行无遮挡布局。" },
+      { category: "体验优化", text: "移除开发者工作台顶部四步说明卡片与冗余小标题。" },
+      { category: "体验优化", text: "「探索黑卡应用中心」改为仅首次进入时展示。" },
+      { category: "体验优化", text: "切换应用中心过渡卡片移除 H 图标，仅保留文字与进度条。" },
+    ],
+  },
+  {
     version: "2.78.26",
     date: "2026.12.13",
     notes: [

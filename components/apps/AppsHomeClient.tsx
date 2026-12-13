@@ -62,6 +62,7 @@ export type RecentViewedApp = {
 
 export const RECENT_VIEWED_APPS_KEY = "heika-apps-recent-viewed-v1";
 const ACQUIRED_STORAGE_KEY = "heika-apps-acquired-state-v1";
+const EXPLORE_BANNER_SEEN_KEY = "heika-apps-explore-seen-v1";
 
 function readContinuityApps(): RecentViewedApp[] {
   if (typeof window === "undefined") return [];
@@ -146,6 +147,7 @@ export default function AppsHomeClient() {
   const [quickQuery, setQuickQuery] = useState("");
   const [heroIdx, setHeroIdx] = useState(0);
   const [continuityApps, setContinuityApps] = useState<RecentViewedApp[]>([]);
+  const [showExploreBanner, setShowExploreBanner] = useState(false);
 
   const load = useCallback(async (cat: string) => {
     setLoading(true);
@@ -169,6 +171,14 @@ export default function AppsHomeClient() {
 
   useEffect(() => {
     setContinuityApps(readContinuityApps());
+    try {
+      if (!localStorage.getItem(EXPLORE_BANNER_SEEN_KEY)) {
+        setShowExploreBanner(true);
+        localStorage.setItem(EXPLORE_BANNER_SEEN_KEY, "1");
+      }
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   useEffect(() => {
@@ -296,41 +306,39 @@ export default function AppsHomeClient() {
           </div>
         </form>
 
-        {/* 编辑部生态导览横幅（对齐黑卡「探索 AI 资源」横幅质感） */}
-        <section className="apps-explore-banner" aria-label="应用生态导览">
-          <div className="apps-explore-banner-main">
-            <span className="apps-explore-banner-icon" aria-hidden="true">
-              <IpSparkles size={15} />
-            </span>
-            <div className="apps-explore-banner-copy">
-              <strong>探索黑卡应用中心</strong>
-              <span>按开源仓库、Web 即开即用、官方托管直装与装机清单分层进入独立工具库</span>
+        {/* 首次进入应用中心时展示探索横幅，后续访问不再显示 */}
+        {showExploreBanner && (
+          <section className="apps-explore-banner" aria-label="应用生态导览">
+            <div className="apps-explore-banner-main">
+              <span className="apps-explore-banner-icon" aria-hidden="true">
+                <IpSparkles size={15} />
+              </span>
+              <div className="apps-explore-banner-copy">
+                <strong>探索黑卡应用中心</strong>
+              </div>
             </div>
-          </div>
-          <div className="apps-explore-banner-links">
-            <Link href={`/apps/discover?openSource=1${suffix ? "&app=1" : ""}`} className="apps-explore-chip">
-              <IpCode size={12} /> 开源精选
-            </Link>
-            <Link href={`/apps/discover?channel=web_app${suffix ? "&app=1" : ""}`} className="apps-explore-chip">
-              <IpEarth size={12} /> Web 在线
-            </Link>
-            <Link href={`/apps/discover?channel=heika_hosted${suffix ? "&app=1" : ""}`} className="apps-explore-chip">
-              <IpDownload size={12} /> 托管直装
-            </Link>
-            <Link href={`/apps/developer${suffix}`} className="apps-explore-chip is-accent">
-              <IpPlus size={12} /> 开发者入驻
-            </Link>
-          </div>
-        </section>
+            <div className="apps-explore-banner-links">
+              <Link href={`/apps/discover?openSource=1${suffix ? "&app=1" : ""}`} className="apps-explore-chip">
+                <IpCode size={12} /> 开源精选
+              </Link>
+              <Link href={`/apps/discover?channel=web_app${suffix ? "&app=1" : ""}`} className="apps-explore-chip">
+                <IpEarth size={12} /> Web 在线
+              </Link>
+              <Link href={`/apps/discover?channel=heika_hosted${suffix ? "&app=1" : ""}`} className="apps-explore-chip">
+                <IpDownload size={12} /> 托管直装
+              </Link>
+              <Link href={`/apps/developer${suffix}`} className="apps-explore-chip is-accent">
+                <IpPlus size={12} /> 开发者入驻
+              </Link>
+            </div>
+          </section>
+        )}
 
-        {/* 最近浏览与稍后安装（对齐黑卡发现页「最近翻开的卡」续接体验） */}
+        {/* 最近浏览与稍后安装 */}
         {continuityApps.length > 0 && activeCategory === "all" && (
           <section className="apps-continuity-section" aria-label="最近浏览与稍后安装">
             <div className="apps-editorial-head">
-              <div>
-                <span className="apps-eyebrow">按你的足迹与待装清单</span>
-                <h2 className="apps-section-title">最近浏览与待装</h2>
-              </div>
+              <h2 className="apps-section-title">最近浏览与待装</h2>
               <Link href={`/apps/acquisitions${suffix}`} className="apps-more-link">
                 管理记录（{continuityApps.length}） <IpArrowRight size={13} />
               </Link>
@@ -406,10 +414,7 @@ export default function AppsHomeClient() {
               <section className={`apps-home-stage${trendingSection ? "" : " single"}`} aria-label="本周精选与近期热门">
                 <div className="apps-stage-col">
                   <div className="apps-editorial-head">
-                    <div>
-                      <span className="apps-eyebrow">编辑精选</span>
-                      <h1 className="apps-section-title">本周精选</h1>
-                    </div>
+                    <h1 className="apps-section-title">本周精选</h1>
                     {heroItems.length > 1 && (
                       <div className="apps-spotlight-dots" role="tablist" aria-label="切换精选">
                         {heroItems.slice(0, 5).map((h, i) => (
@@ -515,10 +520,7 @@ export default function AppsHomeClient() {
                 {trendingSection && (
                   <aside className="apps-stage-col" aria-label={trendingSection.title}>
                     <div className="apps-editorial-head">
-                      <div>
-                        <span className="apps-eyebrow">近 72 小时互动</span>
-                        <h2 className="apps-section-title">{trendingSection.title}</h2>
-                      </div>
+                      <h2 className="apps-section-title">{trendingSection.title}</h2>
                       <Link href={`/apps/discover?sort=popular${suffix ? "&app=1" : ""}`} className="apps-more-link">
                         完整榜单 <IpArrowRight size={13} />
                       </Link>

@@ -41,13 +41,13 @@ test('v19 #3: Web reading detail uses dedicated blurred background layer without
   assert.match(css, /\.detail-body\.has-custom-reading-bg > :not\(\.reading-custom-bg-layer\)/);
 });
 
-test('v19 #4: Web PlatformTransitionOverlay matches Apple frosted shimmer glass card & H badge', () => {
+test('v19 #4: Web PlatformTransitionOverlay matches Apple frosted shimmer glass card (no H badge)', () => {
   const pto = read('components/PlatformTransitionOverlay.tsx');
   const css = read('app/platform-transition.css');
 
   assert.match(pto, /heika-pt-glass-card/);
   assert.match(pto, /heika-pt-shimmer/);
-  assert.match(pto, /heika-pt-badge/);
+  assert.doesNotMatch(pto, /heika-pt-badge/);
   assert.match(pto, /<div className="heika-pt-label">正在切换至应用中心<\/div>/);
   assert.match(css, /\.heika-pt-glass-card/);
   assert.match(css, /@keyframes heika-pt-shimmer-sweep/);

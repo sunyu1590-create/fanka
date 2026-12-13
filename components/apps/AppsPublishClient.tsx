@@ -1011,33 +1011,25 @@ export default function AppsPublishClient() {
 
       <header className="apps-publish-header">
         <div className="apps-publish-header-inner">
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div className="apps-pub-hdr-left">
             <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost apps-pub-hdr-btn">
-              <IpArrowLeft size={14} /> 返回
+              <IpArrowLeft size={14} /> <span>返回</span>
             </Link>
-            <div style={{ display: "grid", gap: 1, minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <strong style={{ fontSize: 15, fontWeight: 600, whiteSpace: "nowrap" }}>
-                  {editingAppId ? "编辑应用修订" : "发布应用工作台"}
-                </strong>
-                {phase === "editor" && (
-                  <span className={`apps-precheck-score${livePrecheck.failures === 0 ? " pass" : " fail"}`} title="自动预审实时得分">
-                    预审 {livePrecheck.score} 分
-                  </span>
-                )}
-              </div>
-              {draftState !== "idle" ? (
-                <span style={{ fontSize: 11, color: "var(--apps-ink-3)" }}>
-                  {draftState === "saving" ? "本机自动保存中…" : "本机草稿已实时保存 · 支持 Ctrl+S 同步云端草稿"}
-                </span>
-              ) : (
-                <span style={{ fontSize: 11, color: "var(--apps-ink-3)" }}>黑卡应用中心 · 创作与分发</span>
+            <div className="apps-pub-hdr-title-wrap">
+              <strong className="apps-pub-hdr-title">
+                {editingAppId ? "编辑应用" : "发布应用"}
+              </strong>
+              {draftState === "saving" && (
+                <span className="apps-pub-hdr-status">保存中…</span>
+              )}
+              {draftState === "saved" && (
+                <span className="apps-pub-hdr-status">已存草稿</span>
               )}
             </div>
           </div>
           {phase === "editor" && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-              <div className="apps-pub-layout-toggle" role="group" aria-label="编辑视图切换">
+            <div className="apps-pub-hdr-actions">
+              <div className="apps-pub-layout-toggle apps-pub-desktop-ctrl" role="group" aria-label="编辑视图切换">
                 <button
                   type="button"
                   className={!allStepsMode ? "active" : ""}
@@ -1053,13 +1045,16 @@ export default function AppsPublishClient() {
                   全览
                 </button>
               </div>
+              <span className={`apps-precheck-score apps-pub-desktop-ctrl${livePrecheck.failures === 0 ? " pass" : " fail"}`} title="自动预审实时得分">
+                预审 {livePrecheck.score} 分
+              </span>
               {!editingAppId && (
                 <button
                   type="button"
-                  className="apps-btn-ghost apps-pub-hdr-btn"
+                  className="apps-btn-ghost apps-pub-hdr-btn apps-pub-desktop-ctrl"
                   onClick={fillExampleTemplate}
                 >
-                  <IpSparkles size={13} /> 填入示例
+                  <IpSparkles size={13} /> <span>填入示例</span>
                 </button>
               )}
               <button
@@ -1068,11 +1063,43 @@ export default function AppsPublishClient() {
                 onClick={() => setPreviewOpen((v) => !v)}
               >
                 {previewOpen ? <IpPreviewClose size={14} /> : <IpPreviewOpen size={14} />}
-                <span>{previewOpen ? "收起预览" : "预览"}</span>
+                <span>{previewOpen ? "收起" : "预览"}</span>
               </button>
             </div>
           )}
         </div>
+        {phase === "editor" && (
+          <div className="apps-pub-mobile-toolbar">
+            <div className="apps-pub-layout-toggle is-compact" role="group" aria-label="编辑视图切换">
+              <button
+                type="button"
+                className={!allStepsMode ? "active" : ""}
+                onClick={() => setAllStepsMode(false)}
+              >
+                分步
+              </button>
+              <button
+                type="button"
+                className={allStepsMode ? "active" : ""}
+                onClick={() => setAllStepsMode(true)}
+              >
+                全览
+              </button>
+            </div>
+            <span className={`apps-precheck-score${livePrecheck.failures === 0 ? " pass" : " fail"}`}>
+              预审 {livePrecheck.score} 分
+            </span>
+            {!editingAppId && (
+              <button
+                type="button"
+                className="apps-btn-ghost apps-pub-hdr-btn apps-pub-fill-btn"
+                onClick={fillExampleTemplate}
+              >
+                <IpSparkles size={13} /> <span>填入示例</span>
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       <main className="apps-publish-body">
