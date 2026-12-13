@@ -281,7 +281,15 @@ if [ "$ANDROID_MODE" = "changed" ] || [ "$ANDROID_MODE" = "force" ]; then
     set +a
     export HEIKA_KEYSTORE_PATH="$JKS_WIN"
     export HEIKA_KEY_ALIAS="${HEIKA_KEY_ALIAS:-heika}"
-    cmd.exe //c "gradlew.bat assembleRelease -x lintVitalRelease --build-cache -Porg.gradle.parallel=true -Porg.gradle.workers.max=12 -Dorg.gradle.jvmargs=\"-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8\""
+    PROXY_FLAGS=""
+    WIN_PROXY="$(powershell.exe -NoProfile -Command '$p = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" -ErrorAction SilentlyContinue; if ($p -and $p.ProxyEnable -eq 1 -and $p.ProxyServer) { $hp = ($p.ProxyServer -split ";")[0] -replace "^https?://",""; $parts = $hp -split ":"; if ($parts.Length -eq 2) { $ok = Test-NetConnection -ComputerName $parts[0] -Port ([int]$parts[1]) -InformationLevel Quiet -WarningAction SilentlyContinue; if ($ok) { Write-Output $hp } } }' 2>/dev/null | tr -d '\r\n' || true)"
+    if [ -n "$WIN_PROXY" ]; then
+      P_HOST="${WIN_PROXY%%:*}"
+      P_PORT="${WIN_PROXY##*:}"
+      echo "检测到本机系统代理 $P_HOST:$P_PORT，已自动注入 Gradle"
+      PROXY_FLAGS="-Dhttp.proxyHost=$P_HOST -Dhttp.proxyPort=$P_PORT -Dhttps.proxyHost=$P_HOST -Dhttps.proxyPort=$P_PORT"
+    fi
+    cmd.exe //c "gradlew.bat assembleRelease -x lintVitalRelease --build-cache -Porg.gradle.parallel=true -Porg.gradle.workers.max=12 $PROXY_FLAGS -Dorg.gradle.jvmargs=\"-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8 $PROXY_FLAGS\""
   )
 
   APK="$REPO_ROOT/android-native/app/build/outputs/apk/release/app-release.apk"
