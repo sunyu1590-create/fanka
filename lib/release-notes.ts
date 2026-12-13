@@ -7,6 +7,13 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.29",
+    date: "2026.12.13",
+    notes: [
+      { category: "体验优化", text: "Android 原生端 3 级液态玻璃体系重做：主底栏液态水滴拖动切换与 Q 弹回弹、阅读底部评论栏真实模糊与窄带微折射、右上角同窗口三点菜单、私信页通底三件式悬浮输入栏、发现页深炭实底角标。" },
+    ],
+  },
+  {
     version: "2.78.28",
     date: "2026.12.13",
     notes: [

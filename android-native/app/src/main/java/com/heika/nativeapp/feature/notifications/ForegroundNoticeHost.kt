@@ -108,14 +108,14 @@ fun ForegroundNoticeHost(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { alpha = surfaceAlpha },
+            tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
             shape = shape,
             glassColor = surface,
-            tintAlpha = if (isDark) .56f else .68f,
+            tintAlpha = if (isDark) .58f else .70f,
             blurRadius = blurRadius,
-            refractionHeight = 14.dp,
-            refractionAmount = 20.dp,
-            chromaticAberration = true,
-            vibrancy = 1.20f,
+            refractionHeight = 6.dp,
+            refractionAmount = 7.dp,
+            vibrancy = 1.12f,
             shadowElevation = 6.dp,
         ) {
             transient?.let { item ->

@@ -2,24 +2,31 @@ package com.heika.nativeapp.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,20 +38,33 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -203,68 +223,261 @@ fun GlassNavigationBar(
     onPublish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tabShape = RoundedCornerShape(36.dp)
+    // 严格遵守同心圆角：外胶囊高 66dp (r=33dp)，内边距 4dp，内液态水滴高 58dp (r=29dp)。
+    val barHeight = 66.dp
+    val outerRadius = 33.dp
+    val innerPad = 4.dp
+    val innerRadius = outerRadius - innerPad
+    val tabShape = RoundedCornerShape(outerRadius)
+    val lensShape = RoundedCornerShape(innerRadius)
+
     val dark = LocalHeikaDark.current
     val decor = LocalDecor.current
+    val motion = LocalHeikaMotion.current
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val palette = decor.bar.palette(dark)
     val surface = palette.bg
-    // 液态玻璃底栏：仅替换材质为 Kyant0 AGSL 曲面透镜折射 + 光谱色散 + 45° SDF 菲涅尔高光，
-    // 严格保留原有 4 Tab 结构、尺寸、装扮配色与右侧圆形发布按钮布局。
-    val liquidAlpha = (palette.bgOpacity * if (dark) .46f else .56f).coerceIn(.28f, .68f)
-    val borderTint = palette.border.copy(alpha = palette.borderOpacity.coerceIn(if (dark) .14f else .10f, .38f))
+
+    val tabKeys = remember { listOf("home", "discovery", "messages", "profile") }
+    val tabLabels = remember { listOf("首页", "发现", "消息", "我的") }
+    val tabIcons = remember { listOf("home", "discover", "messages", "mine") }
+    val selectedIndex = tabKeys.indexOf(selected).coerceAtLeast(0)
+
+    // 连续滑动位置 (0f..3f) 与按压/速度驱动 Q 弹形变
+    val lensPos = remember { Animatable(selectedIndex.toFloat()) }
+    var isPressed by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragVelocity by remember { mutableFloatStateOf(0f) }
+    var lastHapticIndex by remember { mutableIntStateOf(selectedIndex) }
+
+    LaunchedEffect(selectedIndex, isDragging) {
+        if (!isDragging) {
+            lensPos.animateTo(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+            )
+            dragVelocity = 0f
+        }
+    }
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed || isDragging) 1.10f else 1f,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 440f),
+        label = "lens-press-scale",
+    )
+    val velocityStretch = (abs(dragVelocity) * 0.018f).coerceIn(0f, 0.12f)
+    val stretchX = (if (isDragging) 1f + velocityStretch else 1f) * pressScale
+    val squishY = (if (isDragging) 1f - velocityStretch * 0.65f else 1f) * pressScale
+    val lensLiftAlpha by animateFloatAsState(
+        targetValue = if (isPressed || isDragging) (if (dark) 0.28f else 0.72f) else (if (dark) 0.18f else 0.56f),
+        animationSpec = tween(140),
+        label = "lens-alpha",
+    )
+
+    // 锁定半透明托底 + 一级液态玻璃材质（温和窄带折射，绝无死白粗边或发脏毛边）
+    val liquidAlpha = (palette.bgOpacity * if (dark) 0.54f else 0.66f).coerceIn(0.46f, 0.74f)
+
+    // 右侧加号按钮锁定高对比度底色与固定图标色，防止黑白卡片划过时半黑半白发脏。
+    val publishInteraction = remember { MutableInteractionSource() }
+    val publishPressed by publishInteraction.collectIsPressedAsState()
+    val publishScale by animateFloatAsState(
+        targetValue = if (publishPressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 450f),
+        label = "publish-jelly-scale",
+    )
+    val publishGlassBg = if (dark) Color(0xFF1F2229) else Color(0xFFFDFBF6)
+    val publishTintAlpha = if (dark) 0.74f else 0.82f
+    val publishIconTint = if (dark) Color(0xFFF5F6F8) else Color(0xFF181A20)
+
     Row(
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .height(72.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeikaLiquidGlassBox(
             hazeState = hazeState,
             modifier = Modifier
                 .weight(1f)
-                .height(66.dp),
+                .height(barHeight),
+            tier = LiquidGlassTier.Navigation,
             shape = tabShape,
-            contentPadding = PaddingValues(horizontal = 3.dp),
+            contentPadding = PaddingValues(innerPad),
             glassColor = surface,
             tintAlpha = liquidAlpha,
             blurRadius = 22.dp,
-            refractionHeight = 22.dp,
-            refractionAmount = 28.dp,
-            chromaticAberration = true,
-            vibrancy = 1.26f,
-            rimWidth = 1.25.dp,
-            rimIntensity = 1.05f,
+            refractionHeight = 6.dp,
+            refractionAmount = 7.dp,
+            vibrancy = 1.14f,
+            rimWidth = 0.85.dp,
+            rimIntensity = 0.95f,
             shadowElevation = 8.dp,
-            borderColor = borderTint,
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(tabKeys) {
+                        val count = tabKeys.size
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val slotW = size.width.toFloat() / count.coerceAtLeast(1)
+                            if (slotW <= 1f) return@awaitEachGesture
+                            isPressed = true
+                            val startIdx = (down.position.x / slotW).toInt().coerceIn(0, count - 1)
+                            lastHapticIndex = startIdx
+                            var lastX = down.position.x
+                            var lastTime = down.uptimeMillis
+                            var dragged = false
+                            val touchSlop = viewConfiguration.touchSlop
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    val targetIdx = if (dragged) {
+                                        lensPos.value.roundToInt().coerceIn(0, count - 1)
+                                    } else {
+                                        startIdx
+                                    }
+                                    isPressed = false
+                                    isDragging = false
+                                    dragVelocity = 0f
+                                    if (motion.haptics) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onSelect(tabKeys[targetIdx])
+                                    scope.launch {
+                                        lensPos.animateTo(
+                                            targetValue = targetIdx.toFloat(),
+                                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                                        )
+                                    }
+                                    break
+                                }
+                                val dx = change.position.x - down.position.x
+                                if (!dragged && abs(dx) > touchSlop * 0.6f) {
+                                    dragged = true
+                                    isDragging = true
+                                }
+                                if (dragged) {
+                                    change.consume()
+                                    val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L).toFloat()
+                                    val vx = (change.position.x - lastX) / dt
+                                    dragVelocity = (vx * 2.2f).coerceIn(-6f, 6f)
+                                    lastX = change.position.x
+                                    lastTime = change.uptimeMillis
+
+                                    val clamped = ((change.position.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                    scope.launch { lensPos.snapTo(clamped) }
+                                    val hoverIdx = clamped.roundToInt().coerceIn(0, count - 1)
+                                    if (hoverIdx != lastHapticIndex) {
+                                        lastHapticIndex = hoverIdx
+                                        if (motion.haptics) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
             ) {
-                NavigationItem("home", "首页", selected, onSelect, palette, decor.bar.icon("home"))
-                NavigationItem("discovery", "发现", selected, onSelect, palette, decor.bar.icon("discover"))
-                NavigationItem("messages", "消息", selected, onSelect, palette, decor.bar.icon("messages"))
-                NavigationItem("profile", "我的", selected, onSelect, palette, decor.bar.icon("mine"))
+                val count = tabKeys.size
+                val slotWidthDp = maxWidth / count
+                val slotWidthPx = with(density) { slotWidthDp.toPx() }
+                val activeLensX = (lensPos.value * slotWidthPx).roundToInt()
+                val lensBgBrush = Brush.verticalGradient(
+                    colors = if (dark) {
+                        listOf(
+                            Color.White.copy(alpha = lensLiftAlpha * 1.15f),
+                            palette.activePill.copy(alpha = (lensLiftAlpha * 0.72f).coerceAtMost(0.32f)),
+                            Color.White.copy(alpha = lensLiftAlpha * 0.52f),
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = (lensLiftAlpha * 1.18f).coerceAtMost(0.92f)),
+                            palette.activePill.copy(alpha = (lensLiftAlpha * 0.58f).coerceAtMost(0.60f)),
+                            Color.White.copy(alpha = (lensLiftAlpha * 0.85f).coerceAtMost(0.80f)),
+                        )
+                    },
+                )
+
+                // 悬浮液态水滴指示器（同心圆角 + Q 弹缩放 + 定向细高光）
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(activeLensX, 0) }
+                        .width(slotWidthDp)
+                        .height(barHeight - innerPad * 2)
+                        .graphicsLayer {
+                            scaleX = stretchX
+                            scaleY = squishY
+                        }
+                        .clip(lensShape)
+                        .background(lensBgBrush, lensShape)
+                        .kyantLiquidSpecularRim(
+                            shape = lensShape,
+                            dark = dark,
+                            rimWidth = 0.75.dp,
+                            rimIntensity = if (isPressed || isDragging) 1.15f else 0.9f,
+                            drawMeniscusSheen = true,
+                            enabled = true,
+                        ),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabKeys.forEachIndexed { idx, key ->
+                        val distance = abs(lensPos.value - idx)
+                        val lensProximity = (1f - distance).coerceIn(0f, 1f)
+                        NavigationItem(
+                            key = key,
+                            label = tabLabels[idx],
+                            lensProximity = lensProximity,
+                            selected = selected == key,
+                            palette = palette,
+                            custom = decor.bar.icon(tabIcons[idx]),
+                        )
+                    }
+                }
             }
         }
+
+        // 右侧独立高纯度液态玻璃加号圆球（锁定底色托底与固定高对比度加号）
         HeikaLiquidGlassBox(
             hazeState = hazeState,
             modifier = Modifier
                 .size(58.dp)
+                .graphicsLayer {
+                    scaleX = publishScale
+                    scaleY = publishScale
+                }
                 .clip(CircleShape)
-                .clickable(onClick = onPublish),
+                .clickable(
+                    interactionSource = publishInteraction,
+                    indication = null,
+                    onClick = {
+                        if (motion.haptics) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onPublish()
+                    },
+                ),
+            tier = LiquidGlassTier.Navigation,
             shape = CircleShape,
             contentAlignment = Alignment.Center,
-            glassColor = decor.bar.publishBg,
-            tintAlpha = if (dark) 0.56f else 0.66f,
+            glassColor = publishGlassBg,
+            tintAlpha = publishTintAlpha,
             blurRadius = 20.dp,
-            refractionHeight = 19.dp,
-            refractionAmount = 25.dp,
-            chromaticAberration = true,
-            vibrancy = 1.24f,
-            rimWidth = 1.25.dp,
-            rimIntensity = 1.12f,
+            refractionHeight = 5.dp,
+            refractionAmount = 6.dp,
+            vibrancy = 1.08f,
+            rimWidth = 0.9.dp,
+            rimIntensity = 1.02f,
             shadowElevation = 7.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -275,10 +488,15 @@ fun GlassNavigationBar(
                         contentDescription = "发布内容",
                         imageLoader = LocalHeikaImageLoader.current,
                         modifier = Modifier.size(27.dp),
-                        colorFilter = if (decor.bar.publishTinted) ColorFilter.tint(decor.bar.publishIcon) else null,
+                        colorFilter = if (decor.bar.publishTinted) ColorFilter.tint(publishIconTint) else null,
                     )
                 } else {
-                    Icon(HeikaIcons.Add, contentDescription = "发布内容", tint = decor.bar.publishIcon, modifier = Modifier.size(29.dp))
+                    Icon(
+                        HeikaIcons.Add,
+                        contentDescription = "发布内容",
+                        tint = publishIconTint,
+                        modifier = Modifier.size(28.dp),
+                    )
                 }
             }
         }
@@ -289,75 +507,46 @@ fun GlassNavigationBar(
 private fun RowScope.NavigationItem(
     key: String,
     label: String,
-    selected: String,
-    onSelect: (String) -> Unit,
+    lensProximity: Float,
+    selected: Boolean,
     palette: com.heika.nativeapp.data.BarPalette,
     custom: com.heika.nativeapp.data.DecorIcon?,
 ) {
-    val active = selected == key
-    val scale by animateFloatAsState(if (active) 1f else 0.96f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f), label = "nav-scale")
-    val iconColor by animateColorAsState(
-        if (active) palette.activeIcon else palette.icon,
-        tween(HeikaMotion.control),
+    val active = selected || lensProximity > 0.55f
+    // 水滴滑过图标时产生真实的透镜微放大效果（1.0 -> 1.11）
+    val iconScale = 0.96f + 0.14f * lensProximity
+    val tint by animateColorAsState(
+        targetValue = if (active) palette.activeIcon else palette.icon,
+        animationSpec = tween(HeikaMotion.control),
         label = "nav-icon-color-$key",
     )
-    val pillColor by animateColorAsState(
-        palette.activePill.copy(alpha = if (active) palette.activePillOpacity else 0f),
-        tween(HeikaMotion.control),
-        label = "nav-pill-$key",
-    )
-    Column(
+    Box(
         modifier = Modifier
             .weight(1f)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(onClickLabel = label) { onSelect(key) }
-            .padding(vertical = 6.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        val activePillShape = RoundedCornerShape(14.dp)
-        Box(
-            modifier = Modifier
-                .height(38.dp)
-                .widthIn(min = 44.dp)
-                .clip(activePillShape)
-                .background(pillColor)
-                .then(
-                    if (active) {
-                        Modifier.border(
-                            0.65.dp,
-                            Color.White.copy(alpha = if (LocalHeikaDark.current) 0.22f else 0.48f),
-                            activePillShape,
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            AnimatedContent(targetState = active, label = "nav-icon") { isSelected ->
-                val source = custom?.source(isSelected)
-                val tint = if (isSelected) palette.activeIcon else palette.icon
-                // 相对路径（/decor/...）补全为完整 URL
-                val resolvedUrl = source?.let { if (it.startsWith("/")) com.heika.nativeapp.BuildConfig.API_BASE_URL + it else it }
-                var iconFailed by remember(resolvedUrl) { mutableStateOf(false) }
-                if (resolvedUrl != null && !iconFailed) {
-                    val size = (25f * (custom.scale)).dp
-                    AsyncImage(
-                        model = resolvedUrl,
-                        contentDescription = label,
-                        imageLoader = LocalHeikaImageLoader.current,
-                        modifier = Modifier.size(size),
-                        contentScale = if (custom.fitCover) ContentScale.Crop else ContentScale.Fit,
-                        // 单色图标跟随主题色；彩色图标保留原色，不做任何滤镜。
-                        colorFilter = if (custom.tint) ColorFilter.tint(tint) else null,
-                        // 图标加载失败时回落到默认图标，不显示空白
-                        onError = { iconFailed = true },
-                    )
-                } else {
-                    NavigationGlyph(key, tint, label)
-                }
+        AnimatedContent(targetState = active, label = "nav-icon-$key") { isSelected ->
+            val source = custom?.source(isSelected)
+            val resolvedUrl = source?.let { if (it.startsWith("/")) com.heika.nativeapp.BuildConfig.API_BASE_URL + it else it }
+            var iconFailed by remember(resolvedUrl) { mutableStateOf(false) }
+            if (resolvedUrl != null && !iconFailed) {
+                val size = (25f * custom.scale).dp
+                AsyncImage(
+                    model = resolvedUrl,
+                    contentDescription = label,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    modifier = Modifier.size(size),
+                    contentScale = if (custom.fitCover) ContentScale.Crop else ContentScale.Fit,
+                    colorFilter = if (custom.tint) ColorFilter.tint(tint) else null,
+                    onError = { iconFailed = true },
+                )
+            } else {
+                NavigationGlyph(key, tint, label)
             }
         }
     }

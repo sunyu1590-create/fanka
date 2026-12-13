@@ -47,6 +47,7 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaReadingPalette
+import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.MdHeading
 import com.heika.nativeapp.ui.heikaReadingPalette
@@ -199,7 +200,7 @@ fun ReadingDock(
     val palette = customPalette ?: heikaReadingPalette()
     val dark = LocalHeikaDark.current
     val dockShape = RoundedCornerShape(25.dp)
-    val dockAlpha = if (dark) 0.56f else 0.66f
+    val dockAlpha = if (dark) 0.58f else 0.70f
     Row(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -212,15 +213,15 @@ fun ReadingDock(
                 .height(50.dp)
                 .clip(dockShape)
                 .clickable(onClick = onInput),
+            tier = LiquidGlassTier.Navigation,
             shape = dockShape,
             contentPadding = PaddingValues(horizontal = 14.dp),
             glassColor = palette.dockBackground,
             tintAlpha = dockAlpha,
-            blurRadius = 22.dp,
-            refractionHeight = 16.dp,
-            refractionAmount = 22.dp,
-            chromaticAberration = true,
-            vibrancy = 1.22f,
+            blurRadius = 20.dp,
+            refractionHeight = 6.dp,
+            refractionAmount = 7.dp,
+            vibrancy = 1.12f,
             borderColor = palette.dockBorder,
             shadowElevation = 6.dp,
         ) {
@@ -237,15 +238,15 @@ fun ReadingDock(
         HeikaLiquidGlassBox(
             hazeState = hazeState,
             modifier = Modifier.height(50.dp),
+            tier = LiquidGlassTier.Navigation,
             shape = dockShape,
             contentPadding = PaddingValues(horizontal = 4.dp),
             glassColor = palette.dockBackground,
             tintAlpha = dockAlpha,
-            blurRadius = 22.dp,
-            refractionHeight = 16.dp,
-            refractionAmount = 22.dp,
-            chromaticAberration = true,
-            vibrancy = 1.22f,
+            blurRadius = 20.dp,
+            refractionHeight = 6.dp,
+            refractionAmount = 7.dp,
+            vibrancy = 1.12f,
             borderColor = palette.dockBorder,
             shadowElevation = 6.dp,
         ) {

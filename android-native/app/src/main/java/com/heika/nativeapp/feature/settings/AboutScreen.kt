@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(123, "2026.12.13", listOf(
+        "建立 3 级液态玻璃分层规范：主底栏、阅读底部评论栏与私信悬浮输入栏采用先模糊后窄带微折射与定向菲涅尔高光；阅读右上角三点菜单改为同窗口强模糊浮层；发现页与首页角标改回轻盈深炭实底胶囊。",
+        "重做主底栏为悬浮液态水滴指示器，支持同心圆角、横向拖动切换与 Q 弹果冻物理回弹，右侧加号按钮锁定高对比底色。",
+        "私信页改为消息列表通底与三件式悬浮输入栏，消除色块断层与双层边框。",
+    )),
     NativeRelease(122, "2026.12.13", listOf(
         "主底部导航栏与发布按钮、文章详情底部操作栏、前台通知浮条、首页与发现页角标、聊天悬浮输入栏与操作菜单升级为液态玻璃材质（Android 13+ 支持曲面透镜折射与光谱色散，低版本与低配模式自动回退磨砂）。",
         "切换应用中心过渡卡片移除 H 图标，仅保留文字、进度条与液态玻璃高光边。",

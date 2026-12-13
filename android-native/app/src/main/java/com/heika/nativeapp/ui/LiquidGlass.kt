@@ -1,7 +1,18 @@
 /*
- * Liquid Glass AGSL refraction, chromatic dispersion & SDF directional highlight primitives.
- * Adapted from Kyant0/AndroidLiquidGlass (https://github.com/Kyant0/AndroidLiquidGlass),
- * Copyright 2025 Kyant, licensed under the Apache License, Version 2.0.
+ * HEIKA 3-Tier Liquid Glass Material Engine (Android Jetpack Compose).
+ *
+ * Strictly enforces the 3-tier surface specification:
+ *  - Tier 1 (Navigation / Floating Action Bar): Bottom nav bar, ReadingDock capsules,
+ *    Chat floating input bar. Blur FIRST (16–22dp), THEN gentle narrow-band (4–8dp)
+ *    convex edge refraction (zero radial streaking / zero chromatic noise), THEN
+ *    controlled semi-transparent tint backing & directional Fresnel specular rim.
+ *  - Tier 2 (In-Window Menu / Popover): Overflow menus & quick popovers rendered in
+ *    the SAME window. Stronger blur (24dp), higher opacity backing (dark 0.72–0.78,
+ *    light 0.78–0.85), ZERO aggressive refraction — guarantees absolute text legibility.
+ *  - Tier 3 (Content Badges): Strictly forbidden from using liquid glass. Handled by
+ *    lightweight translucent charcoal solid pills in HeikaGlass.kt.
+ *
+ * AGSL SDF math adapted from Kyant0/AndroidLiquidGlass (Apache License 2.0).
  */
 package com.heika.nativeapp.ui
 
@@ -31,14 +42,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -48,8 +57,15 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
-import kotlin.math.PI
 import kotlin.math.min
+
+/** Unified 3-tier material classification for Android native glass surfaces. */
+enum class LiquidGlassTier {
+    /** Tier 1: Bottom nav bar, reading dock, floating chat input bar. */
+    Navigation,
+    /** Tier 2: In-window overflow menus & quick popovers (strong blur, high opacity, no refraction). */
+    Menu,
+}
 
 private const val KYANT_ROUNDED_RECT_SDF = """
 float radiusAt(float2 centeredCoord, float4 radii) {
@@ -87,24 +103,26 @@ half3 applyVibrancy(half3 rgb, float vibrancy) {
 }
 """
 
-private const val KYANT_REFRACTION_SHADER = """
+/**
+ * Restrained narrow-band convex edge refraction shader.
+ *
+ * CRITICAL: Runs ONLY on an already Gaussian-blurred offscreen layer!
+ * Center region passes through pure & untouched; only the outermost 4–8dp narrow band
+ * receives a smooth low-amplitude lens bend so there is ZERO radial streaking,
+ * ZERO noisy edge tearing, and ZERO distortion of high-contrast text edges.
+ */
+private const val HEIKA_SMOOTH_EDGE_REFRACTION_SHADER = """
 uniform shader content;
 uniform float2 size;
 uniform float4 cornerRadii;
 uniform float refractionHeight;
 uniform float refractionAmount;
-uniform float depthEffect;
 uniform float vibrancy;
 
 $KYANT_ROUNDED_RECT_SDF
 
-float circleMap(float x) {
-    float cx = clamp(x, 0.0, 1.0);
-    return 1.0 - sqrt(max(0.0, 1.0 - cx * cx));
-}
-
 float2 safeCoord(float2 c, float2 bounds) {
-    return clamp(c, float2(0.5), max(float2(0.5), bounds - float2(0.5)));
+    return clamp(c, float2(1.0), max(float2(1.0), bounds - float2(1.0)));
 }
 
 half4 main(float2 coord) {
@@ -117,13 +135,15 @@ half4 main(float2 coord) {
         half4 base = content.eval(safeCoord(coord, size));
         return half4(applyVibrancy(base.rgb, vibrancy), base.a);
     }
-    sd = min(sd, 0.0);
 
-    float d = circleMap(1.0 - -sd / max(1.0, refractionHeight)) * refractionAmount;
-    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float centerLen = length(centeredCoord);
-    float2 radialDir = centerLen > 0.0001 ? (centeredCoord / centerLen) : float2(0.0);
-    float2 rawGrad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * radialDir;
+    float edgeDist = clamp(-sd, 0.0, refractionHeight);
+    float t = 1.0 - (edgeDist / max(1.0, refractionHeight));
+    // Smooth cubic falloff prevents sharp transition seams & radial banding.
+    float smoothBand = t * t * (3.0 - 2.0 * t);
+    float d = smoothBand * refractionAmount;
+
+    float gradRadius = min(radius * 1.2, min(halfSize.x, halfSize.y));
+    float2 rawGrad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);
     float rawLen = length(rawGrad);
     float2 grad = rawLen > 0.0001 ? (rawGrad / rawLen) : float2(0.0);
 
@@ -133,114 +153,7 @@ half4 main(float2 coord) {
 }
 """
 
-private const val KYANT_REFRACTION_DISPERSION_SHADER = """
-uniform shader content;
-uniform float2 size;
-uniform float4 cornerRadii;
-uniform float refractionHeight;
-uniform float refractionAmount;
-uniform float depthEffect;
-uniform float chromaticAberration;
-uniform float vibrancy;
-
-$KYANT_ROUNDED_RECT_SDF
-
-float circleMap(float x) {
-    float cx = clamp(x, 0.0, 1.0);
-    return 1.0 - sqrt(max(0.0, 1.0 - cx * cx));
-}
-
-float2 safeCoord(float2 c, float2 bounds) {
-    return clamp(c, float2(0.5), max(float2(0.5), bounds - float2(0.5)));
-}
-
-half4 main(float2 coord) {
-    float2 halfSize = size * 0.5;
-    float2 centeredCoord = coord - halfSize;
-    float radius = radiusAt(centeredCoord, cornerRadii);
-
-    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
-    if (-sd >= refractionHeight) {
-        half4 base = content.eval(safeCoord(coord, size));
-        return half4(applyVibrancy(base.rgb, vibrancy), base.a);
-    }
-    sd = min(sd, 0.0);
-
-    float d = circleMap(1.0 - -sd / max(1.0, refractionHeight)) * refractionAmount;
-    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float centerLen = length(centeredCoord);
-    float2 radialDir = centerLen > 0.0001 ? (centeredCoord / centerLen) : float2(0.0);
-    float2 rawGrad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * radialDir;
-    float rawLen = length(rawGrad);
-    float2 grad = rawLen > 0.0001 ? (rawGrad / rawLen) : float2(0.0);
-
-    float2 refractedCoord = coord + d * grad;
-    float denom = max(1.0, halfSize.x * halfSize.y);
-    float dispersionIntensity = chromaticAberration * ((centeredCoord.x * centeredCoord.y) / denom);
-    float2 dispersedCoord = d * grad * dispersionIntensity;
-
-    half4 color = half4(0.0);
-
-    half4 red = content.eval(safeCoord(refractedCoord + dispersedCoord, size));
-    color.r += red.r / 3.5;
-    color.a += red.a / 7.0;
-
-    half4 orange = content.eval(safeCoord(refractedCoord + dispersedCoord * (2.0 / 3.0), size));
-    color.r += orange.r / 3.5;
-    color.g += orange.g / 7.0;
-    color.a += orange.a / 7.0;
-
-    half4 yellow = content.eval(safeCoord(refractedCoord + dispersedCoord * (1.0 / 3.0), size));
-    color.r += yellow.r / 3.5;
-    color.g += yellow.g / 3.5;
-    color.a += yellow.a / 7.0;
-
-    half4 green = content.eval(safeCoord(refractedCoord, size));
-    color.g += green.g / 3.5;
-    color.a += green.a / 7.0;
-
-    half4 cyan = content.eval(safeCoord(refractedCoord - dispersedCoord * (1.0 / 3.0), size));
-    color.g += cyan.g / 3.5;
-    color.b += cyan.b / 3.0;
-    color.a += cyan.a / 7.0;
-
-    half4 blue = content.eval(safeCoord(refractedCoord - dispersedCoord * (2.0 / 3.0), size));
-    color.b += blue.b / 3.0;
-    color.a += blue.a / 7.0;
-
-    half4 purple = content.eval(safeCoord(refractedCoord - dispersedCoord, size));
-    color.r += purple.r / 7.0;
-    color.b += purple.b / 3.0;
-    color.a += purple.a / 7.0;
-
-    return half4(applyVibrancy(color.rgb, vibrancy), color.a);
-}
-"""
-
-private const val KYANT_HIGHLIGHT_SHADER = """
-uniform float2 size;
-uniform float4 cornerRadii;
-layout(color) uniform half4 color;
-uniform float angle;
-uniform float falloff;
-
-$KYANT_ROUNDED_RECT_SDF
-
-half4 main(float2 coord) {
-    float2 halfSize = size * 0.5;
-    float2 centeredCoord = coord - halfSize;
-    float radius = radiusAt(centeredCoord, cornerRadii);
-
-    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);
-    float2 normal = float2(cos(angle), sin(angle));
-    float d = dot(grad, normal);
-    float intensity = pow(abs(d), falloff);
-    return color * intensity;
-}
-"""
-
-/** 判断当前设备与动效档位是否启用 AGSL 真实折射液态玻璃（Android 13 / API 33+ 且未处于低配/减动效模式）。 */
+/** Whether AGSL RuntimeShader narrow-band refraction is active (Android 13+ & not lite/reduce). */
 @Composable
 fun rememberLiquidGlassShaderEnabled(): Boolean {
     val motion = LocalHeikaMotion.current
@@ -267,73 +180,64 @@ private fun resolveCornerRadiiPx(
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class LiquidLensShaderHolder(chromaticAberration: Boolean) {
-    val shader: RuntimeShader = RuntimeShader(
-        if (chromaticAberration) KYANT_REFRACTION_DISPERSION_SHADER else KYANT_REFRACTION_SHADER,
-    )
-}
-
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class LiquidHighlightShaderHolder {
-    val shader: RuntimeShader = RuntimeShader(KYANT_HIGHLIGHT_SHADER)
+private class LiquidLensShaderHolder {
+    val shader: RuntimeShader = RuntimeShader(HEIKA_SMOOTH_EDGE_REFRACTION_SHADER)
 }
 
 /**
- * 仅作用于背景采样层的 Kyant0 曲面透镜折射与棱镜色散 Modifier（不影响前景文字与图标清晰度）。
+ * Applies smooth narrow-band (4–8dp) convex edge refraction strictly to an already-blurred layer.
+ * Never used on unblurred content and never applies chromatic aberration streaking.
  */
 @Composable
 fun Modifier.kyantLiquidLensLayer(
     shape: Shape,
-    refractionHeight: Dp = 18.dp,
-    refractionAmount: Dp = 24.dp,
-    depthEffect: Float = 0.28f,
-    chromaticAberration: Boolean = true,
-    vibrancy: Float = 1.22f,
+    refractionHeight: Dp = 6.dp,
+    refractionAmount: Dp = 7.dp,
+    vibrancy: Float = 1.12f,
     enabled: Boolean = rememberLiquidGlassShaderEnabled(),
 ): Modifier {
     if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this
+    if (refractionHeight <= 0.dp || refractionAmount <= 0.dp) return this
     val layoutDirection = LocalLayoutDirection.current
-    val holder = remember(chromaticAberration) { LiquidLensShaderHolder(chromaticAberration) }
+    val holder = remember { LiquidLensShaderHolder() }
     return this.graphicsLayer {
         val w = size.width
         val h = size.height
-        if (w <= 2f || h <= 2f) return@graphicsLayer
+        if (w <= 4f || h <= 4f) return@graphicsLayer
         val radii = resolveCornerRadiiPx(shape, size, layoutDirection, this)
-        val refH = refractionHeight.toPx().coerceAtMost(min(w, h) * 0.48f)
-        val refAmt = refractionAmount.toPx().coerceAtMost(min(w, h) * 0.44f)
+        val refH = refractionHeight.toPx().coerceIn(2f, min(w, h) * 0.25f)
+        val refAmt = refractionAmount.toPx().coerceIn(1f, 18f)
         val s = holder.shader
         s.setFloatUniform("size", w, h)
         s.setFloatUniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
         s.setFloatUniform("refractionHeight", refH)
-        // 负值使边缘采样向胶囊中心收敛放大，还原水滴凸透镜折射且绝不越界采样。
+        // Negative offset samples slightly inward along the SDF normal for clean convex lens feel.
         s.setFloatUniform("refractionAmount", -refAmt)
-        s.setFloatUniform("depthEffect", depthEffect)
         s.setFloatUniform("vibrancy", vibrancy)
-        if (chromaticAberration) {
-            s.setFloatUniform("chromaticAberration", 0.42f)
-        }
         compositingStrategy = CompositingStrategy.Offscreen
         renderEffect = RenderEffect.createRuntimeShaderEffect(s, "content").asComposeRenderEffect()
     }
 }
 
 /**
- * Kyant0 45° SDF 定向菲涅尔高光边 + 顶部微弯液面反光（API 33+ 使用 AGSL 着色器，低版本平滑降级为斜向高光渐变）。
+ * Delicate directional Fresnel specular rim (0.5–1dp).
+ *
+ * Replaces dead-white uniform borders:
+ *  - Top-left & top edge: soft luminous peak (alpha ~0.30–0.38)
+ *  - Left & right sides: naturally fades away (alpha ~0.05–0.08)
+ *  - Bottom edge: subtle ambient reflection (alpha ~0.10–0.14)
  */
 @Composable
 fun Modifier.kyantLiquidSpecularRim(
     shape: Shape,
     dark: Boolean,
-    rimWidth: Dp = 1.15.dp,
+    rimWidth: Dp = 0.85.dp,
     rimIntensity: Float = 1f,
     drawMeniscusSheen: Boolean = true,
     baseBorderColor: Color? = null,
-    enabled: Boolean = rememberLiquidGlassShaderEnabled(),
+    enabled: Boolean = true,
 ): Modifier {
     val layoutDirection = LocalLayoutDirection.current
-    val highlightHolder = remember(enabled) {
-        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LiquidHighlightShaderHolder() else null
-    }
     return this.drawWithCache {
         val w = size.width
         val h = size.height
@@ -345,77 +249,51 @@ fun Modifier.kyantLiquidSpecularRim(
                 is Outline.Rectangle -> addRect(outline.rect)
             }
         }
-        val strokePx = rimWidth.toPx() * 2f
-        val glowStrokePx = (rimWidth.toPx() * 4.4f).coerceAtMost(min(w, h) * 0.35f)
-        val peakAlpha = ((if (dark) 0.56f else 0.72f) * rimIntensity).coerceIn(0f, 1f)
-        val glowAlpha = ((if (dark) 0.16f else 0.22f) * rimIntensity).coerceIn(0f, 1f)
+        val effectiveStroke = (rimWidth.toPx() * 2f).coerceIn(1f, 2.2f)
+        val topPeak = ((if (dark) 0.34f else 0.42f) * rimIntensity).coerceIn(0f, 0.72f)
+        val sideFade = ((if (dark) 0.06f else 0.08f) * rimIntensity).coerceIn(0f, 0.30f)
+        val bottomAmbient = ((if (dark) 0.13f else 0.16f) * rimIntensity).coerceIn(0f, 0.40f)
 
-        val shaderBrush: Brush = if (highlightHolder != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && w > 2f && h > 2f) {
-            val radii = resolveCornerRadiiPx(shape, size, layoutDirection, this)
-            val s = highlightHolder.shader
-            s.setFloatUniform("size", w, h)
-            s.setFloatUniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
-            s.setColorUniform("color", Color.White.copy(alpha = peakAlpha).toArgb())
-            s.setFloatUniform("angle", (-45f * (PI / 180.0)).toFloat())
-            s.setFloatUniform("falloff", 1.35f)
-            ShaderBrush(s)
-        } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = peakAlpha * 0.92f),
-                    Color.White.copy(alpha = peakAlpha * 0.14f),
-                    Color.White.copy(alpha = peakAlpha * 0.52f),
-                ),
-                start = Offset.Zero,
-                end = Offset(w, h),
-            )
-        }
-
-        val sheenBrush = Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = (if (dark) 0.10f else 0.22f) * rimIntensity),
-                Color.White.copy(alpha = (if (dark) 0.02f else 0.05f) * rimIntensity),
-                Color.Transparent,
-            ),
-            startY = 0f,
-            endY = h * 0.46f,
+        val directionalRimBrush = Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = topPeak),
+            0.22f to Color.White.copy(alpha = topPeak * 0.72f),
+            0.50f to Color.White.copy(alpha = sideFade),
+            0.78f to Color.White.copy(alpha = sideFade * 0.9f),
+            1.00f to Color.White.copy(alpha = bottomAmbient),
+            start = Offset(0f, 0f),
+            end = Offset(w * 0.92f, h),
         )
 
-        val hairlineColor = baseBorderColor ?: if (dark) {
-            Color.White.copy(alpha = 0.14f * rimIntensity)
-        } else {
-            Color(0xFF3A362B).copy(alpha = 0.11f * rimIntensity)
-        }
+        val topEdgeSheen = Brush.verticalGradient(
+            0.00f to Color.White.copy(alpha = (if (dark) 0.09f else 0.22f) * rimIntensity),
+            0.35f to Color.White.copy(alpha = (if (dark) 0.02f else 0.06f) * rimIntensity),
+            1.00f to Color.Transparent,
+            startY = 0f,
+            endY = h * 0.42f,
+        )
+
+        val subtleBase = baseBorderColor?.copy(alpha = baseBorderColor.alpha.coerceAtMost(0.22f))
+            ?: Color.White.copy(alpha = sideFade)
 
         onDrawWithContent {
             if (drawMeniscusSheen && w > 2f && h > 2f) {
                 clipPath(clip) {
-                    drawRect(brush = sheenBrush)
+                    drawRect(brush = topEdgeSheen)
                 }
             }
             drawContent()
-            if (w > 2f && h > 2f) {
+            if (enabled && w > 2f && h > 2f) {
                 clipPath(clip) {
-                    // 内侧柔光折射晕边
                     drawOutline(
                         outline = outline,
-                        brush = shaderBrush,
-                        alpha = glowAlpha / peakAlpha.coerceAtLeast(0.01f),
-                        style = Stroke(width = glowStrokePx),
-                        blendMode = if (dark) BlendMode.Plus else BlendMode.SrcOver,
+                        color = subtleBase,
+                        style = Stroke(width = 0.7.dp.toPx()),
                     )
-                    // 精密菲涅尔亮边
                     drawOutline(
                         outline = outline,
-                        brush = shaderBrush,
-                        style = Stroke(width = strokePx),
+                        brush = directionalRimBrush,
+                        style = Stroke(width = effectiveStroke),
                         blendMode = if (dark) BlendMode.Plus else BlendMode.SrcOver,
-                    )
-                    // 全周连续微边兜底，防止垂直法线角完全隐形
-                    drawOutline(
-                        outline = outline,
-                        color = hairlineColor,
-                        style = Stroke(width = 1.dp.toPx()),
                     )
                 }
             }
@@ -424,27 +302,31 @@ fun Modifier.kyantLiquidSpecularRim(
 }
 
 /**
- * 通用黑卡液态玻璃容器：
- * - 底层：Haze 实时背景高斯模糊 + Kyant0 AGSL 曲面透镜边缘折射 & 7 段光谱色散（仅折射背景，不扭曲前景图文）
- * - 中层：顶部液面光泽 + 45° SDF 菲涅尔边缘高光
- * - 顶层：清晰锐利的前景控件内容
- * - 兼容：API 26–32 或低配流畅模式自动降级为轻量磨砂/实体底板。
+ * Unified 3-Tier Liquid Glass Container.
+ *
+ * Rendering order strictly enforced:
+ *  1. Inner layer runs Haze Gaussian blur (16–24dp) directly on the offscreen backdrop source.
+ *  2. Outer wrapper layer runs restrained narrow-band AGSL convex edge refraction (4–8dp)
+ *     on the ALREADY-BLURRED pixels (disabled automatically for Tier 2 Menu or API <= 32).
+ *  3. Controlled semi-transparent tint backing guarantees contrast over pure white or pure black.
+ *  4. Delicate directional Fresnel specular rim (0.5–1dp) replaces dead-white uniform borders.
+ *  5. Crisp foreground content renders sharp and undistorted on top.
  */
 @Composable
 fun HeikaLiquidGlassBox(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
+    tier: LiquidGlassTier = LiquidGlassTier.Navigation,
     shape: Shape = RoundedCornerShape(26.dp),
     contentPadding: PaddingValues = PaddingValues(0.dp),
     contentAlignment: Alignment = Alignment.TopStart,
     glassColor: Color? = null,
     tintAlpha: Float? = null,
-    blurRadius: Dp = 22.dp,
-    refractionHeight: Dp = 18.dp,
-    refractionAmount: Dp = 24.dp,
-    chromaticAberration: Boolean = true,
-    vibrancy: Float = 1.22f,
-    rimWidth: Dp = 1.15.dp,
+    blurRadius: Dp? = null,
+    refractionHeight: Dp? = null,
+    refractionAmount: Dp? = null,
+    vibrancy: Float = 1.12f,
+    rimWidth: Dp = 0.85.dp,
     rimIntensity: Float = 1f,
     drawMeniscusSheen: Boolean = true,
     shadowElevation: Dp = 6.dp,
@@ -453,21 +335,33 @@ fun HeikaLiquidGlassBox(
 ) {
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
-    val liquidShaderOn = rememberLiquidGlassShaderEnabled()
     val glassOn = motion.glass && motion.mode != "lite"
+    val isMenuTier = tier == LiquidGlassTier.Menu
+    val shaderActive = rememberLiquidGlassShaderEnabled() && !isMenuTier && hazeState != null
 
-    val baseColor = glassColor ?: if (dark) Color(0xFF23262E) else Color(0xFFFFFEFA)
-    val effectiveAlpha = when {
-        !glassOn -> if (dark) 0.94f else 0.96f
-        hazeState != null && liquidShaderOn -> (tintAlpha ?: if (dark) 0.46f else 0.56f).coerceIn(0.24f, 0.88f)
-        hazeState != null -> (tintAlpha ?: if (dark) 0.64f else 0.72f).coerceIn(0.32f, 0.92f)
-        else -> (tintAlpha ?: if (dark) 0.84f else 0.88f).coerceIn(0.55f, 0.96f)
+    val resolvedBlur = blurRadius ?: if (isMenuTier) 24.dp else 20.dp
+    val resolvedRefractionH = (refractionHeight ?: if (isMenuTier) 0.dp else 6.dp).coerceIn(0.dp, 8.dp)
+    val resolvedRefractionAmt = (refractionAmount ?: if (isMenuTier) 0.dp else 7.dp).coerceIn(0.dp, 10.dp)
+
+    val baseColor = glassColor ?: when {
+        isMenuTier && dark -> Color(0xFF1B1D24)
+        isMenuTier -> Color(0xFFFCFAF6)
+        dark -> Color(0xFF1E2027)
+        else -> Color(0xFFFCFAF5)
     }
 
-    val specularTint = if (dark) {
-        Color.White.copy(alpha = if (liquidShaderOn) 0.08f else 0.06f)
+    val effectiveAlpha = when {
+        !glassOn -> if (dark) 0.94f else 0.96f
+        isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.74f else 0.82f).coerceIn(0.68f, 0.90f)
+        isMenuTier -> (tintAlpha ?: if (dark) 0.92f else 0.95f).coerceIn(0.84f, 0.98f)
+        hazeState != null -> (tintAlpha ?: if (dark) 0.54f else 0.64f).coerceIn(0.42f, 0.82f)
+        else -> (tintAlpha ?: if (dark) 0.86f else 0.90f).coerceIn(0.68f, 0.96f)
+    }
+
+    val hazeSpecularTint = if (dark) {
+        Color.White.copy(alpha = if (isMenuTier) 0.04f else 0.06f)
     } else {
-        Color.White.copy(alpha = if (liquidShaderOn) 0.24f else 0.20f)
+        Color.White.copy(alpha = if (isMenuTier) 0.14f else 0.18f)
     }
 
     Box(
@@ -478,8 +372,8 @@ fun HeikaLiquidGlassBox(
                     Modifier.shadow(
                         elevation = shadowElevation,
                         shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (dark) 0.36f else 0.14f),
-                        spotColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.18f),
+                        ambientColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.12f),
+                        spotColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.16f),
                     )
                 } else {
                     Modifier
@@ -490,34 +384,45 @@ fun HeikaLiquidGlassBox(
                 shape = shape,
                 dark = dark,
                 rimWidth = rimWidth,
-                rimIntensity = if (glassOn) rimIntensity else 0.45f,
+                rimIntensity = if (glassOn) rimIntensity else 0.42f,
                 drawMeniscusSheen = drawMeniscusSheen && glassOn,
                 baseBorderColor = borderColor,
-                enabled = liquidShaderOn,
+                enabled = true,
             ),
     ) {
         if (hazeState != null && glassOn) {
+            // Outer wrapper applies narrow-band AGSL refraction to the ALREADY-BLURRED inner layer.
             Box(
                 Modifier
                     .matchParentSize()
-                    .kyantLiquidLensLayer(
-                        shape = shape,
-                        refractionHeight = refractionHeight,
-                        refractionAmount = refractionAmount,
-                        chromaticAberration = chromaticAberration,
-                        vibrancy = vibrancy,
-                        enabled = liquidShaderOn,
-                    )
-                    .hazeEffect(
-                        state = hazeState,
-                        style = HazeStyle(
-                            backgroundColor = baseColor.copy(alpha = effectiveAlpha),
-                            tint = HazeTint(specularTint),
-                            blurRadius = blurRadius,
-                            fallbackTint = HazeTint(baseColor.copy(alpha = if (dark) 0.93f else 0.95f)),
-                        ),
+                    .then(
+                        if (shaderActive && resolvedRefractionH > 0.dp && resolvedRefractionAmt > 0.dp) {
+                            Modifier.kyantLiquidLensLayer(
+                                shape = shape,
+                                refractionHeight = resolvedRefractionH,
+                                refractionAmount = resolvedRefractionAmt,
+                                vibrancy = vibrancy,
+                                enabled = true,
+                            )
+                        } else {
+                            Modifier
+                        },
                     ),
-            )
+            ) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .hazeEffect(
+                            state = hazeState,
+                            style = HazeStyle(
+                                backgroundColor = baseColor.copy(alpha = effectiveAlpha),
+                                tint = HazeTint(hazeSpecularTint),
+                                blurRadius = resolvedBlur,
+                                fallbackTint = HazeTint(baseColor.copy(alpha = if (dark) 0.90f else 0.94f)),
+                            ),
+                        ),
+                )
+            }
         } else {
             Box(
                 Modifier

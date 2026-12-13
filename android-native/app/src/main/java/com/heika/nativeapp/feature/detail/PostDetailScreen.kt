@@ -97,8 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -278,7 +277,13 @@ fun PostDetailScreen(
     // pair with the tapped card before the detail request starts or refreshes.
     val visiblePost = if (post != null && state.post?.sharedImageKey() != post.sharedImageKey()) post else state.post ?: post
     val dockHaze = rememberHazeState()
+    var menuMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(moreOpen) {
+        if (moreOpen) menuMounted = true else { kotlinx.coroutines.delay(160); menuMounted = false }
+    }
     Box(Modifier.fillMaxSize()) {
+    // 背景层与正文滚动层共同作为 dockHaze 离屏采样源，供底部评论栏与右上角同窗口三点菜单实时模糊采样。
+    Box(Modifier.fillMaxSize().hazeSource(dockHaze)) {
     ReadingBackgroundLayer(config = readingBg)
     Column(Modifier.fillMaxSize()) {
         if (state.loading && visiblePost == null) {
@@ -293,7 +298,7 @@ fun PostDetailScreen(
             val item = visiblePost
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().hazeSource(dockHaze),
+                modifier = Modifier.fillMaxSize(),
                 // 底部留出操作栏高度 + 安全区，正文最后一行不会被底栏压住。
                 contentPadding = PaddingValues(top = 64.dp, bottom = 128.dp),
                 verticalArrangement = Arrangement.spacedBy(13.dp),
@@ -659,25 +664,29 @@ fun PostDetailScreen(
                     }
                 }
             }
-            // 底部操作栏常驻：黑色微模糊、图标与热区统一，不再随滚动隐藏。
-            ReadingDock(
-                commentCount = if (commentTotal > 0) commentTotal else state.comments.size,
-                liked = state.liked,
-                likeCount = state.likeCount ?: state.post?.likeCount ?: 0,
-                saved = state.saved,
-                likeSending = state.likeSending,
-                saveSending = state.saveSending,
-                onComment = { commentsOpen = true; commentFocusOnOpen = false },
-                onInput = { commentFocusOnOpen = true; commentsOpen = true },
-                onLike = viewModel::toggleLike,
-                onSave = viewModel::toggleSaved,
-                onShare = { if (item.status == "published") { viewModel.resetShare(); shareOpen = true } },
-                modifier = Modifier.align(Alignment.BottomCenter),
-                customPalette = reading,
-                hazeState = dockHaze,
-            )
             }
         }
+    }
+    } // closes hazeSource(dockHaze) Box — background + scrolling article ONLY (no self-sampling!)
+    // 底部操作栏常驻：一级液态玻璃，采样背景与滚动正文，绝不自采样。
+    if (visiblePost != null) {
+        val dockItem = visiblePost
+        ReadingDock(
+            commentCount = if (commentTotal > 0) commentTotal else state.comments.size,
+            liked = state.liked,
+            likeCount = state.likeCount ?: state.post?.likeCount ?: 0,
+            saved = state.saved,
+            likeSending = state.likeSending,
+            saveSending = state.saveSending,
+            onComment = { commentsOpen = true; commentFocusOnOpen = false },
+            onInput = { commentFocusOnOpen = true; commentsOpen = true },
+            onLike = viewModel::toggleLike,
+            onSave = viewModel::toggleSaved,
+            onShare = { if (dockItem.status == "published") { viewModel.resetShare(); shareOpen = true } },
+            modifier = Modifier.align(Alignment.BottomCenter),
+            customPalette = reading,
+            hazeState = dockHaze,
+        )
     }
     // 顶栏：实心页面色 + 1.5dp 进度线，不再用「从顶部往下淡出」的大渐变，
     // 模糊层过去会一路盖到封面和正文顶部，滚动时正文还会透色。
@@ -691,34 +700,50 @@ fun PostDetailScreen(
         modifier = Modifier.align(Alignment.TopCenter),
         customPalette = reading,
         trailing = {
-            Box {
-                androidx.compose.material3.IconButton(onClick = { moreOpen = true }) { Icon(HeikaIcons.More, "更多操作", tint = reading.title) }
-                BackHandler(enabled = moreOpen) { moreOpen = false }
-                val current = state.post
-                // 菜单淡入并轻微放大，收起时反向播放。Popup 在退出动画结束后才移除，
-                // 否则关闭的一瞬间会整块消失，观感是"闪了一下"。
-                var menuMounted by remember { mutableStateOf(false) }
-                LaunchedEffect(moreOpen) {
-                    if (moreOpen) menuMounted = true else { kotlinx.coroutines.delay(150); menuMounted = false }
-                }
-                if (menuMounted && current != null) Popup(
-                    alignment = Alignment.TopEnd,
-                    offset = IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.roundToPx() }),
-                    onDismissRequest = { moreOpen = false },
-                    properties = PopupProperties(focusable = moreOpen, dismissOnBackPress = true, dismissOnClickOutside = true),
+            androidx.compose.material3.IconButton(onClick = { moreOpen = !moreOpen }) {
+                Icon(HeikaIcons.More, "更多操作", tint = reading.title)
+            }
+        },
+    )
+    // 同窗口二级液态玻璃右上角菜单：放弃独立 Window 的 Popup，直接采样文章与封面像素 + 柔和背景遮罩 + 顶栏正下方清晰锚点。
+    BackHandler(enabled = moreOpen) { moreOpen = false }
+    if (menuMounted && state.post != null) {
+        val current = state.post!!
+        val menuDimAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (moreOpen) 0.22f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(160),
+            label = "reading-menu-dim",
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = menuDimAlpha))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = { moreOpen = false },
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 64.dp, end = 14.dp),
+        ) {
+            HeikaDropdownFade(visible = moreOpen) {
+                val menuShape = RoundedCornerShape(HeikaGlassTokens.menuRadius)
+                val darkMenu = com.heika.nativeapp.ui.LocalHeikaDark.current
+                HeikaGlassSurface(
+                    hazeState = dockHaze,
+                    modifier = Modifier.widthIn(min = 196.dp, max = 228.dp).heightIn(max = 480.dp),
+                    shape = menuShape,
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    tintAlpha = if (darkMenu) 0.76f else 0.84f,
+                    blurRadius = 24.dp,
+                    drawTopHighlight = true,
                 ) {
-                    HeikaDropdownFade(visible = moreOpen) {
-                    val menuShape = RoundedCornerShape(HeikaGlassTokens.menuRadius)
-                    HeikaGlassSurface(
-                        hazeState = hazeState,
-                        modifier = Modifier.widthIn(min = 188.dp, max = 218.dp).heightIn(max = 480.dp)
-                            .border(.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f), menuShape),
-                        shape = menuShape,
-                        contentPadding = PaddingValues(0.dp),
-                        drawTopHighlight = false,
-                    ) {
-                    Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                        Text("常用操作", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    Column(Modifier.heightIn(max = 472.dp).verticalScroll(rememberScrollState())) {
+                        Text("常用操作", Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                         DropdownMenuItem(text = { Text("排版与阅读") }, leadingIcon = { Icon(HeikaIcons.Text, null) }, onClick = {
                             moreOpen = false
                             typographySheetOpen = true
@@ -777,12 +802,10 @@ fun PostDetailScreen(
                             DropdownMenuItem(text = { Text("删除内容", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(HeikaIcons.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { moreOpen = false; postDeleteConfirm = true })
                         }
                     }
-                    }
-                    }
                 }
             }
-        },
-    )
+        }
+    }
     if (tocOpen) {
         BackHandler { tocOpen = false }
         ReadingTocSheet(
