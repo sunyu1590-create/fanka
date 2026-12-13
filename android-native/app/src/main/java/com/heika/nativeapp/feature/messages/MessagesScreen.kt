@@ -127,6 +127,7 @@ fun MessagesScreen(
     onProfile: (String) -> Unit,
     onLogin: () -> Unit,
     onNotifications: () -> Unit = {},
+    onOpenBackground: () -> Unit = {},
     onConversationChange: (Boolean) -> Unit = {},
     hazeState: HazeState? = null,
     onOpenContent: (String) -> Unit = {},
@@ -225,6 +226,9 @@ fun MessagesScreen(
                     if (state.pendingRequestCount > 0) {
                         Box(Modifier.padding(top = 6.dp, end = 6.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
                     }
+                }
+                HeikaLiquidGlassIconButton(onClick = onOpenBackground, hazeState = hazeState, size = 36.dp) {
+                    Icon(HeikaIcons.Magic, "聊天背景", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = onNotifications, modifier = Modifier.size(38.dp)) {
                     Icon(HeikaIcons.Notifications, "通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
@@ -434,7 +438,7 @@ fun MessagesScreen(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HeikaLiquidGlassIconButton(onClick = { viewModel.closeConversation() }, hazeState = null, size = 40.dp) {
                     Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onBackground)
                 }
@@ -449,6 +453,9 @@ fun MessagesScreen(
                 }
                 HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = null, size = 38.dp) {
                     Icon(HeikaIcons.Search, "搜索聊天记录", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                }
+                HeikaLiquidGlassIconButton(onClick = onOpenBackground, hazeState = null, size = 38.dp) {
+                    Icon(HeikaIcons.Magic, "聊天背景", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
                 }
                 HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = null, size = 38.dp) {
                     Icon(HeikaIcons.More, "会话设置", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
@@ -798,11 +805,13 @@ fun MessagesScreen(
                         )
                     }
                     if (sendReady || state.sending) {
+                        val activeSendBg = if (chatDark) com.heika.nativeapp.ui.HeikaAppleGlass.DarkBlue else com.heika.nativeapp.ui.HeikaAppleGlass.LightBlue
                         Box(
                             Modifier
                                 .size(controlSize)
+                                .heikaElasticPress(sendPressed, pressedScale = 0.89f)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(activeSendBg)
                                 .clickable(
                                     interactionSource = sendInteraction,
                                     indication = null,
@@ -815,9 +824,9 @@ fun MessagesScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (state.sending) {
-                                HeikaPulseDot(size = 14.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                HeikaPulseDot(size = 14.dp, color = Color.White)
                             } else {
-                                Icon(HeikaIcons.ArrowUp, contentDescription = "发送", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(19.dp))
+                                Icon(HeikaIcons.ArrowUp, contentDescription = "发送", tint = Color.White, modifier = Modifier.size(19.dp))
                             }
                         }
                     } else {

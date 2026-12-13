@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.31",
+    date: "2026.12.13",
+    notes: [
+      { category: "问题修复", text: "修复 private.daily_flip_state 误引用 a.created_at 导致 GET /api/v1/me 返回 HTTP 400 的报错（改为 a.opened_at）。" },
+      { category: "体验优化", text: "Android 底栏升级为 Apple 原生冷银/冰川蓝液态玻璃配色，恢复清晰光学凸透镜折射与边缘 RGB 色散；液态玻璃设置页重构为干净可拖拽舞台并新增 6 组实时参数滑块。" },
+      { category: "新功能", text: "主页、发现、消息列表、个人主页、阅读详情与单人私聊顶栏统一新增快捷液态玻璃背景装扮按钮；会员中心与翻卡页接入液态玻璃与弹性按压反馈。" },
+    ],
+  },
+  {
     version: "2.78.30",
     date: "2026.12.13",
     notes: [

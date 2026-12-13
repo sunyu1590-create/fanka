@@ -701,12 +701,21 @@ fun PostDetailScreen(
         customPalette = reading,
         hazeState = dockHaze,
         trailing = {
-            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
-                onClick = { moreOpen = !moreOpen },
-                hazeState = dockHaze,
-                size = 40.dp,
-            ) {
-                Icon(HeikaIcons.More, "更多操作", tint = reading.title, modifier = Modifier.size(19.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                    onClick = { moreOpen = false; readingBgSheetOpen = true },
+                    hazeState = dockHaze,
+                    size = 40.dp,
+                ) {
+                    Icon(HeikaIcons.Magic, "阅读背景", tint = reading.title, modifier = Modifier.size(18.dp))
+                }
+                com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                    onClick = { moreOpen = !moreOpen },
+                    hazeState = dockHaze,
+                    size = 40.dp,
+                ) {
+                    Icon(HeikaIcons.More, "更多操作", tint = reading.title, modifier = Modifier.size(19.dp))
+                }
             }
         },
     )

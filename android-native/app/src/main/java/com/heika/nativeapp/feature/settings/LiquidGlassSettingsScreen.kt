@@ -1,12 +1,18 @@
 package com.heika.nativeapp.feature.settings
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -22,41 +29,75 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
-import com.heika.nativeapp.ui.HeikaPalette
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.LiquidGlassConfig
 import com.heika.nativeapp.ui.LiquidGlassPreset
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
+import com.heika.nativeapp.ui.LocalHeikaGlassConfig
 import com.heika.nativeapp.ui.LocalHeikaGlassPreset
 import com.heika.nativeapp.ui.heikaElasticPress
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun LiquidGlassSettingsScreen(
-    presetId: String,
-    onSelect: (String) -> Unit,
+    config: LiquidGlassConfig,
+    onUpdate: (LiquidGlassConfig) -> Unit,
+    onSelectPreset: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val activePreset = LiquidGlassPreset.fromId(presetId)
     val dark = LocalHeikaDark.current
     val previewHaze = rememberHazeState()
+    val accentBlue = if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
+    val activePreset = LiquidGlassPreset.fromId(config.presetId)
+
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val sampleOffsetX = remember { Animatable(0f) }
+    var draggingSample by remember { mutableStateOf(false) }
+    var dragVelocity by remember { mutableFloatStateOf(0f) }
+
+    val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
+    val pressScale by animateFloatAsState(
+        targetValue = if (draggingSample) (1f + 0.08f * (0.4f + 0.6f * jelly)) else 1f,
+        animationSpec = spring(dampingRatio = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.82f), stiffness = 430f),
+        label = "preview-pill-scale",
+    )
+    val stretchX = (if (draggingSample) 1f + (abs(dragVelocity) * 0.014f).coerceIn(0f, 0.14f) * jelly else 1f) * pressScale
+    val squishY = (if (draggingSample) 1f - (abs(dragVelocity) * 0.008f).coerceIn(0f, 0.09f) * jelly else 1f) * pressScale
 
     Column(Modifier.fillMaxSize()) {
         BackHeader("液态玻璃效果", onBack)
@@ -65,148 +106,281 @@ fun LiquidGlassSettingsScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 双色实时预览卡：左半模拟纯白海报，右半模拟纯黑背景
+            // 干净高对比实时光学测试舞台：左纯白海报区 + 右深色画布区，无会被遮挡的说明文字。
             val previewShape = RoundedCornerShape(HeikaRadii.group)
-            Box(
+            BoxWithConstraints(
                 Modifier
                     .fillMaxWidth()
-                    .height(152.dp)
+                    .height(178.dp)
                     .clip(previewShape)
-                    .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), previewShape),
+                    .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), previewShape),
             ) {
+                val maxOffsetPx = with(density) { (maxWidth - 210.dp).coerceAtLeast(24.dp).toPx() * 0.48f }
+
                 Row(Modifier.fillMaxSize().hazeSource(previewHaze)) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(Color(0xFFF6F6F3)),
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("纯白海报", color = Color(0xFF181A20), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text("高对比文字与图像边缘穿透测试", color = Color(0xFF555963), fontSize = 11.sp)
-                            Box(
-                                Modifier
-                                    .size(width = 76.dp, height = 22.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFF284D7A), Color(0xFFD6AE62)))),
+                    // 左半：纯白海报高对比几何色块与大字
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFFFFFF))) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            drawRoundRect(
+                                color = Color(0xFF007AFF),
+                                topLeft = Offset(size.width * 0.10f, size.height * 0.16f),
+                                size = Size(size.width * 0.38f, 16.dp.toPx()),
+                                cornerRadius = CornerRadius(8.dp.toPx()),
+                            )
+                            drawCircle(
+                                color = Color(0xFFFF3B30),
+                                radius = 26.dp.toPx(),
+                                center = Offset(size.width * 0.80f, size.height * 0.34f),
+                            )
+                            drawRoundRect(
+                                color = Color(0xFF34C759),
+                                topLeft = Offset(size.width * 0.12f, size.height * 0.66f),
+                                size = Size(size.width * 0.66f, 20.dp.toPx()),
+                                cornerRadius = CornerRadius(10.dp.toPx()),
                             )
                         }
+                        Text(
+                            "Aa 01",
+                            color = Color(0xFF1C1C1E),
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp,
+                            modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
+                        )
                     }
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(Color(0xFF0A0B0E)),
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("深色画布", color = Color(0xFFF4F5F7), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text("墨晶液态高光与图标辨识度预览", color = Color(0xFF9EA4B0), fontSize = 11.sp)
-                            Box(
-                                Modifier
-                                    .size(width = 76.dp, height = 22.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFF7B68B8), Color(0xFF4B89A8)))),
+                    // 右半：深色画布高对比亮色元素
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF0A0B0E))) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            drawCircle(
+                                color = Color(0xFF0A84FF),
+                                radius = 28.dp.toPx(),
+                                center = Offset(size.width * 0.24f, size.height * 0.32f),
+                            )
+                            drawRoundRect(
+                                color = Color(0xFFFF9F0A),
+                                topLeft = Offset(size.width * 0.26f, size.height * 0.68f),
+                                size = Size(size.width * 0.62f, 18.dp.toPx()),
+                                cornerRadius = CornerRadius(9.dp.toPx()),
+                            )
+                            drawRoundRect(
+                                color = Color(0xFFBF5AF2),
+                                topLeft = Offset(size.width * 0.56f, size.height * 0.16f),
+                                size = Size(size.width * 0.34f, 16.dp.toPx()),
+                                cornerRadius = CornerRadius(8.dp.toPx()),
                             )
                         }
+                        Text(
+                            "Glass",
+                            color = Color(0xFFFFFFFF),
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp),
+                        )
                     }
                 }
 
-                CompositionLocalProvider(LocalHeikaGlassPreset provides activePreset) {
-                    Row(
+                // 可直接左右拖动体验 Q 弹与实时折射/色散的单一悬浮液态玻璃样本
+                CompositionLocalProvider(
+                    LocalHeikaGlassPreset provides activePreset,
+                    LocalHeikaGlassConfig provides config,
+                ) {
+                    Box(
                         Modifier
                             .align(Alignment.Center)
-                            .padding(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .offset { IntOffset(sampleOffsetX.value.roundToInt(), 0) }
+                            .graphicsLayer {
+                                scaleX = stretchX
+                                scaleY = squishY
+                            }
+                            .pointerInput(maxOffsetPx) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { draggingSample = true },
+                                    onDragEnd = {
+                                        draggingSample = false
+                                        dragVelocity = 0f
+                                        scope.launch {
+                                            sampleOffsetX.animateTo(
+                                                0f,
+                                                spring(dampingRatio = (0.70f - 0.16f * jelly).coerceIn(0.42f, 0.80f), stiffness = 360f),
+                                            )
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        draggingSample = false
+                                        dragVelocity = 0f
+                                        scope.launch { sampleOffsetX.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 380f)) }
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragVelocity = (dragAmount * 0.6f).coerceIn(-8f, 8f)
+                                        val next = (sampleOffsetX.value + dragAmount).coerceIn(-maxOffsetPx, maxOffsetPx)
+                                        scope.launch { sampleOffsetX.snapTo(next) }
+                                    },
+                                )
+                            },
                     ) {
                         HeikaLiquidGlassBox(
                             hazeState = previewHaze,
-                            modifier = Modifier.weight(1f).height(52.dp),
+                            modifier = Modifier.size(width = 196.dp, height = 58.dp),
                             tier = LiquidGlassTier.Navigation,
-                            shape = RoundedCornerShape(26.dp),
+                            shape = RoundedCornerShape(29.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp),
-                            blurRadius = 20.dp,
-                            refractionHeight = 6.dp,
-                            refractionAmount = 7.dp,
-                            shadowElevation = 7.dp,
+                            refractionHeight = 12.dp,
+                            refractionAmount = 16.dp,
+                            dispersionAmount = 3.2.dp,
+                            shadowElevation = 8.dp,
                         ) {
                             Row(
                                 Modifier.fillMaxSize(),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(HeikaIcons.Home, null, tint = if (dark) Color.White else Color(0xFF181A20), modifier = Modifier.size(20.dp))
-                                Icon(HeikaIcons.Discovery, null, tint = HeikaPalette.Gold, modifier = Modifier.size(20.dp))
-                                Icon(HeikaIcons.Messages, null, tint = if (dark) Color.White else Color(0xFF181A20), modifier = Modifier.size(20.dp))
-                                Icon(HeikaIcons.Profile, null, tint = if (dark) Color.White else Color(0xFF181A20), modifier = Modifier.size(20.dp))
+                                Icon(HeikaIcons.Home, null, tint = if (dark) Color.White else HeikaAppleGlass.LightInk, modifier = Modifier.size(21.dp))
+                                Icon(HeikaIcons.Discovery, null, tint = accentBlue, modifier = Modifier.size(22.dp))
+                                Icon(HeikaIcons.Messages, null, tint = if (dark) HeikaAppleGlass.InactiveGray else Color(0xFF636366), modifier = Modifier.size(21.dp))
+                                Icon(HeikaIcons.Profile, null, tint = if (dark) HeikaAppleGlass.InactiveGray else Color(0xFF636366), modifier = Modifier.size(21.dp))
                             }
-                        }
-                        HeikaLiquidGlassBox(
-                            hazeState = previewHaze,
-                            modifier = Modifier.size(52.dp),
-                            tier = LiquidGlassTier.Navigation,
-                            shape = CircleShape,
-                            contentAlignment = Alignment.Center,
-                            blurRadius = 20.dp,
-                            refractionHeight = 5.dp,
-                            refractionAmount = 6.dp,
-                            shadowElevation = 7.dp,
-                        ) {
-                            Icon(HeikaIcons.Add, null, tint = if (dark) Color.White else Color(0xFF181A20), modifier = Modifier.size(22.dp))
                         }
                     }
                 }
             }
 
-            // 4 套风格预设
-            LiquidGlassPreset.entries.forEach { preset ->
-                val selected = preset == activePreset
-                val interaction = remember(preset.id) { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val shape = RoundedCornerShape(14.dp)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heikaElasticPress(pressed, pressedScale = 0.97f)
-                        .clip(shape)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            else MaterialTheme.colorScheme.surface,
-                        )
-                        .border(
-                            width = if (selected) 1.dp else 0.7.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
-                            shape = shape,
-                        )
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = { onSelect(preset.id) },
-                        )
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        preset.label,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    )
-                    if (selected) {
-                        Icon(
-                            HeikaIcons.Check,
-                            contentDescription = "已选中",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
+            // 4 套一键快捷预设（2×2 整齐网格）
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("快捷预设", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                val rows = LiquidGlassPreset.entries.chunked(2)
+                rows.forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { preset ->
+                            val selected = preset.id == config.presetId
+                            val interaction = remember(preset.id) { MutableInteractionSource() }
+                            val pressed by interaction.collectIsPressedAsState()
+                            val shape = RoundedCornerShape(12.dp)
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .heikaElasticPress(pressed, pressedScale = 0.96f)
+                                    .clip(shape)
+                                    .background(if (selected) accentBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
+                                    .border(
+                                        width = if (selected) 1.dp else 0.7.dp,
+                                        color = if (selected) accentBlue.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+                                        shape = shape,
+                                    )
+                                    .clickable(
+                                        interactionSource = interaction,
+                                        indication = null,
+                                        onClick = { onSelectPreset(preset.id) },
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    preset.label,
+                                    color = if (selected) accentBlue else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                                if (selected) {
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(accentBlue))
+                                }
+                            }
+                        }
                     }
                 }
             }
+
+            // 6 组高自由度实时调节滑块
+            val panelShape = RoundedCornerShape(HeikaRadii.group)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(panelShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), panelShape)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GlassParamSlider(
+                    title = "光学折射强度",
+                    valueLabel = "${(config.refractionStrength * 100).roundToInt()}%",
+                    value = config.refractionStrength,
+                    range = 0f..1.8f,
+                    accent = accentBlue,
+                    onChange = { onUpdate(config.copy(presetId = "custom", shadersEnabled = true, refractionStrength = it)) },
+                )
+                GlassParamSlider(
+                    title = "边缘色散光晕",
+                    valueLabel = "${(config.dispersionStrength * 100).roundToInt()}%",
+                    value = config.dispersionStrength,
+                    range = 0f..1.8f,
+                    accent = accentBlue,
+                    onChange = { onUpdate(config.copy(presetId = "custom", shadersEnabled = true, dispersionStrength = it)) },
+                )
+                GlassParamSlider(
+                    title = "背景模糊半径",
+                    valueLabel = "${config.blurRadiusDp.roundToInt()} dp",
+                    value = config.blurRadiusDp,
+                    range = 0f..28f,
+                    accent = accentBlue,
+                    onChange = { onUpdate(config.copy(presetId = "custom", shadersEnabled = true, blurRadiusDp = it)) },
+                )
+                GlassParamSlider(
+                    title = "玻璃底色浓度",
+                    valueLabel = "${(config.tintAlpha * 100).roundToInt()}%",
+                    value = config.tintAlpha,
+                    range = 0.08f..0.88f,
+                    accent = accentBlue,
+                    onChange = { onUpdate(config.copy(presetId = "custom", tintAlpha = it)) },
+                )
+                GlassParamSlider(
+                    title = "镜面高光亮度",
+                    valueLabel = "${(config.rimBrightness * 100).roundToInt()}%",
+                    value = config.rimBrightness,
+                    range = 0f..1.8f,
+                    accent = accentBlue,
+                    onChange = { onUpdate(config.copy(presetId = "custom", rimBrightness = it)) },
+                )
+                GlassParamSlider(
+                    title = "Q 弹形变幅度",
+                    valueLabel = "${(config.jellyStrength * 100).roundToInt()}%",
+                    value = config.jellyStrength,
+                    range = 0f..1.8f,
+                    accent = accentBlue,
+                    onChange = { onUpdate(config.copy(presetId = "custom", jellyStrength = it)) },
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun GlassParamSlider(
+    title: String,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    accent: Color,
+    onChange: (Float) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(valueLabel, color = accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = accent,
+                inactiveTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+            ),
+        )
     }
 }

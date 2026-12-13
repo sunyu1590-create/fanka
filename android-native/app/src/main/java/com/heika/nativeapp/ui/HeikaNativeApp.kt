@@ -109,11 +109,12 @@ fun HeikaNativeApp(
     onConsumeDeepLink: () -> Unit = {},
 ) {
     val rootSettingsVm: SettingsViewModel = hiltViewModel()
-    val glassPresetId by rootSettingsVm.liquidGlassPreset.collectAsState()
-    val activeGlassPreset = LiquidGlassPreset.fromId(glassPresetId)
+    val glassConfig by rootSettingsVm.liquidGlassConfig.collectAsState()
+    val activeGlassPreset = LiquidGlassPreset.fromId(glassConfig.presetId)
     CompositionLocalProvider(
         LocalHeikaImageLoader provides imageLoader,
         LocalHeikaGlassPreset provides activeGlassPreset,
+        LocalHeikaGlassConfig provides glassConfig,
     ) {
         val context = LocalContext.current
         // Motion 2.0：减少动态效果模式下把连续开关降级为中速叠化，
@@ -298,6 +299,7 @@ fun HeikaNativeApp(
                     HomeScreen(
                         onSearch = { openDestination(HeikaDestination.Search) },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
+                        onOpenBackground = { nav.navigate("home-bg") },
                         onOpenApps = { openDestination(HeikaDestination.Apps) },
                         onPost = openPost,
                         onOpenPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
@@ -312,6 +314,7 @@ fun HeikaNativeApp(
                     DiscoveryScreen(
                         onSearch = { openDestination(HeikaDestination.Search) },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
+                        onOpenBackground = { nav.navigate("discover-bg") },
                         onAiResources = { nav.navigate("ai-resources") },
                         onOpenMall = { nav.navigate("mall") },
                         onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
@@ -330,6 +333,7 @@ fun HeikaNativeApp(
                         onProfile = { id -> openDestination(HeikaDestination.UserProfile(id)) },
                         onLogin = { nav.navigate("account") },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
+                        onOpenBackground = { nav.navigate("chat-bg") },
                         onConversationChange = { chatConversationOpen = it },
                         hazeState = hazeState,
                         onOpenContent = openSharedContent,
@@ -353,6 +357,7 @@ fun HeikaNativeApp(
                         onPost = openPost,
                         onDraft = { post -> nav.navigate("publish?channel=${post.channel}&draftId=${post.id}") },
                         onSettings = { openDestination(HeikaDestination.Settings) },
+                        onOpenBackground = { nav.navigate("global-bg") },
                         onMembership = { openDestination(HeikaDestination.Membership) },
                         onMessage = { id -> openDestination(HeikaDestination.StartConversation(id)) },
                         onLogin = { nav.navigate("account") },
@@ -520,6 +525,7 @@ fun HeikaNativeApp(
                         onPost = openPost,
                         onDraft = { post -> nav.navigate("publish?channel=${post.channel}&draftId=${post.id}") },
                         onSettings = { openDestination(HeikaDestination.Settings) },
+                        onOpenBackground = { nav.navigate("global-bg") },
                         onMembership = { openDestination(HeikaDestination.Membership) },
                         onMessage = { id -> openDestination(HeikaDestination.StartConversation(id)) },
                         onLogin = { nav.navigate("account") },
@@ -621,10 +627,11 @@ fun HeikaNativeApp(
                 }
                 composable("liquid-glass-settings") {
                     val settingsVm: SettingsViewModel = hiltViewModel()
-                    val presetId by settingsVm.liquidGlassPreset.collectAsState()
+                    val glassCfg by settingsVm.liquidGlassConfig.collectAsState()
                     com.heika.nativeapp.feature.settings.LiquidGlassSettingsScreen(
-                        presetId = presetId,
-                        onSelect = settingsVm::setLiquidGlassPreset,
+                        config = glassCfg,
+                        onUpdate = settingsVm::setLiquidGlassConfig,
+                        onSelectPreset = settingsVm::setLiquidGlassPreset,
                         onBack = { nav.popBackStack() },
                     )
                 }

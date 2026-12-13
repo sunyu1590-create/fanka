@@ -74,6 +74,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val homeBgKey = stringPreferencesKey("home_bg_config")
     private val discoverBgKey = stringPreferencesKey("discover_bg_config")
     private val liquidGlassPresetKey = stringPreferencesKey("liquid_glass_preset")
+    private val liquidGlassConfigKey = stringPreferencesKey("liquid_glass_config")
     private val themeScheduleKey = stringPreferencesKey("theme_schedule_config")
     private val readingLineSpacingKey = floatPreferencesKey("reading_line_spacing_scale")
     private val offlineReadableKeysKey = stringPreferencesKey("offline_readable_post_keys")
@@ -125,9 +126,29 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             buildSet { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
         }.getOrDefault(emptySet())
     }
-    val liquidGlassPreset: Flow<String> = dataStore.data.map { prefs ->
-        LiquidGlassPreset.fromId(prefs[liquidGlassPresetKey]).id
+    val liquidGlassConfig: Flow<LiquidGlassConfig> = dataStore.data.map { prefs ->
+        val raw = prefs[liquidGlassConfigKey]
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val obj = JSONObject(raw)
+                val presetId = LiquidGlassPreset.fromId(obj.optString("presetId", prefs[liquidGlassPresetKey])).id
+                val base = LiquidGlassPreset.fromId(presetId).defaultConfig
+                LiquidGlassConfig(
+                    presetId = presetId,
+                    refractionStrength = obj.optDouble("refractionStrength", base.refractionStrength.toDouble()).toFloat(),
+                    dispersionStrength = obj.optDouble("dispersionStrength", base.dispersionStrength.toDouble()).toFloat(),
+                    blurRadiusDp = obj.optDouble("blurRadiusDp", base.blurRadiusDp.toDouble()).toFloat(),
+                    tintAlpha = obj.optDouble("tintAlpha", base.tintAlpha.toDouble()).toFloat(),
+                    rimBrightness = obj.optDouble("rimBrightness", base.rimBrightness.toDouble()).toFloat(),
+                    jellyStrength = obj.optDouble("jellyStrength", base.jellyStrength.toDouble()).toFloat(),
+                    shadersEnabled = obj.optBoolean("shadersEnabled", base.shadersEnabled),
+                ).normalized()
+            }.getOrElse { LiquidGlassPreset.fromId(prefs[liquidGlassPresetKey]).defaultConfig }
+        } else {
+            LiquidGlassPreset.fromId(prefs[liquidGlassPresetKey]).defaultConfig
+        }
     }
+    val liquidGlassPreset: Flow<String> = liquidGlassConfig.map { it.presetId }
     val globalBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
         parseBackgroundConfig(prefs[globalBgKey])
     }
@@ -222,8 +243,24 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
         }
     }
     suspend fun setLiquidGlassPreset(presetId: String) {
-        val clean = LiquidGlassPreset.fromId(presetId).id
-        dataStore.edit { it[liquidGlassPresetKey] = clean }
+        val preset = LiquidGlassPreset.fromId(presetId)
+        setLiquidGlassConfig(preset.defaultConfig)
+    }
+    suspend fun setLiquidGlassConfig(config: LiquidGlassConfig) {
+        val clean = config.normalized()
+        dataStore.edit { prefs ->
+            prefs[liquidGlassPresetKey] = clean.presetId
+            prefs[liquidGlassConfigKey] = JSONObject()
+                .put("presetId", clean.presetId)
+                .put("refractionStrength", clean.refractionStrength.toDouble())
+                .put("dispersionStrength", clean.dispersionStrength.toDouble())
+                .put("blurRadiusDp", clean.blurRadiusDp.toDouble())
+                .put("tintAlpha", clean.tintAlpha.toDouble())
+                .put("rimBrightness", clean.rimBrightness.toDouble())
+                .put("jellyStrength", clean.jellyStrength.toDouble())
+                .put("shadersEnabled", clean.shadersEnabled)
+                .toString()
+        }
     }
     suspend fun setGlobalBackground(config: ReadingBackgroundConfig) = saveBackgroundConfig(globalBgKey, config)
     suspend fun setHomeBackground(config: ReadingBackgroundConfig) = saveBackgroundConfig(homeBgKey, config)

@@ -16,8 +16,9 @@ test("v20 #1: LiquidGlass.kt implements 3-tier engine with blur-first narrow-ban
   assert.match(lg, /enum class LiquidGlassPreset/);
   assert.match(lg, /noiseFactor = 0f/);
   assert.match(lg, /propagateMinConstraints = false/);
-  assert.match(lg, /HEIKA_SMOOTH_EDGE_REFRACTION_SHADER/);
-  assert.doesNotMatch(lg, /chromaticAberration/);
+  assert.match(lg, /HEIKA_OPTICAL_LIQUID_GLASS_SHADER/);
+  assert.match(lg, /data class LiquidGlassConfig/);
+  assert.match(lg, /dispersionAmount/);
   assert.match(lg, /Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.TIRAMISU/);
   assert.match(lg, /motion\.glass/);
   assert.match(lg, /motion\.mode != "lite"/);

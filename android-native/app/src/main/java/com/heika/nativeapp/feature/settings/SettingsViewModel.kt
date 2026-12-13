@@ -34,6 +34,7 @@ class SettingsViewModel @Inject constructor(
     val bodyTextScale = preferences.bodyTextScale.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1f)
     val titleTextScale = preferences.titleTextScale.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1f)
     val readingProgressVisible = preferences.readingProgressVisible.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val liquidGlassConfig = preferences.liquidGlassConfig.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.heika.nativeapp.ui.LiquidGlassPreset.Clear.defaultConfig)
     val liquidGlassPreset = preferences.liquidGlassPreset.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "clear")
     val globalBackground = preferences.globalBackground.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingBackgroundConfig())
     val homeBackground = preferences.homeBackground.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingBackgroundConfig(mode = "follow_global"))
@@ -42,6 +43,7 @@ class SettingsViewModel @Inject constructor(
     val chatBackground = preferences.chatBackground.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingBackgroundConfig())
     val themeSchedule = preferences.themeSchedule.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.heika.nativeapp.ui.ThemeScheduleConfig())
     fun setLiquidGlassPreset(presetId: String) = viewModelScope.launch { preferences.setLiquidGlassPreset(presetId) }
+    fun setLiquidGlassConfig(config: com.heika.nativeapp.ui.LiquidGlassConfig) = viewModelScope.launch { preferences.setLiquidGlassConfig(config) }
     fun setGlobalBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setGlobalBackground(config) }
     fun setHomeBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setHomeBackground(config) }
     fun setDiscoverBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setDiscoverBackground(config) }

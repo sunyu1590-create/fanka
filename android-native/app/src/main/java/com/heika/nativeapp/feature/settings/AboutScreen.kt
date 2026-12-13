@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(125, "2026.12.13", listOf(
+        "底栏默认配色升级为 Apple 原生冷银/冰川蓝液态玻璃，恢复明显凸透镜折射、中心微放大与边缘 RGB 色散（零噪点）。",
+        "重构「液态玻璃效果」设置页：顶部可拖拽高对比测试舞台 + 4 套快捷预设 + 6 组实时参数滑块。",
+        "修复个人页 GET /api/v1/me HTTP 400 报错；全站主要页面（主页/发现/消息/个人/阅读/私聊）顶栏新增快捷背景装扮圆钮；会员中心与翻卡页接入液态玻璃。",
+    )),
     NativeRelease(124, "2026.12.13", listOf(
         "彻底清除 Haze 颗粒噪点，上线墨晶液态/冰晶液态双模式光学配方与 4 套液态玻璃风格预设（清透液态/冰晶高透/深邃高可读/轻量关闭）。",
         "主底栏与右侧加号按钮严格等高对齐（56dp），修复私信输入栏 44dp 等高与图标比例，全站新增液态玻璃开关与弹性按压反馈。",

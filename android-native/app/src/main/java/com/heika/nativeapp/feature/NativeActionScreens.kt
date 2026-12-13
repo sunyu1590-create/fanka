@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -122,7 +123,18 @@ fun MembershipScreen(onBack: () -> Unit, onLogin: () -> Unit, onAbout: () -> Uni
     val remainingAllowance = state.membershipData?.optInt("remaining") ?: currentAllowance
     val expiresAt = state.membershipData?.optString("expiresAt")?.takeIf { it.isNotBlank() && it != "null" }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        BackHeader("会员与支持", onBack)
+        val memberDark = com.heika.nativeapp.ui.LocalHeikaDark.current
+        val memberBlue = if (memberDark) com.heika.nativeapp.ui.HeikaAppleGlass.DarkBlue else com.heika.nativeapp.ui.HeikaAppleGlass.LightBlue
+        Row(
+            Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onBack, hazeState = null, size = 38.dp) {
+                Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
+            }
+            Text("会员与支持", color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
         if (loginError != null) {
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Text("登录后查看当前会员权益", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -130,23 +142,38 @@ fun MembershipScreen(onBack: () -> Unit, onLogin: () -> Unit, onAbout: () -> Uni
             }
         } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Text("当前会员状态", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium); Text(if (state.membershipLoaded) actualTier.uppercase() else "等级暂不可用", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-                        MemberTierBadge(if (state.membershipLoaded) actualTier.uppercase() else "HEIKA")
+                com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                    hazeState = null,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    shadowElevation = 6.dp,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { Text("当前会员状态", color = memberBlue, fontSize = 10.sp, fontWeight = FontWeight.Medium); Text(if (state.membershipLoaded) actualTier.uppercase() else "等级暂不可用", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                                hazeState = null,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                shadowElevation = 3.dp,
+                            ) {
+                                Text(if (state.membershipLoaded) actualTier.uppercase() else "HEIKA", color = memberBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Text("探索未知，发现更多。", color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MemberMetric("每日翻卡额度", if (state.membershipLoaded) "${currentAllowance} 次 / 日" else "暂不可用", Modifier.weight(1f))
+                            MemberMetric("今日剩余", if (state.membershipLoaded) "$remainingAllowance 次" else "暂不可用", Modifier.weight(1f))
+                        }
+                        MemberMetric("每日附件额度", if (state.membershipLoaded) "${state.membershipData?.optInt("dailyAttachmentAllowance", 20) ?: 20} 个 / 日" else "暂不可用")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MemberMetric("经验值", if (state.membershipLoaded) "${state.experience} EXP" else "暂不可用", Modifier.weight(1f))
+                            if (actualTier != "free") MemberMetric("会员到期", expiresAt?.take(10) ?: "长期有效", Modifier.weight(1f))
+                        }
+                        state.error?.takeUnless { it.contains("登录") }?.let { Text("会员数据暂不可用，当前展示缓存等级。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
                     }
-                    Text("探索未知，发现更多。", color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MemberMetric("每日翻卡额度", if (state.membershipLoaded) "${currentAllowance} 次 / 日" else "暂不可用", Modifier.weight(1f))
-                        MemberMetric("今日剩余", if (state.membershipLoaded) "$remainingAllowance 次" else "暂不可用", Modifier.weight(1f))
-                    }
-                    MemberMetric("每日附件额度", if (state.membershipLoaded) "${state.membershipData?.optInt("dailyAttachmentAllowance", 20) ?: 20} 个 / 日" else "暂不可用")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MemberMetric("经验值", if (state.membershipLoaded) "${state.experience} EXP" else "暂不可用", Modifier.weight(1f))
-                        if (actualTier != "free") MemberMetric("会员到期", expiresAt?.take(10) ?: "长期有效", Modifier.weight(1f))
-                    }
-                    state.error?.takeUnless { it.contains("登录") }?.let { Text("会员数据暂不可用，当前展示缓存等级。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
                 }
             }
             item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

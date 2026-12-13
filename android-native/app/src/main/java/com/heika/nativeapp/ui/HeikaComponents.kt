@@ -234,11 +234,12 @@ fun GlassNavigationBar(
     val dark = LocalHeikaDark.current
     val decor = LocalDecor.current
     val motion = LocalHeikaMotion.current
+    val glassConfig = LocalHeikaGlassConfig.current
+    val jelly = glassConfig.jellyStrength.coerceIn(0f, 1.8f)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val palette = decor.bar.palette(dark)
-    val surface = palette.bg
 
     val tabKeys = remember { listOf("home", "discovery", "messages", "profile") }
     val tabLabels = remember { listOf("首页", "发现", "消息", "我的") }
@@ -262,32 +263,33 @@ fun GlassNavigationBar(
         }
     }
 
+    val pressDamping = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.80f)
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed || isDragging) 1.10f else 1f,
-        animationSpec = spring(dampingRatio = 0.60f, stiffness = 440f),
+        targetValue = if (isPressed || isDragging) (1f + 0.11f * (0.4f + 0.6f * jelly)) else 1f,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 430f),
         label = "lens-press-scale",
     )
-    val velocityStretch = (abs(dragVelocity) * 0.018f).coerceIn(0f, 0.12f)
+    val velocityStretch = (abs(dragVelocity) * 0.020f * jelly).coerceIn(0f, 0.16f)
     val stretchX = (if (isDragging) 1f + velocityStretch else 1f) * pressScale
     val squishY = (if (isDragging) 1f - velocityStretch * 0.65f else 1f) * pressScale
     val lensLiftAlpha by animateFloatAsState(
-        targetValue = if (isPressed || isDragging) (if (dark) 0.28f else 0.72f) else (if (dark) 0.18f else 0.56f),
+        targetValue = if (isPressed || isDragging) (if (dark) 0.30f else 0.78f) else (if (dark) 0.18f else 0.60f),
         animationSpec = tween(140),
         label = "lens-alpha",
     )
 
-    // 双模式光学配方：
-    // 深色（墨晶液态）：深邃炭墨 tint 托底（确保滑过纯白海报时图标依旧清晰锐利）
-    // 浅色（冰晶液态）：清透冰白霜晶 tint + 柔和投影与冷灰微边
-    val obsidianGlassBg = if (dark) Color(0xFF14161D) else Color(0xFFF6F8FB)
-    val liquidAlpha = if (dark) 0.68f else 0.72f
+    // Apple iOS 原生液态玻璃配色（去除黑金与棕灰感）：
+    // 深色：冷调中性深灰 + 银白高光 + 冷银水滴 + 纯白/冰川蓝选中图标 + #8E8E93 未选中图标
+    // 浅色：纯净冰白透晶 + 冷灰微边 + 深炭黑/系统蓝选中图标 + #8E8E93 未选中图标
+    val obsidianGlassBg = if (dark) HeikaAppleGlass.DarkSurface else HeikaAppleGlass.LightSurface
+    val liquidAlpha = if (dark) 0.42f else 0.56f
 
-    // 右侧加号按钮严格等高 56dp 正圆，图标约占圆钮直径 44% (24dp)，锁定高对比度。
+    // 右侧加号按钮严格等高 56dp 正圆，Apple 清透液态玻璃圆球，图标约占直径 43% (24dp)
     val publishInteraction = remember { MutableInteractionSource() }
     val publishPressed by publishInteraction.collectIsPressedAsState()
-    val publishGlassBg = if (dark) Color(0xFF171A22) else Color(0xFFFCFCFE)
-    val publishTintAlpha = if (dark) 0.74f else 0.80f
-    val publishIconTint = if (dark) Color(0xFFF5F6F8) else Color(0xFF181A20)
+    val publishGlassBg = if (dark) HeikaAppleGlass.DarkOrbSurface else HeikaAppleGlass.LightOrbSurface
+    val publishTintAlpha = if (dark) 0.46f else 0.62f
+    val publishIconTint = if (dark) Color.White else HeikaAppleGlass.LightInk
 
     Row(
         modifier = modifier
@@ -307,13 +309,13 @@ fun GlassNavigationBar(
             contentPadding = PaddingValues(innerPad),
             glassColor = obsidianGlassBg,
             tintAlpha = liquidAlpha,
-            blurRadius = 22.dp,
-            refractionHeight = 6.dp,
-            refractionAmount = 7.dp,
-            vibrancy = 1.12f,
-            rimWidth = 0.8.dp,
-            rimIntensity = 0.95f,
-            shadowElevation = 7.dp,
+            refractionHeight = 11.dp,
+                            refractionAmount = 14.dp,
+            dispersionAmount = 2.8.dp,
+            vibrancy = 1.16f,
+            rimWidth = 0.85.dp,
+            rimIntensity = 1.0f,
+            shadowElevation = 8.dp,
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -390,15 +392,15 @@ fun GlassNavigationBar(
                 val lensBgBrush = Brush.verticalGradient(
                     colors = if (dark) {
                         listOf(
-                            Color.White.copy(alpha = lensLiftAlpha * 1.15f),
-                            palette.activePill.copy(alpha = (lensLiftAlpha * 0.72f).coerceAtMost(0.32f)),
-                            Color.White.copy(alpha = lensLiftAlpha * 0.52f),
+                            Color.White.copy(alpha = (lensLiftAlpha * 1.25f).coerceAtMost(0.38f)),
+                            Color(0xFFD1D1D6).copy(alpha = (lensLiftAlpha * 0.68f).coerceAtMost(0.24f)),
+                            Color.White.copy(alpha = (lensLiftAlpha * 0.56f).coerceAtMost(0.20f)),
                         )
                     } else {
                         listOf(
-                            Color.White.copy(alpha = (lensLiftAlpha * 1.18f).coerceAtMost(0.92f)),
-                            palette.activePill.copy(alpha = (lensLiftAlpha * 0.58f).coerceAtMost(0.60f)),
-                            Color.White.copy(alpha = (lensLiftAlpha * 0.85f).coerceAtMost(0.80f)),
+                            Color.White.copy(alpha = (lensLiftAlpha * 1.18f).coerceAtMost(0.95f)),
+                            Color(0xFFE5E5EA).copy(alpha = (lensLiftAlpha * 0.54f).coerceAtMost(0.55f)),
+                            Color.White.copy(alpha = (lensLiftAlpha * 0.86f).coerceAtMost(0.84f)),
                         )
                     },
                 )
@@ -437,7 +439,7 @@ fun GlassNavigationBar(
                             label = tabLabels[idx],
                             lensProximity = lensProximity,
                             selected = selected == key,
-                            palette = palette,
+                            dark = dark,
                             custom = decor.bar.icon(tabIcons[idx]),
                         )
                     }
@@ -467,13 +469,13 @@ fun GlassNavigationBar(
             contentAlignment = Alignment.Center,
             glassColor = publishGlassBg,
             tintAlpha = publishTintAlpha,
-            blurRadius = 20.dp,
-            refractionHeight = 5.dp,
-            refractionAmount = 6.dp,
-            vibrancy = 1.06f,
+            refractionHeight = 10.dp,
+            refractionAmount = 13.dp,
+            dispersionAmount = 2.6.dp,
+            vibrancy = 1.12f,
             rimWidth = 0.85.dp,
-            rimIntensity = 1.0f,
-            shadowElevation = 7.dp,
+            rimIntensity = 1.05f,
+            shadowElevation = 8.dp,
         ) {
             val publishIcon = decor.bar.publishIconUrl
             if (publishIcon != null) {
@@ -502,14 +504,16 @@ private fun RowScope.NavigationItem(
     label: String,
     lensProximity: Float,
     selected: Boolean,
-    palette: com.heika.nativeapp.data.BarPalette,
+    dark: Boolean,
     custom: com.heika.nativeapp.data.DecorIcon?,
 ) {
     val active = selected || lensProximity > 0.55f
-    // 水滴滑过图标时产生真实的透镜微放大效果（1.0 -> 1.11）
+    // 水滴滑过图标时产生真实的透镜微放大效果（1.0 -> 1.14）
     val iconScale = 0.96f + 0.14f * lensProximity
+    // Apple 原生液态玻璃选中色：深色冰川蓝 #0A84FF / 浅色系统蓝 #007AFF，未选中统一中性灰 #8E8E93
+    val activeTint = if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
     val tint by animateColorAsState(
-        targetValue = if (active) palette.activeIcon else palette.icon,
+        targetValue = if (active) activeTint else HeikaAppleGlass.InactiveGray,
         animationSpec = tween(HeikaMotion.control),
         label = "nav-icon-color-$key",
     )

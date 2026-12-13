@@ -127,6 +127,7 @@ import com.heika.nativeapp.ui.HeikaPulseDot
 fun HomeScreen(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
+    onOpenBackground: () -> Unit = {},
     onOpenApps: () -> Unit = {},
     onPost: (HeikaPost) -> Unit,
     onPreviewActive: (Boolean) -> Unit = {},
@@ -241,6 +242,14 @@ fun HomeScreen(
                                     .clickable { archiveSheetOpen = true }
                                     .padding(horizontal = 7.dp, vertical = 2.5.dp),
                             )
+                            Spacer(Modifier.width(4.dp))
+                            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                                onClick = onOpenBackground,
+                                hazeState = null,
+                                size = 28.dp,
+                            ) {
+                                Icon(HeikaIcons.Magic, contentDescription = "主页背景", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(14.dp))
+                            }
                         }
                         Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = .38f))) {
                             Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(2.dp).background(MaterialTheme.colorScheme.primary))
@@ -516,22 +525,14 @@ private fun FlipPreviewOverlay(
                     onClick = { requestDismiss() },
                 ),
         )
-        // 显式关闭按钮：与系统返回、手势返回、点击遮罩共用同一状态机（requestDismiss），
-        // 三条路径行为一致，都不扣次数、不标记已翻开。
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp)
-                .size(38.dp)
-                .clip(RoundedCornerShape(19.dp))
-                .background(Color.White.copy(alpha = .12f * expand))
-                .clickable(
-                    enabled = !opening && !revealing && !dismissing,
-                    indication = null,
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    onClick = { requestDismiss() },
-                ),
-            contentAlignment = Alignment.Center,
+        // 显式关闭按钮：升级为液态玻璃圆形按钮，带 Q 弹按压回弹。
+        com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+            onClick = { if (!opening && !revealing && !dismissing) requestDismiss() },
+            hazeState = null,
+            size = 40.dp,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
         ) {
-            Icon(HeikaIcons.Close, contentDescription = "关闭", tint = Color.White.copy(alpha = .82f), modifier = Modifier.size(21.dp))
+            Icon(HeikaIcons.Close, contentDescription = "关闭", tint = Color.White.copy(alpha = .92f), modifier = Modifier.size(20.dp))
         }
         Box(
             Modifier.align(Alignment.Center)

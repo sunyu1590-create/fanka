@@ -116,6 +116,7 @@ import com.heika.nativeapp.feature.series.SeriesChannelPane
 fun DiscoveryScreen(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
+    onOpenBackground: () -> Unit = {},
     onAiResources: () -> Unit,
     onOpenMall: () -> Unit,
     onOpenSeries: (String) -> Unit,
@@ -272,20 +273,29 @@ fun DiscoveryScreen(
                         }
                     }
                     }
-                    androidx.compose.material3.IconButton(
-                        onClick = onSearch,
-                        modifier = Modifier.size(38.dp),
+                    com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                        onClick = onOpenBackground,
+                        hazeState = hazeState,
+                        size = 36.dp,
                     ) {
-                        Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                        Icon(HeikaIcons.Magic, contentDescription = "发现页背景", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                     }
-                    androidx.compose.material3.IconButton(
+                    com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                        onClick = onSearch,
+                        hazeState = hazeState,
+                        size = 36.dp,
+                    ) {
+                        Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                    }
+                    com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
                         onClick = {
                             extraFiltersExpanded = !extraFiltersExpanded
                             if (filter.channel == "community") communityCollapsePx = 0f else aiCollapsePx = 0f
                         },
-                        modifier = Modifier.size(38.dp),
+                        hazeState = hazeState,
+                        size = 36.dp,
                     ) {
-                        Icon(HeikaIcons.Filter, contentDescription = if (extraFiltersExpanded) "收起筛选" else "展开筛选", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                        Icon(HeikaIcons.Filter, contentDescription = if (extraFiltersExpanded) "收起筛选" else "展开筛选", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                     }
                 }
                 if (categoryExpanded && extraCategories.isNotEmpty()) {

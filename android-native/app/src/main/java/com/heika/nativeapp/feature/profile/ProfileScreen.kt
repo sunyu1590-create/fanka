@@ -123,6 +123,7 @@ fun ProfileScreen(
     onDraft: (HeikaPost) -> Unit,
     onSettings: () -> Unit,
     onMembership: () -> Unit,
+    onOpenBackground: () -> Unit = {},
     onMessage: (String) -> Unit,
     onLogin: () -> Unit,
     onEditProfile: () -> Unit = {},
@@ -161,7 +162,7 @@ fun ProfileScreen(
 
     if (state.loading && state.profile == null) {
         Column(Modifier.fillMaxSize()) {
-            if (userId == null) ProfileBrandHeader(onSettings, onMembership) else BackHeader("用户主页", onBack)
+            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground) else BackHeader("用户主页", onBack)
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically) {
                     SkeletonBlock(62.dp, CircleShape)
@@ -187,7 +188,7 @@ fun ProfileScreen(
     }
     if (state.profile == null) {
         Column(Modifier.fillMaxSize()) {
-            if (userId == null) ProfileBrandHeader(onSettings, onMembership) else BackHeader("用户主页", onBack)
+            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground) else BackHeader("用户主页", onBack)
             Column(Modifier.fillMaxWidth().padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.error ?: "个人主页暂不可用", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (state.error?.contains("登录") == true) "登录" else "重试", Modifier.clickable { if (state.error?.contains("登录") == true) onLogin() else viewModel.load(userId, force = true) }.padding(12.dp), color = MaterialTheme.colorScheme.primary)
@@ -565,6 +566,7 @@ fun ProfileScreen(
         if (userId == null && !stuckTabs) {
             ProfileBrandHeader(
                 onSettings = onSettings,
+                onOpenBackground = onOpenBackground,
                 onMembership = onMembership,
                 modifier = Modifier.zIndex(2f).background(headerBg),
             )
@@ -629,6 +631,7 @@ private fun ProfileBrandHeader(
     onMembership: () -> Unit,
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
+    onOpenBackground: () -> Unit = {},
 ) {
     Box(modifier.fillMaxWidth()) {
     Box(Modifier.fillMaxWidth().padding(top = topInset).height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal)) {
@@ -637,12 +640,22 @@ private fun ProfileBrandHeader(
             Text("黑卡", color = MaterialTheme.colorScheme.onBackground, fontSize = HeikaType.brand, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, modifier = Modifier.alignByBaseline())
             Text("HEIKA", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = HeikaType.brandLatin, letterSpacing = 1.6.sp, modifier = Modifier.padding(start = 7.dp).alignByBaseline())
         }
-        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.height(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .10f)).clickable(onClick = onMembership).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                Text("会员中心", color = MaterialTheme.colorScheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                hazeState = null,
+                modifier = Modifier.height(36.dp).clip(CircleShape).clickable(onClick = onMembership),
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 13.dp),
+                contentAlignment = Alignment.Center,
+                shadowElevation = 4.dp,
+            ) {
+                Text("会员中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
             }
-            Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
-                Icon(HeikaIcons.Settings, "设置", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onOpenBackground, hazeState = null, size = 36.dp) {
+                Icon(HeikaIcons.Magic, "背景装扮", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+            }
+            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onSettings, hazeState = null, size = 36.dp) {
+                Icon(HeikaIcons.Settings, "设置", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
             }
         }
     }
