@@ -124,7 +124,7 @@ if [ "${SKIP_WEB:-0}" != "1" ]; then
     fi
 
     if [ ! -e "$WT_DIR/node_modules" ]; then
-      cmd.exe //c "mklink /J \"$(cygpath -w "$WT_DIR/node_modules")\" \"$(cygpath -w "$REPO_ROOT/node_modules")\"" >/dev/null
+      powershell.exe -NoProfile -Command "New-Item -ItemType Junction -Path '$(cygpath -w "$WT_DIR/node_modules")' -Target '$(cygpath -w "$REPO_ROOT/node_modules")' | Out-Null"
     fi
 
     # 读取线上公开构建变量（仅 NEXT_PUBLIC_*，不打印任何密钥）
