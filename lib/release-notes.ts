@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.28",
+    date: "2026.12.13",
+    notes: [
+      { category: "新功能", text: "安卓端接入 Kyant0 液态玻璃（Liquid Glass）AGSL 曲面折射与光谱色散材质：升级主底部导航栏与发布按钮、文章详情页底部操作栏、前台通知浮条、首页与发现页图片角标、聊天输入胶囊与操作菜单（Android 13+ 生效，低版本与低配模式自动回退磨砂）。" },
+      { category: "体验优化", text: "安卓端切换应用中心过渡卡片同步移除 H 图标，仅保留文字、进度条与液态玻璃高光边。" },
+    ],
+  },
+  {
     version: "2.78.27",
     date: "2026.12.13",
     notes: [

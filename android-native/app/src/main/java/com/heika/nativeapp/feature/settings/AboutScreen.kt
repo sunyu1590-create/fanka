@@ -43,6 +43,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(122, "2026.12.13", listOf(
+        "主底部导航栏与发布按钮、文章详情底部操作栏、前台通知浮条、首页与发现页角标、聊天悬浮输入栏与操作菜单升级为液态玻璃材质（Android 13+ 支持曲面透镜折射与光谱色散，低版本与低配模式自动回退磨砂）。",
+        "切换应用中心过渡卡片移除 H 图标，仅保留文字、进度条与液态玻璃高光边。",
+    )),
     NativeRelease(121, "2026.12.12", listOf(
         "阅读与聊天背景支持自定义：纯色或图片、裁切缩放、高斯模糊、暗度与自动对比色，网页端与原生端效果保持一致。",
         "顶栏、消息页与聊天设置重构：去掉重边框与多余分隔，聊天设置改为分组卡片与双气泡实时预览。",

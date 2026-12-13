@@ -1,7 +1,6 @@
 package com.heika.nativeapp.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,14 +23,13 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 
 /**
- * HEIKA Solid Glass 基元。
+ * HEIKA Liquid Glass 基元（基于 Kyant0/AndroidLiquidGlass Apache-2.0 AGSL 曲面折射 + Haze 模糊）。
  *
- * 设计语言：实体磨砂底色为绝对主体，局部高斯模糊仅作辅助；
- * 不再使用液态玻璃的流动光泽、噪点流光、动态高光与过度透明。
- * 玻璃层保留透光和原有模糊半径，叠加中性底色压低艳色；不支持模糊时使用清晰的实体底板。
+ * - Android 13+（API 33+）且未开启低配/减动效模式时：启用真实边缘曲面透镜折射、光谱色散与 45° SDF 菲涅尔高光边；
+ * - API 26–32 或低配流畅模式：自动回退至 Haze 高斯磨砂或高对比实体底板。
  */
 
-/** 弹窗 / 菜单 / 浮层用的中性磨砂面板：适度透光 + 局部模糊 + 轻边框。 */
+/** 弹窗 / 菜单 / 聊天悬浮输入胶囊 / 浮层用的液态玻璃面板。 */
 @Composable
 fun HeikaGlassSurface(
     hazeState: HazeState?,
@@ -49,41 +47,29 @@ fun HeikaGlassSurface(
 ) {
     val dark = LocalHeikaDark.current
     val surface = glassColor ?: MaterialTheme.colorScheme.surface
-    // 材质底色向中性灰偏一点，避免直接取 #1C1D21 造成「深灰实心卡片」。
-    val glassBase = if (dark) lerp(Color(0xFF2B2D35), surface, .18f) else lerp(Color(0xFFFFFEFA), surface, .22f)
+    val glassBase = if (dark) lerp(Color(0xFF282B33), surface, .18f) else lerp(Color(0xFFFFFEFA), surface, .22f)
     val luminous = lerp(glassBase, Color.White, if (dark) .05f else .02f)
-    // 去掉重复的背景层后，单层底色要自己承担可读性，比原来那层薄底再厚一点：
-    // 弹窗、菜单这类正文字号较小的面板，太透会让背后的内容干扰阅读。
-    val baseAlpha = if (dark) HeikaGlassTokens.darkDialogTintAlpha + .10f else HeikaGlassTokens.lightDialogTintAlpha + .10f
-    val alpha = (tintAlpha ?: ((if (hazeState != null) baseAlpha else { if (dark) .93f else .94f }) * emphasis))
-        .coerceIn(if (hazeState != null) .50f else .88f, .98f)
-    val clipped = modifier.clip(shape)
-    Box(
-        clipped
-            .then(
-                if (hazeState != null) Modifier.hazeEffect(
-                    state = hazeState,
-                    style = HazeStyle(
-                        backgroundColor = luminous.copy(alpha = alpha),
-                        // 深色模式用极淡的白 tint 提亮透出的背景，而不是压黑。
-                        tint = HazeTint(if (dark) Color.White.copy(alpha = .10f) else Color.White.copy(alpha = .28f)),
-                        blurRadius = blurRadius ?: HeikaGlassTokens.menuBlurRadius,
-                        fallbackTint = HazeTint(luminous.copy(alpha = if (dark) .94f else .96f)),
-                    ),
-                ) else Modifier,
-            )
-            .shadow(6.dp, shape)
-            // hazeEffect 自己就会铺一层底色。这里再叠 .background 会让两层
-            // 半透明相乘（.62 → .86），模糊被压到几乎看不见，看起来就是一块实心板。
-            // 只有拿不到 HazeState 的降级路径才需要这层实体底色。
-            .then(if (hazeState == null) Modifier.background(luminous.copy(alpha = alpha), shape) else Modifier)
-            .border(
-                HeikaGlassTokens.borderWidth,
-                if (dark) Color.White.copy(alpha = HeikaGlassTokens.glassBorderAlphaDark)
-                else Color(0xFF3A362B).copy(alpha = HeikaGlassTokens.glassBorderAlphaLight),
-                shape,
-            )
-            .padding(contentPadding),
+    val defaultTint = if (dark) {
+        (HeikaGlassTokens.darkDialogTintAlpha * emphasis).coerceIn(.38f, .88f)
+    } else {
+        (HeikaGlassTokens.lightDialogTintAlpha * emphasis).coerceIn(.46f, .90f)
+    }
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = modifier,
+        shape = shape,
+        contentPadding = contentPadding,
+        glassColor = luminous,
+        tintAlpha = tintAlpha ?: defaultTint,
+        blurRadius = blurRadius ?: HeikaGlassTokens.menuBlurRadius,
+        refractionHeight = 15.dp,
+        refractionAmount = 20.dp,
+        chromaticAberration = true,
+        vibrancy = 1.20f,
+        rimWidth = 1.dp,
+        rimIntensity = 0.92f,
+        drawMeniscusSheen = drawTopHighlight,
+        shadowElevation = 6.dp,
         content = content,
     )
 }
@@ -106,7 +92,7 @@ fun HeikaSolidGlassSurface(
     )
 }
 
-/** 发现页 / 首页图片角标：固态磨砂小胶囊，无流光、无动态高光。 */
+/** 发现页 / 首页图片悬浮角标：轻量单次采样液态玻璃小胶囊（关闭多通道色散以保证列表 120fps 滑动）。 */
 @Composable
 fun HeikaSolidBadgeSurface(
     hazeState: HazeState? = null,
@@ -117,29 +103,28 @@ fun HeikaSolidBadgeSurface(
 ) {
     val dark = LocalHeikaDark.current
     val surface = MaterialTheme.colorScheme.surface
-    val outline = MaterialTheme.colorScheme.outline
-    val neutralSurface = if (dark) lerp(surface, Color(0xFF090B0E), .26f) else lerp(surface, Color(0xFFFFFEFC), .18f)
-    val alpha = if (hazeState != null) { if (dark) .74f else .80f } else { if (dark) .92f else .94f }
-    val clipped = modifier.clip(shape)
-    Box(
-        clipped.then(
-            if (hazeState != null) Modifier.hazeEffect(
-                state = hazeState,
-                style = HazeStyle(
-                    backgroundColor = neutralSurface.copy(alpha = alpha),
-                    tint = HazeTint(if (dark) Color.Black.copy(alpha = .14f) else Color.White.copy(alpha = .12f)),
-                    blurRadius = 16.dp,
-                    fallbackTint = HazeTint(neutralSurface.copy(alpha = if (dark) .94f else .96f)),
-                ),
-            ) else Modifier,
-        ).background(neutralSurface.copy(alpha = alpha), shape)
-            .border(.5.dp, outline.copy(alpha = if (dark) .42f else .52f), shape)
-            .padding(contentPadding),
+    val neutralSurface = if (dark) lerp(surface, Color(0xFF0C0F14), .24f) else lerp(surface, Color(0xFFFFFEFC), .22f)
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = modifier,
+        shape = shape,
+        contentPadding = contentPadding,
+        glassColor = neutralSurface,
+        tintAlpha = if (dark) .52f else .62f,
+        blurRadius = 15.dp,
+        refractionHeight = 8.dp,
+        refractionAmount = 11.dp,
+        chromaticAberration = false,
+        vibrancy = 1.18f,
+        rimWidth = 0.85.dp,
+        rimIntensity = 0.85f,
+        drawMeniscusSheen = true,
+        shadowElevation = 2.dp,
         content = content,
     )
 }
 
-/** 兼容旧命名：内部已切到固态磨砂实现。 */
+/** 图片与卡片悬浮液态玻璃角标。 */
 @Composable
 fun HeikaLiquidBadgeSurface(
     hazeState: HazeState?,
@@ -149,7 +134,7 @@ fun HeikaLiquidBadgeSurface(
     content: @Composable BoxScope.() -> Unit,
 ) = HeikaSolidBadgeSurface(hazeState, modifier, shape, contentPadding, content)
 
-/** 底部 / 顶部导航条的固态磨砂材质：实体底色 + 局部模糊，无流光。 */
+/** 底部 / 顶部悬浮导航条的液态玻璃材质。 */
 @Composable
 fun HeikaSolidNavSurface(
     hazeState: HazeState?,
@@ -161,27 +146,25 @@ fun HeikaSolidNavSurface(
 ) {
     val dark = LocalHeikaDark.current
     val surface = MaterialTheme.colorScheme.surface
-    val alpha = if (dark) .93f else .96f
-    val clipped = modifier.clip(shape)
-    Box(
-        clipped.then(
-            if (hazeState != null) Modifier.hazeEffect(
-                state = hazeState,
-                style = HazeStyle(
-                    backgroundColor = surface.copy(alpha = alpha),
-                    tint = HazeTint(surface.copy(alpha = if (dark) .06f else .08f)),
-                    blurRadius = 18.dp,
-                    fallbackTint = HazeTint(surface.copy(alpha = if (dark) .96f else .98f)),
-                ),
-            ) else Modifier,
-        ).background(surface.copy(alpha = alpha), shape)
-            .border(.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (dark) .32f else .40f), shape)
-            .padding(contentPadding),
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = modifier,
+        shape = shape,
+        contentPadding = contentPadding,
+        glassColor = surface,
+        tintAlpha = if (dark) .54f else .64f,
+        blurRadius = 22.dp,
+        refractionHeight = 18.dp,
+        refractionAmount = 24.dp,
+        chromaticAberration = true,
+        vibrancy = 1.22f,
+        drawMeniscusSheen = drawTopHighlight,
+        shadowElevation = 6.dp,
         content = content,
     )
 }
 
-/** 兼容旧命名：内部已切到固态磨砂实现。 */
+/** 悬浮导航液态玻璃容器。 */
 @Composable
 fun HeikaLiquidGlassSurface(
     hazeState: HazeState?,

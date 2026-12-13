@@ -3,7 +3,6 @@ package com.heika.nativeapp.feature.detail
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -43,11 +42,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.PaddingValues
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaReadingPalette
+import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.MdHeading
 import com.heika.nativeapp.ui.heikaReadingPalette
+import dev.chrisbanes.haze.HazeState
 
 /**
  * 详情页顶栏：实心底色 + 轻微模糊，不再用「从顶部往下淡出」的大渐变。
@@ -191,47 +194,78 @@ fun ReadingDock(
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
     customPalette: HeikaReadingPalette? = null,
+    hazeState: HazeState? = null,
 ) {
     val palette = customPalette ?: heikaReadingPalette()
+    val dark = LocalHeikaDark.current
+    val dockShape = RoundedCornerShape(25.dp)
+    val dockAlpha = if (dark) 0.56f else 0.66f
     Row(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            Modifier.weight(1f).height(50.dp)
-                .clip(RoundedCornerShape(25.dp))
-                .background(palette.dockBackground.copy(alpha = .96f))
-                .border(.8.dp, palette.dockBorder, RoundedCornerShape(25.dp))
-                .clickable(onClick = onInput)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        HeikaLiquidGlassBox(
+            hazeState = hazeState,
+            modifier = Modifier
+                .weight(1f)
+                .height(50.dp)
+                .clip(dockShape)
+                .clickable(onClick = onInput),
+            shape = dockShape,
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            glassColor = palette.dockBackground,
+            tintAlpha = dockAlpha,
+            blurRadius = 22.dp,
+            refractionHeight = 16.dp,
+            refractionAmount = 22.dp,
+            chromaticAberration = true,
+            vibrancy = 1.22f,
+            borderColor = palette.dockBorder,
+            shadowElevation = 6.dp,
         ) {
-            Icon(HeikaIcons.Comment, contentDescription = null, tint = palette.muted, modifier = Modifier.size(18.dp))
-            Text("说说你的想法…", color = palette.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            if (commentCount > 0) Text("$commentCount", color = palette.muted, fontSize = 11.sp)
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(HeikaIcons.Comment, contentDescription = null, tint = palette.muted, modifier = Modifier.size(18.dp))
+                Text("说说你的想法…", color = palette.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (commentCount > 0) Text("$commentCount", color = palette.muted, fontSize = 11.sp)
+            }
         }
-        Row(
-            Modifier.height(50.dp)
-                .clip(RoundedCornerShape(25.dp))
-                .background(palette.dockBackground.copy(alpha = .96f))
-                .border(.8.dp, palette.dockBorder, RoundedCornerShape(25.dp))
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        HeikaLiquidGlassBox(
+            hazeState = hazeState,
+            modifier = Modifier.height(50.dp),
+            shape = dockShape,
+            contentPadding = PaddingValues(horizontal = 4.dp),
+            glassColor = palette.dockBackground,
+            tintAlpha = dockAlpha,
+            blurRadius = 22.dp,
+            refractionHeight = 16.dp,
+            refractionAmount = 22.dp,
+            chromaticAberration = true,
+            vibrancy = 1.22f,
+            borderColor = palette.dockBorder,
+            shadowElevation = 6.dp,
         ) {
-            // 左侧评论入口已承载「看评论」，右侧不再重复放评论图标。
-            DockAction(
-                if (liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
-                "点赞",
-                liked,
-                likeSending,
-                onLike,
-                count = likeCount,
-                customPalette = palette,
-            )
-            DockAction(if (saved) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline, "收藏", saved, saveSending, onSave, customPalette = palette)
-            DockAction(HeikaIcons.Share, "分享", false, false, onShare, customPalette = palette)
+            Row(
+                Modifier.height(50.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 左侧评论入口已承载「看评论」，右侧不再重复放评论图标。
+                DockAction(
+                    if (liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
+                    "点赞",
+                    liked,
+                    likeSending,
+                    onLike,
+                    count = likeCount,
+                    customPalette = palette,
+                )
+                DockAction(if (saved) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline, "收藏", saved, saveSending, onSave, customPalette = palette)
+                DockAction(HeikaIcons.Share, "分享", false, false, onShare, customPalette = palette)
+            }
         }
     }
 }

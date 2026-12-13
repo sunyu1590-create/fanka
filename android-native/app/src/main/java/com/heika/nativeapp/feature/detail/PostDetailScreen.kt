@@ -674,6 +674,7 @@ fun PostDetailScreen(
                 onShare = { if (item.status == "published") { viewModel.resetShare(); shareOpen = true } },
                 modifier = Modifier.align(Alignment.BottomCenter),
                 customPalette = reading,
+                hazeState = dockHaze,
             )
             }
         }

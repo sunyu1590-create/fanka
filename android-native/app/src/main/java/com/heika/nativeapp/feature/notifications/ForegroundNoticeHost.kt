@@ -1,6 +1,7 @@
 package com.heika.nativeapp.feature.notifications
 
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaNotice
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
@@ -14,7 +15,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,16 +34,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -102,24 +98,25 @@ fun ForegroundNoticeHost(
         enter = slideInVertically(tween(250)) { -it / 5 } + fadeIn(tween(240)),
         exit = slideOutVertically(tween(190)) { -it / 6 } + fadeOut(tween(180)),
     ) {
-        val blurRadius by transition.animateDp(label = "notice-blur") { state -> if (state == EnterExitState.Visible) 18.dp else 0.dp }
-        val surfaceAlpha by transition.animateFloat(label = "notice-glass-alpha") { state -> if (state == EnterExitState.Visible) .68f else 0f }
+        val blurRadius by transition.animateDp(label = "notice-blur") { state -> if (state == EnterExitState.Visible) 20.dp else 0.dp }
+        val surfaceAlpha by transition.animateFloat(label = "notice-glass-alpha") { state -> if (state == EnterExitState.Visible) 1f else 0f }
         val isDark = LocalHeikaDark.current
-        val shape = RoundedCornerShape(14.dp)
+        val shape = RoundedCornerShape(16.dp)
         val surface = MaterialTheme.colorScheme.surface
-        Box(
-            Modifier.fillMaxWidth().clip(shape)
-                .then(if (hazeState != null) Modifier.hazeEffect(
-                    state = hazeState,
-                    HazeStyle(
-                        backgroundColor = surface.copy(alpha = if (isDark) .90f else .94f),
-                        tint = HazeTint(surface.copy(alpha = if (isDark) .06f else .08f)),
-                        blurRadius = blurRadius,
-                        fallbackTint = HazeTint(surface.copy(alpha = .96f)),
-                    ),
-                ) else Modifier)
-                .graphicsLayer { alpha = surfaceAlpha }
-                .border(.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) .6f else .72f), shape),
+        HeikaLiquidGlassBox(
+            hazeState = hazeState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = surfaceAlpha },
+            shape = shape,
+            glassColor = surface,
+            tintAlpha = if (isDark) .56f else .68f,
+            blurRadius = blurRadius,
+            refractionHeight = 14.dp,
+            refractionAmount = 20.dp,
+            chromaticAberration = true,
+            vibrancy = 1.20f,
+            shadowElevation = 6.dp,
         ) {
             transient?.let { item ->
                 val icon = when (item.kind) {

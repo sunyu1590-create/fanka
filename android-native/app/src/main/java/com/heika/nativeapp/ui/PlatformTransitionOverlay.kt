@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -177,37 +176,18 @@ fun PlatformTransitionOverlay(
                     }
                     .clip(cardShape)
                     .background(cardFill)
+                    .kyantLiquidSpecularRim(
+                        shape = cardShape,
+                        dark = dark,
+                        rimWidth = 1.15.dp,
+                        rimIntensity = 1.05f,
+                        drawMeniscusSheen = true,
+                    )
                     .border(0.9.dp, borderBrush, cardShape)
-                    .padding(horizontal = 30.dp, vertical = 24.dp),
+                    .padding(horizontal = 30.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 极简几何黑卡徽标（克制质感，非廉价动效）
-                val badgeShape = RoundedCornerShape(13.dp)
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(badgeShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = if (dark) {
-                                    listOf(Color(0xFF23262E), Color(0xFF15171C))
-                                } else {
-                                    listOf(Color(0xFFF3EFE6), Color(0xFFE7E1D3))
-                                },
-                            ),
-                        )
-                        .border(0.8.dp, accentGold.copy(alpha = 0.42f), badgeShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "H",
-                        color = accentGold,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.5.sp,
-                    )
-                }
                 Text(
                     text = "正在切换至应用中心",
                     color = fg,

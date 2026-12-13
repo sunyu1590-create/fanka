@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,9 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 
 @Composable
 fun BrandHeader(
@@ -210,15 +208,10 @@ fun GlassNavigationBar(
     val decor = LocalDecor.current
     val palette = decor.bar.palette(dark)
     val surface = palette.bg
-    // 这一条是「悬浮玻璃」，不是「底板」。此前两个错叠在一起：
-    //   ① hazeEffect(backgroundColor 0.92) 之外又叠了一层 .background(0.92)，
-    //      合成后不透明度 99.4%，模糊等于没开，只剩一块实心板；
-    //   ② 装饰皮肤默认 bgOpacity 就是 0.90–0.97，直接当 alpha 用，同样把玻璃压成板。
-    // 现在只保留 haze 一层底色，并把 bgOpacity 按比例压到 .34–.86：
-    // 背后文字被真模糊后只剩色晕，读不出内容，胶囊外也不画任何东西。
-    // tint 用白色而不是 surface：白色是玻璃的「反光」，用 surface 只会把玻璃再压暗，
-    // 在深色背景上看起来像一个凹下去的洞（这同样是「遮罩感」的来源之一）。
-    val containerAlpha = (palette.bgOpacity * .82f).coerceIn(.34f, .86f)
+    // 液态玻璃底栏：仅替换材质为 Kyant0 AGSL 曲面透镜折射 + 光谱色散 + 45° SDF 菲涅尔高光，
+    // 严格保留原有 4 Tab 结构、尺寸、装扮配色与右侧圆形发布按钮布局。
+    val liquidAlpha = (palette.bgOpacity * if (dark) .46f else .56f).coerceIn(.28f, .68f)
+    val borderTint = palette.border.copy(alpha = palette.borderOpacity.coerceIn(if (dark) .14f else .10f, .38f))
     Row(
         modifier = modifier.fillMaxWidth()
             .padding(horizontal = 14.dp)
@@ -226,37 +219,55 @@ fun GlassNavigationBar(
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
+        HeikaLiquidGlassBox(
+            hazeState = hazeState,
             modifier = Modifier
                 .weight(1f)
-                .height(66.dp)
-                .clip(tabShape)
-                .hazeEffect(
-                    state = hazeState,
-                    style = HazeStyle(
-                        backgroundColor = surface.copy(alpha = containerAlpha),
-                        tint = HazeTint(Color.White.copy(alpha = if (dark) .055f else .10f)),
-                        blurRadius = 24.dp,
-                        fallbackTint = HazeTint(surface.copy(alpha = .94f)),
-                    ),
-                )
-                .border(1.dp, palette.border.copy(alpha = palette.borderOpacity.coerceIn(if (dark) .12f else .08f, .45f)), tabShape)
-                .padding(horizontal = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .height(66.dp),
+            shape = tabShape,
+            contentPadding = PaddingValues(horizontal = 3.dp),
+            glassColor = surface,
+            tintAlpha = liquidAlpha,
+            blurRadius = 22.dp,
+            refractionHeight = 22.dp,
+            refractionAmount = 28.dp,
+            chromaticAberration = true,
+            vibrancy = 1.26f,
+            rimWidth = 1.25.dp,
+            rimIntensity = 1.05f,
+            shadowElevation = 8.dp,
+            borderColor = borderTint,
         ) {
-            NavigationItem("home", "首页", selected, onSelect, palette, decor.bar.icon("home"))
-            NavigationItem("discovery", "发现", selected, onSelect, palette, decor.bar.icon("discover"))
-            NavigationItem("messages", "消息", selected, onSelect, palette, decor.bar.icon("messages"))
-            NavigationItem("profile", "我的", selected, onSelect, palette, decor.bar.icon("mine"))
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavigationItem("home", "首页", selected, onSelect, palette, decor.bar.icon("home"))
+                NavigationItem("discovery", "发现", selected, onSelect, palette, decor.bar.icon("discover"))
+                NavigationItem("messages", "消息", selected, onSelect, palette, decor.bar.icon("messages"))
+                NavigationItem("profile", "我的", selected, onSelect, palette, decor.bar.icon("mine"))
+            }
         }
-        Surface(
-            modifier = Modifier.size(58.dp).clickable(onClick = onPublish),
+        HeikaLiquidGlassBox(
+            hazeState = hazeState,
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onPublish),
             shape = CircleShape,
-            color = decor.bar.publishBg,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = if (dark) 0.9f else 0.55f)),
-            shadowElevation = 4.dp,
+            contentAlignment = Alignment.Center,
+            glassColor = decor.bar.publishBg,
+            tintAlpha = if (dark) 0.56f else 0.66f,
+            blurRadius = 20.dp,
+            refractionHeight = 19.dp,
+            refractionAmount = 25.dp,
+            chromaticAberration = true,
+            vibrancy = 1.24f,
+            rimWidth = 1.25.dp,
+            rimIntensity = 1.12f,
+            shadowElevation = 7.dp,
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val publishIcon = decor.bar.publishIconUrl
                 if (publishIcon != null) {
                     AsyncImage(
@@ -305,12 +316,24 @@ private fun RowScope.NavigationItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        val activePillShape = RoundedCornerShape(14.dp)
         Box(
             modifier = Modifier
                 .height(38.dp)
                 .widthIn(min = 44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(pillColor),
+                .clip(activePillShape)
+                .background(pillColor)
+                .then(
+                    if (active) {
+                        Modifier.border(
+                            0.65.dp,
+                            Color.White.copy(alpha = if (LocalHeikaDark.current) 0.22f else 0.48f),
+                            activePillShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(targetState = active, label = "nav-icon") { isSelected ->
