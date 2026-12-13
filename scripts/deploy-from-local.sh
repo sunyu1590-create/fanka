@@ -304,7 +304,7 @@ if [ "$ANDROID_MODE" = "changed" ] || [ "$ANDROID_MODE" = "force" ]; then
   SIZE="$(wc -c < "$APK" | tr -d ' ')"
   SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
 
-  cmd.exe //c "\"$(cygpath -w "$APKSIGNER")\" verify \"$(cygpath -w "$APK")\""
+  JAVA_HOME="$JAVA_HOME" "$APKSIGNER" verify "$(cygpath -w "$APK")"
 
   # 本地 Hilt 模块完整性校验
   node - "$REPO_ROOT/android-native" <<'NODE'
