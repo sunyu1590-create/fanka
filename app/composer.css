@@ -638,3 +638,35 @@ html.is-composing .bottom-nav,html.is-composing .compose,html.is-composing .floa
     display: none;
   }
 }
+
+/* Mobile composer safe-area, grid containment & toolbar scroll comfort */
+@media (max-width: 1023px) {
+  .composer-columns {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+  .composer-column-main,
+  .composer-column-aside {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .composer-modal .composer-footer {
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 640px) {
+  .composer-markdown-tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .composer-markdown-tools::-webkit-scrollbar {
+    display: none;
+  }
+  .composer-markdown-tools > button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

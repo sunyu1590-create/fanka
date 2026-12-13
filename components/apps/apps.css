@@ -7141,3 +7141,275 @@ html[data-theme="light"] .apps-compare-bar {
     display: none;
   }
 }
+
+/* ==========================================================================
+   v10 Mobile-First Thorough Optimization
+   Fixes CSS grid track blowout (right-edge clipping), iOS WebKit spotlight
+   banner sizing explosion, duplicate mobile search triggers, safe-area
+   drawers, touch scroll snapping, and narrow-screen (320-430px) polish.
+   ========================================================================== */
+
+/* 1. Prevent CSS Grid auto track blowout across all mobile views */
+.apps-main,
+.apps-home-flow,
+.apps-home-section,
+.apps-discover-flow,
+.apps-home-stage,
+.apps-stage-col,
+.apps-continuity-section,
+.apps-explore-banner,
+.apps-explore-banner-main,
+.apps-explore-banner-copy,
+.apps-spotlight-banner,
+.apps-spotlight-content,
+.apps-subnav-bar {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.apps-home-flow,
+.apps-home-section,
+.apps-discover-flow,
+.apps-home-stage,
+.apps-stage-col,
+.apps-continuity-section {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+/* 2. Spotlight Banner: rock-solid 16:9 box on iOS Safari & Android Chrome */
+.apps-spotlight-banner {
+  display: flex !important;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0 !important;
+}
+
+.apps-spotlight-visual {
+  position: relative !important;
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 16 / 9;
+  min-height: 168px !important;
+  max-height: 224px;
+  flex-shrink: 0;
+  overflow: hidden;
+  display: block;
+}
+
+.apps-spotlight-img,
+.apps-spotlight-ambient {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+}
+
+.apps-spotlight-ambient {
+  display: grid !important;
+  place-items: center;
+}
+
+@media (min-width: 760px) {
+  .apps-spotlight-banner:not(.mode-none) {
+    display: grid !important;
+    grid-template-columns: minmax(220px, 0.92fr) minmax(0, 1.18fr);
+    align-items: stretch;
+  }
+  .apps-spotlight-visual {
+    height: 100% !important;
+    max-height: none;
+    min-height: 236px !important;
+    aspect-ratio: auto;
+  }
+}
+
+/* 3. Desktop vs Mobile search trigger de-duplication */
+@media (max-width: 959px) {
+  .apps-subnav-search-desktop {
+    display: none !important;
+  }
+  .apps-header-inner {
+    min-height: 48px;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 14px 8px;
+    gap: 8px;
+  }
+  .apps-main {
+    width: 100%;
+    padding: 12px 14px max(108px, calc(96px + env(safe-area-inset-bottom, 0px)));
+    gap: 14px;
+  }
+  .apps-home-flow {
+    gap: 14px;
+  }
+  .apps-home-mobile-search {
+    width: 100%;
+    min-width: 0;
+  }
+  .apps-home-search-pill {
+    width: 100%;
+    box-sizing: border-box;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1px solid var(--apps-line);
+    background: var(--apps-surface);
+    box-shadow: none;
+  }
+  .apps-home-search-pill:focus-within {
+    border-color: var(--apps-gold-line);
+    box-shadow: none;
+  }
+  .apps-channel-strip {
+    -webkit-overflow-scrolling: touch;
+    scroll-padding-inline: 2px;
+  }
+  .apps-channel-pill {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+  .apps-continuity-strip {
+    grid-auto-columns: minmax(220px, 80vw);
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+  }
+  .apps-continuity-card {
+    scroll-snap-align: start;
+  }
+  .apps-bottom-bar-wrap {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 0 12px;
+  }
+  .apps-bottom-bar {
+    width: min(356px, calc(100vw - 24px));
+    height: 54px;
+  }
+}
+
+/* 4. Phone-width (<=640px) typography, banners, drawers, and publish studio */
+@media (max-width: 640px) {
+  .apps-explore-banner {
+    padding: 12px 13px;
+    gap: 10px;
+  }
+  .apps-explore-banner-copy strong {
+    font-size: 13.5px;
+  }
+  .apps-explore-banner-copy span {
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .apps-explore-banner-links {
+    width: 100%;
+    gap: 6px;
+  }
+  .apps-explore-chip {
+    height: 29px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .apps-spotlight-content {
+    padding: 14px 15px 16px !important;
+    gap: 11px;
+  }
+  .apps-spotlight-title-row h2 {
+    font-size: 18px !important;
+  }
+  .apps-spotlight-actions {
+    gap: 10px;
+  }
+  .apps-spotlight-cta {
+    flex: 1;
+    justify-content: center;
+    min-height: 38px;
+  }
+  .apps-section-title,
+  .apps-rank-board-title {
+    font-size: 16.5px !important;
+  }
+  .apps-discover-search-row {
+    width: 100%;
+    min-width: 0;
+  }
+  .apps-discover-search-row .apps-search-box {
+    min-width: 0;
+  }
+  .apps-discover-search-row .apps-btn-primary {
+    flex-shrink: 0;
+    padding: 0 14px;
+    height: 40px;
+    white-space: nowrap;
+  }
+  .apps-lifecycle-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .apps-lifecycle-step {
+    padding: 10px;
+    gap: 8px;
+  }
+  .apps-pub-onboard-card {
+    padding: 18px 15px !important;
+  }
+  .apps-pub-intro-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .apps-md-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .apps-md-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .apps-md-bar button {
+    flex-shrink: 0;
+    min-height: 30px;
+    white-space: nowrap;
+  }
+  .apps-drawer-sheet {
+    max-height: 88dvh !important;
+    overflow-y: auto;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .apps-publish-footer {
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+  .apps-publish-footer-inner {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .apps-collections-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .apps-precheck-row {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .apps-precheck-row small {
+    text-align: left;
+  }
+}
+
+@media (max-width: 360px) {
+  .apps-main {
+    padding-inline: 10px;
+  }
+  .apps-header-inner {
+    padding-inline: 10px;
+  }
+  .apps-lifecycle-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .apps-bottom-label {
+    font-size: 9.5px;
+  }
+}

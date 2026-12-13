@@ -266,7 +266,7 @@ export default function AppsHomeClient() {
             {auditOverlay && <span className="apps-badge-gold">审核视图</span>}
             <Link
               href={`/apps/discover${suffix}`}
-              className="apps-circle-tool"
+              className="apps-circle-tool apps-subnav-search-desktop"
               aria-label="搜索全部应用"
               title="搜索全部应用"
             >

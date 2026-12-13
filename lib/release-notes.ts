@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.26",
+    date: "2026.12.13",
+    notes: [
+      { category: "体验优化", text: "全面重构应用中心与双发布页的移动端布局（320px–959px）：修复 CSS Grid 轨道撑宽导致的右侧裁切问题，所有横向区块与表单严格约束在视口内。" },
+      { category: "问题修复", text: "修复移动端「本周精选」卡片在 iOS Safari / WebKit 下的异常高度空白问题，改用稳定的 16:9 绝对定位封面容器。" },
+      { category: "体验优化", text: "精简移动端搜索入口，去除首页顶栏与分类栏重复的搜索图标，仅保留单行顺手搜索框；优化底部悬浮导航、抽屉安全区与横向滑动吸附体验。" },
+      { category: "体验优化", text: "发布应用页与文章编辑页补充移动端工具栏横滑、底部操作条安全区与单列窄屏适配；固化增量部署规范，纯 Web 更新默认复用缓存与层。" },
+    ],
+  },
+  {
     version: "2.78.25",
     date: "2026.12.12",
     notes: [

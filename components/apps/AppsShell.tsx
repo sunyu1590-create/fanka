@@ -36,6 +36,7 @@ export default function AppsShell({
   const isEmbed = searchParams?.get("app") === "1";
   const suffix = isEmbed ? "?app=1" : "";
   const isDiscoverPage = pathname.startsWith("/apps/discover");
+  const isHomePage = pathname === "/apps";
   const swipe = usePlatformSwipe({ current: "heika_apps" });
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
@@ -144,7 +145,7 @@ export default function AppsShell({
           </form>
 
           <div className="apps-topbar-actions">
-            {!isDiscoverPage && (
+            {!isDiscoverPage && !isHomePage && (
               <button
                 type="button"
                 onClick={() => setCmdkOpen(true)}
