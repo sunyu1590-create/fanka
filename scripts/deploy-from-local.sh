@@ -289,7 +289,7 @@ if [ "$ANDROID_MODE" = "changed" ] || [ "$ANDROID_MODE" = "force" ]; then
       echo "检测到本机系统代理 $P_HOST:$P_PORT，已自动注入 Gradle"
       PROXY_FLAGS="-Dhttp.proxyHost=$P_HOST -Dhttp.proxyPort=$P_PORT -Dhttps.proxyHost=$P_HOST -Dhttps.proxyPort=$P_PORT"
     fi
-    cmd.exe //c "gradlew.bat assembleRelease -x lintVitalRelease --build-cache -Porg.gradle.parallel=true -Porg.gradle.workers.max=12 $PROXY_FLAGS -Dorg.gradle.jvmargs=\"-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8 $PROXY_FLAGS\""
+    cmd.exe //c "gradlew.bat assembleRelease -x lintVitalRelease --build-cache -Porg.gradle.parallel=true -Porg.gradle.workers.max=12 $PROXY_FLAGS"
   )
 
   APK="$REPO_ROOT/android-native/app/build/outputs/apk/release/app-release.apk"
