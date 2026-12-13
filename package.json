@@ -12,7 +12,10 @@
     "dev:3001": "next dev --hostname 0.0.0.0 --port 3001",
     "lint": "eslint .",
     "check:ui": "node scripts/check-ui.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "sync": "bash scripts/sync-github.sh",
+    "sync:watch": "node scripts/auto-sync.mjs",
+    "deploy:server": "bash scripts/deploy-server.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",

@@ -63,7 +63,7 @@ export const viewport: Viewport = {
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" suppressHydrationWarning>
       <body>
         <Script id="heika-preference-bootstrap" strategy="beforeInteractive">{`try {
           const stored = localStorage.getItem('heika-theme');
