@@ -22,10 +22,13 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -113,6 +116,8 @@ data class LiquidGlassConfig(
     val rimBrightness: Float = 1.05f,
     /** 0f..1.8f — Q-bounce jelly squish & stretch physics intensity. */
     val jellyStrength: Float = 1.0f,
+    /** 0f..1.8f — water-droplet press-bloom radial splash intensity. */
+    val pressBloomStrength: Float = 1.0f,
     val shadersEnabled: Boolean = true,
 ) {
     fun normalized(): LiquidGlassConfig = copy(
@@ -122,7 +127,25 @@ data class LiquidGlassConfig(
         tintAlpha = tintAlpha.coerceIn(0.08f, 0.88f),
         rimBrightness = rimBrightness.coerceIn(0f, 1.8f),
         jellyStrength = jellyStrength.coerceIn(0f, 1.8f),
+        pressBloomStrength = pressBloomStrength.coerceIn(0f, 1.8f),
     )
+}
+
+/** 4 presets for water-droplet press-bloom feedback in Settings -> 液态玻璃效果. */
+enum class LiquidGlassPressPreset(
+    val id: String,
+    val label: String,
+    val bloomStrength: Float,
+) {
+    Off("off", "关闭扩散", 0f),
+    Soft("soft", "柔和微光", 0.55f),
+    Crisp("crisp", "清脆水滴", 1.0f),
+    Splash("splash", "澎湃扩散", 1.55f);
+
+    companion object {
+        fun matchingOrNull(strength: Float): LiquidGlassPressPreset? =
+            entries.firstOrNull { kotlin.math.abs(it.bloomStrength - strength) < 0.06f }
+    }
 }
 
 /** 4 quick one-tap presets in Android Settings -> 液态玻璃效果. */
@@ -147,11 +170,12 @@ enum class LiquidGlassPreset(
         defaultConfig = LiquidGlassConfig(
             presetId = "clear",
             refractionStrength = 1.0f,
-            dispersionStrength = 0.65f,
+            dispersionStrength = 0.18f,
             blurRadiusDp = 12f,
             tintAlpha = 0.34f,
             rimBrightness = 1.05f,
             jellyStrength = 1.0f,
+            pressBloomStrength = 1.0f,
             shadersEnabled = true,
         ),
     ),
@@ -166,11 +190,12 @@ enum class LiquidGlassPreset(
         defaultConfig = LiquidGlassConfig(
             presetId = "crystal",
             refractionStrength = 1.32f,
-            dispersionStrength = 0.95f,
+            dispersionStrength = 0.35f,
             blurRadiusDp = 6f,
             tintAlpha = 0.22f,
             rimBrightness = 1.30f,
             jellyStrength = 1.15f,
+            pressBloomStrength = 1.25f,
             shadersEnabled = true,
         ),
     ),
@@ -185,11 +210,12 @@ enum class LiquidGlassPreset(
         defaultConfig = LiquidGlassConfig(
             presetId = "vivid",
             refractionStrength = 1.65f,
-            dispersionStrength = 1.55f,
+            dispersionStrength = 1.35f,
             blurRadiusDp = 4f,
             tintAlpha = 0.18f,
             rimBrightness = 1.50f,
             jellyStrength = 1.35f,
+            pressBloomStrength = 1.50f,
             shadersEnabled = true,
         ),
     ),
@@ -209,6 +235,7 @@ enum class LiquidGlassPreset(
             tintAlpha = 0.82f,
             rimBrightness = 0.65f,
             jellyStrength = 0.70f,
+            pressBloomStrength = 0.45f,
             shadersEnabled = false,
         ),
     );
@@ -471,14 +498,18 @@ fun Modifier.kyantLiquidSpecularRim(
 }
 
 /**
- * Unified elastic press feedback modifier driven by user's jellyStrength slider.
+ * Unified elastic press + water-droplet bloom feedback modifier driven by user's
+ * jellyStrength and pressBloomStrength sliders.
  */
 fun Modifier.heikaElasticPress(
     pressed: Boolean,
     pressedScale: Float = 0.93f,
     enableGlow: Boolean = true,
 ): Modifier = composed {
-    val jelly = LocalHeikaGlassConfig.current.jellyStrength.coerceIn(0f, 1.8f)
+    val config = LocalHeikaGlassConfig.current
+    val dark = LocalHeikaDark.current
+    val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
+    val bloomStrength = config.pressBloomStrength.coerceIn(0f, 1.8f)
     val effectiveScale = 1f - (1f - pressedScale) * (0.45f + 0.55f * jelly)
     val damping = (0.76f - 0.18f * jelly).coerceIn(0.42f, 0.85f)
     val scale by animateFloatAsState(
@@ -486,11 +517,18 @@ fun Modifier.heikaElasticPress(
         animationSpec = spring(dampingRatio = damping, stiffness = 430f),
         label = "elastic-press-scale",
     )
-    val glowAlpha by animateFloatAsState(
-        targetValue = if (pressed && enableGlow) 0.10f else 0f,
-        animationSpec = tween(100),
-        label = "elastic-press-glow",
-    )
+    val bloomRadius = remember { Animatable(0f) }
+    val bloomAlpha = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            bloomRadius.snapTo(0.18f)
+            bloomAlpha.snapTo(1f)
+            bloomRadius.animateTo(1.12f, tween(280, easing = FastOutSlowInEasing))
+        } else {
+            bloomAlpha.animateTo(0f, tween(260))
+            if (bloomAlpha.value <= 0.01f) bloomRadius.snapTo(0f)
+        }
+    }
     this
         .graphicsLayer {
             scaleX = scale
@@ -499,8 +537,27 @@ fun Modifier.heikaElasticPress(
         .drawWithCache {
             onDrawWithContent {
                 drawContent()
-                if (glowAlpha > 0.005f) {
-                    drawRect(Color.White.copy(alpha = glowAlpha))
+                val alphaVal = bloomAlpha.value
+                if (enableGlow && bloomStrength > 0.01f && alphaVal > 0.01f) {
+                    val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.58f
+                    val r = (maxR * bloomRadius.value).coerceAtLeast(4f)
+                    val c = Offset(size.width * 0.5f, size.height * 0.5f)
+                    val peak = (0.28f * bloomStrength * alphaVal).coerceIn(0f, 0.58f)
+                    val ring = (0.42f * bloomStrength * alphaVal).coerceIn(0f, 0.72f)
+                    val tint = if (dark) Color.White else Color(0xFF007AFF)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0.0f to tint.copy(alpha = peak * 0.72f),
+                            0.48f to tint.copy(alpha = peak * 0.45f),
+                            0.78f to tint.copy(alpha = ring),
+                            0.94f to tint.copy(alpha = ring * 0.35f),
+                            1.0f to Color.Transparent,
+                            center = c,
+                            radius = r,
+                        ),
+                        radius = r,
+                        center = c,
+                    )
                 }
             }
         }
@@ -677,6 +734,7 @@ fun HeikaLiquidGlassBox(
 
 /**
  * Reusable circular Liquid Glass icon button (top bars, back/more/close/background buttons).
+ * Set [glassEnabled] = false to smoothly degrade to a clean flat button (e.g. when top bar is scrolled).
  */
 @Composable
 fun HeikaLiquidGlassIconButton(
@@ -685,12 +743,32 @@ fun HeikaLiquidGlassIconButton(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     tintAlpha: Float? = null,
+    glassEnabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val motion = LocalHeikaMotion.current
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    if (!glassEnabled) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .heikaElasticPress(pressed, pressedScale = 0.89f)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = {
+                        if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
+        return
+    }
     HeikaLiquidGlassBox(
         hazeState = hazeState,
         modifier = modifier

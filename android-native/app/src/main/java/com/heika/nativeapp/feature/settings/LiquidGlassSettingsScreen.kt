@@ -61,6 +61,7 @@ import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LiquidGlassConfig
 import com.heika.nativeapp.ui.LiquidGlassPreset
+import com.heika.nativeapp.ui.LiquidGlassPressPreset
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaGlassConfig
@@ -182,11 +183,13 @@ fun LiquidGlassSettingsScreen(
                     }
                 }
 
-                // 可直接左右拖动体验 Q 弹与实时折射/色散的单一悬浮液态玻璃样本
+                // 可直接点击按压或左右拖动体验 Q 弹、水滴按压扩散与实时折射的悬浮液态玻璃样本
                 CompositionLocalProvider(
                     LocalHeikaGlassPreset provides activePreset,
                     LocalHeikaGlassConfig provides config,
                 ) {
+                    val sampleInteraction = remember { MutableInteractionSource() }
+                    val samplePressed by sampleInteraction.collectIsPressedAsState()
                     Box(
                         Modifier
                             .align(Alignment.Center)
@@ -224,7 +227,15 @@ fun LiquidGlassSettingsScreen(
                     ) {
                         HeikaLiquidGlassBox(
                             hazeState = previewHaze,
-                            modifier = Modifier.size(width = 196.dp, height = 58.dp),
+                            modifier = Modifier
+                                .size(width = 196.dp, height = 58.dp)
+                                .heikaElasticPress(samplePressed || draggingSample, pressedScale = 0.93f)
+                                .clip(RoundedCornerShape(29.dp))
+                                .clickable(
+                                    interactionSource = sampleInteraction,
+                                    indication = null,
+                                    onClick = {},
+                                ),
                             tier = LiquidGlassTier.Navigation,
                             shape = RoundedCornerShape(29.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -294,7 +305,54 @@ fun LiquidGlassSettingsScreen(
                 }
             }
 
-            // 6 组高自由度实时调节滑块
+            // 水滴按压扩散反馈预设（2×2 整齐网格）
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("水滴按压扩散预设", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                val activePressPreset = LiquidGlassPressPreset.matchingOrNull(config.pressBloomStrength)
+                val pressRows = LiquidGlassPressPreset.entries.chunked(2)
+                pressRows.forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { preset ->
+                            val selected = activePressPreset?.id == preset.id
+                            val interaction = remember(preset.id) { MutableInteractionSource() }
+                            val pressed by interaction.collectIsPressedAsState()
+                            val shape = RoundedCornerShape(12.dp)
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .heikaElasticPress(pressed, pressedScale = 0.96f)
+                                    .clip(shape)
+                                    .background(if (selected) accentBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
+                                    .border(
+                                        width = if (selected) 1.dp else 0.7.dp,
+                                        color = if (selected) accentBlue.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+                                        shape = shape,
+                                    )
+                                    .clickable(
+                                        interactionSource = interaction,
+                                        indication = null,
+                                        onClick = { onUpdate(config.copy(pressBloomStrength = preset.bloomStrength)) },
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    preset.label,
+                                    color = if (selected) accentBlue else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                                if (selected) {
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(accentBlue))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7 组高自由度实时调节滑块
             val panelShape = RoundedCornerShape(HeikaRadii.group)
             Column(
                 Modifier
@@ -352,6 +410,14 @@ fun LiquidGlassSettingsScreen(
                     range = 0f..1.8f,
                     accent = accentBlue,
                     onChange = { onUpdate(config.copy(presetId = "custom", jellyStrength = it)) },
+                )
+                GlassParamSlider(
+                    title = "水滴按压扩散幅度",
+                    valueLabel = "${(config.pressBloomStrength * 100).roundToInt()}%",
+                    value = config.pressBloomStrength,
+                    range = 0f..1.8f,
+                    accent = accentBlue,
+                    onChange = { onUpdate(config.copy(pressBloomStrength = it)) },
                 )
             }
         }

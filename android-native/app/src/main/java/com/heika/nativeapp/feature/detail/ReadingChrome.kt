@@ -68,15 +68,16 @@ fun ReadingTopBar(
     showProgress: Boolean = true,
     onBack: () -> Unit,
     onToc: () -> Unit,
-    trailing: @Composable () -> Unit,
+    trailing: @Composable (glassEnabled: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     customPalette: HeikaReadingPalette? = null,
     hazeState: HazeState? = null,
 ) {
     val palette = customPalette ?: heikaReadingPalette()
     val animated by animateFloatAsState(progress.coerceIn(0f, 1f), tween(160), label = "reading-progress")
+    val topGlassEnabled = progress <= 0.02f
     val barBgAlpha by animateFloatAsState(
-        targetValue = if (progress > 0.02f) 0.88f else 0f,
+        targetValue = if (!topGlassEnabled) 0.92f else 0f,
         animationSpec = tween(220),
         label = "reading-topbar-bg",
     )
@@ -91,6 +92,7 @@ fun ReadingTopBar(
                     onClick = onBack,
                     hazeState = hazeState,
                     size = 40.dp,
+                    glassEnabled = topGlassEnabled,
                 ) {
                     Icon(HeikaIcons.Back, contentDescription = "返回", tint = palette.title, modifier = Modifier.size(19.dp))
                 }
@@ -100,11 +102,12 @@ fun ReadingTopBar(
                         onClick = onToc,
                         hazeState = hazeState,
                         size = 40.dp,
+                        glassEnabled = topGlassEnabled,
                     ) {
                         Icon(HeikaIcons.List, contentDescription = "文章目录", tint = palette.title, modifier = Modifier.size(18.dp))
                     }
                 }
-                trailing()
+                trailing(topGlassEnabled)
             }
             Text(
                 brand,

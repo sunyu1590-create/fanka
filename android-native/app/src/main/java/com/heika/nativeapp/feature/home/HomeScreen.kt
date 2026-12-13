@@ -2,6 +2,7 @@ package com.heika.nativeapp.feature.home
 
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.heikaElasticPress
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -18,6 +19,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -191,7 +194,12 @@ fun HomeScreen(
                 .heikaGaussianBlur(backdropBlurRadius, enabled = backdropBlurRadius.value > .1f)
                 .hazeSource(previewHaze),
         ) {
-            BrandHeader(onSearch = onSearch, onNotifications = onNotifications, onOpenApps = onOpenApps)
+            BrandHeader(
+                onSearch = onSearch,
+                onNotifications = onNotifications,
+                onOpenApps = onOpenApps,
+                hazeState = previewHaze,
+            )
             PullToRefreshBox(
                 isRefreshing = state.loading && state.candidateIds.isNotEmpty(),
                 onRefresh = { viewModel.reload(); bannerViewModel.refreshIfStale() },
@@ -231,24 +239,34 @@ fun HomeScreen(
                             )
                             Text("  $openedCount / ${state.allowance}", color = HeikaPalette.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.width(6.dp))
-                            Text(
-                                "图鉴",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
+                            val archiveInteraction = remember { MutableInteractionSource() }
+                            val archivePressed by archiveInteraction.collectIsPressedAsState()
+                            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                                hazeState = previewHaze,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                    .clickable { archiveSheetOpen = true }
-                                    .padding(horizontal = 7.dp, vertical = 2.5.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
-                                onClick = onOpenBackground,
-                                hazeState = null,
-                                size = 28.dp,
+                                    .height(24.dp)
+                                    .heikaElasticPress(archivePressed, pressedScale = 0.90f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(
+                                        interactionSource = archiveInteraction,
+                                        indication = null,
+                                        onClick = { archiveSheetOpen = true },
+                                    ),
+                                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 9.dp),
+                                contentAlignment = Alignment.Center,
+                                refractionHeight = 5.dp,
+                                refractionAmount = 7.dp,
+                                dispersionAmount = 1.0.dp,
+                                shadowElevation = 3.dp,
                             ) {
-                                Icon(HeikaIcons.Magic, contentDescription = "主页背景", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(14.dp))
+                                Text(
+                                    "图鉴",
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = .38f))) {

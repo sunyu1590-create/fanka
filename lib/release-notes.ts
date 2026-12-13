@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.32",
+    date: "2026.12.14",
+    notes: [
+      { category: "体验优化", text: "Android 底栏水滴去掉垂直渐变并改为高对比黑色选中态，收敛默认边缘色散，全站按钮接入水滴按压扩散视觉反馈（设置页新增 4 套按压扩散预设与独立滑块）。" },
+      { category: "体验优化", text: "移除全站顶栏多余选色盘快捷图标，主页、发现页、消息列表、私聊会话、个人页与二级返回顶栏全面统一液态玻璃适配，阅读页与个人页上滑后顶栏自动退化为普通干净状态。" },
+    ],
+  },
+  {
     version: "2.78.31",
     date: "2026.12.13",
     notes: [

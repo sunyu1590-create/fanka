@@ -141,6 +141,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
                     tintAlpha = obj.optDouble("tintAlpha", base.tintAlpha.toDouble()).toFloat(),
                     rimBrightness = obj.optDouble("rimBrightness", base.rimBrightness.toDouble()).toFloat(),
                     jellyStrength = obj.optDouble("jellyStrength", base.jellyStrength.toDouble()).toFloat(),
+                    pressBloomStrength = obj.optDouble("pressBloomStrength", base.pressBloomStrength.toDouble()).toFloat(),
                     shadersEnabled = obj.optBoolean("shadersEnabled", base.shadersEnabled),
                 ).normalized()
             }.getOrElse { LiquidGlassPreset.fromId(prefs[liquidGlassPresetKey]).defaultConfig }
@@ -258,6 +259,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
                 .put("tintAlpha", clean.tintAlpha.toDouble())
                 .put("rimBrightness", clean.rimBrightness.toDouble())
                 .put("jellyStrength", clean.jellyStrength.toDouble())
+                .put("pressBloomStrength", clean.pressBloomStrength.toDouble())
                 .put("shadersEnabled", clean.shadersEnabled)
                 .toString()
         }

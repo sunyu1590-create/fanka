@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
+import com.heika.nativeapp.ui.heikaElasticPress
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -194,29 +197,37 @@ fun DiscoveryScreen(
         BrandHeader(
             onSearch = onSearch,
             onNotifications = onNotifications,
+            hazeState = badgeHazeState,
             trailing = {
-                // 方案A：外层胶囊只留一层很薄的暖灰底，不再靠厚重底色/描边强调；
-                // 选中态由内部按钮自己表达，普通频道不再重复描边。
-                Row(
-                    Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .24f))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                    hazeState = badgeHazeState,
+                    modifier = Modifier.padding(start = 8.dp),
+                    tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(3.dp),
+                    refractionHeight = 6.dp,
+                    refractionAmount = 8.dp,
+                    dispersionAmount = 1.2.dp,
+                    shadowElevation = 3.dp,
                 ) {
-                    ChannelOption("精选", !seriesActive && filter.channel == "community", compact = true) {
-                        viewModel.selectChannel("community")
-                        HeikaNoticeBus.showSelection("已切换到精选")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ChannelOption("精选", !seriesActive && filter.channel == "community", compact = true) {
+                            viewModel.selectChannel("community")
+                            HeikaNoticeBus.showSelection("已切换到精选")
+                        }
+                        ChannelOption("AI", !seriesActive && filter.channel == "ai", compact = true, leadingIcon = HeikaIcons.Sparkles, goldAccent = true) {
+                            viewModel.selectChannel("ai")
+                            HeikaNoticeBus.showSelection("已切换到 AI")
+                        }
+                        ChannelOption("合集", seriesActive, compact = true) {
+                            viewModel.selectChannel("series")
+                            HeikaNoticeBus.showSelection("已切换到合集")
+                        }
+                        ChannelOption("商城", false, compact = true) { onOpenMall() }
                     }
-                    ChannelOption("AI", !seriesActive && filter.channel == "ai", compact = true, leadingIcon = HeikaIcons.Sparkles, goldAccent = true) {
-                        viewModel.selectChannel("ai")
-                        HeikaNoticeBus.showSelection("已切换到 AI")
-                    }
-                    ChannelOption("合集", seriesActive, compact = true) {
-                        viewModel.selectChannel("series")
-                        HeikaNoticeBus.showSelection("已切换到合集")
-                    }
-                    ChannelOption("商城", false, compact = true) { onOpenMall() }
                 }
             },
             showSearch = false,
@@ -274,15 +285,8 @@ fun DiscoveryScreen(
                     }
                     }
                     com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
-                        onClick = onOpenBackground,
-                        hazeState = hazeState,
-                        size = 36.dp,
-                    ) {
-                        Icon(HeikaIcons.Magic, contentDescription = "发现页背景", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
-                    }
-                    com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
                         onClick = onSearch,
-                        hazeState = hazeState,
+                        hazeState = badgeHazeState,
                         size = 36.dp,
                     ) {
                         Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
@@ -292,7 +296,7 @@ fun DiscoveryScreen(
                             extraFiltersExpanded = !extraFiltersExpanded
                             if (filter.channel == "community") communityCollapsePx = 0f else aiCollapsePx = 0f
                         },
-                        hazeState = hazeState,
+                        hazeState = badgeHazeState,
                         size = 36.dp,
                     ) {
                         Icon(HeikaIcons.Filter, contentDescription = if (extraFiltersExpanded) "收起筛选" else "展开筛选", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
@@ -449,27 +453,34 @@ private fun AiResourceSpaceEntry(hazeState: HazeState, onClick: () -> Unit) {
 @Composable
 private fun ChannelOption(label: String, selected: Boolean, compact: Boolean = false, leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, goldAccent: Boolean = false, onClick: () -> Unit) {
     val motion = LocalHeikaMotion.current
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val animSpec = tween<Color>(
         HeikaMotion.scaled(HeikaMotion.quick, motion.mode, motion.speed),
         easing = HeikaMotion.openEasing,
     )
-    val accent = if (goldAccent) com.heika.nativeapp.ui.HeikaPalette.Gold else MaterialTheme.colorScheme.primary
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val selectedInk = com.heika.nativeapp.ui.HeikaAppleGlass.LightInk
     val color by animateColorAsState(
-        if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+        if (selected) selectedInk else MaterialTheme.colorScheme.onSurfaceVariant,
         animSpec, label = "discover-channel-color-$label",
     )
-    // 选中只用轻量暖灰；AI 频道附一点品牌金，不铺满整条顶栏。普通频道不再描边。
-    val selectedBg = if (goldAccent) accent.copy(alpha = .14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .86f)
+    val selectedBg = if (dark) Color(0xFFEBEBF0).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.94f)
     val background by animateColorAsState(
         if (selected) selectedBg else Color.Transparent,
         animSpec, label = "discover-channel-bg-$label",
     )
     Row(
         Modifier.widthIn(min = if (compact) (if (leadingIcon != null) 54.dp else 46.dp) else 62.dp)
-            .height(32.dp)
+            .height(30.dp)
+            .heikaElasticPress(pressed, pressedScale = 0.93f)
             .clip(RoundedCornerShape(50))
             .background(background)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,

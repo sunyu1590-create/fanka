@@ -80,6 +80,8 @@ fun BrandHeader(
     trailing: @Composable (() -> Unit)? = null,
     showSearch: Boolean = true,
     onOpenApps: (() -> Unit)? = null,
+    hazeState: HazeState? = null,
+    glassEnabled: Boolean = true,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal),
@@ -102,17 +104,32 @@ fun BrandHeader(
                 modifier = Modifier.padding(start = 7.dp).alignByBaseline(),
             )
             if (onOpenApps != null) {
-                Box(
+                val appsInteraction = remember { MutableInteractionSource() }
+                val appsPressed by appsInteraction.collectIsPressedAsState()
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
                     modifier = Modifier
                         .padding(start = 10.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable(onClick = onOpenApps)
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                        .height(26.dp)
+                        .heikaElasticPress(appsPressed, pressedScale = 0.90f)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = appsInteraction,
+                            indication = null,
+                            onClick = onOpenApps,
+                        ),
+                    tier = LiquidGlassTier.Navigation,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                    refractionHeight = 6.dp,
+                    refractionAmount = 8.dp,
+                    dispersionAmount = 1.2.dp,
+                    shadowElevation = 3.dp,
                 ) {
                     Text(
                         "APPS",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.6.sp,
@@ -120,12 +137,32 @@ fun BrandHeader(
                 }
             }
         }
-        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-            if (showSearch) IconButton(onClick = onSearch, modifier = Modifier.size(40.dp)) {
-                Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+        Row(
+            Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (showSearch) {
+                HeikaLiquidGlassIconButton(
+                    onClick = onSearch,
+                    hazeState = hazeState,
+                    size = 36.dp,
+                    glassEnabled = glassEnabled,
+                ) {
+                    Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                }
             }
-            if (trailing != null) trailing() else IconButton(onClick = onNotifications, modifier = Modifier.size(40.dp)) {
-                Icon(HeikaIcons.Notifications, contentDescription = "通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+            if (trailing != null) {
+                trailing()
+            } else {
+                HeikaLiquidGlassIconButton(
+                    onClick = onNotifications,
+                    hazeState = hazeState,
+                    size = 36.dp,
+                    glassEnabled = glassEnabled,
+                ) {
+                    Icon(HeikaIcons.Notifications, contentDescription = "通知", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
@@ -138,12 +175,20 @@ fun BackHeader(
     centeredTitle: Boolean = false,
     centeredTitleSize: TextUnit = HeikaType.headerTitle,
     modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
+    glassEnabled: Boolean = true,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     if (centeredTitle) {
         Box(modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = 12.dp)) {
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
-                Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(20.dp))
+            HeikaLiquidGlassIconButton(
+                onClick = onBack,
+                hazeState = hazeState,
+                size = 38.dp,
+                glassEnabled = glassEnabled,
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
             }
             Text(
                 title,
@@ -164,10 +209,15 @@ fun BackHeader(
     Row(
         modifier = modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-            Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(20.dp))
+        HeikaLiquidGlassIconButton(
+            onClick = onBack,
+            hazeState = hazeState,
+            size = 38.dp,
+            glassEnabled = glassEnabled,
+        ) {
+            Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
         }
         Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = HeikaType.headerTitle, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing?.invoke()
@@ -389,23 +439,14 @@ fun GlassNavigationBar(
                 val slotWidthDp = maxWidth / count
                 val slotWidthPx = with(density) { slotWidthDp.toPx() }
                 val activeLensX = (lensPos.value * slotWidthPx).roundToInt()
-                val lensBgBrush = Brush.verticalGradient(
-                    colors = if (dark) {
-                        listOf(
-                            Color.White.copy(alpha = (lensLiftAlpha * 1.25f).coerceAtMost(0.38f)),
-                            Color(0xFFD1D1D6).copy(alpha = (lensLiftAlpha * 0.68f).coerceAtMost(0.24f)),
-                            Color.White.copy(alpha = (lensLiftAlpha * 0.56f).coerceAtMost(0.20f)),
-                        )
-                    } else {
-                        listOf(
-                            Color.White.copy(alpha = (lensLiftAlpha * 1.18f).coerceAtMost(0.95f)),
-                            Color(0xFFE5E5EA).copy(alpha = (lensLiftAlpha * 0.54f).coerceAtMost(0.55f)),
-                            Color.White.copy(alpha = (lensLiftAlpha * 0.86f).coerceAtMost(0.84f)),
-                        )
-                    },
-                )
+                // 去除垂直明暗渐变，改为纯净均匀的通透冷银/冰白液态水滴，搭配黑色选中图标清晰锐利
+                val lensFillColor = if (dark) {
+                    Color(0xFFEBEBF0).copy(alpha = if (isPressed || isDragging) 0.92f else 0.82f)
+                } else {
+                    Color(0xFFFFFFFF).copy(alpha = if (isPressed || isDragging) 0.96f else 0.88f)
+                }
 
-                // 悬浮液态水滴指示器（同心圆角 + Q 弹缩放 + 定向细高光）
+                // 悬浮液态水滴指示器（同心圆角 + Q 弹缩放 + 水滴按压扩散 + 定向细高光）
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(activeLensX, 0) }
@@ -416,10 +457,11 @@ fun GlassNavigationBar(
                             scaleY = squishY
                         }
                         .clip(lensShape)
-                        .background(lensBgBrush, lensShape)
+                        .heikaElasticPress(isPressed || isDragging, pressedScale = 0.97f)
+                        .background(lensFillColor, lensShape)
                         .kyantLiquidSpecularRim(
                             shape = lensShape,
-                            dark = dark,
+                            dark = false,
                             rimWidth = 0.75.dp,
                             rimIntensity = if (isPressed || isDragging) 1.15f else 0.9f,
                             drawMeniscusSheen = true,
@@ -510,8 +552,8 @@ private fun RowScope.NavigationItem(
     val active = selected || lensProximity > 0.55f
     // 水滴滑过图标时产生真实的透镜微放大效果（1.0 -> 1.14）
     val iconScale = 0.96f + 0.14f * lensProximity
-    // Apple 原生液态玻璃选中色：深色冰川蓝 #0A84FF / 浅色系统蓝 #007AFF，未选中统一中性灰 #8E8E93
-    val activeTint = if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
+    // 选中态图标统一为高对比黑色 (#1C1C1E)，未选中统一中性灰 (#8E8E93)
+    val activeTint = HeikaAppleGlass.LightInk
     val tint by animateColorAsState(
         targetValue = if (active) activeTint else HeikaAppleGlass.InactiveGray,
         animationSpec = tween(HeikaMotion.control),
