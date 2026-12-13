@@ -184,3 +184,457 @@ html.is-composing .bottom-nav,html.is-composing .compose,html.is-composing .floa
 .composer-column-aside .composer-discard{margin-top:10px}
 .composer-column-aside>.fineprint{margin:10px 0 0;max-width:none;color:var(--muted);font-size:11px}
 }
+
+
+/* ==========================================================================
+   HEIKA Editorial Article Studio Upgrade — Warm Paper, Split Live Preview & AI Studio
+   ========================================================================== */
+
+.composer-modal .composer-topbar {
+  min-height: 58px;
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+
+.composer-topbar .composer-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-weight: 560;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.composer-topbar .composer-back:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-color: var(--line);
+}
+
+.composer-topbar > strong {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.composer-topbar-actions {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.composer-topbar .composer-draft-button,
+.composer-topbar .composer-preview-button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 580;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.composer-topbar .composer-draft-button:hover,
+.composer-topbar .composer-preview-button:hover {
+  border-color: color-mix(in srgb, var(--action) 48%, var(--line));
+}
+
+.composer-topbar .composer-draft-button small {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--action) 16%, transparent);
+  color: var(--action);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+/* AI Route Banner */
+.composer-route {
+  border-radius: 16px;
+  padding: 13px 16px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.035);
+}
+
+/* Writing Canvas & Split Live Preview */
+.composer-writing .composer-title-field {
+  padding: 2px 0 16px;
+}
+
+.composer-writing .composer-title-field textarea {
+  padding-right: 46px;
+  font-size: 25px;
+  font-weight: 660;
+  letter-spacing: -0.02em;
+}
+
+.composer-body-shell {
+  border-radius: 16px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.035);
+}
+
+.composer-body-head {
+  padding: 9px 12px;
+  background: color-mix(in srgb, var(--ink) 2%, var(--surface));
+}
+
+.composer-split-tab {
+  display: none;
+}
+
+.composer-md-btn-label {
+  display: none;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.composer-md-toolbar {
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--ink) 1.5%, var(--surface));
+}
+
+.composer-md-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  min-width: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.composer-md-toolbar button:hover {
+  background: color-mix(in srgb, var(--action) 10%, var(--bg));
+  border-color: color-mix(in srgb, var(--action) 30%, var(--line));
+}
+
+.composer-body-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.composer-body-preview.is-split-pane {
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 45%, var(--surface));
+}
+
+@media (min-width: 760px) {
+  .composer-md-btn-label {
+    display: inline;
+  }
+}
+
+@media (min-width: 960px) {
+  .composer-split-tab {
+    display: inline-flex;
+    align-items: center;
+  }
+  .composer-body-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .composer-body-preview.is-split-pane {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    max-height: 540px;
+    overflow: auto;
+  }
+}
+
+/* AI Creation Workbench Card */
+.ai-workbench-demo {
+  margin: 0 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 160ms ease;
+}
+
+.ai-workbench-demo.is-open {
+  border-color: color-mix(in srgb, var(--action) 42%, var(--line));
+}
+
+.ai-workbench-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 50px;
+  padding: 10px 15px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ai-workbench-trigger > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.ai-workbench-trigger > span svg {
+  color: var(--action);
+}
+
+.ai-workbench-trigger > small {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ai-workbench-demo.is-open .ai-workbench-trigger > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.ai-workbench-body {
+  padding: 12px 15px 15px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.ai-workbench-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-workbench-modes button {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.ai-workbench-modes button.selected {
+  background: color-mix(in srgb, var(--action) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--action) 45%, var(--line));
+  color: var(--action);
+  font-weight: 630;
+}
+
+.ai-workbench-guidance,
+.ai-workbench-placeholder {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.ai-workbench-result {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--action) 34%, var(--line));
+  background: var(--bg);
+  display: grid;
+  gap: 8px;
+}
+
+.ai-workbench-result > small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--action);
+}
+
+.ai-workbench-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-workbench-apply {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid #c9a54b;
+  background: #c9a54b;
+  color: #171714;
+  font-size: 12.5px;
+  font-weight: 640;
+  cursor: pointer;
+}
+
+/* Aside Workbench & Inline Topic Chips */
+.composer-aside-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.composer-aside-eyebrow {
+  display: block;
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.composer-aside-head strong {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.composer-readiness-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.composer-readiness-pills span {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--bg);
+}
+
+.composer-readiness-pills span.is-ready {
+  border-color: color-mix(in srgb, var(--action) 42%, var(--line));
+  background: color-mix(in srgb, var(--action) 12%, var(--surface));
+  color: var(--action);
+  font-weight: 600;
+}
+
+.composer-media-picker.is-dragover .composer-media-choice {
+  border-color: var(--action);
+  background: color-mix(in srgb, var(--action) 10%, var(--surface));
+}
+
+.composer-media-choice {
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.composer-media-choice:hover {
+  border-color: color-mix(in srgb, var(--action) 45%, var(--line));
+}
+
+.composer-media-choice-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--action) 12%, var(--bg));
+  color: var(--action);
+  display: grid;
+  place-items: center;
+}
+
+.composer-settings-group {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  padding: 2px 12px;
+  margin-bottom: 8px;
+}
+
+.composer-settings-group .composer-setting-row:first-child {
+  border-top: 0;
+}
+
+.composer-inline-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 10px;
+}
+
+.composer-inline-topic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--action) 38%, var(--line));
+  background: color-mix(in srgb, var(--action) 10%, var(--surface));
+  color: var(--action);
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+@media (min-width: 1024px) {
+  .composer-modal .composer-topbar {
+    padding-inline: max(28px, calc((100vw - 1180px) / 2));
+  }
+  .composer-modal .composer-footer {
+    max-width: 1180px;
+    padding-inline: 28px;
+  }
+  .composer-columns {
+    grid-template-columns: minmax(0, 1.58fr) minmax(340px, 1fr);
+    gap: 28px;
+  }
+  .composer-column-aside {
+    position: sticky;
+    top: 18px;
+    border-radius: 18px;
+    padding: 18px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.04);
+  }
+}
+
+@media (max-width: 440px) {
+  .composer-modal .composer-topbar {
+    grid-template-columns: auto 1fr auto;
+    gap: 6px;
+    padding-inline: 12px;
+  }
+  .composer-topbar > strong {
+    text-align: center;
+    white-space: nowrap;
+    font-size: 14px;
+  }
+  .composer-topbar .composer-back {
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .composer-topbar-actions {
+    gap: 5px;
+  }
+  .composer-topbar .composer-draft-button,
+  .composer-topbar .composer-preview-button {
+    padding: 0 8px;
+    min-height: 30px;
+    font-size: 11.5px;
+  }
+  .composer-body-foot span:last-child {
+    display: none;
+  }
+}

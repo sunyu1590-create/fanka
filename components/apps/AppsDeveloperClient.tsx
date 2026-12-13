@@ -459,12 +459,15 @@ export default function AppsDeveloperClient() {
           }}
         />
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>开发者工作台</h1>
-            {auditMode && <span className="apps-badge-gold">审核视图</span>}
+        <div className="apps-editorial-head">
+          <div>
+            <span className="apps-eyebrow">独立开发者与上架管理</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <h1 className="apps-section-title" style={{ fontSize: 21 }}>开发者工作台</h1>
+              {auditMode && <span className="apps-badge-gold">审核视图</span>}
+            </div>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button type="button" className="apps-btn-ghost" onClick={() => void load()} disabled={loading}>
               <IpRefresh size={14} /> 刷新
             </button>
@@ -475,6 +478,25 @@ export default function AppsDeveloperClient() {
             )}
           </div>
         </div>
+
+        <section className="apps-lifecycle-strip" aria-label="上架与分发流程">
+          <div className="apps-lifecycle-step">
+            <b>01</b>
+            <div><strong>注册开发者身份</strong><span>创建团队或个人主页</span></div>
+          </div>
+          <div className="apps-lifecycle-step">
+            <b>02</b>
+            <div><strong>填写修订与预审</strong><span>100 分体检与多图预览</span></div>
+          </div>
+          <div className="apps-lifecycle-step">
+            <b>03</b>
+            <div><strong>上传安装包或外链</strong><span>SHA-256 与病毒核验</span></div>
+          </div>
+          <div className="apps-lifecycle-step">
+            <b>04</b>
+            <div><strong>关联社区文章推广</strong><span>在黑卡文章挂载应用卡</span></div>
+          </div>
+        </section>
 
         {error && <p className="apps-notice-bar error" role="alert">{error}</p>}
         {notice && <p className="apps-notice-bar" role="status">{notice}</p>}
@@ -825,6 +847,17 @@ export default function AppsDeveloperClient() {
                             <Link href={`/apps/${encodeURIComponent(a.slug)}${suffix}`} className="apps-btn-ghost dev-action-btn">
                               预览
                             </Link>
+
+                            {data.role !== "viewer" && (
+                              <button
+                                type="button"
+                                className="apps-btn-ghost dev-action-btn"
+                                disabled={busy}
+                                onClick={() => triggerUploadForApp(a.id)}
+                              >
+                                <IpUpload size={13} /> 传包
+                              </button>
+                            )}
 
                             <div className="dev-more-wrap" onClick={(e) => e.stopPropagation()}>
                               <button

@@ -167,11 +167,19 @@ export default function AppsAcquisitionsClient() {
   return (
     <AppsShell>
       <div style={{ display: "grid", gap: 16 }}>
-        <div className="apps-section-head">
-          <h1 className="apps-section-title" style={{ fontSize: 19 }}>已获取与权益</h1>
-          <button type="button" className="apps-btn-ghost" onClick={() => void load()} disabled={loading}>
-            <IpRefresh size={14} /> 刷新
-          </button>
+        <div className="apps-editorial-head">
+          <div>
+            <span className="apps-eyebrow">个人应用资产与清单</span>
+            <h1 className="apps-section-title" style={{ fontSize: 20 }}>已获取与权益</h1>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Link href={`/apps/discover${suffix}`} className="apps-btn-ghost">
+              去发现应用
+            </Link>
+            <button type="button" className="apps-btn-ghost" onClick={() => void load()} disabled={loading}>
+              <IpRefresh size={14} /> 刷新
+            </button>
+          </div>
         </div>
 
         {actionNotice && (
@@ -181,12 +189,49 @@ export default function AppsAcquisitionsClient() {
         )}
 
         {error ? (
-          <div className="apps-empty-compact" role="alert">
-            <h3>需要登录黑卡账号</h3>
-            <p>{error}</p>
-            <Link href="/" className="apps-btn-primary">
-              <IpLogIn size={14} /> 前往黑卡登录
-            </Link>
+          <div style={{ display: "grid", gap: 14 }}>
+            <div className="apps-empty-compact" role="alert">
+              <h3>登录黑卡账号同步云端记录</h3>
+              <p>{error}</p>
+              <Link href="/" className="apps-btn-primary">
+                <IpLogIn size={14} /> 前往黑卡登录
+              </Link>
+            </div>
+            {laterItems.length > 0 && (
+              <section className="apps-panel" aria-label="本机稍后安装">
+                <div className="apps-editorial-head">
+                  <div>
+                    <span className="apps-eyebrow">本机暂存</span>
+                    <h2 className="apps-section-title">稍后安装（{laterItems.length}）</h2>
+                  </div>
+                </div>
+                <div className="apps-inset-group">
+                  {laterItems.map((item) => (
+                    <div key={item.slug} className="apps-list-row">
+                      <IpBookmark size={17} color="var(--apps-gold)" />
+                      <Link
+                        href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
+                        style={{ flex: 1, minWidth: 0, textDecoration: "none", color: "inherit" }}
+                      >
+                        <strong style={{ display: "block", fontSize: 14 }}>{item.slug}</strong>
+                        <span style={{ fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                          {item.versionName ? `v${item.versionName} · ` : ""}
+                          {item.acquiredAt ? `标记于 ${new Date(item.acquiredAt).toLocaleDateString("zh-CN")}` : "待安装"}
+                        </span>
+                      </Link>
+                      <button
+                        type="button"
+                        className="apps-btn-ghost"
+                        style={{ fontSize: 12, padding: "4px 10px" }}
+                        onClick={() => handleRemoveLater(item.slug)}
+                      >
+                        <IpDelete size={12} /> 移除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         ) : loading || !data ? (
           <div className="apps-skeleton-grid">

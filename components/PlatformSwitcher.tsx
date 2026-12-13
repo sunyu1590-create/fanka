@@ -159,8 +159,8 @@ export function PlatformBrandDropdown({
         }}
       >
         <span className="brand">
-          <span>{current === "heika" ? "黑卡" : "HEIKA"}</span>
-          {current !== "heika" && <i>APPS</i>}
+          <span>黑卡</span>
+          {current !== "heika" && <i>应用</i>}
         </span>
         {!compact && <ChevronDown className="heika-brand-chevron" size={14} aria-hidden="true" />}
       </button>

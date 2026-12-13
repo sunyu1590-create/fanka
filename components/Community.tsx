@@ -7561,7 +7561,7 @@ export default function Community({
                     </div>
                   </div>
                 </section>}
-                <ComposerTextEditor title={title} body={body} error={composerValidation} onTitle={changeComposerTitle} onBody={changeComposerBody}/>
+                <ComposerTextEditor title={title} body={body} error={composerValidation} onTitle={changeComposerTitle} onBody={changeComposerBody} onPasteFiles={(files) => void chooseComposerImages(files)}/>
                 <section className={`ai-workbench-demo${aiWorkbenchOpen ? " is-open" : ""}`} aria-label="AI 创作工作台">
                   <button type="button" className="ai-workbench-trigger" aria-expanded={aiWorkbenchOpen} onClick={() => setAiWorkbenchOpen((open) => !open)}><span><Sparkles size={17}/><strong>AI 创作工作台</strong></span><small>{aiWorkbenchOpen ? "收起工作台" : "润色、扩写、标题与话题建议"}</small><ChevronDown size={17}/></button>
                   {aiWorkbenchOpen && <div className="ai-workbench-body">
@@ -7578,26 +7578,78 @@ export default function Community({
                 </section>
                 </div>
                 <div className="composer-column composer-column-aside">
-                <section className="composer-media-picker is-single" aria-label="选择图片">
+                <div className="composer-aside-head">
+                  <div>
+                    <span className="composer-aside-eyebrow">配图、附件与发布配置</span>
+                    <strong>创作配套工作台</strong>
+                  </div>
+                  <div className="composer-readiness-pills" aria-label="创作就绪状态">
+                    <span className={title.trim() ? "is-ready" : ""}>标题</span>
+                    <span className={body.trim() ? "is-ready" : ""}>正文</span>
+                    <span className={composerImages.length > 0 ? "is-ready" : ""}>配图 {composerImages.length}/9</span>
+                  </div>
+                </div>
+                <section
+                  className="composer-media-picker is-single"
+                  aria-label="选择图片"
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    event.currentTarget.classList.add("is-dragover");
+                  }}
+                  onDragLeave={(event) => {
+                    event.currentTarget.classList.remove("is-dragover");
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    event.currentTarget.classList.remove("is-dragover");
+                    if (!uploadingImages && composerImages.length < 9 && event.dataTransfer.files?.length) {
+                      void chooseComposerImages(event.dataTransfer.files);
+                    }
+                  }}
+                >
                   <div className="composer-media-choices" role="group" aria-label="媒体类型">
                     <label className={`composer-media-choice${composerImages.length ? " selected" : ""}${composerImages.length >= 9 ? " disabled" : ""}`}>
                       <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={uploadingImages || composerImages.length >= 9} onChange={(event) => { void chooseComposerImages(event.target.files); event.currentTarget.value = ""; }} />
                       <span className="composer-media-choice-icon"><ImagePlus size={20}/></span>
-                      <span className="composer-media-choice-copy"><strong>图片</strong><small>{composerImages.length >= 9 ? "已达最多 9 张" : composerImages.length ? `已选 ${composerImages.length}/9` : "JPG / PNG / WebP · 最多 9 张"}</small></span>
+                      <span className="composer-media-choice-copy"><strong>图片与封面（支持拖拽）</strong><small>{composerImages.length >= 9 ? "已达最多 9 张" : composerImages.length ? `已选 ${composerImages.length}/9` : "点击或拖拽上传 · JPG / PNG / WebP · 最多 9 张"}</small></span>
                       <span className="composer-media-choice-mark">{composerImages.length ? `${composerImages.length}/9` : "选择"}</span>
                     </label>
                   </div>
-                  <p className="composer-media-hint">选图后自动上传（尚未提交作品）· 3 张并发 · 每张显示真实进度，失败可单张重试</p>
+                  <p className="composer-media-hint">选图或粘贴截图后自动并发上传（尚未提交作品）· 失败可单张重试</p>
                 </section>
-                {composerImages.length > 0 && <><ComposerMediaStrip images={composerImages} coverIndex={coverIndex} busy={isPublishing} onSelect={setComposerMediaId} onRetry={(id) => void retryComposerImage(id)} onMove={reorderComposerImages} onAdd={(files) => void chooseComposerImages(files)}/><p className="composer-media-tip">长按或拖动排序 · 点击图片管理封面</p></>}
+                {composerImages.length > 0 && <><ComposerMediaStrip images={composerImages} coverIndex={coverIndex} busy={isPublishing} onSelect={setComposerMediaId} onRetry={(id) => void retryComposerImage(id)} onMove={reorderComposerImages} onAdd={(files) => void chooseComposerImages(files)}/><p className="composer-media-tip">长按或拖动排序 · 点击图片可设封面或替换</p></>}
                 {imageUploadProgress && imageUploadProgress.phase !== "done" && <div className="composer-upload-progress" role="status" aria-live="polite">
                   <div><span>{imageUploadProgress.phase === "processing" ? "服务器正在生成缩略图…" : `正在上传图片 ${imageUploadProgress.done}/${imageUploadProgress.total}`}</span><b>{imageUploadProgress.percent}%</b></div>
                   <progress max={100} value={imageUploadProgress.percent} aria-label={`图片上传 ${imageUploadProgress.percent}%`}/>
                 </div>}
                 <ComposerAttachments items={composerAttachments} quota={attachmentQuota} busy={attachmentBusy} error={attachmentError} progress={attachmentProgress} retryAvailable={attachmentRetryFiles.length > 0} onAdd={(files) => void addComposerAttachments(files)} onRetry={() => void retryComposerAttachments()} onRemove={(path) => void removeComposerAttachment(path)}/>
                 
-                <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("topics")}><span># 话题</span><small>{writeTopics.length ? writeTopics.map(topic=>`#${topic}`).join(" ") : "添加话题"}</small><ChevronRight size={16}/></button>
-                <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}><span>更多发布设置</span><small>{writeTag}{writeSeriesId ? " · 已选系列" : ""}{pollQuestion.trim() ? " · 已加投票" : ""}</small><ChevronRight size={16}/></button>
+                <div className="composer-settings-group">
+                  <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("topics")}><span># 话题</span><small>{writeTopics.length ? writeTopics.map(topic=>`#${topic}`).join(" ") : "添加话题标签（最多 5 个）"}</small><ChevronRight size={16}/></button>
+                  {writeTopics.length > 0 && (
+                    <div className="composer-inline-topics" aria-label="当前话题">
+                      {writeTopics.map((topic) => (
+                        <button
+                          type="button"
+                          key={topic}
+                          className="composer-inline-topic-chip"
+                          onClick={() => setWriteTopics((cur) => cur.filter((x) => x !== topic))}
+                          title={`移除 #${topic}`}
+                        >
+                          #{topic} <span aria-hidden="true">×</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {accountId && (
+                    <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}>
+                      <span>关联应用</span>
+                      <small>{writeLinkedApps.length ? `已挂载 ${writeLinkedApps.length} 款黑卡应用` : "挂载黑卡应用中心作品卡片"}</small>
+                      <ChevronRight size={16}/>
+                    </button>
+                  )}
+                  <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}><span>更多发布设置</span><small>{writeTag}{writeSeriesId ? " · 已选合集" : ""}{pollQuestion.trim() ? " · 已加投票" : ""}</small><ChevronRight size={16}/></button>
+                </div>
                 {!composerEditingPublished && (composerImages.length > 0 || title || body || state.own.some((item) => item.id === editing && item.status === "draft")) && <button type="button" className="composer-discard" onClick={() => void discardComposerDraft()}>删除草稿</button>}
                 <p className="fineprint">
                   {accountId ? "草稿先保留在此设备；云端同步状态请查看底部提示。" : "草稿保存在此设备；登录后可发布并同步到云端。"}

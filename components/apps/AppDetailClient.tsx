@@ -13,6 +13,8 @@ import SharePanel from "../SharePanel";
 import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
 import { AppGallery } from "./AppGallery";
+import AppCollectionsPanel from "./AppCollectionsDrawer";
+import { RECENT_VIEWED_APPS_KEY, type RecentViewedApp } from "./AppsHomeClient";
 import {
   IpArrowLeft,
   IpArrowRight,
@@ -21,6 +23,7 @@ import {
   IpCertified,
   IpCheck,
   IpCheckOne,
+  IpClose,
   IpCode,
   IpCopy,
   IpDelete,
@@ -30,6 +33,7 @@ import {
   IpHistory,
   IpLayers,
   IpLink,
+  IpPlus,
   IpShare,
   IpShield,
   IpShoppingBag,
@@ -92,6 +96,9 @@ type LocalAcquireRecord = {
   acquiredAt: string;
   versionName: string;
   later?: boolean;
+  name?: string;
+  tagline?: string;
+  iconUrl?: string | null;
 };
 
 const ACQUIRED_STORAGE_KEY = "heika-apps-acquired-state-v1";
@@ -169,6 +176,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [favorited, setFavorited] = useState(false);
   const [selectedChannelId, setSelectedChannelId] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [updateSubscribed, setUpdateSubscribed] = useState(false);
   const [securityReportOpen, setSecurityReportOpen] = useState(false);
   const [subScores, setSubScores] = useState({ smoothness: 5, design: 5, value: 5 });
@@ -220,6 +228,25 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setAcquiredRecord(localMap[data.app.slug] || null);
       if (data.app.channels.length) {
         setSelectedChannelId((prev) => (prev && data.app.channels.some((c) => c.id === prev) ? prev : data.app.channels[0].id));
+      }
+      if (typeof window !== "undefined") {
+        try {
+          const prevList = JSON.parse(localStorage.getItem(RECENT_VIEWED_APPS_KEY) || "[]");
+          const entry: RecentViewedApp = {
+            slug: data.app.slug,
+            name: data.app.name,
+            tagline: data.app.tagline || "",
+            iconUrl: data.app.iconUrl || null,
+            categoryName: data.app.category?.name,
+            visitedAt: new Date().toISOString(),
+          };
+          const cleaned = Array.isArray(prevList)
+            ? prevList.filter((x) => x && typeof x.slug === "string" && x.slug !== data.app.slug)
+            : [];
+          localStorage.setItem(RECENT_VIEWED_APPS_KEY, JSON.stringify([entry, ...cleaned].slice(0, 8)));
+        } catch {
+          /* ignore */
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
@@ -304,6 +331,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         acquiredAt: new Date().toISOString(),
         versionName: latestVersion,
         later: true,
+        name: app.name,
+        tagline: app.tagline,
+        iconUrl: app.iconUrl,
       };
       writeAcquiredRecord(app.slug, rec);
       setAcquiredRecord(rec);
@@ -421,6 +451,15 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                 type="button"
                 className="apps-btn-ghost"
                 style={{ padding: "6px 10px", fontSize: 12 }}
+                aria-pressed={collectionsOpen}
+                onClick={() => setCollectionsOpen((v) => !v)}
+              >
+                <IpPlus size={13} /> 加入清单
+              </button>
+              <button
+                type="button"
+                className="apps-btn-ghost"
+                style={{ padding: "6px 10px", fontSize: 12 }}
                 aria-pressed={updateSubscribed}
                 onClick={async () => {
                   triggerNativeHaptic("light");
@@ -462,6 +501,21 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             </div>
           )}
         </div>
+
+        {app && collectionsOpen && (
+          <div style={{ position: "relative" }}>
+            <AppCollectionsPanel suffix={suffix} currentAppSlug={app.slug} onNotice={setNotice} />
+            <button
+              type="button"
+              className="apps-icon-btn"
+              aria-label="收起装机清单面板"
+              onClick={() => setCollectionsOpen(false)}
+              style={{ position: "absolute", top: 10, right: 10, width: 28, height: 28 }}
+            >
+              <IpClose size={13} />
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="apps-notice-bar error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

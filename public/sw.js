@@ -35,7 +35,8 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  const isLocalHost = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || isLocalHost) {
     return;
   }
 

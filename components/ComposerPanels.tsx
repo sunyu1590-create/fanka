@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Bold, Code, Heading2, ImagePlus, Link2, List, ListOrdered, Minus, Paperclip, Quote, X } from "lucide-react";
+import { ArrowLeft, Bold, Code, FileText, Heading2, ImagePlus, Link2, List, ListOrdered, Minus, Paperclip, Quote, X } from "lucide-react";
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENT_FILES, formatAttachmentSize, type PostAttachment } from "@/lib/attachments";
 import { resolvePastedText } from "@/lib/clipboard";
 import { MarkdownContent } from "./MarkdownContent";
@@ -43,15 +43,34 @@ const MD_TOOLS: { label: string; before: string; after: string; Icon: typeof Bol
   { label: "编号", before: "\n1. ", after: "", Icon: ListOrdered },
   { label: "链接", before: "[", after: "](https://)", Icon: Link2 },
   { label: "代码", before: "`", after: "`", Icon: Code },
+  { label: "代码块", before: "\n```\n", after: "\n```\n", Icon: FileText },
   { label: "分割线", before: "\n\n---\n\n", after: "", Icon: Minus },
 ];
 
-export const ComposerTextEditor = memo(function ComposerTextEditor({ title, body, error, onTitle, onBody }: { title: string; body: string; error: "" | "title" | "body"; onTitle: (value: string) => void; onBody: (value: string) => void }) {
+export const ComposerTextEditor = memo(function ComposerTextEditor({
+  title,
+  body,
+  error,
+  onTitle,
+  onBody,
+  onPasteFiles,
+}: {
+  title: string;
+  body: string;
+  error: "" | "title" | "body";
+  onTitle: (value: string) => void;
+  onBody: (value: string) => void;
+  onPasteFiles?: (files: FileList) => void;
+}) {
   const titleRef = useRef<HTMLTextAreaElement>(null), bodyRef = useRef<HTMLTextAreaElement>(null);
-  const [mode, setMode] = useState<"write" | "preview">("write");
+  const [mode, setMode] = useState<"write" | "preview" | "split">("write");
   useLayoutEffect(() => {
-    if (mode !== "write") return;
-    for (const element of [titleRef.current, bodyRef.current]) if (element) { element.style.height = "auto"; element.style.height = `${element.scrollHeight}px`; }
+    for (const element of [titleRef.current, mode !== "preview" ? bodyRef.current : null]) {
+      if (element) {
+        element.style.height = "auto";
+        element.style.height = `${element.scrollHeight}px`;
+      }
+    }
   }, [title, body, mode]);
   useEffect(() => {
     let width = 0;
@@ -96,6 +115,14 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({ title, body
    * 统一走这里，保证网页端与 APP 端粘出来的正文结构一致。
    */
   const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (event.clipboardData.files && event.clipboardData.files.length > 0 && onPasteFiles) {
+      const hasImage = Array.from(event.clipboardData.files).some((f) => f.type.startsWith("image/"));
+      if (hasImage) {
+        event.preventDefault();
+        onPasteFiles(event.clipboardData.files);
+        return;
+      }
+    }
     const plain = event.clipboardData.getData("text/plain");
     const html = event.clipboardData.getData("text/html");
     const trimmed = plain.trim();
@@ -114,7 +141,23 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({ title, body
     insertTextAtCaret(resolved);
   };
 
+  const handleBodyKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const k = event.key.toLowerCase();
+    if (k === "b") {
+      event.preventDefault();
+      insert("**", "**");
+    } else if (k === "k") {
+      event.preventDefault();
+      insert("[", "](https://)");
+    } else if (k === "e") {
+      event.preventDefault();
+      insert("`", "`");
+    }
+  };
+
   const bodyWords = body.trim().replace(/\s+/g, "").length;
+  const readingMinutes = bodyWords > 0 ? Math.max(1, Math.ceil(bodyWords / 350)) : 0;
   const preview = body.trim();
 
   return <section className="composer-writing" aria-label="创作编辑区">
@@ -125,30 +168,53 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({ title, body
     </label>
     {error === "title" && <p role="alert" className="composer-field-error">请填写标题。</p>}
 
-    <div className="composer-body-shell">
+    <div className={`composer-body-shell${mode === "split" ? " is-split" : ""}`}>
       <div className="composer-body-head">
         <div className="composer-mode-switch" role="tablist" aria-label="正文编辑模式">
           <button type="button" role="tab" aria-selected={mode === "write"} className={mode === "write" ? "selected" : ""} onClick={() => setMode("write")}>写作</button>
           <button type="button" role="tab" aria-selected={mode === "preview"} className={mode === "preview" ? "selected" : ""} onClick={() => setMode("preview")}>预览</button>
+          <button type="button" role="tab" aria-selected={mode === "split"} className={`composer-split-tab${mode === "split" ? " selected" : ""}`} onClick={() => setMode("split")}>分栏对照</button>
         </div>
-        <span className="composer-body-stat">{bodyWords} 字</span>
+        <span className="composer-body-stat">
+          {bodyWords > 0 ? `${bodyWords} 字 · 约 ${readingMinutes} 分钟阅读` : "0 字 · 支持粘贴截图与富文本自动转 Markdown"}
+        </span>
       </div>
 
-      {mode === "write" ? <>
+      {mode !== "preview" && (
         <div className="composer-md-toolbar" role="toolbar" aria-label="Markdown 工具栏" onMouseDown={(event) => event.preventDefault()}>
-          {MD_TOOLS.map(({ label, before, after, Icon }) => <button type="button" key={label} aria-label={label} title={label} onClick={() => insert(before, after)} tabIndex={-1}><Icon size={16} aria-hidden="true" /></button>)}
+          {MD_TOOLS.map(({ label, before, after, Icon }) => (
+            <button type="button" key={label} aria-label={label} title={label} onClick={() => insert(before, after)} tabIndex={-1}>
+              <Icon size={15} aria-hidden="true" />
+              <span className="composer-md-btn-label" aria-hidden="true">{label}</span>
+            </button>
+          ))}
         </div>
+      )}
+
+      {mode === "write" ? (
         <label className="composer-body-field">
           <span className="sr-only">正文</span>
-          <textarea ref={bodyRef} value={body} onChange={(event) => onBody(event.target.value)} onPaste={handlePaste} maxLength={5000} rows={8} placeholder={"写下你想分享的内容…\n\n支持 Markdown：**加粗**、## 小标题、> 引用、- 列表、[链接](https://)"} aria-label="正文" aria-invalid={error === "body"} />
+          <textarea ref={bodyRef} value={body} onChange={(event) => onBody(event.target.value)} onKeyDown={handleBodyKeyDown} onPaste={handlePaste} maxLength={5000} rows={8} placeholder={"写下你想分享的内容…\n\n支持 Markdown：**加粗**（Ctrl+B）、## 小标题、> 引用、- 列表、[链接](https://)（Ctrl+K），也可直接粘贴截图"} aria-label="正文" aria-invalid={error === "body"} />
         </label>
-      </> : <div className="composer-body-preview">
-        {preview ? <MarkdownContent source={preview} /> : <p className="composer-body-empty">还没有正文，回到「写作」开始输入。</p>}
-      </div>}
+      ) : mode === "split" ? (
+        <div className="composer-body-split">
+          <label className="composer-body-field">
+            <span className="sr-only">正文</span>
+            <textarea ref={bodyRef} value={body} onChange={(event) => onBody(event.target.value)} onKeyDown={handleBodyKeyDown} onPaste={handlePaste} maxLength={5000} rows={10} placeholder={"左侧输入 Markdown，右侧实时排版预览…"} aria-label="正文" aria-invalid={error === "body"} />
+          </label>
+          <div className="composer-body-preview is-split-pane">
+            {preview ? <MarkdownContent source={preview} /> : <p className="composer-body-empty">右侧实时显示黑卡排版效果…</p>}
+          </div>
+        </div>
+      ) : (
+        <div className="composer-body-preview">
+          {preview ? <MarkdownContent source={preview} /> : <p className="composer-body-empty">还没有正文，回到「写作」开始输入。</p>}
+        </div>
+      )}
     </div>
     {error === "body" && <p role="alert" className="composer-field-error">请填写正文。</p>}
     <p className="composer-body-foot">
-      <span>{body.length}/5000</span>
+      <span>{body.length}/5000 · 快捷键 Ctrl+B 加粗 / Ctrl+K 链接</span>
       <span>站外链接会先跳到风险提示页</span>
     </p>
   </section>;

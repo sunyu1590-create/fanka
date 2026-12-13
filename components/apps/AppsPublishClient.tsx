@@ -8,6 +8,7 @@ import { cloudRequest } from "@/lib/cloud";
 import { runAppPrecheck } from "@/lib/apps-precheck";
 import { uploadMediaWithRetry } from "@/lib/media-upload";
 import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
+import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
 import { AppGallery } from "./AppGallery";
 import {
@@ -209,6 +210,12 @@ export default function AppsPublishClient() {
   const [devData, setDevData] = useState<DeveloperInit | null>(null);
   const [phase, setPhase] = useState<"intro" | "editor" | "done">(queryAppId ? "editor" : "intro");
   const [step, setStep] = useState(0);
+  const [allStepsMode, setAllStepsMode] = useState(false);
+  const [descPreview, setDescPreview] = useState(false);
+  const [dragTarget, setDragTarget] = useState<"icon" | "cover" | "shots" | null>(null);
+  const [quickDevName, setQuickDevName] = useState("");
+  const [quickDevBio, setQuickDevBio] = useState("");
+  const [quickDevSite, setQuickDevSite] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [draftState, setDraftState] = useState<"idle" | "saved" | "saving">("idle");
   const [savedDraftMeta, setSavedDraftMeta] = useState<{ name: string; updatedAt: string } | null>(null);
@@ -262,6 +269,7 @@ export default function AppsPublishClient() {
   const shotsInputRef = useRef<HTMLInputElement | null>(null);
   const replaceShotInputRef = useRef<HTMLInputElement | null>(null);
   const replaceShotIdxRef = useRef<number | null>(null);
+  const descTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const appOpenSource = licenseMode !== "closed";
   const resolvedLicense = useMemo(() => {
@@ -436,6 +444,59 @@ export default function AppsPublishClient() {
     () => channelsList.filter((c) => c.url.trim()),
     [channelsList],
   );
+
+  const livePrecheck = useMemo(
+    () =>
+      runAppPrecheck({
+        name: appName,
+        tagline: appTagline,
+        description: appDesc,
+        iconUrl: appIconUrl,
+        screenshots,
+        channels: channelsList.map((c) => ({ url: c.url, channel_type: c.channelType })),
+        license: resolvedLicense || null,
+      }),
+    [appName, appTagline, appDesc, appIconUrl, screenshots, channelsList, resolvedLicense],
+  );
+
+  const insertDescSnippet = (before: string, after = "") => {
+    const el = descTextareaRef.current;
+    if (!el) {
+      setAppDesc((prev) => `${prev}${before}${after}`);
+      return;
+    }
+    const start = el.selectionStart ?? appDesc.length;
+    const end = el.selectionEnd ?? appDesc.length;
+    const selected = appDesc.slice(start, end);
+    const next = `${appDesc.slice(0, start)}${before}${selected}${after}${appDesc.slice(end)}`;
+    setAppDesc(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + before.length, start + before.length + selected.length);
+    });
+  };
+
+  const handleQuickOnboarding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickDevName.trim() || busy) return;
+    setBusy(true);
+    setErrorMsg("");
+    try {
+      await cloudRequest("/api/v1/apps/developer", {
+        action: "register_developer",
+        displayName: quickDevName.trim(),
+        bio: quickDevBio.trim(),
+        websiteUrl: quickDevSite.trim() || null,
+      });
+      const res = (await cloudRequest("/api/v1/apps/developer")) as DeveloperInit | null;
+      setDevData(res);
+      setFeedback("已完成开发者身份入驻，现在可以发布应用");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "入驻失败，请先登录黑卡账号");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const uploadLocalImage = useCallback(async (file: File, slot: string, sortOrder: number): Promise<string | null> => {
     if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
@@ -791,6 +852,22 @@ export default function AppsPublishClient() {
     return resolvedLicense || "开源";
   }, [licenseMode, resolvedLicense]);
 
+  useEffect(() => {
+    if (phase !== "editor") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (appName.trim() && !busy && !uploadingSlot) {
+          void handleSave(false);
+        } else if (!appName.trim()) {
+          setFeedback("请先填写应用名称再保存草稿");
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   const renderCardPreview = () => (
     <div style={{ display: "grid", gap: 12 }}>
       <AppGallery
@@ -893,18 +970,43 @@ export default function AppsPublishClient() {
               <IpArrowLeft size={14} /> 返回
             </Link>
             <div style={{ display: "grid", gap: 1, minWidth: 0 }}>
-              <strong style={{ fontSize: 14.5, fontWeight: 600, whiteSpace: "nowrap" }}>
-                {editingAppId ? "编辑修订" : "发布应用"}
-              </strong>
-              {draftState !== "idle" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <strong style={{ fontSize: 15, fontWeight: 600, whiteSpace: "nowrap" }}>
+                  {editingAppId ? "编辑应用修订" : "发布应用工作台"}
+                </strong>
+                {phase === "editor" && (
+                  <span className={`apps-precheck-score${livePrecheck.failures === 0 ? " pass" : " fail"}`} title="自动预审实时得分">
+                    预审 {livePrecheck.score} 分
+                  </span>
+                )}
+              </div>
+              {draftState !== "idle" ? (
                 <span style={{ fontSize: 11, color: "var(--apps-ink-3)" }}>
-                  {draftState === "saving" ? "保存中…" : "草稿已保存"}
+                  {draftState === "saving" ? "本机自动保存中…" : "本机草稿已实时保存 · 支持 Ctrl+S 同步云端草稿"}
                 </span>
+              ) : (
+                <span style={{ fontSize: 11, color: "var(--apps-ink-3)" }}>黑卡应用中心 · 创作与分发</span>
               )}
             </div>
           </div>
           {phase === "editor" && (
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              <div className="apps-pub-layout-toggle" role="group" aria-label="编辑视图切换">
+                <button
+                  type="button"
+                  className={!allStepsMode ? "active" : ""}
+                  onClick={() => setAllStepsMode(false)}
+                >
+                  分步
+                </button>
+                <button
+                  type="button"
+                  className={allStepsMode ? "active" : ""}
+                  onClick={() => setAllStepsMode(true)}
+                >
+                  全览
+                </button>
+              </div>
               {!editingAppId && (
                 <button
                   type="button"
@@ -916,7 +1018,7 @@ export default function AppsPublishClient() {
               )}
               <button
                 type="button"
-                className="apps-btn-ghost apps-pub-hdr-btn"
+                className="apps-btn-ghost apps-pub-hdr-btn apps-pub-mobile-preview-btn"
                 onClick={() => setPreviewOpen((v) => !v)}
               >
                 {previewOpen ? <IpPreviewClose size={14} /> : <IpPreviewOpen size={14} />}
@@ -933,31 +1035,110 @@ export default function AppsPublishClient() {
             加载中…
           </div>
         ) : !devData?.developer ? (
-          <div className="apps-empty-compact">
-            <div className="apps-empty-icon"><IpSparkles size={20} /></div>
-            <h3>请先入驻开发者</h3>
-            <Link href={`/apps/developer${suffix}`} className="apps-btn-primary">
-              前往工作台
-            </Link>
+          <div className="apps-pub-onboard-wrap">
+            {devData ? (
+              <form onSubmit={(e) => void handleQuickOnboarding(e)} className="apps-panel apps-pub-onboard-card">
+                <span className="apps-eyebrow">一步开启创作权限</span>
+                <h1 className="apps-section-title" style={{ fontSize: 21 }}>快速入驻黑卡开发者</h1>
+                <p style={{ margin: 0, fontSize: 13, color: "var(--apps-ink-2)" }}>
+                  完善你的开发者或工作室署名，完成后即可留在当前页面直接发布应用。
+                </p>
+                {errorMsg && <div className="apps-notice-bar error" role="alert">{errorMsg}</div>}
+                <div className="apps-field">
+                  <label className="apps-label" htmlFor="quick-dev-name">开发者 / 团队名称 *</label>
+                  <input
+                    id="quick-dev-name"
+                    className="apps-input"
+                    value={quickDevName}
+                    onChange={(e) => setQuickDevName(e.target.value)}
+                    placeholder="如：墨匣实验室 / 独立创作者昵称"
+                    required
+                  />
+                </div>
+                <div className="apps-field">
+                  <label className="apps-label" htmlFor="quick-dev-bio">创作方向简介（选填）</label>
+                  <input
+                    id="quick-dev-bio"
+                    className="apps-input"
+                    value={quickDevBio}
+                    onChange={(e) => setQuickDevBio(e.target.value)}
+                    placeholder="如：专注本地优先、开源效率工具与 AI 工作流"
+                  />
+                </div>
+                <div className="apps-field">
+                  <label className="apps-label" htmlFor="quick-dev-site">个人主页 / GitHub（选填）</label>
+                  <input
+                    id="quick-dev-site"
+                    className="apps-input"
+                    value={quickDevSite}
+                    onChange={(e) => setQuickDevSite(e.target.value)}
+                    placeholder="https://github.com/..."
+                  />
+                </div>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", paddingTop: 4 }}>
+                  <button type="submit" className="apps-btn-primary" disabled={busy || !quickDevName.trim()}>
+                    {busy ? "入驻中…" : "完成入驻并开始发布"}
+                  </button>
+                  <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost">
+                    前往工作台
+                  </Link>
+                </div>
+              </form>
+            ) : (
+              <div className="apps-empty-compact apps-pub-onboard-card">
+                <div className="apps-empty-icon"><IpSparkles size={20} /></div>
+                <span className="apps-eyebrow">黑卡应用发布中心</span>
+                <h3>登录黑卡账号并入驻开发者</h3>
+                <p>支持托管直装包（自动 SHA-256 与安全体检）、Web 应用、GitHub Release 一键同步与黑卡文章联动推广。</p>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
+                  <Link href="/" className="apps-btn-primary">
+                    前往登录黑卡
+                  </Link>
+                  <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost">
+                    前往工作台
+                  </Link>
+                </div>
+              </div>
+            )}
           </div>
         ) : phase === "intro" ? (
-          <div style={{ display: "grid", gap: 16, paddingTop: 8 }}>
-            <h1 className="apps-masthead-title">发布应用</h1>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
-              <button type="button" className="apps-card" style={{ textAlign: "left", cursor: "pointer" }} onClick={startBlank}>
+          <div className="apps-pub-intro-flow">
+            <div>
+              <span className="apps-eyebrow">开发者：{devData.developer.display_name}</span>
+              <h1 className="apps-masthead-title">发布或修订应用</h1>
+              <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--apps-ink-2)" }}>
+                支持分步引导与一页全览两种创作视图，实时展示卡片效果与 100 分自动预审体检。
+              </p>
+            </div>
+            <div className="apps-pub-intro-cards">
+              <button type="button" className="apps-card apps-pub-intro-card" onClick={startBlank}>
                 <div className="apps-empty-icon"><IpPlus size={18} /></div>
-                <strong style={{ fontSize: 15 }}>新建空白应用</strong>
+                <strong style={{ fontSize: 15.5 }}>新建空白应用</strong>
+                <span style={{ fontSize: 12.5, color: "var(--apps-ink-2)" }}>从头创建一款桌面、移动、开源或 Web 应用</span>
               </button>
 
               {savedDraftMeta && (
-                <button type="button" className="apps-card featured-hairline" style={{ textAlign: "left", cursor: "pointer" }} onClick={resumeDraft}>
+                <button type="button" className="apps-card featured-hairline apps-pub-intro-card" onClick={resumeDraft}>
                   <div className="apps-empty-icon"><IpFileText size={18} /></div>
-                  <strong style={{ fontSize: 15 }}>继续草稿：{savedDraftMeta.name}</strong>
-                  {savedDraftMeta.updatedAt && (
-                    <span style={{ fontSize: 12, color: "var(--apps-ink-3)" }}>{savedDraftMeta.updatedAt}</span>
-                  )}
+                  <strong style={{ fontSize: 15.5 }}>继续本机草稿：{savedDraftMeta.name}</strong>
+                  <span style={{ fontSize: 12.5, color: "var(--apps-ink-2)" }}>
+                    {savedDraftMeta.updatedAt ? `上次编辑于 ${savedDraftMeta.updatedAt}` : "恢复上次未提交的填写进度"}
+                  </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                className="apps-card apps-pub-intro-card"
+                onClick={() => {
+                  startBlank();
+                  window.setTimeout(fillExampleTemplate, 0);
+                }}
+              >
+                <div className="apps-empty-icon"><IpSparkles size={18} /></div>
+                <strong style={{ fontSize: 15.5 }}>使用示范模板体验</strong>
+                <span style={{ fontSize: 12.5, color: "var(--apps-ink-2)" }}>一键预填标准字段结构，快速了解上架规范</span>
+              </button>
             </div>
 
             {devData.apps && devData.apps.length > 0 && (
@@ -1018,7 +1199,12 @@ export default function AppsPublishClient() {
                   type="button"
                   className={`apps-publish-step${step === idx ? " active" : step > idx ? " done" : ""}`}
                   aria-current={step === idx ? "step" : undefined}
-                  onClick={() => setStep(idx)}
+                  onClick={() => {
+                    setStep(idx);
+                    if (allStepsMode && typeof document !== "undefined") {
+                      document.getElementById(`pub-stage-${idx}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }
+                  }}
                 >
                   <span className="apps-step-index">
                     {step > idx ? <IpCheck size={11} color="var(--apps-gold)" /> : s.num}
@@ -1043,12 +1229,20 @@ export default function AppsPublishClient() {
             )}
 
             <section className="apps-panel apps-pub-stage">
-              <h2 className="apps-pub-stage-title">
-                {GUIDED_STEPS[step].title}
-              </h2>
+              {!allStepsMode && (
+                <h2 className="apps-pub-stage-title">
+                  {GUIDED_STEPS[step].title}
+                </h2>
+              )}
 
-              {step === 0 && (
-                <div className="apps-pub-stack">
+              {(allStepsMode || step === 0) && (
+                <div id="pub-stage-0" className="apps-pub-stack">
+                  {allStepsMode && (
+                    <div className="apps-pub-section-divider">
+                      <span className="apps-eyebrow">STEP 01</span>
+                      <h2 className="apps-pub-stage-title">作品定位与基础信息</h2>
+                    </div>
+                  )}
                   <div className="apps-field">
                     <label className="apps-label" htmlFor="pub-name">应用名称</label>
                     <input id="pub-name" className="apps-input" value={appName} onChange={(e) => setAppName(e.target.value)} placeholder="输入应用名称" />
@@ -1181,12 +1375,30 @@ export default function AppsPublishClient() {
                 </div>
               )}
 
-              {step === 1 && (
-                <div className="apps-pub-stack">
+              {(allStepsMode || step === 1) && (
+                <div id="pub-stage-1" className="apps-pub-stack">
+                  {allStepsMode && (
+                    <div className="apps-pub-section-divider is-spaced">
+                      <span className="apps-eyebrow">STEP 02</span>
+                      <h2 className="apps-pub-stage-title">视觉封面与详情呈现</h2>
+                    </div>
+                  )}
                   <div className="apps-upload-grid">
                     <div className="apps-upload-slot">
-                      <span className="apps-label">应用图标</span>
-                      <div className="apps-upload-box icon-box">
+                      <span className="apps-label">应用图标（支持拖拽图片）</span>
+                      <div
+                        className={`apps-upload-box icon-box${dragTarget === "icon" ? " is-dragover" : ""}`}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragTarget("icon");
+                        }}
+                        onDragLeave={() => setDragTarget((cur) => (cur === "icon" ? null : cur))}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDragTarget(null);
+                          void handleIconFileChange(e.dataTransfer.files);
+                        }}
+                      >
                         <AppImage
                           src={appIconUrl || null}
                           alt="应用图标"
@@ -1218,8 +1430,20 @@ export default function AppsPublishClient() {
                     </div>
 
                     <div className="apps-upload-slot">
-                      <span className="apps-label">封面图</span>
-                      <div className="apps-upload-box cover-box">
+                      <span className="apps-label">封面图（推荐 16:9，支持拖拽）</span>
+                      <div
+                        className={`apps-upload-box cover-box${dragTarget === "cover" ? " is-dragover" : ""}`}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragTarget("cover");
+                        }}
+                        onDragLeave={() => setDragTarget((cur) => (cur === "cover" ? null : cur))}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDragTarget(null);
+                          void handleCoverFileChange(e.dataTransfer.files);
+                        }}
+                      >
                         <div className="apps-upload-cover-preview">
                           <AppImage
                             src={appCoverUrl || null}
@@ -1272,12 +1496,22 @@ export default function AppsPublishClient() {
                     {screenshots.length === 0 ? (
                       <button
                         type="button"
-                        className="apps-upload-dropzone"
+                        className={`apps-upload-dropzone${dragTarget === "shots" ? " is-dragover" : ""}`}
                         disabled={uploadingSlot !== null}
                         onClick={() => shotsInputRef.current?.click()}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragTarget("shots");
+                        }}
+                        onDragLeave={() => setDragTarget((cur) => (cur === "shots" ? null : cur))}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDragTarget(null);
+                          void handleShotsFilesChange(e.dataTransfer.files);
+                        }}
                       >
                         <IpUpload size={18} />
-                        <span>选择本地图片上传，最多 8 张</span>
+                        <span>点击或拖拽图片至此处上传，最多 8 张（PNG / JPG / WebP ≤ 4MB）</span>
                       </button>
                     ) : (
                       <div className="apps-shot-grid">
@@ -1344,15 +1578,72 @@ export default function AppsPublishClient() {
                   </div>
 
                   <div className="apps-field">
-                    <label className="apps-label" htmlFor="pub-desc">功能说明与使用场景</label>
-                    <textarea
-                      id="pub-desc"
-                      className="apps-textarea"
-                      rows={4}
-                      value={appDesc}
-                      onChange={(e) => setAppDesc(e.target.value)}
-                      placeholder="介绍核心工作流与适用场景"
-                    />
+                    <div className="apps-label-row">
+                      <label className="apps-label" htmlFor="pub-desc">功能说明与使用场景（支持 Markdown）</label>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className="apps-pub-counter">{appDesc.length} 字</span>
+                        <div className="apps-pub-layout-toggle is-compact" role="tablist" aria-label="介绍编辑模式">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={!descPreview}
+                            className={!descPreview ? "active" : ""}
+                            onClick={() => setDescPreview(false)}
+                          >
+                            写作
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={descPreview}
+                            className={descPreview ? "active" : ""}
+                            onClick={() => setDescPreview(true)}
+                          >
+                            预览
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    {!descPreview ? (
+                      <div className="apps-md-editor-box">
+                        <div className="apps-md-bar" role="toolbar" aria-label="应用介绍格式栏">
+                          <button type="button" onClick={() => insertDescSnippet("**", "**")}>粗体</button>
+                          <button type="button" onClick={() => insertDescSnippet("\n### ", "")}>小标题</button>
+                          <button type="button" onClick={() => insertDescSnippet("\n- ", "")}>列表</button>
+                          <button type="button" onClick={() => insertDescSnippet("`", "`")}>代码</button>
+                          <button type="button" onClick={() => insertDescSnippet("[", "](https://)")}>链接</button>
+                          <button
+                            type="button"
+                            className="is-template"
+                            onClick={() =>
+                              insertDescSnippet(
+                                appDesc.trim() ? "\n\n" : "",
+                                "### 核心定位\n简述这款工具解决的核心痛点。\n\n### 主要特性\n- 特性一：...\n- 特性二：...\n\n### 运行环境与隐私\n说明适用系统与数据存储方式。",
+                              )
+                            }
+                          >
+                            插入结构模板
+                          </button>
+                        </div>
+                        <textarea
+                          ref={descTextareaRef}
+                          id="pub-desc"
+                          className="apps-textarea apps-md-textarea"
+                          rows={6}
+                          value={appDesc}
+                          onChange={(e) => setAppDesc(e.target.value)}
+                          placeholder="介绍核心工作流、适用人群、安装方式与设计亮点（支持 Markdown 标题、列表、代码块）"
+                        />
+                      </div>
+                    ) : (
+                      <div className="apps-md-preview-box">
+                        {appDesc.trim() ? (
+                          <MarkdownContent source={appDesc} />
+                        ) : (
+                          <span style={{ color: "var(--apps-ink-3)", fontSize: 13 }}>暂无介绍内容，切回「写作」即可输入。</span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="apps-field">
@@ -1428,8 +1719,14 @@ export default function AppsPublishClient() {
                 </div>
               )}
 
-              {step === 2 && (
-                <div className="apps-pub-stack">
+              {(allStepsMode || step === 2) && (
+                <div id="pub-stage-2" className="apps-pub-stack">
+                  {allStepsMode && (
+                    <div className="apps-pub-section-divider is-spaced">
+                      <span className="apps-eyebrow">STEP 03</span>
+                      <h2 className="apps-pub-stage-title">分发渠道与版本配置</h2>
+                    </div>
+                  )}
                   <div className="apps-field">
                     <div className="apps-label-row">
                       <span className="apps-label">选择分发渠道</span>
@@ -1623,18 +1920,17 @@ export default function AppsPublishClient() {
                 </div>
               )}
 
-              {step === 3 && (
-                <div className="apps-pub-stack">
-                  {renderCardPreview()}
+              {(allStepsMode || step === 3) && (
+                <div id="pub-stage-3" className="apps-pub-stack">
+                  {allStepsMode && (
+                    <div className="apps-pub-section-divider is-spaced">
+                      <span className="apps-eyebrow">STEP 04</span>
+                      <h2 className="apps-pub-stage-title">预览与提交审核</h2>
+                    </div>
+                  )}
+                  {!allStepsMode && renderCardPreview()}
                   {(() => {
-                    const precheck = runAppPrecheck({
-                      name: appName,
-                      tagline: appTagline,
-                      description: appDesc,
-                      iconUrl: appIconUrl,
-                      screenshots,
-                      channels: channelsList.map((c) => ({ url: c.url, channel_type: c.channelType })),
-                    });
+                    const precheck = livePrecheck;
                     return (
                       <div className="apps-precheck-card">
                         <div className="apps-precheck-head">
@@ -1713,8 +2009,13 @@ export default function AppsPublishClient() {
             <aside className="apps-publish-preview-col" aria-label="实时预览">
               <section className="apps-panel apps-publish-live-card">
                 <div className="apps-publish-live-head">
-                  <strong>实时预览</strong>
-                  <span className="apps-badge-gold">桌面同步</span>
+                  <div>
+                    <span className="apps-eyebrow">所见即所得</span>
+                    <strong>实时卡片与画廊预览</strong>
+                  </div>
+                  <span className={`apps-precheck-score${livePrecheck.failures === 0 ? " pass" : " fail"}`}>
+                    {livePrecheck.score} 分
+                  </span>
                 </div>
                 {renderCardPreview()}
                 <div className="apps-publish-live-checks">
@@ -1747,9 +2048,18 @@ export default function AppsPublishClient() {
         <footer className="apps-publish-footer">
           <div className="apps-publish-footer-inner">
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="apps-btn-ghost apps-ctrl-btn" disabled={step <= 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>上一步</button>
-              {step < GUIDED_STEPS.length - 1 && (
-                <button type="button" className="apps-btn-ghost apps-ctrl-btn" onClick={() => setStep((s) => Math.min(GUIDED_STEPS.length - 1, s + 1))}>下一步</button>
+              {!allStepsMode && (
+                <>
+                  <button type="button" className="apps-btn-ghost apps-ctrl-btn" disabled={step <= 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>上一步</button>
+                  {step < GUIDED_STEPS.length - 1 && (
+                    <button type="button" className="apps-btn-ghost apps-ctrl-btn" onClick={() => setStep((s) => Math.min(GUIDED_STEPS.length - 1, s + 1))}>下一步</button>
+                  )}
+                </>
+              )}
+              {allStepsMode && (
+                <span style={{ fontSize: 12, color: "var(--apps-ink-3)", alignSelf: "center" }}>
+                  全览编辑模式 · 共 4 组模块
+                </span>
               )}
             </div>
             <div style={{ display: "flex", gap: 8 }}>

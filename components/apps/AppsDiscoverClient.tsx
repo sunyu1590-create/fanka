@@ -50,6 +50,17 @@ const SORT_OPTIONS = [
   { value: "featured", label: "编辑精选" },
 ];
 
+function detectLocalPlatform(): { key: string; label: string } | null {
+  if (typeof navigator === "undefined") return null;
+  const ua = navigator.userAgent.toLowerCase();
+  if (/android/.test(ua)) return { key: "android", label: "Android" };
+  if (/iphone|ipad|ipod/.test(ua)) return { key: "ios", label: "iOS" };
+  if (/macintosh|mac os x/.test(ua)) return { key: "macos", label: "macOS" };
+  if (/windows/.test(ua)) return { key: "windows", label: "Windows" };
+  if (/linux/.test(ua)) return { key: "linux", label: "Linux" };
+  return null;
+}
+
 export default function AppsDiscoverClient() {
   const searchParams = useSearchParams();
   const suffix = searchParams?.get("app") === "1" ? "?app=1" : "";
@@ -308,15 +319,97 @@ export default function AppsDiscoverClient() {
   const advancedCount =
     (category !== "all" ? 1 : 0) + platforms.length + channels.length + (pricing !== "all" ? 1 : 0) + (openSourceOnly ? 1 : 0);
 
+  const [localPlatform, setLocalPlatform] = useState<{ key: string; label: string } | null>(null);
+  useEffect(() => {
+    setLocalPlatform(detectLocalPlatform());
+  }, []);
+  const isLocalPlatformSelected = Boolean(localPlatform && platforms.includes(localPlatform.key));
+
+  const toggleCompareItem = useCallback((item: AppCardItem) => {
+    setCompareItems((prev) => {
+      if (prev.some((c) => c.id === item.id)) return prev.filter((c) => c.id !== item.id);
+      if (prev.length >= 3) return prev;
+      return [
+        ...prev,
+        {
+          id: item.id,
+          slug: item.slug,
+          name: item.name,
+          tagline: item.tagline,
+          iconUrl: item.iconUrl,
+          categoryName: item.category?.name,
+          isOpenSource: item.isOpenSource,
+          ratingAverage: item.ratingAverage,
+          ratingCount: item.ratingCount,
+          acquisitionCount: item.acquisitionCount,
+        },
+      ];
+    });
+  }, []);
+
   return (
     <AppsShell>
-      <div style={{ display: "grid", gap: 16 }}>
+      <div className="apps-discover-flow" style={{ display: "grid", gap: 16 }}>
+        {/* 顶部分类胶囊条 + 右侧工具按钮（对齐黑卡发现页 / AI 专区） */}
+        <div className="apps-subnav-bar">
+          <div className="apps-channel-strip" role="tablist" aria-label="发现分类">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={category === "all"}
+              className={`apps-channel-pill${category === "all" ? " active" : ""}`}
+              onClick={() => {
+                setCategory("all");
+                setPage(1);
+              }}
+            >
+              全部
+            </button>
+            {categories.map((c) => (
+              <button
+                key={c.slug}
+                type="button"
+                role="tab"
+                aria-selected={category === c.slug}
+                className={`apps-channel-pill${category === c.slug ? " active" : ""}`}
+                onClick={() => {
+                  setCategory(c.slug);
+                  setPage(1);
+                }}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+          <div className="apps-subnav-tools">
+            <button
+              type="button"
+              className="apps-circle-tool"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="打开多维筛选"
+              title="多维筛选"
+            >
+              <IpFilter size={14} />
+              {advancedCount > 0 && <span className="apps-tool-dot" />}
+            </button>
+            <button
+              type="button"
+              className="apps-circle-tool"
+              onClick={() => setCuratedConfigOpen(true)}
+              aria-label="精选栏设置"
+              title="精选栏设置"
+            >
+              <IpSettingConfig size={15} />
+            </button>
+          </div>
+        </div>
+
         <form
           onSubmit={(e) => {
             e.preventDefault();
             submitSearch(query);
           }}
-          style={{ display: "flex", gap: 8 }}
+          className="apps-discover-search-row"
         >
           <div className="apps-search-box" style={{ flex: 1 }}>
             <IpSearch size={15} />
@@ -324,7 +417,7 @@ export default function AppsDiscoverClient() {
               ref={searchInputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索应用、开发者或关键词"
+              placeholder="搜索应用、开发者或关键词（按 / 聚焦）"
               aria-label="搜索应用"
             />
             {query && (
@@ -344,15 +437,6 @@ export default function AppsDiscoverClient() {
           </div>
           <button type="submit" className="apps-btn-primary">
             搜索
-          </button>
-          <button
-            type="button"
-            className="apps-btn-ghost"
-            onClick={() => setCuratedConfigOpen(true)}
-            aria-label="精选栏设置"
-            title="精选栏设置"
-          >
-            <IpSettingConfig size={15} />
           </button>
         </form>
 
@@ -380,6 +464,15 @@ export default function AppsDiscoverClient() {
           >
             仅看开源
           </button>
+          {localPlatform && (
+            <button
+              type="button"
+              className={`apps-pill${isLocalPlatformSelected ? " active" : ""}`}
+              onClick={() => toggleValue(platforms, localPlatform.key, setPlatforms)}
+            >
+              适配本机（{localPlatform.label}）
+            </button>
+          )}
           <button type="button" className={`apps-pill${advancedCount > 0 ? " active" : ""}`} onClick={() => setDrawerOpen(true)}>
             <IpFilter size={13} />
             <span>筛选</span>
@@ -621,19 +714,34 @@ export default function AppsDiscoverClient() {
               <IpSearch size={20} />
             </div>
             <h3>未找到匹配应用</h3>
-            <button type="button" className="apps-btn-ghost" onClick={resetFilters}>
-              清除筛选
-            </button>
+            <p>尝试放宽筛选条件，或前往开发者工作台提交你的作品。</p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+              <button type="button" className="apps-btn-ghost" onClick={resetFilters}>
+                清除筛选
+              </button>
+              <Link href={`/apps/developer/publish${suffix}`} className="apps-btn-primary">
+                发布应用
+              </Link>
+            </div>
           </div>
         ) : (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-              <span>共 {total} 款应用</span>
-              {auditMode && <span className="apps-badge-gold">审核视图已开启</span>}
+            <div className="apps-editorial-head">
+              <div>
+                <span className="apps-eyebrow">应用目录</span>
+                <h2 className="apps-section-title">
+                  {appliedQuery ? `“${appliedQuery}” 的检索结果` : "全部上架应用"}
+                </h2>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                <span>共 {total} 款</span>
+                {auditMode && <span className="apps-badge-gold">审核视图已开启</span>}
+              </div>
             </div>
             <div className="apps-grid">
               {items.map((item) => {
                 const coverSrc = item.coverUrl || item.screenshots?.[0] || null;
+                const isCompared = compareItems.some((c) => c.id === item.id);
                 return (
                   <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className={`apps-media-card${item.featured ? " is-featured" : ""}`}>
                     <div className="apps-media-cover">
@@ -645,9 +753,14 @@ export default function AppsDiscoverClient() {
                         </div>
                       )}
                       <div className="apps-media-cover-badges">
-                        {item.isOpenSource && <span className="apps-media-badge jade">开源</span>}
                         {item.category?.name && <span className="apps-media-badge">{item.category.name}</span>}
+                        {item.isOpenSource && <span className="apps-media-badge jade">开源</span>}
                       </div>
+                      {item.ratingCount > 0 && (
+                        <span className="apps-media-rating-chip">
+                          <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                        </span>
+                      )}
                     </div>
                     <div className="apps-media-body">
                       <div className="apps-media-head">
@@ -663,14 +776,6 @@ export default function AppsDiscoverClient() {
                       <p className="apps-media-desc">{item.tagline || "独立应用"}</p>
                       <div className="apps-media-foot">
                         <span className="apps-media-stats">
-                          {item.ratingCount > 0 ? (
-                            <span className="apps-stat-star">
-                              <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
-                            </span>
-                          ) : (
-                            <span>{item.category?.name || "应用"}</span>
-                          )}
-                          <span className="apps-media-dot">·</span>
                           <span>{item.acquisitionCount > 0 ? `${item.acquisitionCount} 获取` : "新作"}</span>
                           {auditMode && (
                             <span className={item.featured ? "apps-badge-gold" : "apps-tag-pill"} style={{ fontSize: 10.5, padding: "1px 6px" }}>
@@ -678,8 +783,21 @@ export default function AppsDiscoverClient() {
                             </span>
                           )}
                         </span>
-                        <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
-                          {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <button
+                            type="button"
+                            className={`apps-compare-pick${isCompared ? " active" : ""}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              toggleCompareItem(item);
+                            }}
+                          >
+                            {isCompared ? "已选" : "对比"}
+                          </button>
+                          <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
+                            {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                          </span>
                         </span>
                       </div>
                     </div>
