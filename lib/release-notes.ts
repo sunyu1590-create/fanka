@@ -7,6 +7,13 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.30",
+    date: "2026.12.13",
+    notes: [
+      { category: "体验优化", text: "Android 液态玻璃消除颗粒噪点并上线深浅双模式光学配方、4 套设置预设、56dp 等高底栏、44dp 私信输入栏、液态玻璃开关与顶栏圆钮；官方默认背景回归纯黑/纯白并同步两级 5 场景背景配置。" },
+    ],
+  },
+  {
     version: "2.78.29",
     date: "2026.12.13",
     notes: [

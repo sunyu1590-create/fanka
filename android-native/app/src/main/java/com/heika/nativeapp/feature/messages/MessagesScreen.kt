@@ -91,9 +91,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.heika.nativeapp.feature.detail.ReadingBackgroundLayer
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaMotion
+import com.heika.nativeapp.ui.heikaElasticPress
 import com.heika.nativeapp.ui.performHeikaHaptic
 import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.chrisbanes.haze.hazeSource
@@ -431,9 +433,11 @@ fun MessagesScreen(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                IconButton(onClick = { viewModel.closeConversation() }, modifier = Modifier.size(44.dp)) { Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onBackground) }
-                if (peer != null) HeikaAvatar(peer.avatar, peer.name, 40.dp)
+            Row(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                HeikaLiquidGlassIconButton(onClick = { viewModel.closeConversation() }, hazeState = null, size = 40.dp) {
+                    Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onBackground)
+                }
+                if (peer != null) HeikaAvatar(peer.avatar, peer.name, 38.dp)
                 Column(Modifier.weight(1f).clickable(enabled = peer != null) { peer?.let { onProfile(it.id) } }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(peer?.name ?: "私信", Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -442,8 +446,12 @@ fun MessagesScreen(
                     }
                     Text("个人主页", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 }
-                IconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }) { Icon(HeikaIcons.Search, "搜索聊天记录", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                IconButton(onClick = { overlay = ChatOverlay.Settings }, enabled = peer != null) { Icon(HeikaIcons.More, "会话设置", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = null, size = 38.dp) {
+                    Icon(HeikaIcons.Search, "搜索聊天记录", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                }
+                HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = null, size = 38.dp) {
+                    Icon(HeikaIcons.More, "会话设置", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                }
             }
             state.error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
             val chatThemeBackground = chatDecorationColors(state.decoration.theme, state.decoration.bubble).first
@@ -665,39 +673,30 @@ fun MessagesScreen(
                     }
                 }
             }
-            // 悬浮分体式液态玻璃输入栏（废除胶囊套胶囊双层边框）：
-            // 左独立圆形 + 按钮 | 中单层输入框胶囊（内置右侧轻量表情按钮）| 右独立圆形发送按钮
+            // 悬浮分体式液态玻璃输入栏：左 + 圆钮 | 中单层输入框 | 右发送圆钮 严格等高 44dp，图标 19dp（约占直径 43%）。
             val sendReady = state.draft.isNotBlank() && !state.sending && state.editing == null && !state.multiSelect
-            val chatGlassBg = if (chatDark) Color(0xFF1F2229) else Color(0xFFFCFAF5)
-            val chatGlassAlpha = if (chatDark) 0.58f else 0.72f
+            val chatGlassBg = if (chatDark) Color(0xFF14161D) else Color(0xFFF6F8FB)
+            val chatGlassAlpha = if (chatDark) 0.66f else 0.74f
             val addInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val addPressed by addInteraction.collectIsPressedAsState()
-            val addScale by androidx.compose.animation.core.animateFloatAsState(
-                if (addPressed) 0.91f else 1f,
-                androidx.compose.animation.core.spring(dampingRatio = 0.58f, stiffness = 450f),
-                label = "chat-add-scale",
-            )
             val sendInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val sendPressed by sendInteraction.collectIsPressedAsState()
-            val sendScale by androidx.compose.animation.core.animateFloatAsState(
-                if (sendPressed) 0.91f else 1f,
-                androidx.compose.animation.core.spring(dampingRatio = 0.58f, stiffness = 450f),
-                label = "chat-send-scale",
-            )
-            val inputCapsuleShape = RoundedCornerShape(24.dp)
+            val controlSize = 44.dp
+            val inputCapsuleShape = RoundedCornerShape(22.dp)
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // 左：独立圆形液态玻璃加号按钮
+                // 左：独立圆形液态玻璃加号按钮（44dp，图标 19dp）
                 HeikaLiquidGlassBox(
                     hazeState = chatHaze,
                     modifier = Modifier
-                        .size(46.dp)
-                        .graphicsLayer { scaleX = addScale; scaleY = addScale }
+                        .size(controlSize)
+                        .heikaElasticPress(addPressed, pressedScale = 0.90f)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = addInteraction,
@@ -721,18 +720,18 @@ fun MessagesScreen(
                     Icon(
                         HeikaIcons.Add,
                         "更多发送方式",
-                        Modifier.size(21.dp),
-                        tint = if (customChatBgActive) customChatPalette.title else MaterialTheme.colorScheme.onSurface,
+                        Modifier.size(19.dp),
+                        tint = if (customChatBgActive) customChatPalette.title else if (chatDark) Color.White else Color(0xFF181A20),
                     )
                 }
 
-                // 中：单层干净液态玻璃输入框胶囊（无嵌套内边框，内置右侧表情图标）
+                // 中：单层干净液态玻璃输入框胶囊（最小高度严格 44dp，无嵌套内边框）
                 HeikaLiquidGlassBox(
                     hazeState = chatHaze,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = controlSize),
                     tier = LiquidGlassTier.Navigation,
                     shape = inputCapsuleShape,
-                    contentPadding = PaddingValues(start = 15.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    contentPadding = PaddingValues(start = 15.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                     glassColor = chatGlassBg,
                     tintAlpha = chatGlassAlpha,
                     blurRadius = 20.dp,
@@ -776,23 +775,23 @@ fun MessagesScreen(
                             Icon(
                                 HeikaIcons.Smile,
                                 "表情",
-                                Modifier.size(20.dp),
+                                Modifier.size(19.dp),
                                 tint = if (customChatBgActive) customChatPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
 
-                // 右：独立圆形发送按钮（空态轻盈液态玻璃，有字时切换高对比品牌主色实心圆）
+                // 右：独立圆形发送按钮（44dp，图标 19dp）
                 Box(
                     Modifier
-                        .size(46.dp)
-                        .graphicsLayer { scaleX = sendScale; scaleY = sendScale },
+                        .size(controlSize)
+                        .heikaElasticPress(sendPressed, pressedScale = 0.90f),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (state.sending) {
                         CircularProgressIndicator(
-                            Modifier.size(46.dp),
+                            Modifier.size(controlSize),
                             strokeWidth = 1.6.dp,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = .75f),
                         )
@@ -800,7 +799,7 @@ fun MessagesScreen(
                     if (sendReady || state.sending) {
                         Box(
                             Modifier
-                                .size(46.dp)
+                                .size(controlSize)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
                                 .clickable(
@@ -815,15 +814,15 @@ fun MessagesScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (state.sending) {
-                                HeikaPulseDot(size = 15.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                HeikaPulseDot(size = 14.dp, color = MaterialTheme.colorScheme.onPrimary)
                             } else {
-                                Icon(HeikaIcons.ArrowUp, contentDescription = "发送", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                                Icon(HeikaIcons.ArrowUp, contentDescription = "发送", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(19.dp))
                             }
                         }
                     } else {
                         HeikaLiquidGlassBox(
                             hazeState = chatHaze,
-                            modifier = Modifier.size(46.dp),
+                            modifier = Modifier.size(controlSize),
                             tier = LiquidGlassTier.Navigation,
                             shape = CircleShape,
                             contentAlignment = Alignment.Center,
@@ -837,8 +836,8 @@ fun MessagesScreen(
                             Icon(
                                 HeikaIcons.ArrowUp,
                                 contentDescription = "发送",
-                                tint = (if (customChatBgActive) customChatPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.78f),
-                                modifier = Modifier.size(20.dp),
+                                tint = (if (customChatBgActive) customChatPalette.muted else if (chatDark) Color.White else Color(0xFF181A20)).copy(alpha = 0.72f),
+                                modifier = Modifier.size(19.dp),
                             )
                         }
                     }

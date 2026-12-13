@@ -105,10 +105,14 @@ private val SettingGroups = listOf(
     "偏好" to listOf(SettingsEntry("appearance", "外观与阅读", HeikaIconRes.Magic), SettingsEntry("notifications", "通知与消息", HeikaIconRes.Notifications), SettingsEntry("storage", "存储与缓存", HeikaIconRes.Storage)),
     // 装扮与工坊只在网页端编辑，APP 用统一容器打开，应用后原生底栏与卡片同步生效。
     "个性化" to listOf(
-        SettingsEntry("decor-bar", "底栏装扮", HeikaIconRes.Magic),
-        SettingsEntry("decor-card", "卡片装扮", HeikaIconRes.Image),
+        SettingsEntry("decor-liquid-glass", "液态玻璃效果", HeikaIconRes.Magic),
+        SettingsEntry("decor-global-bg", "全局背景", HeikaIconRes.Image),
+        SettingsEntry("decor-home-bg", "主页背景", HeikaIconRes.Image),
+        SettingsEntry("decor-discover-bg", "卡片页背景", HeikaIconRes.Image),
         SettingsEntry("decor-reading-bg", "阅读背景", HeikaIconRes.Image),
         SettingsEntry("decor-chat-bg", "聊天背景", HeikaIconRes.Image),
+        SettingsEntry("decor-bar", "底栏装扮", HeikaIconRes.Magic),
+        SettingsEntry("decor-card", "卡片装扮", HeikaIconRes.Image),
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
     ),
     "其他" to listOf(SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy), SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info), SettingsEntry("about", "关于黑卡", HeikaIconRes.Info)),
@@ -466,7 +470,7 @@ fun SettingsDetailScreen(
                                     Text("显示阅读进度条", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                     Text("默认关闭；关闭后顶栏下方不留任何占位", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
                                 }
-                                Switch(checked = readingProgressVisible, onCheckedChange = viewModel::setReadingProgressVisible)
+                                com.heika.nativeapp.ui.HeikaLiquidSwitch(checked = readingProgressVisible, onCheckedChange = viewModel::setReadingProgressVisible)
                             }
                         }
                     }
@@ -756,7 +760,7 @@ private fun SettingsToggleRow(label: String, hint: String, checked: Boolean, onC
             Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        com.heika.nativeapp.ui.HeikaLiquidSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 

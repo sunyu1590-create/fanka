@@ -45,6 +45,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.PaddingValues
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaReadingPalette
 import com.heika.nativeapp.ui.LiquidGlassTier
@@ -70,22 +71,38 @@ fun ReadingTopBar(
     trailing: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     customPalette: HeikaReadingPalette? = null,
+    hazeState: HazeState? = null,
 ) {
     val palette = customPalette ?: heikaReadingPalette()
     val animated by animateFloatAsState(progress.coerceIn(0f, 1f), tween(160), label = "reading-progress")
-    Column(modifier.fillMaxWidth().background(palette.page).zIndex(2f)) {
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
-            // 品牌字样绝对居中，不参与左右按钮的宽度分配；目录在右侧倒数第二，更多在最右。
+    val barBgAlpha by animateFloatAsState(
+        targetValue = if (progress > 0.02f) 0.88f else 0f,
+        animationSpec = tween(220),
+        label = "reading-topbar-bg",
+    )
+    Column(modifier.fillMaxWidth().background(palette.page.copy(alpha = barBgAlpha)).zIndex(2f)) {
+        Box(Modifier.fillMaxWidth().height(58.dp)) {
             Row(
-                Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                Modifier.fillMaxSize().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                    Icon(HeikaIcons.Back, contentDescription = "返回", tint = palette.title, modifier = Modifier.size(20.dp))
+                HeikaLiquidGlassIconButton(
+                    onClick = onBack,
+                    hazeState = hazeState,
+                    size = 40.dp,
+                ) {
+                    Icon(HeikaIcons.Back, contentDescription = "返回", tint = palette.title, modifier = Modifier.size(19.dp))
                 }
                 Spacer(Modifier.weight(1f))
-                if (showToc) IconButton(onClick = onToc, modifier = Modifier.size(44.dp)) {
-                    Icon(HeikaIcons.List, contentDescription = "文章目录", tint = palette.title, modifier = Modifier.size(19.dp))
+                if (showToc) {
+                    HeikaLiquidGlassIconButton(
+                        onClick = onToc,
+                        hazeState = hazeState,
+                        size = 40.dp,
+                    ) {
+                        Icon(HeikaIcons.List, contentDescription = "文章目录", tint = palette.title, modifier = Modifier.size(18.dp))
+                    }
                 }
                 trailing()
             }
@@ -100,7 +117,6 @@ fun ReadingTopBar(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
-        // 阅读进度：1.5dp 细线；用户在阅读设置里关掉后整条移除，不留空位。
         if (showProgress) {
             Box(Modifier.fillMaxWidth().height(1.5.dp).background(palette.progressTrack)) {
                 Box(

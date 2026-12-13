@@ -108,7 +108,13 @@ fun HeikaNativeApp(
     initialDeepLink: String? = null,
     onConsumeDeepLink: () -> Unit = {},
 ) {
-    CompositionLocalProvider(LocalHeikaImageLoader provides imageLoader) {
+    val rootSettingsVm: SettingsViewModel = hiltViewModel()
+    val glassPresetId by rootSettingsVm.liquidGlassPreset.collectAsState()
+    val activeGlassPreset = LiquidGlassPreset.fromId(glassPresetId)
+    CompositionLocalProvider(
+        LocalHeikaImageLoader provides imageLoader,
+        LocalHeikaGlassPreset provides activeGlassPreset,
+    ) {
         val context = LocalContext.current
         // Motion 2.0：减少动态效果模式下把连续开关降级为中速叠化，
         // 标准/增强/精简模式完整保留现有共享元素动画（不修改其参数与曲线）。
@@ -595,6 +601,10 @@ fun HeikaNativeApp(
                                 "admin" -> nav.navigate("admin/web")
                                 // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
                                 "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
+                                "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
+                                "decor-global-bg" -> nav.navigate("global-bg")
+                                "decor-home-bg" -> nav.navigate("home-bg")
+                                "decor-discover-bg" -> nav.navigate("discover-bg")
                                 "decor-reading-bg" -> nav.navigate("reading-bg")
                                 "decor-chat-bg" -> nav.navigate("chat-bg")
                                 else -> nav.navigate("settings/$section")
@@ -607,6 +617,42 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                         onOpenFeedback = { nav.navigate("feedback") },
                         viewModel = networkRegionNoticeViewModel,
+                    )
+                }
+                composable("liquid-glass-settings") {
+                    val settingsVm: SettingsViewModel = hiltViewModel()
+                    val presetId by settingsVm.liquidGlassPreset.collectAsState()
+                    com.heika.nativeapp.feature.settings.LiquidGlassSettingsScreen(
+                        presetId = presetId,
+                        onSelect = settingsVm::setLiquidGlassPreset,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+                composable("global-bg") {
+                    val settingsVm: SettingsViewModel = hiltViewModel()
+                    val globalBg by settingsVm.globalBackground.collectAsState()
+                    ReadingBackgroundScreen(
+                        config = globalBg,
+                        onUpdate = settingsVm::setGlobalBackground,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+                composable("home-bg") {
+                    val settingsVm: SettingsViewModel = hiltViewModel()
+                    val homeBg by settingsVm.homeBackground.collectAsState()
+                    ReadingBackgroundScreen(
+                        config = homeBg,
+                        onUpdate = settingsVm::setHomeBackground,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+                composable("discover-bg") {
+                    val settingsVm: SettingsViewModel = hiltViewModel()
+                    val discoverBg by settingsVm.discoverBackground.collectAsState()
+                    ReadingBackgroundScreen(
+                        config = discoverBg,
+                        onUpdate = settingsVm::setDiscoverBackground,
+                        onBack = { nav.popBackStack() },
                     )
                 }
                 composable("reading-bg") {

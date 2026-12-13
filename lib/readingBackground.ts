@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type ReadingBgMode = "default" | "solid" | "image";
+export type ReadingBgMode = "default" | "follow_global" | "ambient" | "solid" | "image";
 
 export interface ReadingBackgroundWebConfig {
   mode: ReadingBgMode;
@@ -131,6 +131,80 @@ export function saveChatBackground(next: ReadingBackgroundWebConfig): void {
   } catch {
     // 忽略配额异常或隐私模式限制
   }
+}
+
+export function readBackgroundByKey(key: string): ReadingBackgroundWebConfig {
+  if (typeof window === "undefined") return DEFAULT_READING_BG;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return DEFAULT_READING_BG;
+    const parsed = JSON.parse(raw) as Partial<ReadingBackgroundWebConfig>;
+    const validModes: ReadingBgMode[] = ["default", "follow_global", "ambient", "solid", "image"];
+    const mode: ReadingBgMode = validModes.includes(parsed.mode as ReadingBgMode) ? (parsed.mode as ReadingBgMode) : "default";
+    return {
+      mode,
+      solidColorHex: typeof parsed.solidColorHex === "string" && parsed.solidColorHex ? parsed.solidColorHex : "#000000",
+      imageDataUrl: typeof parsed.imageDataUrl === "string" ? parsed.imageDataUrl : "",
+      blurPx: typeof parsed.blurPx === "number" ? Math.max(0, Math.min(24, parsed.blurPx)) : 12,
+      dimAlpha: typeof parsed.dimAlpha === "number" ? Math.max(0.10, Math.min(0.78, parsed.dimAlpha)) : 0.46,
+    };
+  } catch {
+    return DEFAULT_READING_BG;
+  }
+}
+
+export function saveBackgroundByKey(key: string, eventName: string, next: ReadingBackgroundWebConfig): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(eventName, { detail: next }));
+  } catch {
+    // 忽略配额异常或隐私模式限制
+  }
+}
+
+function useScopedBackground(key: string, eventName: string) {
+  const [config, setConfig] = useState<ReadingBackgroundWebConfig>(DEFAULT_READING_BG);
+
+  useEffect(() => {
+    setConfig(readBackgroundByKey(key));
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<ReadingBackgroundWebConfig>).detail;
+      if (detail) setConfig(detail);
+      else setConfig(readBackgroundByKey(key));
+    };
+    window.addEventListener(eventName, onChange);
+    return () => window.removeEventListener(eventName, onChange);
+  }, [key, eventName]);
+
+  const update = useCallback((patch: Partial<ReadingBackgroundWebConfig>) => {
+    setConfig((prev) => {
+      const next = { ...prev, ...patch };
+      saveBackgroundByKey(key, eventName, next);
+      return next;
+    });
+  }, [key, eventName]);
+
+  const reset = useCallback(() => {
+    setConfig(DEFAULT_READING_BG);
+    saveBackgroundByKey(key, eventName, DEFAULT_READING_BG);
+  }, [key, eventName]);
+
+  return { config, update, reset };
+}
+
+export const GLOBAL_BG_STORAGE_KEY = "heika-global-bg";
+export const HOME_BG_STORAGE_KEY = "heika-home-bg";
+export const DISCOVER_BG_STORAGE_KEY = "heika-discover-bg";
+
+export function useGlobalBackground() {
+  return useScopedBackground(GLOBAL_BG_STORAGE_KEY, "heika:global-bg-change");
+}
+export function useHomeBackground() {
+  return useScopedBackground(HOME_BG_STORAGE_KEY, "heika:home-bg-change");
+}
+export function useDiscoverBackground() {
+  return useScopedBackground(DISCOVER_BG_STORAGE_KEY, "heika:discover-bg-change");
 }
 
 export function useChatBackground() {

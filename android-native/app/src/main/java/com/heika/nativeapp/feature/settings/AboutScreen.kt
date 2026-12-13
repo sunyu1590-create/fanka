@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(124, "2026.12.13", listOf(
+        "彻底清除 Haze 颗粒噪点，上线墨晶液态/冰晶液态双模式光学配方与 4 套液态玻璃风格预设（清透液态/冰晶高透/深邃高可读/轻量关闭）。",
+        "主底栏与右侧加号按钮严格等高对齐（56dp），修复私信输入栏 44dp 等高与图标比例，全站新增液态玻璃开关与弹性按压反馈。",
+        "详情页顶栏、私信页顶栏升级为独立圆形液态玻璃按钮；官方默认背景回归深色纯黑/浅色纯白，新增极光氛围预设与 5 场景背景配置。",
+    )),
     NativeRelease(123, "2026.12.13", listOf(
         "建立 3 级液态玻璃分层规范：主底栏、阅读底部评论栏与私信悬浮输入栏采用先模糊后窄带微折射与定向菲涅尔高光；阅读右上角三点菜单改为同窗口强模糊浮层；发现页与首页角标改回轻盈深炭实底胶囊。",
         "重做主底栏为悬浮液态水滴指示器，支持同心圆角、横向拖动切换与 Q 弹果冻物理回弹，右侧加号按钮锁定高对比底色。",

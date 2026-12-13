@@ -10,15 +10,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 /**
- * 底部克制多彩微光 + 顶部纯底无缝渐变背景：
- * - 深色模式：屏幕下半区铺设克制的香槟暖金、雾靛紫与深海蓝三色柔光，向上平滑过渡至顶部纯黑（状态栏与顶栏完全无接缝）。
- * - 浅色模式：屏幕下半区铺设柔和的暖金砂、淡雾薰衣草与浅雾蓝微光，向上平滑过渡至顶部纯净暖白。
- * - 精简模式 / 减少动态效果下自动退化为纯底色，零额外绘制开销。
+ * 官方默认纯净背景（深色纯黑 #000000 / 浅色纯白 #FFFFFF）。
+ * 原有的底部克制多彩氛围光已收编为官方内置预设 [heikaAuroraAmbientBackground]，默认不开启。
  */
 @Composable
 fun Modifier.heikaAmbientBackground(): Modifier {
-    val base = MaterialTheme.colorScheme.background
     val dark = LocalHeikaDark.current
+    val pureBase = if (dark) Color.Black else Color.White
+    return this.background(pureBase)
+}
+
+/**
+ * 官方内置精选预设「极光微彩氛围渐变」：
+ * 仅在用户主动选择氛围渐变预设时启用，默认不铺设在全局或主页。
+ */
+@Composable
+fun Modifier.heikaAuroraAmbientBackground(): Modifier {
+    val dark = LocalHeikaDark.current
+    val base = if (dark) Color.Black else Color.White
     val motion = LocalHeikaMotion.current
     if (motion.mode == "lite" || motion.mode == "reduce") {
         return this.background(base)

@@ -223,9 +223,9 @@ fun GlassNavigationBar(
     onPublish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 严格遵守同心圆角：外胶囊高 66dp (r=33dp)，内边距 4dp，内液态水滴高 58dp (r=29dp)。
-    val barHeight = 66.dp
-    val outerRadius = 33.dp
+    // 严格等高对齐：左侧 4-Tab 主胶囊与右侧加号按钮统一 56dp，同心圆角（外 28dp - 内边距 4dp = 内 24dp）。
+    val barHeight = 56.dp
+    val outerRadius = 28.dp
     val innerPad = 4.dp
     val innerRadius = outerRadius - innerPad
     val tabShape = RoundedCornerShape(outerRadius)
@@ -276,26 +276,24 @@ fun GlassNavigationBar(
         label = "lens-alpha",
     )
 
-    // 锁定半透明托底 + 一级液态玻璃材质（温和窄带折射，绝无死白粗边或发脏毛边）
-    val liquidAlpha = (palette.bgOpacity * if (dark) 0.54f else 0.66f).coerceIn(0.46f, 0.74f)
+    // 双模式光学配方：
+    // 深色（墨晶液态）：深邃炭墨 tint 托底（确保滑过纯白海报时图标依旧清晰锐利）
+    // 浅色（冰晶液态）：清透冰白霜晶 tint + 柔和投影与冷灰微边
+    val obsidianGlassBg = if (dark) Color(0xFF14161D) else Color(0xFFF6F8FB)
+    val liquidAlpha = if (dark) 0.68f else 0.72f
 
-    // 右侧加号按钮锁定高对比度底色与固定图标色，防止黑白卡片划过时半黑半白发脏。
+    // 右侧加号按钮严格等高 56dp 正圆，图标约占圆钮直径 44% (24dp)，锁定高对比度。
     val publishInteraction = remember { MutableInteractionSource() }
     val publishPressed by publishInteraction.collectIsPressedAsState()
-    val publishScale by animateFloatAsState(
-        targetValue = if (publishPressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = 450f),
-        label = "publish-jelly-scale",
-    )
-    val publishGlassBg = if (dark) Color(0xFF1F2229) else Color(0xFFFDFBF6)
-    val publishTintAlpha = if (dark) 0.74f else 0.82f
+    val publishGlassBg = if (dark) Color(0xFF171A22) else Color(0xFFFCFCFE)
+    val publishTintAlpha = if (dark) 0.74f else 0.80f
     val publishIconTint = if (dark) Color(0xFFF5F6F8) else Color(0xFF181A20)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
-            .height(72.dp),
+            .height(64.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -307,15 +305,15 @@ fun GlassNavigationBar(
             tier = LiquidGlassTier.Navigation,
             shape = tabShape,
             contentPadding = PaddingValues(innerPad),
-            glassColor = surface,
+            glassColor = obsidianGlassBg,
             tintAlpha = liquidAlpha,
             blurRadius = 22.dp,
             refractionHeight = 6.dp,
             refractionAmount = 7.dp,
-            vibrancy = 1.14f,
-            rimWidth = 0.85.dp,
+            vibrancy = 1.12f,
+            rimWidth = 0.8.dp,
             rimIntensity = 0.95f,
-            shadowElevation = 8.dp,
+            shadowElevation = 7.dp,
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -447,15 +445,12 @@ fun GlassNavigationBar(
             }
         }
 
-        // 右侧独立高纯度液态玻璃加号圆球（锁定底色托底与固定高对比度加号）
+        // 右侧独立高纯度液态玻璃加号圆球（56dp 正圆，图标 24dp ≈ 43%）
         HeikaLiquidGlassBox(
             hazeState = hazeState,
             modifier = Modifier
-                .size(58.dp)
-                .graphicsLayer {
-                    scaleX = publishScale
-                    scaleY = publishScale
-                }
+                .size(barHeight)
+                .heikaElasticPress(publishPressed, pressedScale = 0.91f)
                 .clip(CircleShape)
                 .clickable(
                     interactionSource = publishInteraction,
@@ -475,29 +470,27 @@ fun GlassNavigationBar(
             blurRadius = 20.dp,
             refractionHeight = 5.dp,
             refractionAmount = 6.dp,
-            vibrancy = 1.08f,
-            rimWidth = 0.9.dp,
-            rimIntensity = 1.02f,
+            vibrancy = 1.06f,
+            rimWidth = 0.85.dp,
+            rimIntensity = 1.0f,
             shadowElevation = 7.dp,
         ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val publishIcon = decor.bar.publishIconUrl
-                if (publishIcon != null) {
-                    AsyncImage(
-                        model = publishIcon,
-                        contentDescription = "发布内容",
-                        imageLoader = LocalHeikaImageLoader.current,
-                        modifier = Modifier.size(27.dp),
-                        colorFilter = if (decor.bar.publishTinted) ColorFilter.tint(publishIconTint) else null,
-                    )
-                } else {
-                    Icon(
-                        HeikaIcons.Add,
-                        contentDescription = "发布内容",
-                        tint = publishIconTint,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
+            val publishIcon = decor.bar.publishIconUrl
+            if (publishIcon != null) {
+                AsyncImage(
+                    model = publishIcon,
+                    contentDescription = "发布内容",
+                    imageLoader = LocalHeikaImageLoader.current,
+                    modifier = Modifier.size(23.dp),
+                    colorFilter = if (decor.bar.publishTinted) ColorFilter.tint(publishIconTint) else null,
+                )
+            } else {
+                Icon(
+                    HeikaIcons.Add,
+                    contentDescription = "发布内容",
+                    tint = publishIconTint,
+                    modifier = Modifier.size(24.dp),
+                )
             }
         }
     }

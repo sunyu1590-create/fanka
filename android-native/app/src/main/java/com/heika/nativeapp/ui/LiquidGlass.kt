@@ -1,16 +1,16 @@
 /*
- * HEIKA 3-Tier Liquid Glass Material Engine (Android Jetpack Compose).
+ * HEIKA 3-Tier Liquid Glass Material Engine (Android Jetpack Compose Only).
  *
- * Strictly enforces the 3-tier surface specification:
- *  - Tier 1 (Navigation / Floating Action Bar): Bottom nav bar, ReadingDock capsules,
- *    Chat floating input bar. Blur FIRST (16–22dp), THEN gentle narrow-band (4–8dp)
- *    convex edge refraction (zero radial streaking / zero chromatic noise), THEN
- *    controlled semi-transparent tint backing & directional Fresnel specular rim.
- *  - Tier 2 (In-Window Menu / Popover): Overflow menus & quick popovers rendered in
- *    the SAME window. Stronger blur (24dp), higher opacity backing (dark 0.72–0.78,
- *    light 0.78–0.85), ZERO aggressive refraction — guarantees absolute text legibility.
- *  - Tier 3 (Content Badges): Strictly forbidden from using liquid glass. Handled by
- *    lightweight translucent charcoal solid pills in HeikaGlass.kt.
+ * - Zero dirty film grain: explicitly sets HazeStyle(noiseFactor = 0f).
+ * - Blur-FIRST rendering order: Gaussian blur (16–24dp) runs inside an inner Box,
+ *   then restrained narrow-band (4–8dp) convex edge refraction runs on the outer wrapper.
+ * - Dual optical recipes:
+ *     Dark  ("墨晶液态"): deep charcoal tint backing + silver-white directional Fresnel rim
+ *                        + high-contrast white/warm-gold foreground (readable over pure white cards).
+ *     Light ("冰晶液态"): clear frosted ice-white tint + soft subtle outer shadow + cool-grey hairline
+ *                        + high-contrast dark charcoal foreground (never merges into pure white bg).
+ * - 4 user-selectable presets via LocalHeikaGlassPreset (Clear / Crystal / Readable / Lite).
+ * - Fixes oversized icon constraint bug: inner content Box uses propagateMinConstraints = false.
  *
  * AGSL SDF math adapted from Kyant0/AndroidLiquidGlass (Apache License 2.0).
  */
@@ -20,17 +20,33 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
@@ -48,6 +64,8 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -61,11 +79,37 @@ import kotlin.math.min
 
 /** Unified 3-tier material classification for Android native glass surfaces. */
 enum class LiquidGlassTier {
-    /** Tier 1: Bottom nav bar, reading dock, floating chat input bar. */
+    /** Tier 1: Floating nav bar, top bar circular buttons, reading dock, chat bar, switches. */
     Navigation,
-    /** Tier 2: In-window overflow menus & quick popovers (strong blur, high opacity, no refraction). */
+    /** Tier 2: In-window overflow menus & long-press action bars (24dp blur, high opacity, no refraction). */
     Menu,
 }
+
+/** User-selectable Liquid Glass optical preset (Android Settings -> 液态玻璃效果). */
+enum class LiquidGlassPreset(
+    val id: String,
+    val label: String,
+    val blurMul: Float,
+    val alphaOffset: Float,
+    val refractionMul: Float,
+    val rimMul: Float,
+    val shadersEnabled: Boolean,
+) {
+    /** 清透液态（默认推荐）：通透感、边缘微折射与图标可读性最均衡。 */
+    Clear("clear", "清透液态", blurMul = 1.0f, alphaOffset = 0.0f, refractionMul = 1.0f, rimMul = 1.0f, shadersEnabled = true),
+    /** 冰晶高透：更高通透度与更明显的镜面高光及边缘透镜感。 */
+    Crystal("crystal", "冰晶高透", blurMul = 0.90f, alphaOffset = -0.14f, refractionMul = 1.25f, rimMul = 1.25f, shadersEnabled = true),
+    /** 深邃高可读：更高不透明度的墨晶/霜晶托底，强光与白底海报下对比度最高。 */
+    Readable("readable", "深邃高可读", blurMul = 1.15f, alphaOffset = +0.18f, refractionMul = 0.65f, rimMul = 0.92f, shadersEnabled = true),
+    /** 轻量关闭：停用离屏模糊与折射，保留精致微光边框与 Q 弹弹性反馈。 */
+    Lite("lite", "轻量关闭", blurMul = 0f, alphaOffset = +0.34f, refractionMul = 0f, rimMul = 0.68f, shadersEnabled = false);
+
+    companion object {
+        fun fromId(id: String?): LiquidGlassPreset = entries.firstOrNull { it.id == id } ?: Clear
+    }
+}
+
+val LocalHeikaGlassPreset = staticCompositionLocalOf { LiquidGlassPreset.Clear }
 
 private const val KYANT_ROUNDED_RECT_SDF = """
 float radiusAt(float2 centeredCoord, float4 radii) {
@@ -104,12 +148,8 @@ half3 applyVibrancy(half3 rgb, float vibrancy) {
 """
 
 /**
- * Restrained narrow-band convex edge refraction shader.
- *
- * CRITICAL: Runs ONLY on an already Gaussian-blurred offscreen layer!
- * Center region passes through pure & untouched; only the outermost 4–8dp narrow band
- * receives a smooth low-amplitude lens bend so there is ZERO radial streaking,
- * ZERO noisy edge tearing, and ZERO distortion of high-contrast text edges.
+ * Clean narrow-band convex edge refraction shader.
+ * Runs ONLY on an already Gaussian-blurred offscreen layer. Zero grain, zero chromatic streaking.
  */
 private const val HEIKA_SMOOTH_EDGE_REFRACTION_SHADER = """
 uniform shader content;
@@ -138,7 +178,6 @@ half4 main(float2 coord) {
 
     float edgeDist = clamp(-sd, 0.0, refractionHeight);
     float t = 1.0 - (edgeDist / max(1.0, refractionHeight));
-    // Smooth cubic falloff prevents sharp transition seams & radial banding.
     float smoothBand = t * t * (3.0 - 2.0 * t);
     float d = smoothBand * refractionAmount;
 
@@ -153,14 +192,15 @@ half4 main(float2 coord) {
 }
 """
 
-/** Whether AGSL RuntimeShader narrow-band refraction is active (Android 13+ & not lite/reduce). */
 @Composable
 fun rememberLiquidGlassShaderEnabled(): Boolean {
     val motion = LocalHeikaMotion.current
+    val preset = LocalHeikaGlassPreset.current
     return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         motion.glass &&
         motion.mode != "lite" &&
-        motion.mode != "reduce"
+        motion.mode != "reduce" &&
+        preset.shadersEnabled
 }
 
 private fun resolveCornerRadiiPx(
@@ -184,16 +224,12 @@ private class LiquidLensShaderHolder {
     val shader: RuntimeShader = RuntimeShader(HEIKA_SMOOTH_EDGE_REFRACTION_SHADER)
 }
 
-/**
- * Applies smooth narrow-band (4–8dp) convex edge refraction strictly to an already-blurred layer.
- * Never used on unblurred content and never applies chromatic aberration streaking.
- */
 @Composable
 fun Modifier.kyantLiquidLensLayer(
     shape: Shape,
     refractionHeight: Dp = 6.dp,
     refractionAmount: Dp = 7.dp,
-    vibrancy: Float = 1.12f,
+    vibrancy: Float = 1.10f,
     enabled: Boolean = rememberLiquidGlassShaderEnabled(),
 ): Modifier {
     if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this
@@ -206,12 +242,11 @@ fun Modifier.kyantLiquidLensLayer(
         if (w <= 4f || h <= 4f) return@graphicsLayer
         val radii = resolveCornerRadiiPx(shape, size, layoutDirection, this)
         val refH = refractionHeight.toPx().coerceIn(2f, min(w, h) * 0.25f)
-        val refAmt = refractionAmount.toPx().coerceIn(1f, 18f)
+        val refAmt = refractionAmount.toPx().coerceIn(1f, 16f)
         val s = holder.shader
         s.setFloatUniform("size", w, h)
         s.setFloatUniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
         s.setFloatUniform("refractionHeight", refH)
-        // Negative offset samples slightly inward along the SDF normal for clean convex lens feel.
         s.setFloatUniform("refractionAmount", -refAmt)
         s.setFloatUniform("vibrancy", vibrancy)
         compositingStrategy = CompositingStrategy.Offscreen
@@ -220,18 +255,15 @@ fun Modifier.kyantLiquidLensLayer(
 }
 
 /**
- * Delicate directional Fresnel specular rim (0.5–1dp).
- *
- * Replaces dead-white uniform borders:
- *  - Top-left & top edge: soft luminous peak (alpha ~0.30–0.38)
- *  - Left & right sides: naturally fades away (alpha ~0.05–0.08)
- *  - Bottom edge: subtle ambient reflection (alpha ~0.10–0.14)
+ * Dual-mode directional Fresnel specular rim (0.5–1dp).
+ * Top-left & top peak (0.30–0.40), sides fade out (0.05–0.08), subtle bottom ambient reflection.
+ * Light mode adds a delicate cool-grey hairline so glass never merges into pure white background.
  */
 @Composable
 fun Modifier.kyantLiquidSpecularRim(
     shape: Shape,
     dark: Boolean,
-    rimWidth: Dp = 0.85.dp,
+    rimWidth: Dp = 0.8.dp,
     rimIntensity: Float = 1f,
     drawMeniscusSheen: Boolean = true,
     baseBorderColor: Color? = null,
@@ -249,14 +281,14 @@ fun Modifier.kyantLiquidSpecularRim(
                 is Outline.Rectangle -> addRect(outline.rect)
             }
         }
-        val effectiveStroke = (rimWidth.toPx() * 2f).coerceIn(1f, 2.2f)
-        val topPeak = ((if (dark) 0.34f else 0.42f) * rimIntensity).coerceIn(0f, 0.72f)
-        val sideFade = ((if (dark) 0.06f else 0.08f) * rimIntensity).coerceIn(0f, 0.30f)
-        val bottomAmbient = ((if (dark) 0.13f else 0.16f) * rimIntensity).coerceIn(0f, 0.40f)
+        val effectiveStroke = (rimWidth.toPx() * 2f).coerceIn(1f, 2f)
+        val topPeak = ((if (dark) 0.34f else 0.78f) * rimIntensity).coerceIn(0f, 0.90f)
+        val sideFade = ((if (dark) 0.06f else 0.14f) * rimIntensity).coerceIn(0f, 0.32f)
+        val bottomAmbient = ((if (dark) 0.12f else 0.24f) * rimIntensity).coerceIn(0f, 0.45f)
 
         val directionalRimBrush = Brush.linearGradient(
             0.00f to Color.White.copy(alpha = topPeak),
-            0.22f to Color.White.copy(alpha = topPeak * 0.72f),
+            0.22f to Color.White.copy(alpha = topPeak * 0.70f),
             0.50f to Color.White.copy(alpha = sideFade),
             0.78f to Color.White.copy(alpha = sideFade * 0.9f),
             1.00f to Color.White.copy(alpha = bottomAmbient),
@@ -265,15 +297,15 @@ fun Modifier.kyantLiquidSpecularRim(
         )
 
         val topEdgeSheen = Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = (if (dark) 0.09f else 0.22f) * rimIntensity),
-            0.35f to Color.White.copy(alpha = (if (dark) 0.02f else 0.06f) * rimIntensity),
+            0.00f to Color.White.copy(alpha = (if (dark) 0.08f else 0.24f) * rimIntensity),
+            0.38f to Color.White.copy(alpha = (if (dark) 0.015f else 0.06f) * rimIntensity),
             1.00f to Color.Transparent,
             startY = 0f,
             endY = h * 0.42f,
         )
 
-        val subtleBase = baseBorderColor?.copy(alpha = baseBorderColor.alpha.coerceAtMost(0.22f))
-            ?: Color.White.copy(alpha = sideFade)
+        val hairlineColor = baseBorderColor?.copy(alpha = baseBorderColor.alpha.coerceAtMost(0.24f))
+            ?: if (dark) Color.White.copy(alpha = 0.07f) else Color(0xFF1F2430).copy(alpha = 0.11f)
 
         onDrawWithContent {
             if (drawMeniscusSheen && w > 2f && h > 2f) {
@@ -286,8 +318,8 @@ fun Modifier.kyantLiquidSpecularRim(
                 clipPath(clip) {
                     drawOutline(
                         outline = outline,
-                        color = subtleBase,
-                        style = Stroke(width = 0.7.dp.toPx()),
+                        color = hairlineColor,
+                        style = Stroke(width = 0.75.dp.toPx()),
                     )
                     drawOutline(
                         outline = outline,
@@ -302,15 +334,41 @@ fun Modifier.kyantLiquidSpecularRim(
 }
 
 /**
- * Unified 3-Tier Liquid Glass Container.
- *
- * Rendering order strictly enforced:
- *  1. Inner layer runs Haze Gaussian blur (16–24dp) directly on the offscreen backdrop source.
- *  2. Outer wrapper layer runs restrained narrow-band AGSL convex edge refraction (4–8dp)
- *     on the ALREADY-BLURRED pixels (disabled automatically for Tier 2 Menu or API <= 32).
- *  3. Controlled semi-transparent tint backing guarantees contrast over pure white or pure black.
- *  4. Delicate directional Fresnel specular rim (0.5–1dp) replaces dead-white uniform borders.
- *  5. Crisp foreground content renders sharp and undistorted on top.
+ * Unified elastic press feedback modifier for core buttons & interactive capsules.
+ * Spring scale-down on press, low-damping spring bounce back, subtle highlight, light haptic.
+ */
+fun Modifier.heikaElasticPress(
+    pressed: Boolean,
+    pressedScale: Float = 0.93f,
+    enableGlow: Boolean = true,
+): Modifier = composed {
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 430f),
+        label = "elastic-press-scale",
+    )
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (pressed && enableGlow) 0.09f else 0f,
+        animationSpec = tween(100),
+        label = "elastic-press-glow",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .drawWithCache {
+            onDrawWithContent {
+                drawContent()
+                if (glowAlpha > 0.005f) {
+                    drawRect(Color.White.copy(alpha = glowAlpha))
+                }
+            }
+        }
+}
+
+/**
+ * Unified 3-Tier Liquid Glass Container (noise-free, dual-mode, preset-aware).
  */
 @Composable
 fun HeikaLiquidGlassBox(
@@ -325,8 +383,8 @@ fun HeikaLiquidGlassBox(
     blurRadius: Dp? = null,
     refractionHeight: Dp? = null,
     refractionAmount: Dp? = null,
-    vibrancy: Float = 1.12f,
-    rimWidth: Dp = 0.85.dp,
+    vibrancy: Float = 1.10f,
+    rimWidth: Dp = 0.8.dp,
     rimIntensity: Float = 1f,
     drawMeniscusSheen: Boolean = true,
     shadowElevation: Dp = 6.dp,
@@ -335,45 +393,59 @@ fun HeikaLiquidGlassBox(
 ) {
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
-    val glassOn = motion.glass && motion.mode != "lite"
+    val preset = LocalHeikaGlassPreset.current
     val isMenuTier = tier == LiquidGlassTier.Menu
+    val glassOn = motion.glass && motion.mode != "lite" && preset.shadersEnabled
     val shaderActive = rememberLiquidGlassShaderEnabled() && !isMenuTier && hazeState != null
 
-    val resolvedBlur = blurRadius ?: if (isMenuTier) 24.dp else 20.dp
-    val resolvedRefractionH = (refractionHeight ?: if (isMenuTier) 0.dp else 6.dp).coerceIn(0.dp, 8.dp)
-    val resolvedRefractionAmt = (refractionAmount ?: if (isMenuTier) 0.dp else 7.dp).coerceIn(0.dp, 10.dp)
+    val baseBlur = blurRadius ?: if (isMenuTier) 24.dp else 20.dp
+    val resolvedBlur = (baseBlur * preset.blurMul).coerceAtLeast(0.dp)
+    val baseRefH = (refractionHeight ?: if (isMenuTier) 0.dp else 6.dp).coerceIn(0.dp, 8.dp)
+    val baseRefAmt = (refractionAmount ?: if (isMenuTier) 0.dp else 7.dp).coerceIn(0.dp, 10.dp)
+    val resolvedRefractionH = (baseRefH * preset.refractionMul).coerceIn(0.dp, 8.dp)
+    val resolvedRefractionAmt = (baseRefAmt * preset.refractionMul).coerceIn(0.dp, 10.dp)
 
+    // Dual optical recipe:
+    // Dark ("墨晶液态"): deep charcoal tint backing so icons stay crisp over pure white cards.
+    // Light ("冰晶液态"): clear ice-white frost + soft shadow + cool hairline over pure white bg.
     val baseColor = glassColor ?: when {
-        isMenuTier && dark -> Color(0xFF1B1D24)
-        isMenuTier -> Color(0xFFFCFAF6)
-        dark -> Color(0xFF1E2027)
-        else -> Color(0xFFFCFAF5)
+        isMenuTier && dark -> Color(0xFF15171E)
+        isMenuTier -> Color(0xFFFAF9F6)
+        dark -> Color(0xFF14161D)
+        else -> Color(0xFFF6F8FB)
     }
 
+    val rawAlpha = when {
+        !glassOn -> if (dark) 0.90f else 0.94f
+        isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.76f else 0.84f) + preset.alphaOffset * 0.45f
+        isMenuTier -> (tintAlpha ?: if (dark) 0.92f else 0.95f)
+        hazeState != null -> (tintAlpha ?: if (dark) 0.62f else 0.68f) + preset.alphaOffset
+        else -> (tintAlpha ?: if (dark) 0.86f else 0.90f)
+    }
     val effectiveAlpha = when {
-        !glassOn -> if (dark) 0.94f else 0.96f
-        isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.74f else 0.82f).coerceIn(0.68f, 0.90f)
-        isMenuTier -> (tintAlpha ?: if (dark) 0.92f else 0.95f).coerceIn(0.84f, 0.98f)
-        hazeState != null -> (tintAlpha ?: if (dark) 0.54f else 0.64f).coerceIn(0.42f, 0.82f)
-        else -> (tintAlpha ?: if (dark) 0.86f else 0.90f).coerceIn(0.68f, 0.96f)
+        isMenuTier -> rawAlpha.coerceIn(0.68f, 0.94f)
+        !glassOn -> rawAlpha.coerceIn(0.84f, 0.96f)
+        else -> rawAlpha.coerceIn(0.42f, 0.86f)
     }
 
     val hazeSpecularTint = if (dark) {
-        Color.White.copy(alpha = if (isMenuTier) 0.04f else 0.06f)
+        Color.White.copy(alpha = if (isMenuTier) 0.03f else 0.05f)
     } else {
-        Color.White.copy(alpha = if (isMenuTier) 0.14f else 0.18f)
+        Color.White.copy(alpha = if (isMenuTier) 0.14f else 0.22f)
     }
+
+    val effectiveShadow = if (motion.mode == "lite") 0.dp else if (!dark) shadowElevation.coerceAtLeast(4.dp) else shadowElevation
 
     Box(
         propagateMinConstraints = true,
         modifier = modifier
             .then(
-                if (shadowElevation > 0.dp && motion.mode != "lite") {
+                if (effectiveShadow > 0.dp) {
                     Modifier.shadow(
-                        elevation = shadowElevation,
+                        elevation = effectiveShadow,
                         shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.12f),
-                        spotColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.16f),
+                        ambientColor = Color.Black.copy(alpha = if (dark) 0.36f else 0.10f),
+                        spotColor = Color.Black.copy(alpha = if (dark) 0.44f else 0.14f),
                     )
                 } else {
                     Modifier
@@ -384,14 +456,13 @@ fun HeikaLiquidGlassBox(
                 shape = shape,
                 dark = dark,
                 rimWidth = rimWidth,
-                rimIntensity = if (glassOn) rimIntensity else 0.42f,
+                rimIntensity = preset.rimMul * rimIntensity,
                 drawMeniscusSheen = drawMeniscusSheen && glassOn,
                 baseBorderColor = borderColor,
                 enabled = true,
             ),
     ) {
-        if (hazeState != null && glassOn) {
-            // Outer wrapper applies narrow-band AGSL refraction to the ALREADY-BLURRED inner layer.
+        if (hazeState != null && glassOn && resolvedBlur > 0.dp) {
             Box(
                 Modifier
                     .matchParentSize()
@@ -418,6 +489,8 @@ fun HeikaLiquidGlassBox(
                                 backgroundColor = baseColor.copy(alpha = effectiveAlpha),
                                 tint = HazeTint(hazeSpecularTint),
                                 blurRadius = resolvedBlur,
+                                // CRITICAL: noiseFactor = 0f eliminates ALL dirty grainy film noise!
+                                noiseFactor = 0f,
                                 fallbackTint = HazeTint(baseColor.copy(alpha = if (dark) 0.90f else 0.94f)),
                             ),
                         ),
@@ -431,11 +504,141 @@ fun HeikaLiquidGlassBox(
             )
         }
 
+        // CRITICAL: propagateMinConstraints = false keeps icons inside circular buttons at their true crisp size (~44%)!
         Box(
             modifier = Modifier.padding(contentPadding),
             contentAlignment = contentAlignment,
-            propagateMinConstraints = true,
+            propagateMinConstraints = false,
             content = content,
+        )
+    }
+}
+
+/**
+ * Reusable circular Liquid Glass icon button (top bars, back/more/close controls).
+ * Enforces crisp ~44–48% icon proportion & unified elastic press + haptic feedback.
+ */
+@Composable
+fun HeikaLiquidGlassIconButton(
+    onClick: () -> Unit,
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    tintAlpha: Float? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val motion = LocalHeikaMotion.current
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = modifier
+            .size(size)
+            .heikaElasticPress(pressed, pressedScale = 0.90f)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {
+                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
+        tier = LiquidGlassTier.Navigation,
+        shape = CircleShape,
+        contentAlignment = Alignment.Center,
+        tintAlpha = tintAlpha,
+        blurRadius = 18.dp,
+        refractionHeight = 5.dp,
+        refractionAmount = 6.dp,
+        rimWidth = 0.8.dp,
+        shadowElevation = 4.dp,
+        content = content,
+    )
+}
+
+/**
+ * Liquid Glass Toggle Switch (replaces native Switch on Settings / Chat Settings).
+ * Resting glossy knob stretches into a translucent liquid droplet on press/drag.
+ */
+@Composable
+fun HeikaLiquidSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val dark = LocalHeikaDark.current
+    val motion = LocalHeikaMotion.current
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
+    val trackW = 50.dp
+    val trackH = 28.dp
+    val pad = 3.dp
+    val knobH = trackH - pad * 2
+    val knobW by animateDpAsState(
+        targetValue = if (pressed && enabled) 28.dp else knobH,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 430f),
+        label = "lswitch-kw",
+    )
+    val knobOffsetX by animateDpAsState(
+        targetValue = if (checked) trackW - knobW - pad else pad,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "lswitch-ox",
+    )
+    val trackColor by animateColorAsState(
+        targetValue = when {
+            checked -> if (dark) HeikaPalette.Gold else Color(0xFFB6934C)
+            else -> if (dark) Color(0xFF2B2E36) else Color(0xFFDCDDE2)
+        }.copy(alpha = if (enabled) 1f else 0.45f),
+        animationSpec = tween(180),
+        label = "lswitch-track",
+    )
+    val knobBg = if (pressed) Color.White.copy(alpha = 0.86f) else Color.White
+
+    Box(
+        modifier = modifier
+            .width(trackW)
+            .height(trackH)
+            .clip(RoundedCornerShape(999.dp))
+            .background(trackColor)
+            .kyantLiquidSpecularRim(
+                shape = RoundedCornerShape(999.dp),
+                dark = dark,
+                rimWidth = 0.65.dp,
+                rimIntensity = if (checked) 0.9f else 0.55f,
+                drawMeniscusSheen = false,
+                enabled = true,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = {
+                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(!checked)
+                },
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = knobOffsetX, y = pad)
+                .width(knobW)
+                .height(knobH)
+                .shadow(2.dp, RoundedCornerShape(999.dp))
+                .clip(RoundedCornerShape(999.dp))
+                .background(knobBg)
+                .kyantLiquidSpecularRim(
+                    shape = RoundedCornerShape(999.dp),
+                    dark = false,
+                    rimWidth = 0.75.dp,
+                    rimIntensity = if (pressed) 1.15f else 0.75f,
+                    drawMeniscusSheen = true,
+                    enabled = true,
+                ),
         )
     }
 }

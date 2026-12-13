@@ -70,6 +70,10 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val chatDecorKey = stringPreferencesKey("chat_decor")
     private val readingBgKey = stringPreferencesKey("reading_bg_config")
     private val chatBgKey = stringPreferencesKey("chat_bg_config")
+    private val globalBgKey = stringPreferencesKey("global_bg_config")
+    private val homeBgKey = stringPreferencesKey("home_bg_config")
+    private val discoverBgKey = stringPreferencesKey("discover_bg_config")
+    private val liquidGlassPresetKey = stringPreferencesKey("liquid_glass_preset")
     private val themeScheduleKey = stringPreferencesKey("theme_schedule_config")
     private val readingLineSpacingKey = floatPreferencesKey("reading_line_spacing_scale")
     private val offlineReadableKeysKey = stringPreferencesKey("offline_readable_post_keys")
@@ -121,6 +125,18 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             buildSet { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
         }.getOrDefault(emptySet())
     }
+    val liquidGlassPreset: Flow<String> = dataStore.data.map { prefs ->
+        LiquidGlassPreset.fromId(prefs[liquidGlassPresetKey]).id
+    }
+    val globalBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
+        parseBackgroundConfig(prefs[globalBgKey])
+    }
+    val homeBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
+        parseBackgroundConfig(prefs[homeBgKey])
+    }
+    val discoverBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
+        parseBackgroundConfig(prefs[discoverBgKey])
+    }
     val readingBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
         parseBackgroundConfig(prefs[readingBgKey])
     }
@@ -132,11 +148,11 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
         return runCatching {
             val obj = JSONObject(raw)
             ReadingBackgroundConfig(
-                mode = obj.optString("mode", "default").takeIf { it in setOf("default", "solid", "image") } ?: "default",
+                mode = obj.optString("mode", "default").takeIf { it in setOf("default", "follow_global", "ambient", "solid", "image") } ?: "default",
                 solidColorHex = obj.optString("solidColorHex", "#121316").ifBlank { "#121316" },
                 imagePath = obj.optString("imagePath", ""),
-                blurDp = obj.optDouble("blurDp", 12.0).toFloat().coerceIn(0f, 28f),
-                dimAlpha = obj.optDouble("dimAlpha", 0.46).toFloat().coerceIn(0.05f, 0.85f),
+                blurDp = obj.optDouble("blurDp", 12.0).toFloat().coerceIn(0f, 24f),
+                dimAlpha = obj.optDouble("dimAlpha", 0.46).toFloat().coerceIn(0.10f, 0.78f),
             )
         }.getOrDefault(ReadingBackgroundConfig())
     }
@@ -205,22 +221,26 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             prefs[offlineReadableKeysKey] = JSONArray(next).toString()
         }
     }
-    suspend fun setReadingBackground(config: ReadingBackgroundConfig) {
-        dataStore.edit { prefs ->
-            prefs[readingBgKey] = serializeBackgroundConfig(config)
-        }
+    suspend fun setLiquidGlassPreset(presetId: String) {
+        val clean = LiquidGlassPreset.fromId(presetId).id
+        dataStore.edit { it[liquidGlassPresetKey] = clean }
     }
-    suspend fun setChatBackground(config: ReadingBackgroundConfig) {
+    suspend fun setGlobalBackground(config: ReadingBackgroundConfig) = saveBackgroundConfig(globalBgKey, config)
+    suspend fun setHomeBackground(config: ReadingBackgroundConfig) = saveBackgroundConfig(homeBgKey, config)
+    suspend fun setDiscoverBackground(config: ReadingBackgroundConfig) = saveBackgroundConfig(discoverBgKey, config)
+    suspend fun setReadingBackground(config: ReadingBackgroundConfig) = saveBackgroundConfig(readingBgKey, config)
+    suspend fun setChatBackground(config: ReadingBackgroundConfig) = saveBackgroundConfig(chatBgKey, config)
+    private suspend fun saveBackgroundConfig(key: androidx.datastore.preferences.core.Preferences.Key<String>, config: ReadingBackgroundConfig) {
         dataStore.edit { prefs ->
-            prefs[chatBgKey] = serializeBackgroundConfig(config)
+            prefs[key] = serializeBackgroundConfig(config)
         }
     }
     private fun serializeBackgroundConfig(config: ReadingBackgroundConfig): String = JSONObject()
         .put("mode", config.mode)
         .put("solidColorHex", config.solidColorHex)
         .put("imagePath", config.imagePath)
-        .put("blurDp", config.blurDp.coerceIn(0f, 28f).toDouble())
-        .put("dimAlpha", config.dimAlpha.coerceIn(0.05f, 0.85f).toDouble())
+        .put("blurDp", config.blurDp.coerceIn(0f, 24f).toDouble())
+        .put("dimAlpha", config.dimAlpha.coerceIn(0.10f, 0.78f).toDouble())
         .toString()
     /** 兼容旧版三档字符串；新安装直接读 1.0。 */
     private fun legacyTextScale(value: String?, title: Boolean): Float = when (value) {

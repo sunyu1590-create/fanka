@@ -87,7 +87,7 @@ test('v15-7: Reading page UI overhaul — opaque top bar, unified collection car
   const related = readKt('feature/detail/RelatedBlocks.kt');
   const chrome = readKt('feature/detail/ReadingChrome.kt');
 
-  assert.match(chrome, /\.background\(palette\.page\)/, 'ReadingTopBar has solid opaque background to prevent text bleed');
+  assert.match(chrome, /\.background\(palette\.page(?:\.copy\(alpha = barBgAlpha\))?\)/, 'ReadingTopBar smoothly backs scrolled content to prevent text bleed');
   assert.match(detail, /合集连载 · 第 \$\{state\.chapterIndex\} \/ \$\{state\.chapterCount\} 章/, 'Unified single collection continuation card exists');
   assert.match(detail, /showSeriesNav\s*=\s*false/, 'RelatedBlocks hides duplicate series nav when unified card is rendered');
   assert.doesNotMatch(detail, /参与讨论/, 'Redundant discuss card removed from reading body');
@@ -103,7 +103,7 @@ test('v15-8: Reading custom background (solid color + cropped image + blur + dim
   const app = readKt('ui/HeikaNativeApp.kt');
 
   assert.match(prefs, /data class ReadingBackgroundConfig/, 'ReadingBackgroundConfig persisted');
-  assert.match(prefs, /setOf\("default", "solid", "image"\)/, 'Default/solid/image background modes supported');
+  assert.match(prefs, /setOf\("default", "follow_global", "ambient", "solid", "image"\)/, 'Default/follow_global/ambient/solid/image background modes supported');
   assert.match(reading, /fun heikaReadingPalette\(customBg:/, 'Auto-contrast reading palette adapts to custom background luminance');
   assert.match(sheet, /fun ReadingBackgroundLayer/, 'ReadingBackgroundLayer renders solid/image + blur + dim');
   assert.match(sheet, /fun ReadingBackgroundScreen/, 'Standalone Settings reading background screen exists');

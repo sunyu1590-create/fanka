@@ -199,6 +199,7 @@ fun HeikaGlassTopBar(
                         backgroundColor = base.copy(alpha = alpha),
                         tint = HazeTint(if (dark) Color.White.copy(alpha = .06f) else Color.White.copy(alpha = .20f)),
                         blurRadius = 18.dp,
+                        noiseFactor = 0f,
                         fallbackTint = HazeTint(base.copy(alpha = if (dark) .95f else .96f)),
                     ),
                 ) else Modifier.background(base.copy(alpha = alpha)),

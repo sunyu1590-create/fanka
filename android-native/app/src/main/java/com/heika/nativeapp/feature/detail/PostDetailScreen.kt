@@ -699,9 +699,14 @@ fun PostDetailScreen(
         onToc = { tocOpen = true },
         modifier = Modifier.align(Alignment.TopCenter),
         customPalette = reading,
+        hazeState = dockHaze,
         trailing = {
-            androidx.compose.material3.IconButton(onClick = { moreOpen = !moreOpen }) {
-                Icon(HeikaIcons.More, "更多操作", tint = reading.title)
+            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                onClick = { moreOpen = !moreOpen },
+                hazeState = dockHaze,
+                size = 40.dp,
+            ) {
+                Icon(HeikaIcons.More, "更多操作", tint = reading.title, modifier = Modifier.size(19.dp))
             }
         },
     )

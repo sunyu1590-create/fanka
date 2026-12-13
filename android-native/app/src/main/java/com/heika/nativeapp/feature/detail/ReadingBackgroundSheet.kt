@@ -77,6 +77,7 @@ import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.ReadingBackgroundConfig
+import com.heika.nativeapp.ui.heikaAuroraAmbientBackground
 import com.heika.nativeapp.ui.heikaGaussianBlur
 import com.heika.nativeapp.ui.heikaReadingPalette
 import java.io.File
@@ -106,9 +107,18 @@ fun ReadingBackgroundLayer(
     config: ReadingBackgroundConfig,
     modifier: Modifier = Modifier,
 ) {
-    val palette = heikaReadingPalette(config)
     val dark = LocalHeikaDark.current
-    Box(modifier.fillMaxSize().background(palette.page)) {
+    if (config.mode == "ambient") {
+        Box(modifier.fillMaxSize().heikaAuroraAmbientBackground())
+        return
+    }
+    val palette = heikaReadingPalette(config)
+    val baseFill = if (config.mode == "default" || config.mode == "follow_global") {
+        if (dark) Color.Black else Color.White
+    } else {
+        palette.page
+    }
+    Box(modifier.fillMaxSize().background(baseFill)) {
         if (config.mode == "image" && config.imagePath.isNotBlank()) {
             val file = remember(config.imagePath) { File(config.imagePath) }
             if (file.exists()) {
@@ -236,8 +246,8 @@ fun ReadingBackgroundEditorContent(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // 模式分段选择
-        val modes = listOf("default" to "默认跟随", "solid" to "纯色背景", "image" to "自定义图片")
+        // 模式分段选择（含极光微彩氛围渐变官方预设）
+        val modes = listOf("default" to "纯色默认", "ambient" to "极光氛围", "solid" to "自定义纯色", "image" to "自定义图片")
         Row(
             Modifier
                 .fillMaxWidth()
