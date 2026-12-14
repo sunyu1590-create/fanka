@@ -43,6 +43,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(130, "2026.12.14", listOf(
+        "修复探索页长时滚动多图加载时因卡片内嵌重复 hazeSource 与未降采样大图导致的显存/内存溢出卡退问题。",
+        "发现页瀑布流、翻卡页、个人页、轮播横幅、详情与榜单等全站多图页面统一接入分场景尺寸降采样、LRU 比例缓存、系统内存自动回收与轻量流光加载占位动画。",
+    )),
     NativeRelease(129, "2026.12.14", listOf(
         "开启液态玻璃时彻底移除顶栏与底栏长条遮罩，主页、发现、个人、私聊与阅读详情内容全屏通顶延伸至悬浮玻璃胶囊下方，实现真实可辨的实时折射。",
         "「液态玻璃效果」设置页顶部新增总开关，低性能设备可一键关闭并自动恢复常规实底遮罩，兼顾流畅与省电。",

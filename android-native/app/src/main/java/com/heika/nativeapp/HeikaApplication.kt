@@ -41,6 +41,21 @@ class HeikaApplication : Application() {
         Log.i("HEIKA_NATIVE", "application=compose version=${BuildConfig.VERSION_NAME} code=${BuildConfig.VERSION_CODE}")
     }
 
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::imageCache.isInitialized) {
+            imageCache.trimMemory(level)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::imageCache.isInitialized) {
+            imageCache.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        }
+    }
+
     companion object {
         const val NOTIFICATION_CHANNEL_ID = "heika-activity"
     }

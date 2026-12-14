@@ -110,6 +110,11 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.util.Locale
+import androidx.compose.runtime.snapshotFlow
+import com.heika.nativeapp.ui.HeikaFeedSkeletonGrid
+import com.heika.nativeapp.ui.HeikaImageShimmerPlaceholder
+import com.heika.nativeapp.ui.heikaSmallCoverRequest
+import com.heika.nativeapp.ui.heikaThumbnailRequest
 import com.heika.nativeapp.ui.HeikaPulseFeed
 import com.heika.nativeapp.ui.HeikaPulseRow
 import com.heika.nativeapp.feature.series.SeriesChannelPane
@@ -608,8 +613,11 @@ private fun SortTab(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun DiscoveryAdCard(ad: DiscoveryAd, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     val imagePainter = ad.imageUrl?.takeIf { ad.kind == "image" }?.let { image ->
+        val adContext = LocalContext.current
         rememberAsyncImagePainter(
-            model = ImageRequest.Builder(LocalContext.current).data(image).crossfade(true).build(),
+            model = remember(adContext, image, ad.post.cloudId) {
+                heikaSmallCoverRequest(adContext, image, ad.post.cloudId, "ad-thumb")
+            },
             imageLoader = LocalHeikaImageLoader.current,
         )
     }
@@ -663,6 +671,28 @@ internal fun FeedGrid(
     adUnavailable: Boolean = false,
     aiEntry: (@Composable () -> Unit)? = null,
 ) {
+    val prefetchContext = LocalContext.current
+    val prefetchLoader = LocalHeikaImageLoader.current
+    LaunchedEffect(state, posts.itemCount) {
+        if (posts.itemCount <= 0) return@LaunchedEffect
+        val prefetched = HashSet<String>(64)
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { lastIndex ->
+                if (lastIndex < 0) return@collect
+                val start = (lastIndex + 1).coerceAtMost(posts.itemCount)
+                val end = (lastIndex + 5).coerceAtMost(posts.itemCount)
+                for (i in start until end) {
+                    val upcoming = posts.peek(i) ?: continue
+                    val thumb = upcoming.thumbnail ?: continue
+                    if (prefetched.add(upcoming.cloudId)) {
+                        if (prefetched.size > 160) prefetched.clear()
+                        prefetchLoader.enqueue(
+                            heikaThumbnailRequest(prefetchContext, thumb, upcoming.cloudId, "feed-thumb", crossfadeMs = 0),
+                        )
+                    }
+                }
+            }
+    }
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(columns.coerceIn(1, 2)),
         state = state,
@@ -682,13 +712,17 @@ internal fun FeedGrid(
         if (ad == null && adUnavailable) item(key = "discovery-ad-unavailable", span = StaggeredGridItemSpan.FullLine) {
             Text("广告暂时无法加载", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
         }
-        items(count = posts.itemCount, key = posts.itemKey { it.cloudId }) { index ->
+        items(
+            count = posts.itemCount,
+            key = posts.itemKey { it.cloudId },
+            contentType = { "feed-card" },
+        ) { index ->
             val post = posts[index] ?: return@items
             FeedCard(post, onClick = { onPost(post) }, hazeState = hazeState, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         }
         when {
             posts.loadState.refresh is LoadState.Loading && posts.itemCount == 0 -> item(span = StaggeredGridItemSpan.FullLine) {
-                HeikaPulseFeed(Modifier.fillMaxWidth().padding(horizontal = 18.dp), cards = 3, cardHeight = 150.dp)
+                HeikaFeedSkeletonGrid(columns = columns.coerceIn(1, 2), modifier = Modifier.fillMaxWidth())
             }
             posts.loadState.refresh is LoadState.Error && posts.itemCount == 0 -> item(span = StaggeredGridItemSpan.FullLine) {
                 EmptyFeed(message = (posts.loadState.refresh as LoadState.Error).error.message ?: "内容暂时无法加载", onRetry = posts::retry)
@@ -746,6 +780,7 @@ internal fun FeedCard(
     ) {
         if (image != null) {
             var imageFailed by remember(image, post.cloudId) { mutableStateOf(false) }
+            var imageLoading by remember(image, post.cloudId) { mutableStateOf(true) }
             var imageRetry by remember(image, post.cloudId) { mutableStateOf(0) }
             var ratio by remember(post.cloudId, image, post.imageRatio) {
                 mutableFloatStateOf((HeikaImageRatioCache.get(post.cloudId) ?: post.imageRatio ?: .8f).coerceIn(.45f, 2.4f))
@@ -766,16 +801,14 @@ internal fun FeedCard(
                     .background(MaterialTheme.colorScheme.surfaceVariant).aspectRatio(ratio),
             ) {
                 val context = LocalContext.current
-                val request = remember(image, post.cloudId, imageRetry) {
-                    ImageRequest.Builder(context).data(image)
-                        .memoryCacheKey(imageCacheKey(post.cloudId, image, "feed-thumb"))
-                        .diskCacheKey(imageCacheKey(post.cloudId, image, "feed-thumb"))
-                        .crossfade(130).build()
+                val motion = LocalHeikaMotion.current
+                val crossfadeMs = if (motion.mode == "reduce" || motion.mode == "lite") 0 else 180
+                val request = remember(image, post.cloudId, imageRetry, crossfadeMs) {
+                    heikaThumbnailRequest(context, image, post.cloudId, "feed-thumb", crossfadeMs = crossfadeMs)
                 }
                 Box(
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)
-                        .then(sharedImageModifier)
-                        .then(hazeState?.let { Modifier.hazeSource(it) } ?: Modifier),
+                        .then(sharedImageModifier),
                 ) {
                     AsyncImage(
                         request,
@@ -784,6 +817,7 @@ internal fun FeedCard(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
                         onState = { state ->
+                            imageLoading = state is AsyncImagePainter.State.Loading
                             imageFailed = state is AsyncImagePainter.State.Error
                             if (state is AsyncImagePainter.State.Success) {
                                 val size = state.painter.intrinsicSize
@@ -794,6 +828,7 @@ internal fun FeedCard(
                             }
                         },
                     )
+                    HeikaImageShimmerPlaceholder(visible = imageLoading && !imageFailed, modifier = Modifier.fillMaxSize())
                     if (imageFailed) {
                         Text(
                             "图片暂不可用",

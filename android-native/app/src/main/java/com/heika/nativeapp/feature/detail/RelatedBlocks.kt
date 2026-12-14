@@ -37,6 +37,8 @@ import com.heika.nativeapp.data.HeikaRelated
 import com.heika.nativeapp.data.HeikaRelatedPost
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.heikaSmallCoverRequest
 
 /**
  * 正文之后、评论区之前的关联内容：
@@ -163,10 +165,16 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, onClick: () -> Un
             val cover = post.cover
             if (cover != null) {
                 val context = LocalContext.current
-                val request = androidx.compose.runtime.remember(context, cover) {
-                    ImageRequest.Builder(context).data(cover).crossfade(true).build()
+                val request = androidx.compose.runtime.remember(context, cover, post.id) {
+                    heikaSmallCoverRequest(context, cover, post.id, "related-cover")
                 }
-                AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(76.dp))
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(76.dp),
+                )
             } else {
                 Box(
                     Modifier.fillMaxWidth().height(76.dp).background(

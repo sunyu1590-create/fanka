@@ -70,6 +70,7 @@ import com.heika.nativeapp.data.HeikaBannerFeed
 import com.heika.nativeapp.ui.HeikaBannerMediaCache
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.heikaBannerRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -218,7 +219,7 @@ fun HomeBannerPager(
             val urls = listOfNotNull(entry.posterUrl, entry.imageUrl).distinct()
             urls.forEach { url ->
                 runCatching {
-                    imageLoader.enqueue(ImageRequest.Builder(context).data(url).build())
+                    imageLoader.enqueue(heikaBannerRequest(context, url, entry.id, "banner-poster", crossfadeMs = 0))
                 }
             }
             if (step == 1 && entry.isVideo && videoPlayable) {
@@ -276,8 +277,11 @@ fun HomeBannerPager(
                         // 封面永远先画：视频首帧就绪前不会露黑，加载失败也还有静态图。
                         val poster = entry.posterUrl ?: entry.imageUrl
                         if (poster != null) {
+                            val posterRequest = remember(context, poster, entry.id) {
+                                heikaBannerRequest(context, poster, entry.id, "banner-poster")
+                            }
                             AsyncImage(
-                                model = poster,
+                                model = posterRequest,
                                 contentDescription = entry.alt.ifBlank { entry.title.ifBlank { null } },
                                 imageLoader = LocalHeikaImageLoader.current,
                                 contentScale = if (posterFit == "contain") ContentScale.Fit else ContentScale.Crop,

@@ -115,6 +115,8 @@ import com.heika.nativeapp.ui.sharedTagKey
 import com.heika.nativeapp.ui.heikaGaussianBlur
 import com.heika.nativeapp.ui.HeikaSolidBadgeSurface
 import com.heika.nativeapp.ui.HeikaImageRatioCache
+import com.heika.nativeapp.ui.HeikaImageShimmerPlaceholder
+import com.heika.nativeapp.ui.heikaThumbnailRequest
 import com.heika.nativeapp.ui.heikaPhotoTextShadow
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -1018,6 +1020,7 @@ private fun CardFront(
     val titleScale = LocalHeikaTitleTextScale.current
     val image = post?.thumbnail
     var imageFailed by remember(image, post?.cloudId) { mutableStateOf(false) }
+    var imageLoading by remember(image, post?.cloudId) { mutableStateOf(image != null) }
     val photoShadow = heikaPhotoTextShadow()
     val sharedModifier = if (post != null && sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
@@ -1026,7 +1029,7 @@ private fun CardFront(
     } else Modifier
     Box(modifier.fillMaxSize().then(if (image == null) sharedModifier else Modifier).background(MaterialTheme.colorScheme.surfaceVariant)) {
         if (image != null) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).then(sharedModifier).hazeSource(hazeState)) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).then(sharedModifier)) {
                 AsyncImage(
                     model = imageRequest(image, post.cloudId, 0),
                     contentDescription = post.title,
@@ -1034,6 +1037,7 @@ private fun CardFront(
                     modifier = Modifier.fillMaxSize(),
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     onState = { state ->
+                        imageLoading = state is AsyncImagePainter.State.Loading
                         imageFailed = state is AsyncImagePainter.State.Error
                         if (state is AsyncImagePainter.State.Success) {
                             val size = state.painter.intrinsicSize
@@ -1041,6 +1045,7 @@ private fun CardFront(
                         }
                     },
                 )
+                HeikaImageShimmerPlaceholder(visible = imageLoading && !imageFailed, modifier = Modifier.fillMaxSize())
             }
         } else {
             val contentPalette = LocalDecor.current.card.palette(LocalHeikaDark.current)
@@ -1113,12 +1118,9 @@ private fun NoticeLine(text: String, isError: Boolean, onRetry: (() -> Unit)? = 
 @Composable
 private fun imageRequest(uri: String, id: String, index: Int): coil3.request.ImageRequest {
     val context = LocalContext.current
-    return remember(uri, id, index, context) {
-        coil3.request.ImageRequest.Builder(context)
-            .data(uri)
-            .memoryCacheKey(imageCacheKey(id, uri, "daily-thumb-$index"))
-            .diskCacheKey(imageCacheKey(id, uri, "daily-thumb-$index"))
-            .crossfade(140)
-            .build()
+    val motion = LocalHeikaMotion.current
+    val crossfadeMs = if (motion.mode == "reduce" || motion.mode == "lite") 0 else 160
+    return remember(uri, id, index, context, crossfadeMs) {
+        heikaThumbnailRequest(context, uri, id, "daily-thumb-$index", crossfadeMs = crossfadeMs)
     }
 }

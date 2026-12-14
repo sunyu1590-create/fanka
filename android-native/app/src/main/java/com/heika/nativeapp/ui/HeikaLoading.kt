@@ -1,6 +1,7 @@
 package com.heika.nativeapp.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -25,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -171,4 +174,87 @@ fun HeikaPulseRow(modifier: Modifier = Modifier, height: Dp = 44.dp) {
 @Composable
 fun HeikaPulseDot(modifier: Modifier = Modifier, size: Dp = 17.dp, color: Color = MaterialTheme.colorScheme.primary) {
     Box(modifier.size(size).clip(CircleShape).background(color.copy(alpha = pulseAlpha())))
+}
+
+/**
+ * 图片加载中的轻量流光占位：只在 [visible] == true（即 AsyncImagePainter.State.Loading）期间挂载动画，
+ * 一旦图片解码完成或失败立即从组合树移除，保证已加载卡片零持续动画开销。
+ */
+@Composable
+fun HeikaImageShimmerPlaceholder(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (!visible) return
+    val motion = LocalHeikaMotion.current
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    if (motion.mode == "reduce" || motion.mode == "lite") {
+        Box(modifier.background(base))
+        return
+    }
+    val dark = LocalHeikaDark.current
+    val transition = rememberInfiniteTransition(label = "heika-img-shimmer")
+    val shift by transition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "heika-img-shimmer-shift",
+    )
+    val highlight = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.42f)
+    Box(
+        modifier.background(
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to base,
+                    0.45f to highlight,
+                    1.0f to base,
+                ),
+                start = Offset(shift * 480f - 240f, 0f),
+                end = Offset(shift * 480f + 240f, 420f),
+            ),
+        ),
+    )
+}
+
+/** 双列交错瀑布流骨架，用于发现页首屏加载，视觉更接近真实卡片分布。 */
+@Composable
+fun HeikaFeedSkeletonGrid(
+    columns: Int = 2,
+    modifier: Modifier = Modifier,
+) {
+    if (columns <= 1) {
+        HeikaPulseFeed(modifier, cards = 3, cardHeight = 168.dp)
+        return
+    }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            SkeletonCardStub(imageHeight = 200.dp, titleWidth = 0.88f)
+            SkeletonCardStub(imageHeight = 156.dp, titleWidth = 0.72f)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            SkeletonCardStub(imageHeight = 162.dp, titleWidth = 0.80f)
+            SkeletonCardStub(imageHeight = 212.dp, titleWidth = 0.92f)
+        }
+    }
+}
+
+@Composable
+private fun SkeletonCardStub(imageHeight: Dp, titleWidth: Float) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(HeikaRadii.feedCard))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HeikaPulseBlock(
+            modifier = Modifier.fillMaxWidth().height(imageHeight),
+            shape = RoundedCornerShape(topStart = HeikaRadii.feedCard, topEnd = HeikaRadii.feedCard),
+        )
+        HeikaPulseLine(Modifier.padding(horizontal = 11.dp), height = 13.dp, widthFraction = titleWidth)
+        HeikaPulseLine(Modifier.padding(horizontal = 11.dp), height = 10.dp, widthFraction = 0.45f)
+    }
 }

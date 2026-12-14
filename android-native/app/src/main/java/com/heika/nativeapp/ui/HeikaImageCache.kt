@@ -1,11 +1,18 @@
 package com.heika.nativeapp.ui
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Scale
+import com.heika.nativeapp.data.imageCacheKey
 import okio.Path.Companion.toOkioPath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -65,10 +72,31 @@ class HeikaImageCache @Inject constructor(
         File(context.cacheDir, "heika-image-cache").walkTopDown().filter(File::isFile).sumOf { it.length() }
     }
 
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int) {
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                mutableLoader.value.memoryCache?.clear()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                val cache = mutableLoader.value.memoryCache ?: return
+                cache.trimToSize(cache.maxSize / 2)
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                val cache = mutableLoader.value.memoryCache ?: return
+                cache.trimToSize((cache.maxSize * 2) / 3)
+            }
+        }
+    }
+
     private fun create(mb: Int): ImageLoader = ImageLoader.Builder(context)
         .memoryCache {
             MemoryCache.Builder()
-                .maxSizePercent(context, 0.18)
+                .maxSizePercent(context, 0.16)
+                .strongReferencesEnabled(true)
+                .weakReferencesEnabled(true)
                 .build()
         }
         .diskCache {
@@ -80,3 +108,101 @@ class HeikaImageCache @Inject constructor(
         .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
         .build()
 }
+
+/**
+ * 瀑布流/翻卡缩略图请求：限制最大解码尺寸（640x960）+ Precision.INEXACT，
+ * 避免 4K 原图直接全尺寸解码撑爆内存，同时保留原始宽高比。
+ */
+fun heikaThumbnailRequest(
+    context: Context,
+    uri: String,
+    postId: String,
+    variant: String = "feed-thumb",
+    maxWidth: Int = 640,
+    maxHeight: Int = 960,
+    crossfadeMs: Int = 180,
+): ImageRequest {
+    val key = imageCacheKey(postId, uri, variant)
+    return ImageRequest.Builder(context)
+        .data(uri)
+        .size(maxWidth, maxHeight)
+        .scale(Scale.FIT)
+        .precision(Precision.INEXACT)
+        .memoryCacheKey(key)
+        .diskCacheKey(key)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .crossfade(crossfadeMs)
+        .build()
+}
+
+/** 小尺寸封面图请求（排行项、搜索行、相关推荐、合集卡片等）。 */
+fun heikaSmallCoverRequest(
+    context: Context,
+    uri: String,
+    keyId: String = uri,
+    variant: String = "small-cover",
+    maxWidth: Int = 420,
+    maxHeight: Int = 560,
+    crossfadeMs: Int = 160,
+): ImageRequest = heikaThumbnailRequest(
+    context = context,
+    uri = uri,
+    postId = keyId,
+    variant = variant,
+    maxWidth = maxWidth,
+    maxHeight = maxHeight,
+    crossfadeMs = crossfadeMs,
+)
+
+/** 头像请求：限制解码上限 192x192，避免高像素头像在长列表中占用大块纹理内存。 */
+fun heikaAvatarRequest(
+    context: Context,
+    uri: String,
+    maxSize: Int = 192,
+): ImageRequest = ImageRequest.Builder(context)
+    .data(uri)
+    .size(maxSize, maxSize)
+    .scale(Scale.FILL)
+    .precision(Precision.INEXACT)
+    .memoryCacheKey("avatar:${uri.hashCode()}:$maxSize")
+    .diskCacheKey("avatar:${uri.hashCode()}:$maxSize")
+    .crossfade(120)
+    .build()
+
+/** 轮播横幅 / 个人主页封面图请求：限制解码上限 1200x800。 */
+fun heikaBannerRequest(
+    context: Context,
+    uri: String,
+    keyId: String = uri,
+    variant: String = "banner",
+    maxWidth: Int = 1200,
+    maxHeight: Int = 800,
+    crossfadeMs: Int = 180,
+): ImageRequest = heikaThumbnailRequest(
+    context = context,
+    uri = uri,
+    postId = keyId,
+    variant = variant,
+    maxWidth = maxWidth,
+    maxHeight = maxHeight,
+    crossfadeMs = crossfadeMs,
+)
+
+/** 详情大图 / 正文插图请求：最高 1440x2160，清晰锐利且防止超高分辨率原图 OOM。 */
+fun heikaDetailImageRequest(
+    context: Context,
+    uri: String,
+    cacheKey: String,
+    maxWidth: Int = 1440,
+    maxHeight: Int = 2160,
+    crossfadeMs: Int = 0,
+): ImageRequest = ImageRequest.Builder(context)
+    .data(uri)
+    .size(maxWidth, maxHeight)
+    .scale(Scale.FIT)
+    .precision(Precision.INEXACT)
+    .memoryCacheKey(cacheKey)
+    .diskCacheKey(cacheKey)
+    .crossfade(crossfadeMs)
+    .build()

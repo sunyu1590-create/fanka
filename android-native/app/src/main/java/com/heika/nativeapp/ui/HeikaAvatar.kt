@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 
@@ -55,8 +56,10 @@ fun HeikaAvatar(
             Icon(HeikaIcons.Profile, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(size * .48f))
         }
         if (!imageUrl.isNullOrBlank() && !failed) {
+            val context = LocalContext.current
+            val request = remember(context, imageUrl) { heikaAvatarRequest(context, imageUrl) }
             AsyncImage(
-                model = imageUrl,
+                model = request,
                 contentDescription = contentDescription ?: "$label 头像",
                 contentScale = ContentScale.Crop,
                 imageLoader = LocalHeikaImageLoader.current,

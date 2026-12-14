@@ -53,6 +53,8 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaPulseBlock
 import com.heika.nativeapp.ui.HeikaPulseLine
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.heikaSmallCoverRequest
 
 private val SORTS = listOf("recommended" to "推荐", "hot" to "热门", "updated" to "更新", "new" to "最新", "follows" to "收藏")
 
@@ -299,10 +301,13 @@ private fun SeriesCover(card: HeikaSeriesCard, modifier: Modifier = Modifier, co
     Box(modifier.clip(RoundedCornerShape(if (compact) 6.dp else 9.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
         val cover = card.coverUrl
         if (cover != null && !failed) {
-            val request = remember(context, cover) { ImageRequest.Builder(context).data(cover).crossfade(true).build() }
+            val request = remember(context, cover, card.id) {
+                heikaSmallCoverRequest(context, cover, card.id, "series-card-cover")
+            }
             AsyncImage(
                 model = request,
                 contentDescription = "${card.title}封面",
+                imageLoader = LocalHeikaImageLoader.current,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
                 onError = { failed = true },

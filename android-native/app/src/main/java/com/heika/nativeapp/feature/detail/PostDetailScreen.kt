@@ -133,6 +133,8 @@ import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.heikaSharedPostImage
 import com.heika.nativeapp.ui.heikaSharedPostMeta
 import com.heika.nativeapp.ui.HeikaImageRatioCache
+import com.heika.nativeapp.ui.heikaDetailImageRequest
+import com.heika.nativeapp.ui.heikaThumbnailRequest
 import com.heika.nativeapp.ui.sharedAuthorKey
 import com.heika.nativeapp.ui.sharedImageKey
 import com.heika.nativeapp.ui.sharedRatingKey
@@ -1206,19 +1208,11 @@ private fun DetailImage(
 
     val fullKey = imageCacheKey(postId, url, "detail-full-$index")
     val fullRequest = remember(context, url, postId, index, attempt) {
-        ImageRequest.Builder(context).data(url)
-            .memoryCacheKey(fullKey).diskCacheKey(fullKey)
-            // 叠化由这里接管：coil 自带的 crossfade 在内存命中时不会触发，观感是硬切。
-            .crossfade(false)
-            .build()
+        heikaDetailImageRequest(context, url, fullKey, crossfadeMs = 0)
     }
     val thumbRequest = remember(context, thumbUrl, postId) {
         thumbUrl?.takeIf { it.isNotBlank() }?.let { thumb ->
-            val key = imageCacheKey(postId, thumb, "feed-thumb")
-            ImageRequest.Builder(context).data(thumb)
-                .memoryCacheKey(key).diskCacheKey(key)
-                .crossfade(false)
-                .build()
+            heikaThumbnailRequest(context, thumb, postId, "feed-thumb", crossfadeMs = 0)
         }
     }
 

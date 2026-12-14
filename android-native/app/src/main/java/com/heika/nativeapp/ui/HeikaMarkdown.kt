@@ -464,10 +464,10 @@ private fun MdImage(block: MdBlock.Image, palette: HeikaReadingPalette, onClick:
     val url = if (block.url.startsWith("/")) BuildConfig.API_BASE_URL + block.url else block.url
     // 正文图片过去是解码完直接"啪"地出现；这里统一 180ms 叠化，
     // 内存命中时 coil 不会重复播，只在首次落位时淡入一次。
-    val request = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-        .data(url)
-        .crossfade(180)
-        .build()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val request = remember(context, url) {
+        heikaDetailImageRequest(context, url, "md-img:${url.hashCode()}", crossfadeMs = 180)
+    }
     Column(Modifier.fillMaxWidth()) {
         AsyncImage(
             model = request,

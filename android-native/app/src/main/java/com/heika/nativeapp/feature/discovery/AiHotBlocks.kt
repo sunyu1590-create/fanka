@@ -52,6 +52,8 @@ import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaPulseBlock
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.heikaSmallCoverRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.async
@@ -225,12 +227,13 @@ private fun AiSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
                 val context = LocalContext.current
                 var failed by remember(card.id) { mutableStateOf(false) }
                 if (!failed) {
-                    val request = remember(context, cover) {
-                        ImageRequest.Builder(context).data(cover).crossfade(true).build()
+                    val request = remember(context, cover, card.id) {
+                        heikaSmallCoverRequest(context, cover, card.id, "ai-series-cover")
                     }
                     AsyncImage(
                         model = request,
                         contentDescription = "${card.title}封面",
+                        imageLoader = LocalHeikaImageLoader.current,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                         onError = { failed = true },
@@ -306,12 +309,13 @@ private fun AiPickCard(post: HeikaRelatedPost, onClick: () -> Unit) {
                 val context = LocalContext.current
                 var failed by remember(post.id) { mutableStateOf(false) }
                 if (!failed) {
-                    val request = remember(context, cover) {
-                        ImageRequest.Builder(context).data(cover).crossfade(true).build()
+                    val request = remember(context, cover, post.id) {
+                        heikaSmallCoverRequest(context, cover, post.id, "ai-hot-cover")
                     }
                     AsyncImage(
                         model = request,
                         contentDescription = null,
+                        imageLoader = LocalHeikaImageLoader.current,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                         onError = { failed = true },

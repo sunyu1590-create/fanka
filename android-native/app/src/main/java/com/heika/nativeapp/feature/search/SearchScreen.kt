@@ -61,6 +61,7 @@ import coil3.compose.AsyncImage
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.feature.discovery.FeedCard
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.heikaSmallCoverRequest
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaPulsePage
@@ -529,10 +530,13 @@ private fun SeriesResultRow(hit: SearchSeriesHit, onClick: () -> Unit) {
                 val context = LocalContext.current
                 var failed by remember(hit.id) { mutableStateOf(false) }
                 if (!failed) {
-                    val request = remember(context, cover) { ImageRequest.Builder(context).data(cover).crossfade(true).build() }
+                    val request = remember(context, cover, hit.id) {
+                        heikaSmallCoverRequest(context, cover, hit.id, "search-series-cover")
+                    }
                     AsyncImage(
                         model = request,
                         contentDescription = "${hit.title}封面",
+                        imageLoader = LocalHeikaImageLoader.current,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                         onError = { failed = true },

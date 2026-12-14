@@ -99,6 +99,7 @@ import com.heika.nativeapp.ui.HeikaType
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.heikaBannerRequest
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaPulseBlock
 import com.heika.nativeapp.ui.HeikaPulseRow
@@ -295,8 +296,11 @@ fun ProfileScreen(
                                     val focusX = (coverMeta?.focusX ?: 50f) / 100f
                                     val focusY = (coverMeta?.focusY ?: 50f) / 100f
                                     val coverZoom = (coverMeta?.zoom ?: 1f).coerceIn(1f, 3f)
+                                    val coverRequest = remember(context, profile.cover, profile.id) {
+                                        heikaBannerRequest(context, profile.cover, profile.id, "profile-cover")
+                                    }
                                     AsyncImage(
-                                        model = profile.cover,
+                                        model = coverRequest,
                                         contentDescription = "${profile.nickname}的封面",
                                         imageLoader = LocalHeikaImageLoader.current,
                                         modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -530,7 +534,7 @@ fun ProfileScreen(
                 if (posts.isEmpty()) item(span = StaggeredGridItemSpan.FullLine) {
                     Text(when (selected) { "works" -> "还没有公开作品。"; "bookmarks" -> "还没有可见收藏。"; "liked" -> "还没有点赞内容。"; else -> "" }, Modifier.fillMaxWidth().padding(vertical = 28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
-                items(posts, key = { it.cloudId.ifBlank { it.id.toString() } }) { post ->
+                items(posts, key = { it.cloudId.ifBlank { it.id.toString() } }, contentType = { "feed-card" }) { post ->
                     val isDraft = post.rawJson.let { runCatching { org.json.JSONObject(it).optString("status") == "draft" }.getOrDefault(false) }
                     FeedCard(post, onClick = {
                         if (isDraft) {

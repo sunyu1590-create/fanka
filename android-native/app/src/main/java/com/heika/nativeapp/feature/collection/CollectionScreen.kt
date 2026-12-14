@@ -73,6 +73,7 @@ import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.HeikaPulseRow
 import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.heikaSmallCoverRequest
 
 /**
  * 合集详情分两种形态，不再混在一起：
@@ -456,7 +457,9 @@ private fun CollectionSummary(collection: HeikaCollection, imageLoader: coil3.Im
                 if (cover != null) {
                     val context = LocalContext.current
                     var coverFailed by remember(cover) { mutableStateOf(false) }
-                    val request = remember(context, cover) { ImageRequest.Builder(context).data(cover).crossfade(true).build() }
+                    val request = remember(context, cover, collection.id) {
+                        heikaSmallCoverRequest(context, cover, collection.id, "collection-cover")
+                    }
                     if (!coverFailed) {
                         AsyncImage(
                             model = request,
