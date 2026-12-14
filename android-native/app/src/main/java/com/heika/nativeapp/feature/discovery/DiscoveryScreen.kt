@@ -199,36 +199,38 @@ fun DiscoveryScreen(
             onNotifications = onNotifications,
             hazeState = badgeHazeState,
             trailing = {
-                com.heika.nativeapp.ui.HeikaLiquidGlassBox(
-                    hazeState = badgeHazeState,
-                    modifier = Modifier.padding(start = 8.dp),
-                    tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(3.dp),
-                    refractionHeight = 6.dp,
-                    refractionAmount = 8.dp,
-                    dispersionAmount = 1.2.dp,
-                    shadowElevation = 3.dp,
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ChannelOption("精选", !seriesActive && filter.channel == "community", compact = true) {
-                            viewModel.selectChannel("community")
-                            HeikaNoticeBus.showSelection("已切换到精选")
-                        }
-                        ChannelOption("AI", !seriesActive && filter.channel == "ai", compact = true, leadingIcon = HeikaIcons.Sparkles, goldAccent = true) {
-                            viewModel.selectChannel("ai")
-                            HeikaNoticeBus.showSelection("已切换到 AI")
-                        }
-                        ChannelOption("合集", seriesActive, compact = true) {
-                            viewModel.selectChannel("series")
-                            HeikaNoticeBus.showSelection("已切换到合集")
-                        }
-                        ChannelOption("商城", false, compact = true) { onOpenMall() }
-                    }
+                val channelIndex = when {
+                    seriesActive -> 2
+                    filter.channel == "ai" -> 1
+                    else -> 0
                 }
+                com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
+                    labels = listOf("精选", "AI", "合集", "商城"),
+                    selectedIndex = channelIndex,
+                    onSelect = { idx ->
+                        when (idx) {
+                            0 -> {
+                                viewModel.selectChannel("community")
+                                HeikaNoticeBus.showSelection("已切换到精选")
+                            }
+                            1 -> {
+                                viewModel.selectChannel("ai")
+                                HeikaNoticeBus.showSelection("已切换到 AI")
+                            }
+                            2 -> {
+                                viewModel.selectChannel("series")
+                                HeikaNoticeBus.showSelection("已切换到合集")
+                            }
+                            else -> onOpenMall()
+                        }
+                    },
+                    hazeState = badgeHazeState,
+                    height = 34.dp,
+                    innerPad = 3.dp,
+                    fontSize = 10.5.sp,
+                    leadingIcons = listOf(null, HeikaIcons.Sparkles, null, null),
+                    modifier = Modifier.padding(start = 8.dp).width(214.dp),
+                )
             },
             showSearch = false,
         )

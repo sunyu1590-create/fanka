@@ -131,16 +131,16 @@ data class LiquidGlassConfig(
     )
 }
 
-/** 4 presets for water-droplet press-bloom feedback in Settings -> 液态玻璃效果. */
+/** 4 presets for Apple-style press inflation feedback in Settings -> 液态玻璃效果. */
 enum class LiquidGlassPressPreset(
     val id: String,
     val label: String,
     val bloomStrength: Float,
 ) {
-    Off("off", "关闭扩散", 0f),
-    Soft("soft", "柔和微光", 0.55f),
-    Crisp("crisp", "清脆水滴", 1.0f),
-    Splash("splash", "澎湃扩散", 1.55f);
+    Off("off", "关闭膨大", 0f),
+    Soft("soft", "轻盈微弹", 0.55f),
+    Crisp("crisp", "Apple 标准", 1.0f),
+    Splash("splash", "强力果冻", 1.55f);
 
     companion object {
         fun matchingOrNull(strength: Float): LiquidGlassPressPreset? =
@@ -498,37 +498,39 @@ fun Modifier.kyantLiquidSpecularRim(
 }
 
 /**
- * Unified elastic press + water-droplet bloom feedback modifier driven by user's
- * jellyStrength and pressBloomStrength sliders.
+ * Apple-style Liquid Glass press inflation modifier driven by user's
+ * jellyStrength and pressBloomStrength sliders (expands smoothly on press, springs back on release).
  */
 fun Modifier.heikaElasticPress(
     pressed: Boolean,
     pressedScale: Float = 0.93f,
     enableGlow: Boolean = true,
+    inflateOnPress: Boolean = true,
 ): Modifier = composed {
     val config = LocalHeikaGlassConfig.current
     val dark = LocalHeikaDark.current
     val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
     val bloomStrength = config.pressBloomStrength.coerceIn(0f, 1.8f)
-    val effectiveScale = 1f - (1f - pressedScale) * (0.45f + 0.55f * jelly)
-    val damping = (0.76f - 0.18f * jelly).coerceIn(0.42f, 0.85f)
+    val targetScale = if (inflateOnPress && bloomStrength > 0.01f) {
+        1f + 0.14f * (0.20f + 0.80f * bloomStrength)
+    } else if (inflateOnPress) {
+        1f
+    } else {
+        1f - (1f - pressedScale) * (0.45f + 0.55f * jelly)
+    }
+    val damping = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.85f)
     val scale by animateFloatAsState(
-        targetValue = if (pressed) effectiveScale else 1f,
+        targetValue = if (pressed) targetScale else 1f,
         animationSpec = spring(dampingRatio = damping, stiffness = 430f),
         label = "elastic-press-scale",
     )
-    val bloomRadius = remember { Animatable(0f) }
-    val bloomAlpha = remember { Animatable(0f) }
-    LaunchedEffect(pressed) {
-        if (pressed) {
-            bloomRadius.snapTo(0.18f)
-            bloomAlpha.snapTo(1f)
-            bloomRadius.animateTo(1.12f, tween(280, easing = FastOutSlowInEasing))
-        } else {
-            bloomAlpha.animateTo(0f, tween(260))
-            if (bloomAlpha.value <= 0.01f) bloomRadius.snapTo(0f)
-        }
-    }
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (pressed && enableGlow && bloomStrength > 0.01f) {
+            (0.14f * bloomStrength).coerceIn(0f, 0.24f)
+        } else 0f,
+        animationSpec = tween(110),
+        label = "elastic-press-glow",
+    )
     this
         .graphicsLayer {
             scaleX = scale
@@ -537,27 +539,9 @@ fun Modifier.heikaElasticPress(
         .drawWithCache {
             onDrawWithContent {
                 drawContent()
-                val alphaVal = bloomAlpha.value
-                if (enableGlow && bloomStrength > 0.01f && alphaVal > 0.01f) {
-                    val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.58f
-                    val r = (maxR * bloomRadius.value).coerceAtLeast(4f)
-                    val c = Offset(size.width * 0.5f, size.height * 0.5f)
-                    val peak = (0.28f * bloomStrength * alphaVal).coerceIn(0f, 0.58f)
-                    val ring = (0.42f * bloomStrength * alphaVal).coerceIn(0f, 0.72f)
-                    val tint = if (dark) Color.White else Color(0xFF007AFF)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.0f to tint.copy(alpha = peak * 0.72f),
-                            0.48f to tint.copy(alpha = peak * 0.45f),
-                            0.78f to tint.copy(alpha = ring),
-                            0.94f to tint.copy(alpha = ring * 0.35f),
-                            1.0f to Color.Transparent,
-                            center = c,
-                            radius = r,
-                        ),
-                        radius = r,
-                        center = c,
-                    )
+                if (glowAlpha > 0.005f) {
+                    val tint = if (dark) Color.White else Color(0xFFFFFFFF)
+                    drawRect(tint.copy(alpha = glowAlpha))
                 }
             }
         }

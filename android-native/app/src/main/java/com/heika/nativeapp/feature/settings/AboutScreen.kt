@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(127, "2026.12.14", listOf(
+        "按压反馈重做为苹果式整体膨大回弹，移除水波纹散开效果，并同步更新设置页按压膨大预设与强度滑块。",
+        "发现页顶栏与消息页分段切换升级为可跟手拖动、连续滑行的液态玻璃水滴滑块。",
+        "通知胶囊重做为紧凑灵动小药丸并移至底栏正下方；设置「个性化」重排为双主卡 + 三入口 Bento 布局，整合 5 场景背景装扮中心。",
+    )),
     NativeRelease(126, "2026.12.14", listOf(
         "底栏选中水滴去掉垂直渐变并改用高对比黑色选中态；全站按钮接入水滴按压扩散反馈，液态玻璃设置页新增 4 套按压扩散预设与调节滑块，同时收敛默认边缘色散。",
         "移除全站顶栏多余选色盘按钮；主页原有按钮（APPS/搜索/通知/图鉴）、发现页分段器、消息列表、私聊顶栏与输入栏及通用返回按钮全面接入统一液态玻璃。",

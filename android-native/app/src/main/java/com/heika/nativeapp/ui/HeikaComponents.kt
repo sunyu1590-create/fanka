@@ -601,3 +601,211 @@ private fun NavigationGlyph(key: String, color: Color, label: String) {
     }
     Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(27.dp))
 }
+
+/**
+ * Reusable Liquid Glass segmented slider with continuous droplet glide, press inflation,
+ * velocity squish/stretch, and finger drag scrubbing (matches GlassNavigationBar physics).
+ */
+@Composable
+fun HeikaLiquidSegmentedBar(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
+    height: Dp = 36.dp,
+    innerPad: Dp = 3.dp,
+    fontSize: TextUnit = 12.sp,
+    leadingIcons: List<androidx.compose.ui.graphics.vector.ImageVector?>? = null,
+) {
+    if (labels.isEmpty()) return
+    val outerRadius = height / 2
+    val innerRadius = (outerRadius - innerPad).coerceAtLeast(4.dp)
+    val outerShape = RoundedCornerShape(outerRadius)
+    val lensShape = RoundedCornerShape(innerRadius)
+
+    val dark = LocalHeikaDark.current
+    val motion = LocalHeikaMotion.current
+    val glassConfig = LocalHeikaGlassConfig.current
+    val jelly = glassConfig.jellyStrength.coerceIn(0f, 1.8f)
+    val bloom = glassConfig.pressBloomStrength.coerceIn(0f, 1.8f)
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
+    val lensPos = remember { Animatable(safeIndex.toFloat()) }
+    var isPressed by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragVelocity by remember { mutableFloatStateOf(0f) }
+    var lastHapticIndex by remember { mutableIntStateOf(safeIndex) }
+
+    LaunchedEffect(safeIndex, isDragging) {
+        if (!isDragging) {
+            lensPos.animateTo(
+                targetValue = safeIndex.toFloat(),
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+            )
+            dragVelocity = 0f
+        }
+    }
+
+    val pressDamping = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.80f)
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed || isDragging) (1f + 0.10f * (0.25f + 0.75f * bloom)) else 1f,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 430f),
+        label = "seg-press-scale",
+    )
+    val velocityStretch = (abs(dragVelocity) * 0.018f * jelly).coerceIn(0f, 0.14f)
+    val stretchX = (if (isDragging) 1f + velocityStretch else 1f) * pressScale
+    val squishY = (if (isDragging) 1f - velocityStretch * 0.60f else 1f) * pressScale
+
+    val glassBg = if (dark) HeikaAppleGlass.DarkSurface else HeikaAppleGlass.LightSurface
+    val lensFillColor = if (dark) {
+        Color(0xFFEBEBF0).copy(alpha = if (isPressed || isDragging) 0.94f else 0.86f)
+    } else {
+        Color(0xFFFFFFFF).copy(alpha = if (isPressed || isDragging) 0.97f else 0.92f)
+    }
+
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = modifier.height(height),
+        tier = LiquidGlassTier.Navigation,
+        shape = outerShape,
+        contentPadding = PaddingValues(innerPad),
+        glassColor = glassBg,
+        refractionHeight = 7.dp,
+        refractionAmount = 9.dp,
+        dispersionAmount = 1.4.dp,
+        shadowElevation = 4.dp,
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(labels.size) {
+                    val count = labels.size
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slotW = size.width.toFloat() / count.coerceAtLeast(1)
+                        if (slotW <= 1f) return@awaitEachGesture
+                        isPressed = true
+                        val startIdx = (down.position.x / slotW).toInt().coerceIn(0, count - 1)
+                        lastHapticIndex = startIdx
+                        var lastX = down.position.x
+                        var lastTime = down.uptimeMillis
+                        var dragged = false
+                        val touchSlop = viewConfiguration.touchSlop
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                val targetIdx = if (dragged) {
+                                    lensPos.value.roundToInt().coerceIn(0, count - 1)
+                                } else {
+                                    startIdx
+                                }
+                                isPressed = false
+                                isDragging = false
+                                dragVelocity = 0f
+                                if (motion.haptics) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onSelect(targetIdx)
+                                scope.launch {
+                                    lensPos.animateTo(
+                                        targetValue = targetIdx.toFloat(),
+                                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                                    )
+                                }
+                                break
+                            }
+                            val dx = change.position.x - down.position.x
+                            if (!dragged && abs(dx) > touchSlop * 0.55f) {
+                                dragged = true
+                                isDragging = true
+                            }
+                            if (dragged) {
+                                change.consume()
+                                val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L).toFloat()
+                                val vx = (change.position.x - lastX) / dt
+                                dragVelocity = (vx * 2.2f).coerceIn(-6f, 6f)
+                                lastX = change.position.x
+                                lastTime = change.uptimeMillis
+
+                                val clamped = ((change.position.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                scope.launch { lensPos.snapTo(clamped) }
+                                val hoverIdx = clamped.roundToInt().coerceIn(0, count - 1)
+                                if (hoverIdx != lastHapticIndex) {
+                                    lastHapticIndex = hoverIdx
+                                    if (motion.haptics) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+        ) {
+            val count = labels.size
+            val slotWidthDp = maxWidth / count
+            val slotWidthPx = with(density) { slotWidthDp.toPx() }
+            val activeLensX = (lensPos.value * slotWidthPx).roundToInt()
+
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(activeLensX, 0) }
+                    .width(slotWidthDp)
+                    .height(height - innerPad * 2)
+                    .graphicsLayer {
+                        scaleX = stretchX
+                        scaleY = squishY
+                    }
+                    .clip(lensShape)
+                    .background(lensFillColor, lensShape)
+                    .kyantLiquidSpecularRim(
+                        shape = lensShape,
+                        dark = false,
+                        rimWidth = 0.75.dp,
+                        rimIntensity = if (isPressed || isDragging) 1.15f else 0.85f,
+                        drawMeniscusSheen = true,
+                        enabled = true,
+                    ),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                labels.forEachIndexed { idx, label ->
+                    val distance = abs(lensPos.value - idx)
+                    val active = (idx == safeIndex && !isDragging) || (1f - distance) > 0.52f
+                    val textColor by animateColorAsState(
+                        targetValue = if (active) HeikaAppleGlass.LightInk else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(HeikaMotion.control),
+                        label = "seg-text-$idx",
+                    )
+                    val icon = leadingIcons?.getOrNull(idx)
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (icon != null) {
+                            Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(11.dp))
+                            Spacer(Modifier.width(2.dp))
+                        }
+                        Text(
+                            label,
+                            color = textColor,
+                            fontSize = fontSize,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

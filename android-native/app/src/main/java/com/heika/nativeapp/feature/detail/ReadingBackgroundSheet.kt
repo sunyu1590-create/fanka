@@ -176,6 +176,98 @@ fun ReadingBackgroundLayer(
 }
 
 @Composable
+fun BackgroundCenterScreen(
+    globalBg: ReadingBackgroundConfig,
+    homeBg: ReadingBackgroundConfig,
+    discoverBg: ReadingBackgroundConfig,
+    readingBg: ReadingBackgroundConfig,
+    chatBg: ReadingBackgroundConfig,
+    onUpdateGlobal: (ReadingBackgroundConfig) -> Unit,
+    onUpdateHome: (ReadingBackgroundConfig) -> Unit,
+    onUpdateDiscover: (ReadingBackgroundConfig) -> Unit,
+    onUpdateReading: (ReadingBackgroundConfig) -> Unit,
+    onUpdateChat: (ReadingBackgroundConfig) -> Unit,
+    onBack: () -> Unit,
+) {
+    var sceneIdx by remember { mutableIntStateOf(0) }
+    val sceneLabels = remember { listOf("全局", "主页", "卡片", "阅读", "私聊") }
+    val activeConfig = when (sceneIdx) {
+        0 -> globalBg
+        1 -> homeBg
+        2 -> discoverBg
+        3 -> readingBg
+        else -> chatBg
+    }
+    val activeUpdater: (ReadingBackgroundConfig) -> Unit = when (sceneIdx) {
+        0 -> onUpdateGlobal
+        1 -> onUpdateHome
+        2 -> onUpdateDiscover
+        3 -> onUpdateReading
+        else -> onUpdateChat
+    }
+    val previewPalette = heikaReadingPalette(activeConfig)
+    Column(Modifier.fillMaxSize()) {
+        BackHeader("背景装扮", onBack)
+        com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
+            labels = sceneLabels,
+            selectedIndex = sceneIdx,
+            onSelect = { sceneIdx = it },
+            height = 36.dp,
+            fontSize = 11.5.sp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            val previewShape = RoundedCornerShape(HeikaRadii.group)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(142.dp)
+                    .clip(previewShape)
+                    .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f), previewShape),
+            ) {
+                ReadingBackgroundLayer(config = activeConfig)
+                Column(
+                    Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "${sceneLabels[sceneIdx]}背景预览",
+                        color = previewPalette.muted,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        if (activeConfig.mode == "default" && sceneIdx != 0) "当前跟随全局默认背景" else "审美是一种生产力",
+                        color = previewPalette.title,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "黑卡自动适配正文、标题与气泡对比度，确保任何配色下都清晰锐利。",
+                        color = previewPalette.body,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 2,
+                    )
+                }
+            }
+            ReadingBackgroundEditorContent(
+                config = activeConfig,
+                onUpdate = activeUpdater,
+                onDone = {},
+            )
+        }
+    }
+}
+
+@Composable
 fun ReadingBackgroundScreen(
     config: ReadingBackgroundConfig,
     onUpdate: (ReadingBackgroundConfig) -> Unit,

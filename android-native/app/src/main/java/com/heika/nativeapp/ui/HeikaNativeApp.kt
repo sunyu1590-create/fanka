@@ -95,6 +95,7 @@ import com.heika.nativeapp.feature.settings.AboutScreen
 import com.heika.nativeapp.feature.settings.NetworkDiagnosticScreen
 import com.heika.nativeapp.feature.settings.SettingsScreen
 import com.heika.nativeapp.feature.settings.SettingsViewModel
+import com.heika.nativeapp.feature.detail.BackgroundCenterScreen
 import com.heika.nativeapp.feature.detail.ReadingBackgroundScreen
 import com.heika.nativeapp.feature.settings.SettingsDetailScreen
 import dev.chrisbanes.haze.hazeSource
@@ -608,6 +609,7 @@ fun HeikaNativeApp(
                                 // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
                                 "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
                                 "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
+                                "decor-bg-hub" -> nav.navigate("background-center")
                                 "decor-global-bg" -> nav.navigate("global-bg")
                                 "decor-home-bg" -> nav.navigate("home-bg")
                                 "decor-discover-bg" -> nav.navigate("discover-bg")
@@ -632,6 +634,27 @@ fun HeikaNativeApp(
                         config = glassCfg,
                         onUpdate = settingsVm::setLiquidGlassConfig,
                         onSelectPreset = settingsVm::setLiquidGlassPreset,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+                composable("background-center") {
+                    val settingsVm: SettingsViewModel = hiltViewModel()
+                    val globalBg by settingsVm.globalBackground.collectAsState()
+                    val homeBg by settingsVm.homeBackground.collectAsState()
+                    val discoverBg by settingsVm.discoverBackground.collectAsState()
+                    val readingBg by settingsVm.readingBackground.collectAsState()
+                    val chatBg by settingsVm.chatBackground.collectAsState()
+                    BackgroundCenterScreen(
+                        globalBg = globalBg,
+                        homeBg = homeBg,
+                        discoverBg = discoverBg,
+                        readingBg = readingBg,
+                        chatBg = chatBg,
+                        onUpdateGlobal = settingsVm::setGlobalBackground,
+                        onUpdateHome = settingsVm::setHomeBackground,
+                        onUpdateDiscover = settingsVm::setDiscoverBackground,
+                        onUpdateReading = settingsVm::setReadingBackground,
+                        onUpdateChat = settingsVm::setChatBackground,
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -946,6 +969,12 @@ fun HeikaNativeApp(
                 }
                 }
             }
+            var noticeVisible by remember { mutableStateOf(false) }
+            val barBottomGap by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (noticeVisible) 44.dp else 8.dp,
+                animationSpec = tween(220, easing = HeikaMotion.standard),
+                label = "nav-notice-gap",
+            )
             // 底栏进出用淡入淡出 + 轻微下滑，而不是直接 if 掉：
             // 进详情时瞬间抽走会让人以为底栏被「抽」了一下，个人页尤其明显。
             AnimatedVisibility(
@@ -964,13 +993,14 @@ fun HeikaNativeApp(
                         navigateTopLevel(nav, target)
                     },
                     onPublish = { openDestination(HeikaDestination.Publish) },
-                    modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = barBottomGap),
                 )
             }
             ForegroundNoticeHost(
-                // 根容器在「我的」页不再扣状态栏，通知条自己补，避免盖住时间与电池。
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+                // 通知胶囊放在底栏正下方，不遮挡顶栏 Logo 与分段滑块。
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
                 hazeState = hazeState,
+                onVisibleChanged = { noticeVisible = it },
                 onOpen = { item ->
                     when {
                         item.postId != null -> item.postId.toIntOrNull()?.let { openDestination(HeikaDestination.CommunityPost(it)) }

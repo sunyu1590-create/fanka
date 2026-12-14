@@ -275,57 +275,30 @@ fun MessagesScreen(
                         }
                     }
                 }
-                val msgDark = com.heika.nativeapp.ui.LocalHeikaDark.current
-                HeikaLiquidGlassBox(
-                    hazeState = hazeState,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
-                    tier = LiquidGlassTier.Navigation,
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(3.dp),
-                    refractionHeight = 6.dp,
-                    refractionAmount = 8.dp,
-                    dispersionAmount = 1.2.dp,
-                    shadowElevation = 3.dp,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        val unreadCount = state.conversations.sumOf { it.unread }
-                        val tabs = listOf(
-                            Triple("全部消息", !peopleMode && !unreadOnly, { peopleMode = false; unreadOnly = false }),
-                            Triple(if (unreadCount > 0) "未读 $unreadCount" else "未读", !peopleMode && unreadOnly, { peopleMode = false; unreadOnly = true }),
-                            Triple("找人", peopleMode, { peopleMode = true }),
-                        )
-                        tabs.forEach { (label, active, select) ->
-                            val tabInteraction = remember(label) { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            val tabPressed by tabInteraction.collectIsPressedAsState()
-                            val activePill = if (msgDark) Color(0xFFEBEBF0).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.94f)
-                            Box(
-                                Modifier.weight(1f)
-                                    .heikaElasticPress(tabPressed, pressedScale = 0.94f)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(if (active) activePill else Color.Transparent)
-                                    .clickable(
-                                        interactionSource = tabInteraction,
-                                        indication = null,
-                                        onClick = { select(); viewModel.setQuery("") },
-                                    )
-                                    .padding(vertical = 7.5.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    label,
-                                    color = if (active) com.heika.nativeapp.ui.HeikaAppleGlass.LightInk else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+                val unreadCount = state.conversations.sumOf { it.unread }
+                val tabLabels = remember(unreadCount) {
+                    listOf("全部消息", if (unreadCount > 0) "未读 $unreadCount" else "未读", "找人")
                 }
+                val selectedTabIndex = when {
+                    peopleMode -> 2
+                    unreadOnly -> 1
+                    else -> 0
+                }
+                com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
+                    labels = tabLabels,
+                    selectedIndex = selectedTabIndex,
+                    onSelect = { idx ->
+                        when (idx) {
+                            0 -> { peopleMode = false; unreadOnly = false }
+                            1 -> { peopleMode = false; unreadOnly = true }
+                            else -> { peopleMode = true }
+                        }
+                        viewModel.setQuery("")
+                    },
+                    hazeState = hazeState,
+                    height = 38.dp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                )
                 if (!peopleMode && state.query.trim().length >= 2) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)

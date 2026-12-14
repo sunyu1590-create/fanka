@@ -273,7 +273,7 @@ fun LiquidGlassSettingsScreen(
                             Row(
                                 Modifier
                                     .weight(1f)
-                                    .heikaElasticPress(pressed, pressedScale = 0.96f)
+                                    .heikaElasticPress(pressed, pressedScale = 0.96f, inflateOnPress = false)
                                     .clip(shape)
                                     .background(if (selected) accentBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
                                     .border(
@@ -305,9 +305,9 @@ fun LiquidGlassSettingsScreen(
                 }
             }
 
-            // 水滴按压扩散反馈预设（2×2 整齐网格）
+            // 按压膨大预设（2×2 整齐网格）
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("水滴按压扩散预设", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                Text("按压膨大预设", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 val activePressPreset = LiquidGlassPressPreset.matchingOrNull(config.pressBloomStrength)
                 val pressRows = LiquidGlassPressPreset.entries.chunked(2)
                 pressRows.forEach { pair ->
@@ -320,7 +320,7 @@ fun LiquidGlassSettingsScreen(
                             Row(
                                 Modifier
                                     .weight(1f)
-                                    .heikaElasticPress(pressed, pressedScale = 0.96f)
+                                    .heikaElasticPress(pressed, pressedScale = 0.96f, inflateOnPress = false)
                                     .clip(shape)
                                     .background(if (selected) accentBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
                                     .border(
@@ -412,7 +412,7 @@ fun LiquidGlassSettingsScreen(
                     onChange = { onUpdate(config.copy(presetId = "custom", jellyStrength = it)) },
                 )
                 GlassParamSlider(
-                    title = "水滴按压扩散幅度",
+                    title = "按压膨大强度",
                     valueLabel = "${(config.pressBloomStrength * 100).roundToInt()}%",
                     value = config.pressBloomStrength,
                     range = 0f..1.8f,

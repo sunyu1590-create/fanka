@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +55,7 @@ import kotlinx.coroutines.delay
 fun ForegroundNoticeHost(
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,
+    onVisibleChanged: (Boolean) -> Unit = {},
     onOpen: (HeikaNotification) -> Unit,
     viewModel: ForegroundNotificationsViewModel = hiltViewModel(),
 ) {
@@ -61,6 +65,7 @@ fun ForegroundNoticeHost(
     val transient = transientQueue.firstOrNull()
     val foreground = if (transient == null) state.current else null
     val visible = transient != null || foreground != null
+    LaunchedEffect(visible) { onVisibleChanged(visible) }
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -84,7 +89,7 @@ fun ForegroundNoticeHost(
     }
     LaunchedEffect(transient?.id, foreground?.id) {
         if (transient != null) {
-            delay(TRANSIENT_DISMISS_MS)
+            delay(if (transient.kind == HeikaNoticeKind.SELECTION) SELECTION_DISMISS_MS else TRANSIENT_DISMISS_MS)
             transientQueue.removeAll { it.id == transient.id }
         } else if (foreground != null) {
             delay(AUTO_DISMISS_MS)
@@ -95,27 +100,30 @@ fun ForegroundNoticeHost(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = slideInVertically(tween(250)) { -it / 5 } + fadeIn(tween(240)),
-        exit = slideOutVertically(tween(190)) { -it / 6 } + fadeOut(tween(180)),
+        enter = slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(200)),
+        exit = slideOutVertically(tween(180)) { it / 3 } + fadeOut(tween(160)),
     ) {
-        val blurRadius by transition.animateDp(label = "notice-blur") { state -> if (state == EnterExitState.Visible) 20.dp else 0.dp }
+        val blurRadius by transition.animateDp(label = "notice-blur") { state -> if (state == EnterExitState.Visible) 16.dp else 0.dp }
         val surfaceAlpha by transition.animateFloat(label = "notice-glass-alpha") { state -> if (state == EnterExitState.Visible) 1f else 0f }
         val isDark = LocalHeikaDark.current
-        val shape = RoundedCornerShape(16.dp)
-        val surface = MaterialTheme.colorScheme.surface
+        val isSelection = transient?.kind == HeikaNoticeKind.SELECTION
+        val shape = if (transient != null) CircleShape else RoundedCornerShape(20.dp)
+        val surface = if (isDark) com.heika.nativeapp.ui.HeikaAppleGlass.DarkSurface else com.heika.nativeapp.ui.HeikaAppleGlass.LightSurface
         HeikaLiquidGlassBox(
             hazeState = hazeState,
             modifier = Modifier
-                .fillMaxWidth()
+                .wrapContentWidth()
+                .widthIn(max = if (foreground != null) 332.dp else 290.dp)
                 .graphicsLayer { alpha = surfaceAlpha },
             tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
             shape = shape,
             glassColor = surface,
-            tintAlpha = if (isDark) .58f else .70f,
+            tintAlpha = if (isDark) .68f else .82f,
             blurRadius = blurRadius,
-            refractionHeight = 6.dp,
-            refractionAmount = 7.dp,
-            vibrancy = 1.12f,
+            refractionHeight = 5.dp,
+            refractionAmount = 6.dp,
+            dispersionAmount = 0.8.dp,
+            vibrancy = 1.10f,
             shadowElevation = 6.dp,
         ) {
             transient?.let { item ->
@@ -126,30 +134,52 @@ fun ForegroundNoticeHost(
                     HeikaNoticeKind.WARNING -> HeikaIcons.Warning
                     HeikaNoticeKind.INFO -> HeikaIcons.Notifications
                 }
-                Row(Modifier.fillMaxWidth().padding(start = 13.dp, end = 4.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, null, tint = if (item.kind == HeikaNoticeKind.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
-                    Text(item.message, Modifier.weight(1f).padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = { transientQueue.removeAll { it.id == item.id } }, modifier = Modifier.size(36.dp)) {
-                        Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                val iconTint = if (item.kind == HeikaNoticeKind.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground
+                Row(
+                    Modifier.padding(
+                        start = 12.dp,
+                        end = if (isSelection) 14.dp else 6.dp,
+                        top = 7.dp,
+                        bottom = 7.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(icon, null, tint = iconTint, modifier = Modifier.size(15.dp))
+                    Text(
+                        item.message,
+                        Modifier.padding(start = 7.dp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!isSelection) {
+                        IconButton(onClick = { transientQueue.removeAll { it.id == item.id } }, modifier = Modifier.padding(start = 2.dp).size(26.dp)) {
+                            Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                        }
                     }
                 }
             }
             foreground?.let { item ->
                 Row(
-                    Modifier.fillMaxWidth().clickable {
-                        viewModel.markReadAndDismiss(item.id)
-                        onOpen(item)
-                    }.padding(start = 13.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+                    Modifier
+                        .widthIn(min = 220.dp)
+                        .clickable {
+                            viewModel.markReadAndDismiss(item.id)
+                            onOpen(item)
+                        }
+                        .padding(start = 13.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(HeikaIcons.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Icon(HeikaIcons.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(17.dp))
+                    Column(Modifier.weight(1f, fill = false).padding(horizontal = 9.dp)) {
                         Text(item.title.ifBlank { noticeTitle(item.type) }, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val body = listOfNotNull(item.actorName.takeIf(String::isNotBlank), item.postTitle).joinToString(" · ").ifBlank { "黑卡有一条新动态" }
-                        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
                     }
-                    IconButton(onClick = { viewModel.dismiss(item.id) }, modifier = Modifier.size(36.dp)) {
-                        Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    IconButton(onClick = { viewModel.dismiss(item.id) }, modifier = Modifier.size(28.dp)) {
+                        Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -168,4 +198,5 @@ private fun noticeTitle(type: String): String = when (type) {
 
 private const val POLL_INTERVAL_MS = 30_000L
 private const val AUTO_DISMISS_MS = 5_500L
-private const val TRANSIENT_DISMISS_MS = 3_200L
+private const val TRANSIENT_DISMISS_MS = 2_800L
+private const val SELECTION_DISMISS_MS = 1_500L

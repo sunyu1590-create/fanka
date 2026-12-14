@@ -11,6 +11,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,11 +108,7 @@ private val SettingGroups = listOf(
     // 装扮与工坊只在网页端编辑，APP 用统一容器打开，应用后原生底栏与卡片同步生效。
     "个性化" to listOf(
         SettingsEntry("decor-liquid-glass", "液态玻璃效果", HeikaIconRes.Magic),
-        SettingsEntry("decor-global-bg", "全局背景", HeikaIconRes.Image),
-        SettingsEntry("decor-home-bg", "主页背景", HeikaIconRes.Image),
-        SettingsEntry("decor-discover-bg", "卡片页背景", HeikaIconRes.Image),
-        SettingsEntry("decor-reading-bg", "阅读背景", HeikaIconRes.Image),
-        SettingsEntry("decor-chat-bg", "聊天背景", HeikaIconRes.Image),
+        SettingsEntry("decor-bg-hub", "背景装扮", HeikaIconRes.Image),
         SettingsEntry("decor-bar", "底栏装扮", HeikaIconRes.Magic),
         SettingsEntry("decor-card", "卡片装扮", HeikaIconRes.Image),
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
@@ -119,6 +117,106 @@ private val SettingGroups = listOf(
 )
 
 /* ---------- 统一的设置视觉：一级、二级、三级共用同一套行与卡片 ---------- */
+
+@Composable
+private fun PersonalizationBentoSection(onSection: (String) -> Unit) {
+    val activeGlassLabel = com.heika.nativeapp.ui.LocalHeikaGlassPreset.current.label
+    val cardShape = RoundedCornerShape(HeikaRadii.group)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PersonalizationHeroCard(
+                title = "液态玻璃",
+                badge = activeGlassLabel,
+                iconRes = HeikaIconRes.Magic,
+                modifier = Modifier.weight(1f),
+                onClick = { onSection("decor-liquid-glass") },
+            )
+            PersonalizationHeroCard(
+                title = "背景装扮",
+                badge = "5 场景",
+                iconRes = HeikaIconRes.Image,
+                modifier = Modifier.weight(1f),
+                onClick = { onSection("decor-bg-hub") },
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                Triple("decor-bar", "底栏装扮", HeikaIconRes.Magic),
+                Triple("decor-card", "卡片装扮", HeikaIconRes.Image),
+                Triple("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
+            ).forEach { (key, label, iconRes) ->
+                val interaction = remember(key) { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(cardShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), cardShape)
+                        .clickable(interactionSource = interaction, indication = null) { onSection(key) }
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        Modifier.size(30.dp).clip(RoundedCornerShape(9.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (pressed) .18f else .10f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(iconRes), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    }
+                    Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonalizationHeroCard(
+    title: String,
+    badge: String,
+    iconRes: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(HeikaRadii.group)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Column(
+        modifier
+            .clip(cardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (pressed) .52f else .32f), cardShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(32.dp).clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(iconRes), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+            }
+            Text(
+                badge,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .10f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
 
 @Composable
 private fun SettingsGroupTitle(text: String) {
@@ -222,11 +320,17 @@ fun SettingsScreen(onBack: () -> Unit, onSection: (String) -> Unit) {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 110.dp)) {
             SettingGroups.forEach { (heading, entries) ->
                 item(key = "heading-$heading") { SettingsGroupTitle(heading) }
-                item(key = "group-$heading") {
-                    SettingsGroup {
-                        entries.forEachIndexed { index, entry ->
-                            SettingsRow(entry.title, iconRes = entry.iconRes) { onSection(entry.key) }
-                            if (index < entries.lastIndex) SettingsDivider()
+                if (heading == "个性化") {
+                    item(key = "group-personalization-bento") {
+                        PersonalizationBentoSection(onSection = onSection)
+                    }
+                } else {
+                    item(key = "group-$heading") {
+                        SettingsGroup {
+                            entries.forEachIndexed { index, entry ->
+                                SettingsRow(entry.title, iconRes = entry.iconRes) { onSection(entry.key) }
+                                if (index < entries.lastIndex) SettingsDivider()
+                            }
                         }
                     }
                 }
