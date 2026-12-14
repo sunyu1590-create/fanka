@@ -8035,3 +8035,25 @@ html[data-theme="light"] .apps-compare-bar {
     border-radius: 10px !important;
   }
 }
+
+.apps-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.apps-modal-card {
+  width: 100%;
+  background: var(--apps-surface, #16181f);
+  border: 1px solid var(--apps-line);
+  border-radius: 10px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+}

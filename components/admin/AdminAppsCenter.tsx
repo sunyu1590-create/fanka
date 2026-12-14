@@ -71,7 +71,29 @@ type AdminAppsState = {
   developers?: { id: string; slug: string; display_name: string; verified: boolean; status: string }[];
   audits?: { id: string; target_type: string; target_id: string; action: string; reason: string | null; created_at: string }[];
   reviews?: { id: string; app_id: string; rating: number; body: string; status: string; created_at: string; profiles?: { nickname?: string } | null }[];
-  diagnostics?: { pendingRevisionCount: number; quarantinedFileCount: number; openReportCount: number };
+  transferDisputes?: {
+    id: string;
+    app_id: string;
+    appName?: string;
+    direction: string;
+    status: string;
+    fromNickname?: string;
+    toNickname?: string;
+    proof_url?: string | null;
+    reason: string;
+    response_note?: string | null;
+    created_at: string;
+  }[];
+  verificationRequests?: {
+    developerId: string;
+    displayName: string;
+    slug: string;
+    websiteUrl?: string | null;
+    proofNote: string;
+    status: "pending" | "approved" | "rejected";
+    submittedAt: string;
+  }[];
+  diagnostics?: { pendingRevisionCount: number; quarantinedFileCount: number; openReportCount: number; pendingTransferCount?: number };
 };
 
 const APP_STATUS_LABEL: Record<string, string> = {
@@ -653,6 +675,56 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
           </section>
 
           <section className="admin-user-detail-section">
+            <h3>权属转让与认领仲裁（{data.transferDisputes?.filter((t) => t.status === "pending_admin" || t.status === "pending_owner").length || 0}）</h3>
+            {data.transferDisputes && data.transferDisputes.length > 0 ? data.transferDisputes.map((tr) => (
+              <div key={tr.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong>{tr.appName || tr.app_id}</strong>{" "}
+                  <small style={{ color: "var(--muted)" }}>
+                    ({tr.direction === "author_claim" ? "原作者认领" : "主动转让"} · {tr.fromNickname} → {tr.toNickname} · {tr.status})
+                  </small>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{tr.reason}</div>
+                  {tr.proof_url && (
+                    <a href={tr.proof_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>
+                      查看归属证明
+                    </a>
+                  )}
+                </div>
+                {(tr.status === "pending_admin" || tr.status === "pending_owner" || tr.status === "pending_recipient") && (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="primary-button"
+                      disabled={busy}
+                      onClick={async () => {
+                        const note = await promptInApp("输入仲裁通过说明（可选）", "权属核验通过，强制完成过户", { title: "裁决过户" });
+                        if (note !== null) {
+                          void act({ action: "resolve_transfer", transferId: tr.id, decision: "approve", note: note.trim() || "权属核验通过" }, "已完成应用过户");
+                        }
+                      }}
+                    >
+                      裁决过户
+                    </button>
+                    <button
+                      type="button"
+                      className="soft-button"
+                      disabled={busy}
+                      onClick={async () => {
+                        const note = await promptInApp("输入驳回原因", "证明材料不足", { title: "驳回认领申请" });
+                        if (note && note.trim()) {
+                          void act({ action: "resolve_transfer", transferId: tr.id, decision: "reject", note: note.trim() }, "已驳回该权属申请");
+                        }
+                      }}
+                    >
+                      驳回
+                    </button>
+                  </div>
+                )}
+              </div>
+            )) : <small style={{ color: "var(--muted)" }}>暂无权属转让或认领仲裁记录</small>}
+          </section>
+
+          <section className="admin-user-detail-section">
             <h3>待处理应用举报（{data.reports?.length || 0}）</h3>
             {data.reports && data.reports.length > 0 ? data.reports.map((r) => (
               <div key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
@@ -723,6 +795,52 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                 </button>
               </div>
             ))}
+          </section>
+
+          <section className="admin-user-detail-section">
+            <h3>开发者官方认证申请（{data.verificationRequests?.filter((r) => r.status === "pending").length || 0}）</h3>
+            {data.verificationRequests && data.verificationRequests.filter((r) => r.status === "pending").length > 0 ? (
+              data.verificationRequests
+                .filter((r) => r.status === "pending")
+                .map((req) => (
+                  <div key={req.developerId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <strong>{req.displayName}</strong> <small style={{ color: "var(--muted)" }}>({req.slug})</small>
+                      <div style={{ fontSize: 12, color: "var(--muted)" }}>{req.proofNote}</div>
+                      {req.websiteUrl && (
+                        <a href={req.websiteUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>
+                          {req.websiteUrl}
+                        </a>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        disabled={busy}
+                        onClick={() => void act({ action: "resolve_verification", developerId: req.developerId, decision: "approve" }, `已通过 ${req.displayName} 的官方认证`)}
+                      >
+                        通过认证
+                      </button>
+                      <button
+                        type="button"
+                        className="soft-button"
+                        disabled={busy}
+                        onClick={async () => {
+                          const note = await promptInApp("请输入驳回原因", "提供的资质证明无法核验", { title: "驳回认证申请" });
+                          if (note && note.trim()) {
+                            void act({ action: "resolve_verification", developerId: req.developerId, decision: "reject", note: note.trim() }, `已驳回 ${req.displayName} 认证申请`);
+                          }
+                        }}
+                      >
+                        驳回
+                      </button>
+                    </div>
+                  </div>
+                ))
+            ) : (
+              <small style={{ color: "var(--muted)" }}>当前无待审核的认证申请</small>
+            )}
           </section>
 
           <section className="admin-user-detail-section">

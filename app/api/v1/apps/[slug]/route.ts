@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { publicAppDTO, resolveUserStoreEntitlementsForApp, validateSafeExternalUrl } from "@/lib/server/apps";
+import { checkAppTransferEligibility, notifyTransferEvent } from "@/lib/server/app-transfers";
 
 export const dynamic = "force-dynamic";
 
@@ -128,6 +129,23 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       if (k >= 1 && k <= 5) ratingBreakdown[k] = (ratingBreakdown[k] || 0) + 1;
     }
 
+    let myClaim: Record<string, unknown> | null = null;
+    if (user) {
+      try {
+        const { data: cl } = await admin
+          .from("app_transfer_requests")
+          .select("id,status,direction,proof_url,reason,response_note,expires_at,created_at")
+          .eq("app_id", app.id)
+          .eq("to_user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (cl) myClaim = cl as Record<string, unknown>;
+      } catch {
+        myClaim = null;
+      }
+    }
+
     return {
       app: dto,
       redirectedFrom,
@@ -138,6 +156,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       linkedPosts,
       linkedProducts: storeProducts,
       favorited: Boolean(favRes.data),
+      isTeam,
+      myClaim,
     };
   });
 }
@@ -193,6 +213,57 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
       const sum = list.reduce((acc, r) => acc + Number(r.rating || 0), 0);
       await admin.from("apps").update({ rating_sum: sum, rating_count: list.length }).eq("id", app.id);
       return { deleted: true, ratingCount: list.length, ratingAverage: list.length ? Number((sum / list.length).toFixed(2)) : 0 };
+    }
+
+    if (action === "claim_ownership") {
+      if (app.owner_user_id === user!.id) throw new ApiError(400, "你已是该应用的所有者");
+      const reason = textField(body.reason, "认领说明", 5, 800);
+      const rawProof = typeof body.proofUrl === "string" ? body.proofUrl.trim() : "";
+      const proofUrl = rawProof ? validateSafeExternalUrl(rawProof, "归属证明链接") : null;
+      if (!proofUrl) throw new ApiError(400, "请提供可核验的原作者出处链接（如 GitHub 仓库或官网）");
+
+      await checkAppTransferEligibility(admin, app.id);
+
+      const { data: dup } = await admin
+        .from("app_transfer_requests")
+        .select("id,status")
+        .eq("app_id", app.id)
+        .in("status", ["pending_recipient", "pending_owner", "pending_admin"])
+        .maybeSingle();
+      if (dup) throw new ApiError(409, "该应用当前已有进行中的权属处理单，请稍后再试");
+
+      const { data: created, error: trErr } = await admin
+        .from("app_transfer_requests")
+        .insert({
+          app_id: app.id,
+          direction: "author_claim",
+          status: "pending_owner",
+          from_user_id: app.owner_user_id,
+          from_developer_id: app.developer_id,
+          to_user_id: user!.id,
+          proof_url: proofUrl,
+          reason,
+        })
+        .select("*")
+        .single();
+      dbError(trErr);
+
+      const { data: revRow } = await admin
+        .from("app_revisions")
+        .select("name")
+        .eq("app_id", app.id)
+        .order("revision_number", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const appName = String(revRow?.name || app.slug);
+      await notifyTransferEvent(
+        admin,
+        app.owner_user_id,
+        user!.id,
+        app.id,
+        `原作者申请认领应用《${appName}》，请前往开发者工作台确认或处理`,
+      );
+      return { claimed: true, transfer: created };
     }
 
     if (action === "report") {

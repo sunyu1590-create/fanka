@@ -72,6 +72,9 @@ type AppDetail = {
   name: string;
   tagline: string;
   description: string;
+  sourceType?: "original" | "repost" | "fork";
+  originalAuthor?: string | null;
+  originalUrl?: string | null;
   iconUrl: string | null;
   coverUrl: string | null;
   screenshots: string[];
@@ -192,6 +195,18 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [hasMyReview, setHasMyReview] = useState(false);
   const [lastDownload, setLastDownload] = useState<{ url: string; fileName?: string; sha256?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [isTeam, setIsTeam] = useState(false);
+  const [myClaim, setMyClaim] = useState<{
+    id: string;
+    status: string;
+    proof_url?: string | null;
+    reason?: string;
+    response_note?: string | null;
+    expires_at?: string;
+  } | null>(null);
+  const [claimModalOpen, setClaimModalOpen] = useState(false);
+  const [claimProofUrl, setClaimProofUrl] = useState("");
+  const [claimReason, setClaimReason] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -207,6 +222,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         linkedPosts: typeof linkedPosts;
         linkedProducts: LinkedProduct[];
         favorited: boolean;
+        isTeam?: boolean;
+        myClaim?: typeof myClaim;
       }>(`/api/v1/apps/${encodeURIComponent(slug)}`);
       if (!data?.app) throw new Error("应用不存在或已下架");
       setApp(data.app);
@@ -226,6 +243,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setLinkedPosts(data.linkedPosts || []);
       setLinkedProducts(data.linkedProducts || []);
       setFavorited(Boolean(data.favorited));
+      setIsTeam(Boolean(data.isTeam));
+      setMyClaim(data.myClaim || null);
       const localMap = readAcquiredMap();
       setAcquiredRecord(localMap[data.app.slug] || null);
       if (data.app.channels.length) {
@@ -416,6 +435,51 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     }
   };
 
+  const submitClaim = async () => {
+    if (!app || busy) return;
+    if (!claimProofUrl.trim() || claimReason.trim().length < 5) {
+      setError("请填写可核验的出处链接及至少 5 字认领说明");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
+        action: "claim_ownership",
+        proofUrl: claimProofUrl.trim(),
+        reason: claimReason.trim(),
+      });
+      setClaimModalOpen(false);
+      setClaimProofUrl("");
+      setClaimReason("");
+      setNotice("原作者认领申请已发送给当前发布者，你也可在开发者工作台查看进度");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "认领申请提交失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const escalateClaim = async () => {
+    if (!myClaim || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await cloudRequest("/api/v1/apps/developer", {
+        action: "respond_transfer",
+        transferId: myClaim.id,
+        decision: "escalate",
+      });
+      setNotice("已提交平台人工仲裁，管理员核验后会处理过户");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "提交仲裁失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <AppsShell showBottomNav={false}>
       <div style={{ display: "grid", gap: 14, paddingBottom: 88 }}>
@@ -556,6 +620,19 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                       >
                         <IpLink size={13} /> 复制文章引用
                       </button>
+                      {!isTeam && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="dev-more-item"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            setClaimModalOpen(true);
+                          }}
+                        >
+                          <IpCertified size={13} /> 我是原作者 · 申请认领
+                        </button>
+                      )}
                       <button
                         type="button"
                         role="menuitem"
@@ -659,7 +736,39 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                     )}
                     <span>{app.acquisitionCount} 次获取</span>
                     <span>v{latestVersion}</span>
+                    {app.sourceType && app.sourceType !== "original" && app.originalAuthor && (
+                      <span>
+                        {app.sourceType === "repost" ? "转载自" : "二开自"}{" "}
+                        {app.originalUrl ? (
+                          <a href={app.originalUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--apps-gold)" }}>
+                            {app.originalAuthor}
+                          </a>
+                        ) : (
+                          app.originalAuthor
+                        )}
+                      </span>
+                    )}
                   </div>
+                  {myClaim && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4, fontSize: 12, color: "var(--apps-ink-2)" }}>
+                      <span className="apps-tag-pill">
+                        {myClaim.status === "pending_owner"
+                          ? "原作者认领待原发布者确认"
+                          : myClaim.status === "pending_admin"
+                            ? "平台人工仲裁核验中"
+                            : myClaim.status === "rejected"
+                              ? `认领被拒${myClaim.response_note ? `：${myClaim.response_note}` : ""}`
+                              : myClaim.status === "completed"
+                                ? "已过户给你"
+                                : "认领记录"}
+                      </span>
+                      {(myClaim.status === "rejected" || (myClaim.status === "pending_owner" && myClaim.expires_at && Date.parse(myClaim.expires_at) <= Date.now())) && (
+                        <button type="button" className="apps-btn-ghost" style={{ fontSize: 11.5, padding: "3px 9px" }} disabled={busy} onClick={() => void escalateClaim()}>
+                          申请平台仲裁
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="apps-detail-cta-row">
                   {requiresPurchase && buyableProduct ? (
@@ -1203,6 +1312,45 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             source: "HEIKA APPS",
           }}
         />
+      )}
+      {claimModalOpen && app && (
+        <div className="apps-modal-backdrop" role="dialog" aria-modal="true" aria-label="原作者认领申请" onClick={() => setClaimModalOpen(false)}>
+          <div className="apps-modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 15 }}>申请认领《{app.name}》</strong>
+              <button type="button" className="apps-btn-ghost" style={{ padding: "4px 8px", fontSize: 12 }} onClick={() => setClaimModalOpen(false)}>
+                关闭
+              </button>
+            </div>
+            <div className="apps-field">
+              <label className="apps-label" htmlFor="claim-proof-url">原作者出处 / 仓库链接 *</label>
+              <input
+                id="claim-proof-url"
+                className="apps-input"
+                value={claimProofUrl}
+                onChange={(e) => setClaimProofUrl(e.target.value)}
+                placeholder="https://github.com/owner/repo 或官网主页"
+              />
+            </div>
+            <div className="apps-field">
+              <label className="apps-label" htmlFor="claim-reason">认领与归属说明 *</label>
+              <textarea
+                id="claim-reason"
+                className="apps-textarea"
+                rows={3}
+                value={claimReason}
+                onChange={(e) => setClaimReason(e.target.value)}
+                placeholder="请说明你的作者身份与可核验方式，提交后将通知当前发布者或转平台仲裁"
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className="apps-btn-ghost" onClick={() => setClaimModalOpen(false)}>取消</button>
+              <button type="button" className="apps-btn-primary" disabled={busy || !claimProofUrl.trim() || claimReason.trim().length < 5} onClick={() => void submitClaim()}>
+                提交认领申请
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </AppsShell>
   );

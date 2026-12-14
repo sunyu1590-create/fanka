@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.36",
+    date: "2026.12.14",
+    notes: [
+      { category: "新功能", text: "应用中心上线应用所有权转让、原作者详情页认领与平台人工仲裁强制过户闭环，支持原创/转载/二开来源声明与产权合规记录查询。" },
+      { category: "新功能", text: "开发者工作台新增新版本审核通过自动推送与手动推送订阅提醒、外链渠道连通性状态灯巡检、单应用独立数据趋势视角及官方认证申请与后台核验。" },
+    ],
+  },
+  {
     version: "2.78.35",
     date: "2026.12.14",
     notes: [

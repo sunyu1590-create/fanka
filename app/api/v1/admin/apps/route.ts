@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
 import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
 import { getAppPlatformSettings } from "@/lib/server/apps";
+import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ export async function GET(req: NextRequest) {
   return respond(async () => {
     await requirePermission(req, "content.read");
     const admin = adminClient();
-    const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews] = await Promise.all([
+    const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews, verifyReqRow] = await Promise.all([
       admin.from("app_revisions").select("*,apps!app_revisions_app_id_fkey(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(50),
       admin.from("apps").select("id,slug,status,featured,pricing_type,acquisition_count,created_at,public_revision_id").order("updated_at", { ascending: false }).limit(60),
       admin.from("app_home_sections").select("*").order("sort_order"),
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest) {
       admin.from("app_files").select("id,app_id,file_name,size_bytes,sha256,scan_status,scan_summary,created_at").in("scan_status", ["pending", "quarantined"]).eq("recalled", false).order("created_at", { ascending: false }).limit(40),
       admin.from("developers").select("id,slug,display_name,verified,status,created_at").order("created_at", { ascending: false }).limit(60),
       admin.from("app_reviews").select("id,app_id,rating,body,status,created_at,profiles(nickname)").order("created_at", { ascending: false }).limit(30),
+      admin.from("app_platform_settings").select("value").eq("key", "dev_verify_requests").maybeSingle(),
     ]);
     dbError(pendingRevs.error);
     dbError(allApps.error);
@@ -51,6 +53,37 @@ export async function GET(req: NextRequest) {
       channelMap.set(aid, arr);
     }
 
+    let transferDisputes: Record<string, unknown>[] = [];
+    try {
+      const { data: trRows, error: trErr } = await admin
+        .from("app_transfer_requests")
+        .select("*")
+        .in("status", ["pending_admin", "pending_owner", "completed", "rejected"])
+        .order("updated_at", { ascending: false })
+        .limit(30);
+      if (!trErr && trRows?.length) {
+        const trAppIds = [...new Set(trRows.map((r) => String(r.app_id)))];
+        const trUserIds = [...new Set(trRows.flatMap((r) => [String(r.from_user_id), String(r.to_user_id)]))];
+        const [trRevsRes, trProfilesRes] = await Promise.all([
+          admin.from("app_revisions").select("app_id,name").in("app_id", trAppIds).order("revision_number", { ascending: false }),
+          admin.from("profiles").select("id,nickname").in("id", trUserIds),
+        ]);
+        const nameMap = new Map<string, string>();
+        for (const rv of trRevsRes.data || []) {
+          if (!nameMap.has(String(rv.app_id))) nameMap.set(String(rv.app_id), String(rv.name));
+        }
+        const nickMap = new Map((trProfilesRes.data || []).map((p) => [String(p.id), String(p.nickname || "用户")]));
+        transferDisputes = trRows.map((r) => ({
+          ...r,
+          appName: nameMap.get(String(r.app_id)) || String(r.app_id).slice(0, 8),
+          fromNickname: nickMap.get(String(r.from_user_id)) || String(r.from_user_id).slice(0, 6),
+          toNickname: nickMap.get(String(r.to_user_id)) || String(r.to_user_id).slice(0, 6),
+        }));
+      }
+    } catch {
+      transferDisputes = [];
+    }
+
     return {
       pendingRevisions: (pendingRevs.data || []).map((rev: Record<string, unknown>) => {
         const pubId = (rev.apps as { public_revision_id?: string } | null)?.public_revision_id;
@@ -69,10 +102,15 @@ export async function GET(req: NextRequest) {
       quarantinedFiles: quarantinedFiles.data || [],
       developers: developers.data || [],
       reviews: reviews.data || [],
+      transferDisputes,
+      verificationRequests: Array.isArray((verifyReqRow.data?.value as { items?: unknown } | null)?.items)
+        ? ((verifyReqRow.data?.value as { items: unknown[] }).items)
+        : [],
       diagnostics: {
         pendingRevisionCount: (pendingRevs.data || []).length,
         quarantinedFileCount: (quarantinedFiles.data || []).length,
         openReportCount: (reports.data || []).length,
+        pendingTransferCount: transferDisputes.filter((t) => t.status === "pending_admin").length,
       },
     };
   });
@@ -104,6 +142,20 @@ export async function PATCH(req: NextRequest) {
         action: "revision_approved",
         reason: note || "审核通过上架",
       });
+      const { data: revInfo } = await admin.from("app_revisions").select("app_id,name,revision_number").eq("id", revisionId).maybeSingle();
+      if (revInfo?.app_id) {
+        const { data: appInfo } = await admin.from("apps").select("id,slug,owner_user_id").eq("id", revInfo.app_id).maybeSingle();
+        if (appInfo?.slug) {
+          void notifyAppSubscribers(admin, {
+            appId: String(appInfo.id),
+            slug: String(appInfo.slug),
+            appName: String(revInfo.name || appInfo.slug),
+            actorId: user.id,
+            excludeUserId: appInfo.owner_user_id,
+            customNote: Number(revInfo.revision_number || 1) > 1 ? `修订 #${revInfo.revision_number} 已上架` : null,
+          });
+        }
+      }
       return data;
     }
 
@@ -410,6 +462,85 @@ export async function PATCH(req: NextRequest) {
       });
       invalidateCachePrefix("unified_search:");
       return { recalled: true, appId, appName };
+    }
+
+    if (action === "resolve_transfer") {
+      const transferId = uuid(body.transferId, "转让单 ID");
+      const decision = body.decision === "approve" ? "approve" : "reject";
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 400) : "管理员已完成权属核验";
+      const { data: tr } = await admin.from("app_transfer_requests").select("*").eq("id", transferId).maybeSingle();
+      if (!tr) throw new ApiError(404, "转让/认领申请不存在");
+      if (!["pending_admin", "pending_owner", "pending_recipient"].includes(tr.status)) {
+        throw new ApiError(409, "该权属申请已完结");
+      }
+      if (decision === "approve") {
+        await checkAppTransferEligibility(admin, tr.app_id);
+        return completeAppTransfer(admin, tr, user.id, { isAdmin: true, note });
+      }
+      const { error } = await admin
+        .from("app_transfer_requests")
+        .update({
+          status: "rejected",
+          reviewed_by: user.id,
+          reviewed_at: new Date().toISOString(),
+          response_note: note,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", transferId);
+      dbError(error);
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "app",
+        target_id: tr.app_id,
+        action: "app_transfer_admin_rejected",
+        reason: note,
+      });
+      await notifyTransferEvent(admin, tr.to_user_id, user.id, tr.app_id, `权属认领申请未通过核验：${note}`);
+      return { rejected: true, transferId };
+    }
+
+    if (action === "resolve_verification") {
+      const developerId = uuid(body.developerId, "开发者 ID");
+      const decision = body.decision === "approve" ? "approve" : "reject";
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : decision === "approve" ? "官方认证审核通过" : "认证材料未通过核验";
+      const now = new Date().toISOString();
+      if (decision === "approve") {
+        const { error: devErr } = await admin.from("developers").update({ verified: true, updated_at: now }).eq("id", developerId);
+        dbError(devErr);
+      }
+      const { data: prev } = await admin.from("app_platform_settings").select("value").eq("key", "dev_verify_requests").maybeSingle();
+      const items = Array.isArray((prev?.value as { items?: unknown } | null)?.items)
+        ? ((prev?.value as { items: Array<Record<string, unknown>> }).items)
+        : [];
+      let targetUserId = "";
+      const nextItems = items.map((item) => {
+        if (String(item.developerId || "") !== developerId) return item;
+        targetUserId = String(item.userId || "");
+        return { ...item, status: decision === "approve" ? "approved" : "rejected", reviewNote: note, reviewedAt: now };
+      });
+      await admin.from("app_platform_settings").upsert({
+        key: "dev_verify_requests",
+        value: { items: nextItems },
+        updated_by: user.id,
+        updated_at: now,
+      });
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "developer",
+        target_id: developerId,
+        action: decision === "approve" ? "developer_verification_approved" : "developer_verification_rejected",
+        reason: note,
+      });
+      if (targetUserId) {
+        await notifyTransferEvent(
+          admin,
+          targetUserId,
+          user.id,
+          developerId,
+          decision === "approve" ? "你的开发者官方认证申请已通过" : `开发者官方认证申请未通过：${note}`,
+        );
+      }
+      return { developerId, status: decision === "approve" ? "approved" : "rejected" };
     }
 
     throw new ApiError(400, "不支持的管理操作");

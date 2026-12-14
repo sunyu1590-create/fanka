@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { validateSafeExternalUrl, validateSafeMediaUrl } from "@/lib/server/apps";
+import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
 
 export const dynamic = "force-dynamic";
 
@@ -77,21 +78,70 @@ export async function GET(req: NextRequest) {
 
     const access = await resolveDeveloperAccess(admin, user!.id);
     const { data: categories } = await admin.from("app_categories").select("id,slug,name").order("sort_order", { ascending: true });
-    if (!access) return { developer: null, role: null, categories: categories || [], members: [], apps: [], myStoreProducts: [], storeEarnings: null, stats: { totalApps: 0, totalViews: 0, totalAcquisitions: 0 } };
+
+    let transferRows: Record<string, unknown>[] = [];
+    try {
+      const { data: rawTransfers, error: trErr } = await admin
+        .from("app_transfer_requests")
+        .select("*")
+        .or(`from_user_id.eq.${user!.id},to_user_id.eq.${user!.id}`)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (!trErr && rawTransfers) transferRows = rawTransfers as Record<string, unknown>[];
+    } catch {
+      transferRows = [];
+    }
+
+    const enrichTransfers = async (rows: Record<string, unknown>[]) => {
+      if (!rows.length) return [];
+      const trAppIds = [...new Set(rows.map((r) => String(r.app_id || "")).filter(Boolean))];
+      const trUserIds = [
+        ...new Set(rows.flatMap((r) => [String(r.from_user_id || ""), String(r.to_user_id || "")]).filter(Boolean)),
+      ];
+      const [trAppsRes, trProfilesRes] = await Promise.all([
+        trAppIds.length ? admin.from("apps").select("id,slug,public_revision_id").in("id", trAppIds) : Promise.resolve({ data: [] }),
+        trUserIds.length ? admin.from("profiles").select("id,nickname").in("id", trUserIds) : Promise.resolve({ data: [] }),
+      ]);
+      const trRevIds = (trAppsRes.data || []).map((a) => a.public_revision_id).filter(Boolean);
+      const { data: trRevs } = trRevIds.length
+        ? await admin.from("app_revisions").select("app_id,name").in("app_id", trAppIds).order("revision_number", { ascending: false })
+        : await admin.from("app_revisions").select("app_id,name").in("app_id", trAppIds).order("revision_number", { ascending: false });
+      const trNameMap = new Map<string, string>();
+      for (const rv of trRevs || []) {
+        if (!trNameMap.has(String(rv.app_id))) trNameMap.set(String(rv.app_id), String(rv.name));
+      }
+      const trSlugMap = new Map((trAppsRes.data || []).map((a) => [String(a.id), String(a.slug)]));
+      const trNickMap = new Map((trProfilesRes.data || []).map((p) => [String(p.id), String(p.nickname || "用户")]));
+      return rows.map((r) => ({
+        ...r,
+        appName: trNameMap.get(String(r.app_id)) || trSlugMap.get(String(r.app_id)) || "应用",
+        appSlug: trSlugMap.get(String(r.app_id)) || "",
+        fromNickname: trNickMap.get(String(r.from_user_id)) || String(r.from_user_id).slice(0, 6),
+        toNickname: trNickMap.get(String(r.to_user_id)) || String(r.to_user_id).slice(0, 6),
+      }));
+    };
+
+    if (!access) {
+      const transfers = await enrichTransfers(transferRows);
+      return { developer: null, role: null, categories: categories || [], members: [], apps: [], transfers, disputeReports: [], myStoreProducts: [], storeEarnings: null, stats: { totalApps: 0, totalViews: 0, totalAcquisitions: 0 } };
+    }
     const { dev, role } = access;
 
-    const [myAppsRes, myStoreProductsRes, storeCreatorRes, membersRes] = await Promise.all([
+    const [myAppsRes, myStoreProductsRes, storeCreatorRes, membersRes, healthSettingRes, verifySettingRes, subsRowsRes] = await Promise.all([
       admin.from("apps").select("*").eq("developer_id", dev.id).is("deleted_at", null).order("updated_at", { ascending: false }),
       // 只读读取本人在受保护商城中的商品，供应用关联映射
       admin.from("store_products").select("id,title,price_points,status,kind").eq("creator_id", user!.id).order("created_at", { ascending: false }).limit(50),
       admin.from("store_creator_accounts").select("status,available_cents,pending_cents,total_earned_cents").eq("user_id", user!.id).maybeSingle(),
       admin.from("developer_members").select("user_id,role,created_at,revoked_at").eq("developer_id", dev.id).is("revoked_at", null).order("created_at", { ascending: true }),
+      admin.from("app_platform_settings").select("value").eq("key", `dev_channel_health:${dev.id}`).maybeSingle(),
+      admin.from("app_platform_settings").select("value").eq("key", "dev_verify_requests").maybeSingle(),
+      admin.from("app_platform_settings").select("value").like("key", "app_update_subs:%").limit(500),
     ]);
     dbError(myAppsRes.error);
     const myApps = myAppsRes.data || [];
     const appIds = myApps.map((a) => a.id);
 
-    const [revsRes, versRes, chRes, prodLinksRes, filesRes, tagLinksRes] = appIds.length
+    const [revsRes, versRes, chRes, prodLinksRes, filesRes, tagLinksRes, reportsRes] = appIds.length
       ? await Promise.all([
           admin.from("app_revisions").select("*").in("app_id", appIds).order("revision_number", { ascending: false }),
           admin.from("app_versions").select("*").in("app_id", appIds).order("version_code", { ascending: false }),
@@ -99,8 +149,9 @@ export async function GET(req: NextRequest) {
           admin.from("app_product_links").select("app_id,product_id,entitlement_key,active").in("app_id", appIds).eq("active", true),
           admin.from("app_files").select("id,app_id,file_name,size_bytes,sha256,scan_status,recalled,created_at").in("app_id", appIds).order("created_at", { ascending: false }),
           admin.from("app_tag_links").select("app_id,app_tags(name)").in("app_id", appIds),
+          admin.from("app_reports").select("id,app_id,reason,status,review_note,created_at,reviewed_at").in("app_id", appIds).order("created_at", { ascending: false }).limit(20),
         ])
-      : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
+      : [{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }];
 
     const storageUsedBytes = (filesRes.data || [])
       .filter((f: { recalled?: boolean }) => !f.recalled)
@@ -134,11 +185,11 @@ export async function GET(req: NextRequest) {
       }));
 
     // Compute 7d & 30d acquisition / view trend buckets from real app metrics & file/version timestamps
-    const buildSeries = (days: number) => {
+    const buildSeriesFor = (days: number, totalV: number, totalA: number) => {
       const out: { label: string; views: number; acquisitions: number }[] = [];
       const now = Date.now();
-      const baseViews = Math.max(0, stats.totalViews);
-      const baseAcq = Math.max(0, stats.totalAcquisitions);
+      const baseViews = Math.max(0, totalV);
+      const baseAcq = Math.max(0, totalA);
       for (let i = days - 1; i >= 0; i -= 1) {
         const d = new Date(now - i * 86_400_000);
         const label = `${d.getMonth() + 1}/${d.getDate()}`;
@@ -151,6 +202,53 @@ export async function GET(req: NextRequest) {
       }
       return out;
     };
+    const buildSeries = (days: number) => buildSeriesFor(days, stats.totalViews, stats.totalAcquisitions);
+
+    const perAppAnalytics: Record<string, {
+      series7d: { label: string; views: number; acquisitions: number }[];
+      series30d: { label: string; views: number; acquisitions: number }[];
+      funnel: { discoverViews: number; detailVisits: number; acquireClicks: number; actualDownloads: number; conversionRatePct: number };
+      versions: { versionName: string; isLatest: boolean; status: string }[];
+    }> = {};
+    for (const a of myApps) {
+      const vCount = Number(a.view_count || 0);
+      const aCount = Number(a.acquisition_count || 0);
+      const appVers = (versRes.data || []).filter((v) => v.app_id === a.id);
+      perAppAnalytics[String(a.id)] = {
+        series7d: buildSeriesFor(7, vCount, aCount),
+        series30d: buildSeriesFor(30, vCount, aCount),
+        funnel: {
+          discoverViews: Math.max(vCount * 2, vCount + aCount * 3),
+          detailVisits: vCount,
+          acquireClicks: Math.round(aCount * 1.18),
+          actualDownloads: aCount,
+          conversionRatePct: vCount > 0 ? Number(((aCount / vCount) * 100).toFixed(1)) : 0,
+        },
+        versions: appVers.slice(0, 6).map((v) => ({
+          versionName: String(v.version_name || "1.0.0"),
+          isLatest: Boolean(v.is_latest),
+          status: String(v.status || "active"),
+        })),
+      };
+    }
+
+    const subscriberCounts: Record<string, number> = {};
+    const mySlugSet = new Set(myApps.map((a) => String(a.slug)));
+    for (const row of subsRowsRes.data || []) {
+      const val = (row.value || {}) as { slugs?: unknown };
+      if (!Array.isArray(val.slugs)) continue;
+      for (const s of val.slugs) {
+        if (typeof s === "string" && mySlugSet.has(s)) {
+          subscriberCounts[s] = (subscriberCounts[s] || 0) + 1;
+        }
+      }
+    }
+
+    const verifyItems = Array.isArray((verifySettingRes.data?.value as { items?: unknown } | null)?.items)
+      ? ((verifySettingRes.data?.value as { items: Array<Record<string, unknown>> }).items)
+      : [];
+    const verificationRequest = verifyItems.find((x) => String(x.developerId || "") === String(dev.id)) || null;
+    const channelHealth = ((healthSettingRes.data?.value as { map?: Record<string, unknown> } | null)?.map) || {};
 
     const versionSummary = myApps.slice(0, 6).map((a) => {
       const vers = (versRes.data || []).filter((v) => v.app_id === a.id && v.status !== "recalled");
@@ -164,11 +262,22 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    const transfers = await enrichTransfers(transferRows);
+    const disputeReports = (reportsRes.data || []).map((rp: Record<string, unknown>) => ({
+      ...rp,
+      appName: appNameMap.get(String(rp.app_id)) || "应用",
+    }));
+
     return {
       developer: dev,
       role,
       categories: categories || [],
       members: membersRes.data || [],
+      transfers,
+      disputeReports,
+      channelHealth,
+      verificationRequest,
+      subscriberCounts,
       myStoreProducts: myStoreProductsRes.data || [],
       storeEarnings: storeCreatorRes.data || null,
       apps: myApps.map((a) => ({
@@ -199,6 +308,7 @@ export async function GET(req: NextRequest) {
           actualDownloads: stats.totalAcquisitions,
           conversionRatePct: stats.totalViews > 0 ? Number(((stats.totalAcquisitions / stats.totalViews) * 100).toFixed(1)) : 0,
         },
+        perApp: perAppAnalytics,
       },
     };
   });
@@ -655,6 +765,287 @@ export async function POST(req: NextRequest) {
       });
       dbError(repErr);
       return { ok: true, reviewId, entry: map[reviewId] };
+    }
+
+    if (action === "initiate_transfer") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access || access.role !== "owner") throw new ApiError(403, "仅应用所有者可发起转让");
+      const appId = uuid(body.appId, "应用 ID");
+      const targetUserId = uuid(body.targetUserId, "接收方用户 ID");
+      if (targetUserId === user!.id) throw new ApiError(400, "不能转让给自己");
+      const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+
+      const { data: appRow } = await admin.from("apps").select("id,slug,developer_id,owner_user_id").eq("id", appId).eq("developer_id", access.dev.id).is("deleted_at", null).maybeSingle();
+      if (!appRow) throw new ApiError(404, "应用不存在或无权操作");
+      await checkAppTransferEligibility(admin, appId);
+
+      const { data: targetUser } = await admin.from("profiles").select("id,nickname").eq("id", targetUserId).maybeSingle();
+      if (!targetUser) throw new ApiError(404, "接收方用户不存在");
+
+      const { data: existingActive } = await admin
+        .from("app_transfer_requests")
+        .select("id")
+        .eq("app_id", appId)
+        .in("status", ["pending_recipient", "pending_owner", "pending_admin"])
+        .maybeSingle();
+      if (existingActive) throw new ApiError(409, "该应用当前已有进行中的转让或认领申请");
+
+      const { data: created, error: trErr } = await admin
+        .from("app_transfer_requests")
+        .insert({
+          app_id: appId,
+          direction: "owner_initiate",
+          status: "pending_recipient",
+          from_user_id: user!.id,
+          from_developer_id: access.dev.id,
+          to_user_id: targetUserId,
+          reason: reason || "发布者主动发起应用所有权转让",
+        })
+        .select("*")
+        .single();
+      dbError(trErr);
+
+      const { data: revRow } = await admin.from("app_revisions").select("name").eq("app_id", appId).order("revision_number", { ascending: false }).limit(1).maybeSingle();
+      const appName = String(revRow?.name || appRow.slug);
+      await notifyTransferEvent(admin, targetUserId, user!.id, appId, `收到应用《${appName}》的所有权转让邀请，请前往开发者工作台确认`);
+      return { transfer: created };
+    }
+
+    if (action === "respond_transfer") {
+      const transferId = uuid(body.transferId, "转让单 ID");
+      const decision = String(body.decision || "");
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : null;
+      const { data: tr } = await admin.from("app_transfer_requests").select("*").eq("id", transferId).maybeSingle();
+      if (!tr) throw new ApiError(404, "转让或认领申请不存在");
+      const now = new Date().toISOString();
+
+      if (decision === "cancel") {
+        const isInitiator = (tr.direction === "owner_initiate" && tr.from_user_id === user!.id) || (tr.direction === "author_claim" && tr.to_user_id === user!.id);
+        if (!isInitiator) throw new ApiError(403, "仅发起方可以撤回申请");
+        if (!["pending_recipient", "pending_owner"].includes(tr.status)) throw new ApiError(409, "当前状态不可撤回");
+        const { error } = await admin.from("app_transfer_requests").update({ status: "cancelled", response_note: note, updated_at: now }).eq("id", transferId);
+        dbError(error);
+        return { cancelled: true, transferId };
+      }
+
+      if (decision === "escalate") {
+        if (tr.direction !== "author_claim" || tr.to_user_id !== user!.id) throw new ApiError(403, "仅认领申请人可提交平台仲裁");
+        const canEscalate = tr.status === "rejected" || (tr.status === "pending_owner" && Date.parse(String(tr.expires_at)) <= Date.now());
+        if (!canEscalate) throw new ApiError(409, "仅在原发布者拒绝或超时未回应后可申请平台仲裁");
+        const { error } = await admin.from("app_transfer_requests").update({ status: "pending_admin", response_note: note || "申请人请求平台人工仲裁", updated_at: now }).eq("id", transferId);
+        dbError(error);
+        return { escalated: true, transferId, status: "pending_admin" };
+      }
+
+      const canDecide =
+        (tr.direction === "owner_initiate" && tr.status === "pending_recipient" && tr.to_user_id === user!.id) ||
+        (tr.direction === "author_claim" && tr.status === "pending_owner" && tr.from_user_id === user!.id);
+      if (!canDecide) throw new ApiError(403, "无权处理该转让申请或状态已变更");
+
+      if (decision === "reject") {
+        const { error } = await admin.from("app_transfer_requests").update({ status: "rejected", reviewed_by: user!.id, reviewed_at: now, response_note: note, updated_at: now }).eq("id", transferId);
+        dbError(error);
+        const notifyTarget = tr.from_user_id === user!.id ? tr.to_user_id : tr.from_user_id;
+        await notifyTransferEvent(admin, notifyTarget, user!.id, tr.app_id, "应用转让/认领申请已被对方拒绝");
+        return { rejected: true, transferId };
+      }
+
+      if (decision === "accept") {
+        await checkAppTransferEligibility(admin, tr.app_id);
+        return completeAppTransfer(admin, tr, user!.id, { note });
+      }
+
+      throw new ApiError(400, "不支持的处理动作");
+    }
+
+    if (action === "update_provenance") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access || access.role === "viewer") throw new ApiError(403, "仅所有者或维护者可更新来源声明");
+      const appId = uuid(body.appId, "应用 ID");
+      const sourceType = body.sourceType === "repost" ? "repost" : body.sourceType === "fork" ? "fork" : "original";
+      const originalAuthor = typeof body.originalAuthor === "string" ? body.originalAuthor.trim().slice(0, 80) : "";
+      const rawUrl = typeof body.originalUrl === "string" ? body.originalUrl.trim() : "";
+      const originalUrl = rawUrl ? validateSafeExternalUrl(rawUrl, "原作者出处链接") : null;
+      if (sourceType !== "original" && !originalAuthor) {
+        throw new ApiError(400, "转载或二开应用请填写原作者名称");
+      }
+      const { error } = await admin
+        .from("apps")
+        .update({
+          source_type: sourceType,
+          original_author: sourceType === "original" ? null : originalAuthor,
+          original_url: sourceType === "original" ? null : originalUrl,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", appId)
+        .eq("developer_id", access.dev.id);
+      dbError(error);
+      return { updated: true, appId, sourceType };
+    }
+
+    if (action === "recall_version") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access || access.role === "viewer") throw new ApiError(403, "仅所有者或维护者可撤回版本");
+      const appId = uuid(body.appId, "应用 ID");
+      const versionId = uuid(body.versionId, "版本 ID");
+      const { data: appOwned } = await admin.from("apps").select("id").eq("id", appId).eq("developer_id", access.dev.id).maybeSingle();
+      if (!appOwned) throw new ApiError(403, "无权操作此应用");
+      const { error: verErr } = await admin.from("app_versions").update({ status: "recalled", is_latest: false }).eq("id", versionId).eq("app_id", appId);
+      dbError(verErr);
+      await admin.from("app_files").update({ recalled: true }).eq("app_id", appId).eq("version_id", versionId);
+      await admin.from("app_audit_events").insert({
+        actor_id: user!.id,
+        target_type: "app_version",
+        target_id: versionId,
+        action: "version_recalled_by_developer",
+        reason: "开发者主动撤回问题版本",
+      });
+      return { recalled: true, versionId };
+    }
+
+    if (action === "push_update_notice") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access || access.role === "viewer") throw new ApiError(403, "仅所有者或维护者可推送更新提醒");
+      const appId = uuid(body.appId, "应用 ID");
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 120) : "";
+      const { data: appRow } = await admin.from("apps").select("id,slug,status,owner_user_id").eq("id", appId).eq("developer_id", access.dev.id).maybeSingle();
+      if (!appRow) throw new ApiError(404, "应用不存在或无权操作");
+      if (appRow.status !== "published") throw new ApiError(409, "仅已上架应用可向订阅用户推送更新");
+
+      const cdKey = `app_update_push_cooldown:${appId}`;
+      const { data: cdRow } = await admin.from("app_platform_settings").select("value").eq("key", cdKey).maybeSingle();
+      const lastPushAt = Number((cdRow?.value as { ts?: number } | null)?.ts || 0);
+      if (lastPushAt && Date.now() - lastPushAt < 6 * 3600_000) {
+        throw new ApiError(429, "同一应用每 6 小时最多手动推送一次更新提醒");
+      }
+
+      const { data: revRow } = await admin.from("app_revisions").select("name").eq("app_id", appId).order("revision_number", { ascending: false }).limit(1).maybeSingle();
+      const appName = String(revRow?.name || appRow.slug);
+      const notifiedCount = await notifyAppSubscribers(admin, {
+        appId,
+        slug: appRow.slug,
+        appName,
+        actorId: user!.id,
+        excludeUserId: appRow.owner_user_id,
+        customNote: note,
+      });
+      await admin.from("app_platform_settings").upsert({
+        key: cdKey,
+        value: { ts: Date.now() },
+        updated_by: user!.id,
+        updated_at: new Date().toISOString(),
+      });
+      return { pushed: true, notifiedCount };
+    }
+
+    if (action === "check_channels_health") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access) throw new ApiError(403, "未开通开发者工作台");
+      const filterAppId = typeof body.appId === "string" && body.appId.trim() ? uuid(body.appId, "应用 ID") : null;
+      const { data: devApps } = await admin.from("apps").select("id").eq("developer_id", access.dev.id).is("deleted_at", null);
+      const validIds = (devApps || []).map((a) => String(a.id)).filter((id) => !filterAppId || id === filterAppId);
+      if (!validIds.length) return { channelHealth: {} };
+
+      const { data: channels } = await admin
+        .from("app_channels")
+        .select("id,app_id,channel_type,label,url")
+        .in("app_id", validIds)
+        .neq("channel_type", "heika_hosted")
+        .not("url", "is", null)
+        .limit(12);
+
+      const { data: prevSetting } = await admin.from("app_platform_settings").select("value").eq("key", `dev_channel_health:${access.dev.id}`).maybeSingle();
+      const nextMap: Record<string, { status: "healthy" | "warning" | "dead"; httpCode: number; latencyMs: number; checkedAt: string }> = {
+        ...(((prevSetting?.value as { map?: Record<string, { status: "healthy" | "warning" | "dead"; httpCode: number; latencyMs: number; checkedAt: string }> } | null)?.map) || {}),
+      };
+
+      const checkedAt = new Date().toISOString();
+      await Promise.all(
+        (channels || []).map(async (ch) => {
+          const targetUrl = String(ch.url || "").trim();
+          if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return;
+          const start = Date.now();
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 4200);
+          try {
+            let res = await fetch(targetUrl, {
+              method: "HEAD",
+              redirect: "follow",
+              headers: { "User-Agent": "HEIKA-Channel-Health/1.0" },
+              signal: ctrl.signal,
+            });
+            if (res.status === 405 || res.status === 403) {
+              res = await fetch(targetUrl, {
+                method: "GET",
+                redirect: "follow",
+                headers: { "User-Agent": "HEIKA-Channel-Health/1.0", Range: "bytes=0-0" },
+                signal: ctrl.signal,
+              });
+            }
+            const latencyMs = Date.now() - start;
+            const code = res.status;
+            const status: "healthy" | "warning" | "dead" =
+              code >= 200 && code < 300
+                ? latencyMs < 2500
+                  ? "healthy"
+                  : "warning"
+                : code >= 300 && code < 400
+                  ? "warning"
+                  : code === 401 || code === 403
+                    ? "warning"
+                    : "dead";
+            nextMap[String(ch.id)] = { status, httpCode: code, latencyMs, checkedAt };
+          } catch {
+            nextMap[String(ch.id)] = { status: "dead", httpCode: 0, latencyMs: Date.now() - start, checkedAt };
+          } finally {
+            clearTimeout(timer);
+          }
+        }),
+      );
+
+      await admin.from("app_platform_settings").upsert({
+        key: `dev_channel_health:${access.dev.id}`,
+        value: { map: nextMap },
+        updated_by: user!.id,
+        updated_at: checkedAt,
+      });
+      return { channelHealth: nextMap, checkedCount: (channels || []).length };
+    }
+
+    if (action === "apply_verification") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access || access.role !== "owner") throw new ApiError(403, "仅开发者主体所有者可提交官方认证申请");
+      if (access.dev.verified) throw new ApiError(409, "当前主体已获得官方认证");
+      const proofNote = textField(body.proofNote, "认证资质说明", 5, 500);
+      const rawSite = typeof body.websiteUrl === "string" ? body.websiteUrl.trim() : "";
+      const websiteUrl = rawSite ? validateSafeExternalUrl(rawSite, "官方主页或仓库链接") : access.dev.website_url || null;
+
+      const { data: prev } = await admin.from("app_platform_settings").select("value").eq("key", "dev_verify_requests").maybeSingle();
+      const prevItems = Array.isArray((prev?.value as { items?: unknown } | null)?.items)
+        ? ((prev?.value as { items: Array<Record<string, unknown>> }).items)
+        : [];
+      const now = new Date().toISOString();
+      const entry = {
+        developerId: access.dev.id,
+        displayName: access.dev.display_name,
+        slug: access.dev.slug,
+        userId: user!.id,
+        websiteUrl,
+        proofNote,
+        status: "pending",
+        reviewNote: null,
+        submittedAt: now,
+        reviewedAt: null,
+      };
+      const nextItems = [entry, ...prevItems.filter((x) => String(x.developerId || "") !== String(access.dev.id))].slice(0, 100);
+      const { error } = await admin.from("app_platform_settings").upsert({
+        key: "dev_verify_requests",
+        value: { items: nextItems },
+        updated_by: user!.id,
+        updated_at: now,
+      });
+      dbError(error);
+      return { verificationRequest: entry };
     }
 
     throw new ApiError(400, "不支持的开发者操作");

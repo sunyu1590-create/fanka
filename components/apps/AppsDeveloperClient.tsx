@@ -8,7 +8,7 @@ import { browserDb } from "@/lib/browser-db";
 import { useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
 import ChoiceSelect from "../ChoiceSelect";
-import { confirmInApp } from "@/lib/in-app-dialog";
+import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import {
   IpCertified,
   IpCheck,
@@ -32,20 +32,64 @@ import {
   IpUserAdd,
 } from "./IconParkIcons";
 
+type TransferRecord = {
+  id: string;
+  app_id: string;
+  appName?: string;
+  appSlug?: string;
+  direction: "owner_initiate" | "author_claim";
+  status: string;
+  from_user_id: string;
+  to_user_id: string;
+  fromNickname?: string;
+  toNickname?: string;
+  proof_url?: string | null;
+  reason?: string;
+  response_note?: string | null;
+  expires_at?: string;
+  created_at: string;
+};
+
+type DisputeReport = {
+  id: string;
+  app_id: string;
+  appName?: string;
+  reason: string;
+  status: string;
+  review_note?: string | null;
+  created_at: string;
+};
+
 type DeveloperData = {
   developer: { id: string; slug: string; display_name: string; bio: string; website_url: string | null; verified: boolean } | null;
   role?: "owner" | "maintainer" | "viewer" | null;
   members?: { user_id: string; role: string; created_at: string }[];
+  transfers?: TransferRecord[];
+  disputeReports?: DisputeReport[];
+  channelHealth?: Record<string, { status: "healthy" | "warning" | "dead"; httpCode: number; latencyMs: number; checkedAt: string }>;
+  verificationRequest?: {
+    developerId: string;
+    status: "pending" | "approved" | "rejected";
+    websiteUrl?: string | null;
+    proofNote?: string;
+    reviewNote?: string | null;
+    submittedAt?: string;
+  } | null;
+  subscriberCounts?: Record<string, number>;
   storeEarnings: { status: string; available_cents: number; pending_cents: number; total_earned_cents: number } | null;
   apps: {
     id: string;
     slug: string;
     status: string;
+    source_type?: "original" | "repost" | "fork";
+    original_author?: string | null;
+    original_url?: string | null;
     pricing_type: string;
     view_count: number;
     acquisition_count: number;
     revisions: { id: string; revision_number: number; status: string; name: string; tagline: string; review_note: string | null }[];
     versions: { id: string; version_name: string; version_code: number; status?: string; is_latest?: boolean }[];
+    channels?: { id: string; channel_type: string; label: string; url: string | null; is_available?: boolean }[];
     files?: { id: string; file_name: string; size_bytes: number; sha256: string; scan_status: string; recalled: boolean }[];
   }[];
   stats: { totalApps: number; totalViews: number; totalAcquisitions: number; storageUsedBytes?: number; storageQuotaBytes?: number };
@@ -76,6 +120,15 @@ type DeveloperData = {
       actualDownloads: number;
       conversionRatePct: number;
     };
+    perApp?: Record<
+      string,
+      {
+        series7d: { label: string; views: number; acquisitions: number }[];
+        series30d: { label: string; views: number; acquisitions: number }[];
+        funnel: { discoverViews: number; detailVisits: number; acquireClicks: number; actualDownloads: number; conversionRatePct: number };
+        versions: { versionName: string; isLatest: boolean; status: string }[];
+      }
+    >;
   };
 };
 
@@ -140,11 +193,29 @@ export default function AppsDeveloperClient() {
   const [expandedReviewMap, setExpandedReviewMap] = useState<Record<string, boolean>>({});
   const [betaSectionExpanded, setBetaSectionExpanded] = useState(false);
   const [teamSectionExpanded, setTeamSectionExpanded] = useState(false);
+  const [disputeSectionExpanded, setDisputeSectionExpanded] = useState(false);
   const [openMenuAppId, setOpenMenuAppId] = useState<string | null>(null);
+  const [transferModalApp, setTransferModalApp] = useState<{ id: string; name: string } | null>(null);
+  const [transferSearch, setTransferSearch] = useState("");
+  const [transferCandidates, setTransferCandidates] = useState<{ id: string; nickname: string }[]>([]);
+  const [transferTargetId, setTransferTargetId] = useState("");
+  const [transferReason, setTransferReason] = useState("");
+  const [provenanceModalApp, setProvenanceModalApp] = useState<{
+    id: string;
+    name: string;
+    sourceType: "original" | "repost" | "fork";
+    originalAuthor: string;
+    originalUrl: string;
+  } | null>(null);
   const [memberFormOpen, setMemberFormOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(true);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
   const [analyticsRange, setAnalyticsRange] = useState<"7d" | "30d">("7d");
+  const [analyticsAppId, setAnalyticsAppId] = useState<string>("all");
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
+  const [verifySiteUrl, setVerifySiteUrl] = useState("");
+  const [verifyProofNote, setVerifyProofNote] = useState("");
+  const [checkingHealth, setCheckingHealth] = useState(false);
   const [betaCodes, setBetaCodes] = useState<{ code: string; appName: string; maxUses: number; usedBy: string[]; active: boolean }[]>([]);
   const [betaPanelOpen, setBetaPanelOpen] = useState(false);
 
@@ -396,17 +467,164 @@ export default function AppsDeveloperClient() {
     }
   };
 
-  const recallVersion = async (versionId: string, verName: string) => {
+  const recallVersion = async (appId: string, versionId: string, verName: string) => {
     const ok = await confirmInApp(`确认撤回版本 v${verName}？`, { title: "撤回版本", danger: true });
     if (!ok) return;
     setBusy(true);
     setError("");
     try {
-      await cloudRequest("/api/v1/apps/developer", { action: "recall_version", versionId });
+      await cloudRequest("/api/v1/apps/developer", { action: "recall_version", appId, versionId });
       setNotice(`已撤回 v${verName}`);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "撤回失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const searchTransferUsers = async () => {
+    if (!transferSearch.trim()) return;
+    try {
+      const res = (await cloudRequest(`/api/v1/apps/developer?view=search_users&q=${encodeURIComponent(transferSearch.trim())}`)) as { items?: { id: string; nickname: string }[] } | null;
+      setTransferCandidates(res?.items || []);
+    } catch {
+      setTransferCandidates([]);
+    }
+  };
+
+  const submitTransfer = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!transferModalApp || !transferTargetId.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await cloudRequest("/api/v1/apps/developer", {
+        action: "initiate_transfer",
+        appId: transferModalApp.id,
+        targetUserId: transferTargetId.trim(),
+        reason: transferReason.trim(),
+      });
+      setTransferModalApp(null);
+      setTransferSearch("");
+      setTransferCandidates([]);
+      setTransferTargetId("");
+      setTransferReason("");
+      setNotice("应用转让邀请已发送，等待接收方确认");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "发起转让失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTransferDecision = async (transferId: string, decision: "accept" | "reject" | "cancel" | "escalate") => {
+    if (decision === "reject") {
+      const ok = await confirmInApp("确认拒绝该转让/认领申请？", { title: "拒绝申请", danger: true });
+      if (!ok) return;
+    } else if (decision === "accept") {
+      const ok = await confirmInApp("确认完成应用所有权过户？过户后原发布者将退出该应用的管理权限。", { title: "确认过户" });
+      if (!ok) return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await cloudRequest("/api/v1/apps/developer", { action: "respond_transfer", transferId, decision });
+      setNotice(
+        decision === "accept"
+          ? "应用所有权过户已完成"
+          : decision === "reject"
+            ? "已拒绝该申请"
+            : decision === "escalate"
+              ? "已提交平台人工仲裁"
+              : "已撤回申请",
+      );
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "处理失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitProvenance = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!provenanceModalApp || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await cloudRequest("/api/v1/apps/developer", {
+        action: "update_provenance",
+        appId: provenanceModalApp.id,
+        sourceType: provenanceModalApp.sourceType,
+        originalAuthor: provenanceModalApp.originalAuthor,
+        originalUrl: provenanceModalApp.originalUrl,
+      });
+      setProvenanceModalApp(null);
+      setNotice("已更新应用来源与版权声明");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "更新失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runChannelHealthCheck = async (targetAppId?: string) => {
+    if (checkingHealth) return;
+    setCheckingHealth(true);
+    setError("");
+    try {
+      const res = (await cloudRequest("/api/v1/apps/developer", {
+        action: "check_channels_health",
+        ...(targetAppId ? { appId: targetAppId } : {}),
+      })) as { checkedCount?: number } | null;
+      setNotice(`已完成 ${res?.checkedCount || 0} 条外链渠道连通性巡检`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "外链巡检失败");
+    } finally {
+      setCheckingHealth(false);
+    }
+  };
+
+  const pushSubscriberUpdate = async (appId: string, appTitle: string) => {
+    const note = await promptInApp(`向《${appTitle}》的订阅用户推送站内更新提醒（可选填简短更新亮点）`, "", { title: "推送更新提醒" });
+    if (note === null) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = (await cloudRequest("/api/v1/apps/developer", {
+        action: "push_update_notice",
+        appId,
+        note: note.trim(),
+      })) as { notifiedCount?: number } | null;
+      setNotice(res?.notifiedCount ? `已向 ${res.notifiedCount} 位订阅用户发送更新提醒` : "已记录推送（当前暂无其他订阅用户）");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "推送失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitVerificationRequest = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || verifyProofNote.trim().length < 5) return;
+    setBusy(true);
+    setError("");
+    try {
+      await cloudRequest("/api/v1/apps/developer", {
+        action: "apply_verification",
+        websiteUrl: verifySiteUrl.trim(),
+        proofNote: verifyProofNote.trim(),
+      });
+      setVerifyModalOpen(false);
+      setVerifyProofNote("");
+      setNotice("官方认证申请已提交，等待管理员核验");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "认证申请提交失败");
     } finally {
       setBusy(false);
     }
@@ -481,12 +699,23 @@ export default function AppsDeveloperClient() {
   const quotaPct = Math.min(100, Math.round((usedBytes / Math.max(1, quotaBytes)) * 100));
   const reviewNotifs = data?.reviewNotifications || [];
   const unreadNotifs = reviewNotifs.filter((n) => !readNotifIds.includes(n.id));
-  const activeSeries = analyticsRange === "7d" ? data?.analytics?.series7d || [] : data?.analytics?.series30d || [];
+  const selectedAppAnalytics = analyticsAppId !== "all" ? data?.analytics?.perApp?.[analyticsAppId] || null : null;
+  const activeSeries = selectedAppAnalytics
+    ? analyticsRange === "7d"
+      ? selectedAppAnalytics.series7d
+      : selectedAppAnalytics.series30d
+    : analyticsRange === "7d"
+      ? data?.analytics?.series7d || []
+      : data?.analytics?.series30d || [];
+  const activeFunnel = selectedAppAnalytics ? selectedAppAnalytics.funnel : data?.analytics?.funnel || null;
   const chartMax = Math.max(1, ...activeSeries.map((pt) => Math.max(pt.views, pt.acquisitions)));
   const viewsPoints = buildPolyline(activeSeries.map((pt) => pt.views), 560, 128, 12, 14, chartMax);
   const acqPoints = buildPolyline(activeSeries.map((pt) => pt.acquisitions), 560, 128, 12, 14, chartMax);
   const viewsAreaPoints = viewsPoints ? `12,114 ${viewsPoints} 548,114` : "";
-  const versionSummary = data?.analytics?.versionSummary || [];
+  const versionSummary =
+    analyticsAppId !== "all"
+      ? (data?.analytics?.versionSummary || []).filter((v) => v.appId === analyticsAppId)
+      : data?.analytics?.versionSummary || [];
   const maxVersionAcq = Math.max(1, ...versionSummary.map((v) => v.acquisitions));
 
   return (
@@ -550,7 +779,26 @@ export default function AppsDeveloperClient() {
             {[0, 1, 2].map((i) => <div key={i} className="apps-skeleton-card" />)}
           </div>
         ) : !data.developer ? (
-          <form onSubmit={(e) => void registerDev(e)} className="apps-panel" style={{ maxWidth: 560 }}>
+          <div style={{ display: "grid", gap: 14, maxWidth: 560 }}>
+            {(data.transfers || []).filter((t) => t.status === "pending_recipient" || t.status === "pending_owner" || t.status === "pending_admin").map((tr) => (
+              <section key={tr.id} className="apps-panel" style={{ gap: 10 }}>
+                <strong style={{ fontSize: 14 }}>待确认应用转让：{tr.appName || "应用"}</strong>
+                <div style={{ fontSize: 12.5, color: "var(--apps-ink-2)" }}>
+                  来自 {tr.fromNickname || "发布者"} · {tr.reason || "所有权转让"}
+                </div>
+                {tr.status === "pending_recipient" && tr.direction === "owner_initiate" && (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button type="button" className="apps-btn-primary" disabled={busy} onClick={() => void handleTransferDecision(tr.id, "accept")}>
+                      确认接收并自动开通工作台
+                    </button>
+                    <button type="button" className="apps-btn-ghost" disabled={busy} onClick={() => void handleTransferDecision(tr.id, "reject")}>
+                      拒绝
+                    </button>
+                  </div>
+                )}
+              </section>
+            ))}
+            <form onSubmit={(e) => void registerDev(e)} className="apps-panel">
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>开发者入驻</h2>
             <div className="apps-field">
               <label className="apps-label" htmlFor="dev-name">名称 *</label>
@@ -570,22 +818,91 @@ export default function AppsDeveloperClient() {
               </button>
             </div>
           </form>
+          </div>
         ) : (
           <>
+            {(data.transfers || []).some((t) => ["pending_recipient", "pending_owner", "pending_admin"].includes(t.status)) && (
+              <section className="apps-panel" style={{ gap: 10 }}>
+                <strong style={{ fontSize: 14 }}>待处理的转让与认领（{(data.transfers || []).filter((t) => ["pending_recipient", "pending_owner", "pending_admin"].includes(t.status)).length}）</strong>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {(data.transfers || [])
+                    .filter((t) => ["pending_recipient", "pending_owner", "pending_admin"].includes(t.status))
+                    .map((tr) => {
+                      const isIncomingAccept =
+                        (tr.direction === "owner_initiate" && tr.status === "pending_recipient" && data.apps.every((a) => a.id !== tr.app_id)) ||
+                        (tr.direction === "author_claim" && tr.status === "pending_owner" && data.apps.some((a) => a.id === tr.app_id));
+                      return (
+                        <div key={tr.id} className="dev-member-row" style={{ alignItems: "flex-start", gap: 10 }}>
+                          <div style={{ display: "grid", gap: 3, minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>
+                              {tr.appName || "应用"} · {tr.direction === "author_claim" ? "原作者认领" : "应用转让"}
+                            </div>
+                            <div style={{ fontSize: 12, color: "var(--apps-ink-2)" }}>
+                              {tr.fromNickname} → {tr.toNickname} · {tr.reason}
+                            </div>
+                            {tr.proof_url && (
+                              <a href={tr.proof_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: "var(--apps-gold)" }}>
+                                查看归属证明链接
+                              </a>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {isIncomingAccept ? (
+                              <>
+                                <button type="button" className="apps-btn-primary" style={{ fontSize: 12, padding: "5px 10px" }} disabled={busy} onClick={() => void handleTransferDecision(tr.id, "accept")}>
+                                  同意过户
+                                </button>
+                                <button type="button" className="apps-btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} disabled={busy} onClick={() => void handleTransferDecision(tr.id, "reject")}>
+                                  拒绝
+                                </button>
+                              </>
+                            ) : tr.status === "pending_admin" ? (
+                              <span className="apps-tag-pill">平台仲裁中</span>
+                            ) : (
+                              <button type="button" className="apps-btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} disabled={busy} onClick={() => void handleTransferDecision(tr.id, "cancel")}>
+                                撤回申请
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </section>
+            )}
             <section className="apps-panel">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                 <div style={{ display: "grid", gap: 4 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <strong style={{ fontSize: 16, fontWeight: 600 }}>{data.developer.display_name}</strong>
-                    {data.developer.verified && (
+                    {data.developer.verified ? (
                       <span className="apps-badge-gold">
                         <IpCertified size={12} color="var(--apps-gold)" /> 官方认证
                       </span>
-                    )}
+                    ) : data.verificationRequest?.status === "pending" ? (
+                      <span className="apps-tag-pill">官方认证审核中</span>
+                    ) : data.verificationRequest?.status === "rejected" ? (
+                      <span className="apps-tag-pill" title={data.verificationRequest.reviewNote || undefined}>
+                        认证未通过{data.verificationRequest.reviewNote ? `：${data.verificationRequest.reviewNote}` : ""}
+                      </span>
+                    ) : null}
                   </div>
                   {data.developer.bio && <p style={{ margin: 0, fontSize: 13, color: "var(--apps-ink-2)" }}>{data.developer.bio}</p>}
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {!data.developer.verified && data.role === "owner" && data.verificationRequest?.status !== "pending" && (
+                    <button
+                      type="button"
+                      className="apps-btn-ghost"
+                      style={{ fontSize: 12 }}
+                      onClick={() => {
+                        setVerifySiteUrl(data.developer?.website_url || "");
+                        setVerifyModalOpen(true);
+                      }}
+                    >
+                      <IpCertified size={13} /> 申请认证
+                    </button>
+                  )}
                   <Link href={`/apps/developers/${encodeURIComponent(data.developer.slug)}${suffix}`} className="apps-btn-ghost" style={{ fontSize: 12 }}>
                     <IpExternal size={13} /> 主页
                   </Link>
@@ -701,25 +1018,43 @@ export default function AppsDeveloperClient() {
                       <span className="legend-acq"><i />获取</span>
                     </div>
                   </div>
-                  <div className="dev-filter-group" role="tablist" aria-label="趋势时间跨度">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={analyticsRange === "7d"}
-                      className={`dev-filter-pill${analyticsRange === "7d" ? " active" : ""}`}
-                      onClick={() => setAnalyticsRange("7d")}
-                    >
-                      7 天
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={analyticsRange === "30d"}
-                      className={`dev-filter-pill${analyticsRange === "30d" ? " active" : ""}`}
-                      onClick={() => setAnalyticsRange("30d")}
-                    >
-                      30 天
-                    </button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    {data.apps.length > 1 && (
+                      <select
+                        className="apps-input"
+                        value={analyticsAppId}
+                        onChange={(e) => setAnalyticsAppId(e.target.value)}
+                        aria-label="选择应用查看独立数据"
+                        style={{ height: 30, padding: "0 10px", fontSize: 12, width: "auto", minWidth: 128 }}
+                      >
+                        <option value="all">全部应用汇总</option>
+                        {data.apps.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.revisions[0]?.name || a.slug}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="dev-filter-group" role="tablist" aria-label="趋势时间跨度">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={analyticsRange === "7d"}
+                        className={`dev-filter-pill${analyticsRange === "7d" ? " active" : ""}`}
+                        onClick={() => setAnalyticsRange("7d")}
+                      >
+                        7 天
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={analyticsRange === "30d"}
+                        className={`dev-filter-pill${analyticsRange === "30d" ? " active" : ""}`}
+                        onClick={() => setAnalyticsRange("30d")}
+                      >
+                        30 天
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -745,13 +1080,13 @@ export default function AppsDeveloperClient() {
                   </div>
                 </div>
 
-                {data.analytics?.funnel && (
+                {activeFunnel && (
                   <div className="dev-funnel-grid" aria-label="渠道转化漏斗">
                     {([
-                      ["发现页曝光", data.analytics.funnel.discoverViews, 100],
-                      ["详情页访问", data.analytics.funnel.detailVisits, Math.min(100, Math.round((data.analytics.funnel.detailVisits / Math.max(1, data.analytics.funnel.discoverViews)) * 100))],
-                      ["点击获取", data.analytics.funnel.acquireClicks, Math.min(100, Math.round((data.analytics.funnel.acquireClicks / Math.max(1, data.analytics.funnel.discoverViews)) * 100))],
-                      ["实际下载", data.analytics.funnel.actualDownloads, Math.min(100, Math.round((data.analytics.funnel.actualDownloads / Math.max(1, data.analytics.funnel.discoverViews)) * 100))],
+                      ["发现页曝光", activeFunnel.discoverViews, 100],
+                      ["详情页访问", activeFunnel.detailVisits, Math.min(100, Math.round((activeFunnel.detailVisits / Math.max(1, activeFunnel.discoverViews)) * 100))],
+                      ["点击获取", activeFunnel.acquireClicks, Math.min(100, Math.round((activeFunnel.acquireClicks / Math.max(1, activeFunnel.discoverViews)) * 100))],
+                      ["实际下载", activeFunnel.actualDownloads, Math.min(100, Math.round((activeFunnel.actualDownloads / Math.max(1, activeFunnel.discoverViews)) * 100))],
                     ] as const).map(([label, val, pct]) => (
                       <div key={label} className="dev-funnel-step">
                         <div className="dev-funnel-top">
@@ -786,6 +1121,15 @@ export default function AppsDeveloperClient() {
                         </div>
                       );
                     })}
+                    {selectedAppAnalytics && selectedAppAnalytics.versions.length > 0 && (
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 6 }}>
+                        {selectedAppAnalytics.versions.map((ver) => (
+                          <span key={ver.versionName} className="apps-tag-pill">
+                            v{ver.versionName}{ver.isLatest ? " · 当前最新" : ""}{ver.status === "recalled" ? " · 已撤回" : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
@@ -795,6 +1139,17 @@ export default function AppsDeveloperClient() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>我的应用（{filteredApps.length}）</h2>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  {data.apps.some((a) => (a.channels || []).some((c) => c.channel_type !== "heika_hosted" && c.url)) && (
+                    <button
+                      type="button"
+                      className="apps-btn-ghost"
+                      style={{ fontSize: 12, padding: "5px 10px" }}
+                      disabled={checkingHealth}
+                      onClick={() => void runChannelHealthCheck()}
+                    >
+                      <IpRefresh size={12} /> {checkingHealth ? "巡检中…" : "巡检外链"}
+                    </button>
+                  )}
                   <div className="dev-app-search-box">
                     <IpSearch size={13} color="var(--apps-ink-3)" />
                     <input
@@ -850,6 +1205,12 @@ export default function AppsDeveloperClient() {
                               <span>修订 #{latestRev?.revision_number || 1} · {revStatusLabel}</span>
                               <span>·</span>
                               <span>{a.acquisition_count} 次获取</span>
+                              {(data.subscriberCounts?.[a.slug] || 0) > 0 && (
+                                <>
+                                  <span>·</span>
+                                  <span>{data.subscriberCounts?.[a.slug]} 人订阅</span>
+                                </>
+                              )}
                               {a.versions.length > 0 && (
                                 <>
                                   <span>·</span>
@@ -978,6 +1339,57 @@ export default function AppsDeveloperClient() {
                                     </button>
                                   )}
 
+                                  {a.status === "published" && data.role !== "viewer" && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="dev-more-item"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setOpenMenuAppId(null);
+                                        void pushSubscriberUpdate(a.id, appTitle);
+                                      }}
+                                    >
+                                      <IpHistory size={13} /> 推送更新提醒
+                                    </button>
+                                  )}
+
+                                  {data.role === "owner" && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="dev-more-item"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setOpenMenuAppId(null);
+                                        setTransferModalApp({ id: a.id, name: appTitle });
+                                      }}
+                                    >
+                                      <IpUserAdd size={13} /> 转让应用
+                                    </button>
+                                  )}
+
+                                  {data.role !== "viewer" && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="dev-more-item"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setOpenMenuAppId(null);
+                                        setProvenanceModalApp({
+                                          id: a.id,
+                                          name: appTitle,
+                                          sourceType: a.source_type || "original",
+                                          originalAuthor: a.original_author || "",
+                                          originalUrl: a.original_url || "",
+                                        });
+                                      }}
+                                    >
+                                      <IpShield size={13} /> 来源与版权声明
+                                    </button>
+                                  )}
+
                                   {data.role === "owner" && (
                                     <button
                                       type="button"
@@ -998,12 +1410,52 @@ export default function AppsDeveloperClient() {
                           </div>
                         </div>
 
-                        {((a.files && a.files.length > 0) || a.versions.length > 0) && (
+                        {((a.files && a.files.length > 0) ||
+                          a.versions.length > 0 ||
+                          (a.source_type && a.source_type !== "original") ||
+                          (a.channels && a.channels.some((c) => c.channel_type !== "heika_hosted" && c.url))) && (
                           <div className="dev-app-tags">
-                            {a.files?.slice(0, 2).map((f) => (
-                              <span key={f.id} className="apps-tag-pill">
-                                {f.file_name} · {f.recalled ? "已召回" : f.scan_status === "clean" ? "已放行" : f.scan_status === "infected" ? "已拦截" : "待核验"}
+                            {a.source_type && a.source_type !== "original" && (
+                              <span className="apps-tag-pill">
+                                {a.source_type === "repost" ? "转载" : "二开"}{a.original_author ? ` · ${a.original_author}` : ""}
                               </span>
+                            )}
+                            {(a.channels || [])
+                              .filter((c) => c.channel_type !== "heika_hosted" && c.url)
+                              .slice(0, 3)
+                              .map((c) => {
+                                const h = data.channelHealth?.[c.id];
+                                const dotColor = !h ? "#8E8E93" : h.status === "healthy" ? "#34D399" : h.status === "warning" ? "#FBBF24" : "#F87171";
+                                const statusLabel = !h ? "未巡检" : h.status === "healthy" ? "正常" : h.status === "warning" ? `较慢 (${h.httpCode || "重定向"})` : `异常 (${h.httpCode || "超时"})`;
+                                return (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    className="apps-tag-pill"
+                                    style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}
+                                    title={h ? `最近巡检：${new Date(h.checkedAt).toLocaleString("zh-CN")} · ${h.latencyMs}ms（点击重新巡检）` : "点击巡检该外链连通性"}
+                                    onClick={() => void runChannelHealthCheck(a.id)}
+                                  >
+                                    <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotColor, display: "inline-block" }} />
+                                    {c.label || c.channel_type} · {statusLabel}
+                                  </button>
+                                );
+                              })}
+                            {a.files?.slice(0, 2).map((f) => (
+                              <button
+                                key={f.id}
+                                type="button"
+                                className="apps-tag-pill"
+                                style={{ cursor: f.sha256 ? "pointer" : "default" }}
+                                title={f.sha256 ? `点击复制 SHA-256: ${f.sha256}` : undefined}
+                                onClick={() => {
+                                  if (!f.sha256) return;
+                                  void navigator.clipboard?.writeText(f.sha256);
+                                  setNotice(`已复制 ${f.file_name} 的 SHA-256 校验值`);
+                                }}
+                              >
+                                {f.file_name} · {f.recalled ? "已召回" : f.scan_status === "clean" ? "已放行" : f.scan_status === "infected" ? "已拦截" : "待核验"}
+                              </button>
                             ))}
                             {a.versions.slice(0, 3).map((v) => (
                               <span key={v.id} className="apps-tag-pill">
@@ -1011,7 +1463,7 @@ export default function AppsDeveloperClient() {
                                 {v.status !== "recalled" && data.role !== "viewer" && (
                                   <button
                                     type="button"
-                                    onClick={() => void recallVersion(v.id, v.version_name)}
+                                    onClick={() => void recallVersion(a.id, v.id, v.version_name)}
                                     disabled={busy}
                                     style={{ border: "none", background: "transparent", color: "var(--apps-danger)", cursor: "pointer", padding: 0, display: "inline-flex" }}
                                     aria-label={`撤回版本 v${v.version_name}`}
@@ -1234,9 +1686,224 @@ export default function AppsDeveloperClient() {
                 <div style={{ fontSize: 12.5, color: "var(--apps-ink-3)" }}>当前仅包含创建者本人</div>
               ))}
             </section>
+
+            <section className="apps-panel" style={{ gap: disputeSectionExpanded ? 12 : 0 }}>
+              <button
+                type="button"
+                className="dev-collapse-heading"
+                aria-expanded={disputeSectionExpanded}
+                onClick={() => setDisputeSectionExpanded((v) => !v)}
+              >
+                <IpShield size={15} />
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                  产权流转与合规记录（{(data.transfers?.length || 0) + (data.disputeReports?.length || 0)}）
+                </span>
+                {disputeSectionExpanded ? <IpChevronUp size={14} /> : <IpChevronDown size={14} />}
+              </button>
+              {disputeSectionExpanded && (
+                <div style={{ display: "grid", gap: 10 }}>
+                  {(data.transfers || []).length === 0 && (data.disputeReports || []).length === 0 ? (
+                    <div style={{ fontSize: 12.5, color: "var(--apps-ink-3)" }}>暂无权属转让或举报记录</div>
+                  ) : (
+                    <>
+                      {(data.transfers || []).map((tr) => (
+                        <div key={tr.id} className="dev-member-row">
+                          <div className="dev-member-meta">
+                            <span style={{ fontSize: 12.5, fontWeight: 600 }}>{tr.appName || "应用"}</span>
+                            <span className="apps-tag-pill">{tr.direction === "author_claim" ? "原作者认领" : "主动转让"} · {tr.status}</span>
+                            <span className="dev-version-sub">{tr.fromNickname} → {tr.toNickname}</span>
+                          </div>
+                          {tr.response_note && <span style={{ fontSize: 12, color: "var(--apps-ink-3)" }}>{tr.response_note}</span>}
+                        </div>
+                      ))}
+                      {(data.disputeReports || []).map((rp) => (
+                        <div key={rp.id} className="dev-member-row">
+                          <div className="dev-member-meta">
+                            <span style={{ fontSize: 12.5, fontWeight: 600 }}>{rp.appName || "应用"}</span>
+                            <span className="apps-tag-pill">举报 · {rp.status}</span>
+                            <span className="dev-version-sub">{rp.reason}</span>
+                          </div>
+                          {rp.review_note && <span style={{ fontSize: 12, color: "var(--apps-ink-3)" }}>{rp.review_note}</span>}
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
           </>
         )}
       </div>
+
+      {transferModalApp && (
+        <div className="apps-modal-backdrop" role="dialog" aria-modal="true" aria-label="发起应用转让" onClick={() => setTransferModalApp(null)}>
+          <form className="apps-modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submitTransfer(e)}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 15 }}>转让应用《{transferModalApp.name}》</strong>
+              <button type="button" className="apps-btn-ghost" style={{ padding: "4px 8px", fontSize: 12 }} onClick={() => setTransferModalApp(null)}>
+                关闭
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                className="apps-input"
+                value={transferSearch}
+                onChange={(e) => setTransferSearch(e.target.value)}
+                placeholder="按原作者昵称搜索账号"
+                style={{ flex: 1 }}
+              />
+              <button type="button" className="apps-btn-ghost" onClick={() => void searchTransferUsers()}>搜索</button>
+            </div>
+            {transferCandidates.length > 0 && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {transferCandidates.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    className="apps-filter-chip"
+                    onClick={() => {
+                      setTransferTargetId(u.id);
+                      setTransferCandidates([]);
+                    }}
+                  >
+                    {u.nickname}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="apps-field">
+              <label className="apps-label" htmlFor="transfer-target-id">接收方用户 UUID *</label>
+              <input
+                id="transfer-target-id"
+                className="apps-input"
+                value={transferTargetId}
+                onChange={(e) => setTransferTargetId(e.target.value)}
+                placeholder="选择上方搜索结果或粘贴用户 UUID"
+                required
+              />
+            </div>
+            <div className="apps-field">
+              <label className="apps-label" htmlFor="transfer-reason">转让说明</label>
+              <textarea
+                id="transfer-reason"
+                className="apps-textarea"
+                rows={2}
+                value={transferReason}
+                onChange={(e) => setTransferReason(e.target.value)}
+                placeholder="例如：归还原作者接管维护"
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className="apps-btn-ghost" onClick={() => setTransferModalApp(null)}>取消</button>
+              <button type="submit" className="apps-btn-primary" disabled={busy || !transferTargetId.trim()}>
+                发送转让邀请
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {provenanceModalApp && (
+        <div className="apps-modal-backdrop" role="dialog" aria-modal="true" aria-label="来源与版权声明" onClick={() => setProvenanceModalApp(null)}>
+          <form className="apps-modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submitProvenance(e)}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 15 }}>来源与版权声明 · {provenanceModalApp.name}</strong>
+              <button type="button" className="apps-btn-ghost" style={{ padding: "4px 8px", fontSize: 12 }} onClick={() => setProvenanceModalApp(null)}>
+                关闭
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              {([
+                { key: "original", label: "本人原创" },
+                { key: "repost", label: "转载搬运" },
+                { key: "fork", label: "二次开发" },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={provenanceModalApp.sourceType === opt.key ? "apps-btn-primary" : "apps-btn-ghost"}
+                  style={{ fontSize: 12, padding: "6px 12px" }}
+                  onClick={() => setProvenanceModalApp((prev) => (prev ? { ...prev, sourceType: opt.key } : prev))}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {provenanceModalApp.sourceType !== "original" && (
+              <>
+                <div className="apps-field">
+                  <label className="apps-label" htmlFor="prov-author">原作者名称 *</label>
+                  <input
+                    id="prov-author"
+                    className="apps-input"
+                    value={provenanceModalApp.originalAuthor}
+                    onChange={(e) => setProvenanceModalApp((prev) => (prev ? { ...prev, originalAuthor: e.target.value } : prev))}
+                    placeholder="填写原作者或团队名"
+                    required
+                  />
+                </div>
+                <div className="apps-field">
+                  <label className="apps-label" htmlFor="prov-url">原始出处链接</label>
+                  <input
+                    id="prov-url"
+                    className="apps-input"
+                    value={provenanceModalApp.originalUrl}
+                    onChange={(e) => setProvenanceModalApp((prev) => (prev ? { ...prev, originalUrl: e.target.value } : prev))}
+                    placeholder="https://github.com/..."
+                  />
+                </div>
+              </>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className="apps-btn-ghost" onClick={() => setProvenanceModalApp(null)}>取消</button>
+              <button type="submit" className="apps-btn-primary" disabled={busy}>
+                保存声明
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {verifyModalOpen && data?.developer && (
+        <div className="apps-modal-backdrop" role="dialog" aria-modal="true" aria-label="申请官方认证" onClick={() => setVerifyModalOpen(false)}>
+          <form className="apps-modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => void submitVerificationRequest(e)}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 15 }}>申请官方开发者认证</strong>
+              <button type="button" className="apps-btn-ghost" style={{ padding: "4px 8px", fontSize: 12 }} onClick={() => setVerifyModalOpen(false)}>
+                关闭
+              </button>
+            </div>
+            <div className="apps-field">
+              <label className="apps-label" htmlFor="verify-site-url">官网 / GitHub 主页链接</label>
+              <input
+                id="verify-site-url"
+                className="apps-input"
+                value={verifySiteUrl}
+                onChange={(e) => setVerifySiteUrl(e.target.value)}
+                placeholder="https://github.com/your-org 或产品官网"
+              />
+            </div>
+            <div className="apps-field">
+              <label className="apps-label" htmlFor="verify-proof-note">主体与代表作说明 *</label>
+              <textarea
+                id="verify-proof-note"
+                className="apps-textarea"
+                rows={3}
+                value={verifyProofNote}
+                onChange={(e) => setVerifyProofNote(e.target.value)}
+                placeholder="请简述团队/个人开发者背景及可核验方式（如开源仓库、域名归属等）"
+                required
+              />
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className="apps-btn-ghost" onClick={() => setVerifyModalOpen(false)}>取消</button>
+              <button type="submit" className="apps-btn-primary" disabled={busy || verifyProofNote.trim().length < 5}>
+                提交认证申请
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AppsShell>
   );
 }
