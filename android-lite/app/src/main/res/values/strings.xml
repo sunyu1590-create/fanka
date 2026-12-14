@@ -16,4 +16,8 @@
     <string name="file_picker_missing">未找到可用的文件选择器</string>
     <string name="download_started">已开始下载</string>
     <string name="download_failed">下载失败</string>
+    <string name="shortcut_home">每日翻卡</string>
+    <string name="shortcut_discover">发现应用</string>
+    <string name="shortcut_series">精选合集</string>
+    <string name="shortcut_membership">黑卡会员</string>
 </resources>

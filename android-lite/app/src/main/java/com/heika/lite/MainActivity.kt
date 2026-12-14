@@ -55,16 +55,19 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var root: FrameLayout? = null
+    private var pullRefreshLayout: LitePullRefreshLayout? = null
     private var webView: WebView? = null
     private var bridge: LiteBridge? = null
     private var recoveryOverlay: View? = null
     private var loadingOverlay: View? = null
+    private var offlineBanner: TextView? = null
 
     private var webContentVisible = false
     private var lastSafePath: String = "/"
     private var pendingBackRequestId: String? = null
     private var backTimeout: Runnable? = null
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingCameraUri: Uri? = null
     private var pendingPermissionRequestId: String? = null
 
     private var rendererRestartCount = 0
@@ -93,26 +96,34 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val callback = pendingFileCallback
+        val cameraUri = pendingCameraUri
         pendingFileCallback = null
+        pendingCameraUri = null
         if (callback == null) return@registerForActivityResult
         if (result.resultCode != Activity.RESULT_OK) {
             callback.onReceiveValue(null)
             return@registerForActivityResult
         }
-        val data = result.data ?: run {
-            callback.onReceiveValue(null)
-            return@registerForActivityResult
-        }
-        val uris = collectUris(data)
-        if (uris.isEmpty()) {
-            callback.onReceiveValue(null)
-        } else {
+        val data = result.data
+        val uris = if (data != null) collectUris(data) else emptyList()
+        val resolved = if (uris.isNotEmpty()) {
             uris.forEach { uri ->
                 runCatching {
                     contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
-            callback.onReceiveValue(uris.toTypedArray())
+            uris
+        } else if (cameraUri != null) {
+            listOf(cameraUri)
+        } else {
+            emptyList()
+        }
+        if (resolved.isEmpty()) {
+            callback.onReceiveValue(null)
+        } else {
+            LiteUploadHelper.processSelectedUrisAsync(this, resolved) { processed ->
+                callback.onReceiveValue(processed)
+            }
         }
     }
 
@@ -162,8 +173,17 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         view.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
             handleDownload(url, mimeType, contentDisposition)
         }
+        view.setOnLongClickListener { handleWebLongClick(view) }
 
-        container.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+        val refreshHost = pullRefreshLayout ?: LitePullRefreshLayout(this) {
+            diagnostics.record("pull_to_refresh")
+            webView?.reload()
+        }.also {
+            pullRefreshLayout = it
+            container.addView(it, FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        refreshHost.attachWebView(view)
+        refreshHost.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
         showLoadingOverlay()
 
         val restored = savedInstanceState != null && view.restoreState(savedInstanceState) != null
@@ -177,6 +197,10 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     }
 
     private fun safeStartUrl(savedInstanceState: Bundle?): String {
+        val shortcutRoute = intent?.getStringExtra("heika_route")?.trim()
+        if (!shortcutRoute.isNullOrEmpty() && shortcutRoute.startsWith("/") && !shortcutRoute.startsWith("//")) {
+            return homeUrl.trimEnd('/') + shortcutRoute
+        }
         val stored = prefs.lastSafeRoute
         val deepLink = intent?.data
         if (deepLink != null && isTrustedUrl(deepLink)) {
@@ -187,6 +211,20 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             return homeUrl.trimEnd('/') + stored
         }
         return homeUrl
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val route = intent.getStringExtra("heika_route")?.trim()
+        if (!route.isNullOrEmpty() && route.startsWith("/") && !route.startsWith("//")) {
+            webView?.loadUrl(homeUrl.trimEnd('/') + route)
+            return
+        }
+        val deepLink = intent.data
+        if (deepLink != null && isTrustedUrl(deepLink)) {
+            webView?.loadUrl(deepLink.toString())
+        }
     }
 
     private fun createWebViewClient(): WebViewClient = object : WebViewClient() {
@@ -218,6 +256,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
         override fun onPageFinished(view: WebView, url: String?) {
             diagnostics.record("web_page_finished")
+            pullRefreshLayout?.finishRefreshing()
             if (!webContentVisible) hideLoadingOverlay()
         }
 
@@ -226,11 +265,16 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
                 diagnostics.record("web_resource_error", error.errorCode.toLong())
                 return
             }
+            pullRefreshLayout?.finishRefreshing()
             if (error.errorCode == ERROR_HOST_LOOKUP || error.errorCode == ERROR_CONNECT ||
                 error.errorCode == ERROR_TIMEOUT
             ) {
                 diagnostics.record("web_main_frame_error", error.errorCode.toLong())
-                showRecoveryOverlay(kind = RecoveryKind.OFFLINE)
+                if (webContentVisible) {
+                    showOfflineBanner()
+                } else {
+                    showRecoveryOverlay(kind = RecoveryKind.OFFLINE)
+                }
             }
         }
 
@@ -264,22 +308,19 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = callback
             val accepts = params.acceptTypes.filter { it.isNotBlank() }
-            val multiple = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
             return try {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    if (accepts.isNotEmpty()) {
-                        putExtra(Intent.EXTRA_MIME_TYPES, expandMimeTypes(accepts))
-                    }
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                filePickerLauncher.launch(intent)
+                val request = LiteUploadHelper.buildPickerIntent(
+                    context = this@MainActivity,
+                    params = params,
+                    mimeTypes = if (accepts.isNotEmpty()) expandMimeTypes(accepts) else emptyArray()
+                )
+                pendingCameraUri = request.cameraOutputUri
+                filePickerLauncher.launch(request.chooserIntent)
                 true
             } catch (t: Throwable) {
                 diagnostics.record("file_picker_failed")
                 pendingFileCallback = null
+                pendingCameraUri = null
                 callback.onReceiveValue(null)
                 false
             }
@@ -471,6 +512,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             .put("clientVersionCode", BuildInfo.VERSION_CODE.toLong())
             .put("protocolVersion", BuildInfo.PROTOCOL_VERSION.toLong())
             .put("packageName", packageName))
+        mainHandler.post { openDiagnosticsPanel() }
     }
 
     override fun onPageState(path: String) {
@@ -566,13 +608,37 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     // ---------- 外部跳转 ----------
 
     private fun openExternal(uri: Uri) {
-        val scheme = uri.scheme?.lowercase()
-        if (scheme != "https" && scheme != "http") return
+        val raw = uri.toString()
+        val scheme = uri.scheme?.lowercase() ?: return
+        if (scheme == "javascript" || scheme == "data" || scheme == "file" || scheme == "content") return
+
+        if (scheme == "intent") {
+            runCatching {
+                val intent = Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
+                if (intent.resolveActivity(packageManager) != null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                } else {
+                    val fallback = intent.getStringExtra("browser_fallback_url")
+                    if (!fallback.isNullOrBlank() && fallback.startsWith("https://")) {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallback)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } else {
+                        Toast.makeText(this, "未安装对应应用，无法打开", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.onFailure {
+                Toast.makeText(this, "无法解析外部跳转链接", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+
+        if (scheme != "https" && scheme != "http" && scheme !in ALLOWED_APP_SCHEMES) return
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure {
             if (it is ActivityNotFoundException) {
-                Toast.makeText(this, "没有可打开该链接的应用", Toast.LENGTH_SHORT).show()
+                val msg = if (scheme == "https" || scheme == "http") "没有可打开该链接的应用" else "未安装对应应用，无法打开"
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -620,6 +686,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
     private fun applyTheme(dark: Boolean) {
         root?.setBackgroundColor(backgroundColorForTheme())
+        pullRefreshLayout?.applyTheme(dark)
         val barColor = backgroundColorForTheme()
         window.statusBarColor = barColor
         window.navigationBarColor = barColor
@@ -648,25 +715,49 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     private fun showLoadingOverlay() {
         val container = root ?: return
         if (loadingOverlay != null) return
+        val density = resources.displayMetrics.density
         val overlay = FrameLayout(this).apply {
             setBackgroundColor(backgroundColorForTheme())
             layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
         }
-        val label = TextView(this).apply {
-            text = getString(R.string.loading)
-            setTextColor(if (LiteRuntimeState.darkActive) Color.parseColor("#E8E3DA") else Color.parseColor("#3A3A3A"))
-            textSize = 14f
+        val stack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
         }
-        overlay.addView(label, FrameLayout.LayoutParams(MATCH, WRAP).apply { gravity = Gravity.CENTER })
+        val logo = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_heika_lite)
+            val size = (56f * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
+        val title = TextView(this).apply {
+            text = getString(R.string.app_name_en)
+            setTextColor(if (LiteRuntimeState.darkActive) Color.WHITE else Color.parseColor("#1C1C1E"))
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(0, (14f * density).toInt(), 0, (4f * density).toInt())
+        }
+        val label = TextView(this).apply {
+            text = getString(R.string.loading)
+            setTextColor(if (LiteRuntimeState.darkActive) Color.parseColor("#8E8E93") else Color.parseColor("#6E6E73"))
+            textSize = 12f
+            gravity = Gravity.CENTER
+        }
+        stack.addView(logo)
+        stack.addView(title)
+        stack.addView(label)
+        overlay.addView(stack, FrameLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER })
         container.addView(overlay)
         loadingOverlay = overlay
     }
 
     private fun hideLoadingOverlay() {
         val overlay = loadingOverlay ?: return
-        runCatching { (overlay.parent as? ViewGroup)?.removeView(overlay) }
         loadingOverlay = null
+        overlay.animate().alpha(0f).setDuration(180).withEndAction {
+            runCatching { (overlay.parent as? ViewGroup)?.removeView(overlay) }
+        }.start()
     }
 
     private enum class RecoveryKind { OFFLINE, RENDERER, SECURITY }
@@ -726,6 +817,9 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             showLoadingOverlay()
             webView?.reload() ?: createWebView(null)
         })
+        panel.addView(actionButton(getString(R.string.diagnose)) {
+            openDiagnosticsPanel()
+        })
 
         container.addView(panel, FrameLayout.LayoutParams(MATCH, MATCH))
         recoveryOverlay = panel
@@ -776,9 +870,115 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
     private fun reportNetwork(online: Boolean) {
         bridge?.emit("network.change", JSONObject().put("online", online))
-        if (online && recoveryOverlay != null) {
-            diagnostics.record("network_restored")
+        mainHandler.post {
+            if (online) {
+                val hadBanner = offlineBanner != null
+                hideOfflineBanner()
+                if (recoveryOverlay != null) {
+                    diagnostics.record("network_restored")
+                    hideRecoveryOverlay()
+                    showLoadingOverlay()
+                    webView?.reload()
+                } else if (hadBanner) {
+                    diagnostics.record("network_restored_banner")
+                    webView?.reload()
+                }
+            } else if (webContentVisible) {
+                showOfflineBanner()
+            }
         }
+    }
+
+    private fun showOfflineBanner() {
+        val container = root ?: return
+        if (offlineBanner != null) return
+        val density = resources.displayMetrics.density
+        val banner = TextView(this).apply {
+            text = "网络已断开，恢复后将自动重连"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding((16f * density).toInt(), (8f * density).toInt(), (16f * density).toInt(), (8f * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(Color.parseColor("#E6B83B2E"))
+            }
+            elevation = 10f * density
+        }
+        val params = FrameLayout.LayoutParams(WRAP, WRAP).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            topMargin = (10f * density).toInt()
+        }
+        container.addView(banner, params)
+        offlineBanner = banner
+    }
+
+    private fun hideOfflineBanner() {
+        val banner = offlineBanner ?: return
+        offlineBanner = null
+        runCatching { (banner.parent as? ViewGroup)?.removeView(banner) }
+    }
+
+    private fun openDiagnosticsPanel() {
+        LiteDiagnosticsDialog.show(
+            activity = this,
+            webView = webView,
+            diagnostics = diagnostics,
+            onModeChanged = { newMode ->
+                LiteRuntimeState.setPreference(this, newMode)
+                recreateWebViewForMode()
+            },
+            onClearCache = {
+                webView?.let { LiteWebViewFactory.clearWebCache(it, clearStorage = false) { _ -> } }
+            }
+        )
+    }
+
+    private fun handleWebLongClick(view: WebView): Boolean {
+        val hit = view.hitTestResult
+        val extra = hit.extra?.trim() ?: return false
+        if (!extra.startsWith("https://")) return false
+        val isImage = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+            hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+        val isLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE
+        if (!isImage && !isLink) return false
+
+        val items = if (isImage) {
+            arrayOf("保存图片", "分享图片链接", "复制图片地址")
+        } else {
+            arrayOf("复制链接地址", "在系统浏览器中打开")
+        }
+
+        android.app.AlertDialog.Builder(this)
+            .setItems(items) { _, which ->
+                if (isImage) {
+                    when (which) {
+                        0 -> enqueueDownload(extra, parseFileName(extra), "image/*")
+                        1 -> {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, extra)
+                            }
+                            startActivity(Intent.createChooser(share, "分享图片"))
+                        }
+                        2 -> copyToClipboard(extra)
+                    }
+                } else {
+                    when (which) {
+                        0 -> copyToClipboard(extra)
+                        1 -> openExternal(Uri.parse(extra))
+                    }
+                }
+            }
+            .show()
+        return true
+    }
+
+    private fun copyToClipboard(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("HEIKA Link", text))
+        Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
     }
 
     // ---------- 生命周期 ----------
@@ -890,5 +1090,6 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         const val BACK_GRACE_MS = 350L
         const val RENDERER_WINDOW_MS = 60_000L
         const val MAX_RENDERER_RESTARTS = 3
+        val ALLOWED_APP_SCHEMES = setOf("weixin", "alipays", "mailto", "tel", "sms")
     }
 }

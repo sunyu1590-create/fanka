@@ -54,6 +54,10 @@
                 <data android:scheme="heika-lite" android:host="chat" />
                 <data android:scheme="heika-lite" android:host="post" />
             </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <provider

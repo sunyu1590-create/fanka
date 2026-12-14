@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="home_flip"
+        android:enabled="true"
+        android:icon="@drawable/ic_heika_lite"
+        android:shortcutShortLabel="@string/shortcut_home">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.heika.community.lite"
+            android:targetClass="com.heika.lite.MainActivity">
+            <extra android:name="heika_route" android:value="/" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="apps_discover"
+        android:enabled="true"
+        android:icon="@drawable/ic_heika_lite"
+        android:shortcutShortLabel="@string/shortcut_discover">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.heika.community.lite"
+            android:targetClass="com.heika.lite.MainActivity">
+            <extra android:name="heika_route" android:value="/apps/discover" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="series_hub"
+        android:enabled="true"
+        android:icon="@drawable/ic_heika_lite"
+        android:shortcutShortLabel="@string/shortcut_series">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.heika.community.lite"
+            android:targetClass="com.heika.lite.MainActivity">
+            <extra android:name="heika_route" android:value="/series" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="membership"
+        android:enabled="true"
+        android:icon="@drawable/ic_heika_lite"
+        android:shortcutShortLabel="@string/shortcut_membership">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.heika.community.lite"
+            android:targetClass="com.heika.lite.MainActivity">
+            <extra android:name="heika_route" android:value="/membership" />
+        </intent>
+    </shortcut>
+</shortcuts>

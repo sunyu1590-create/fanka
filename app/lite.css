@@ -17,10 +17,20 @@ html[data-lite-mode="ultra-light"] .bottom-nav,
 html[data-lite-mode="ultra-light"] .reader-sheet,
 html[data-lite-mode="ultra-light"] .chat-panel,
 html[data-lite-mode="ultra-light"] .overlay,
-html[data-lite-mode="ultra-light"] .modal {
+html[data-lite-mode="ultra-light"] .modal,
+html[data-lite-mode="ultra-light"] .top-bar,
+html[data-lite-mode="ultra-light"] .glass-pill {
   /* 用不透明实色替代高斯模糊，避免逐帧重采样整块背景。 */
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+}
+
+html[data-lite-mode="ultra-light"] {
+  scroll-behavior: auto !important;
+}
+
+html[data-lite-mode="ultra-light"] * {
+  box-shadow: none !important;
 }
 
 html[data-lite] .bottom-nav-shell {

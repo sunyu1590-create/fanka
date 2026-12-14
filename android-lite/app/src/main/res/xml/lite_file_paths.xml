@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="lite_share" path="share/" />
+    <cache-path name="lite_camera" path="camera/" />
+    <cache-path name="lite_upload_compressed" path="upload_compressed/" />
     <files-path name="lite_downloads" path="downloads/" />
 </paths>

@@ -6,6 +6,7 @@
 # 可选环境变量：
 #   SKIP_ANDROID=1   跳过安卓 APK 本地构建与上传
 #   FORCE_APK=1      即使 android-native 无改动也构建并上传 APK
+#   BUILD_LITE=1     同步构建并上传便携版 android-lite APK（默认关闭）
 #   SKIP_WEB=1       仅构建并上传安卓 APK，不更新 Web 容器
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -382,6 +383,80 @@ PY
 find "$DL" -maxdepth 1 -name "heika-native-*-code*.apk" ! -name "heika-native-$NAME-code$CODE.apk" -delete
 ls -lh "$DL"
 REMOTE_APK
+fi
+
+# 5b. 可选：按需构建并直传便携版 Android Lite APK (BUILD_LITE=1)
+if [ "${BUILD_LITE:-0}" = "1" ]; then
+  echo "== 4b/5 本地全核构建便携版 Android Lite APK =="
+  KEYS_DIR="${HEIKA_KEYS_DIR:-$HOME/.heika-keys}"
+  LITE_ENV="$KEYS_DIR/heika-lite-release.credentials"
+  LITE_JKS_WIN="$(cygpath -w "$KEYS_DIR/heika-lite-release.jks")"
+  if [ ! -f "$LITE_ENV" ] || [ ! -f "$KEYS_DIR/heika-lite-release.jks" ]; then
+    echo "ERROR: 缺少便携版签名文件 $KEYS_DIR/{heika-lite-release.credentials,heika-lite-release.jks}" >&2
+    exit 1
+  fi
+  (
+    cd "$REPO_ROOT/android-lite"
+    rm -rf app/build
+    set -a
+    # shellcheck disable=SC1090
+    . <(tr -d '\r' < "$LITE_ENV")
+    set +a
+    export HEIKA_LITE_KEYSTORE_PATH="$LITE_JKS_WIN"
+    WORKERS="$(nproc 2>/dev/null || echo 16)"
+    cmd.exe //c "gradlew.bat assembleRelease -x lintVitalRelease --build-cache --parallel --max-workers=$WORKERS"
+  )
+  LITE_APK="$REPO_ROOT/android-lite/app/build/outputs/apk/release/app-release.apk"
+  [ -f "$LITE_APK" ] || { echo "ERROR: 未找到便携版 APK $LITE_APK" >&2; exit 1; }
+  AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2.exe"
+  APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner.bat"
+  LITE_BADGE="$("$AAPT2" dump badging "$(cygpath -w "$LITE_APK")" | tr -d '\r')"
+  LITE_CODE="$(printf '%s\n' "$LITE_BADGE" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p")"
+  LITE_NAME="$(printf '%s\n' "$LITE_BADGE" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")"
+  LITE_MIN_SDK="$(printf '%s\n' "$LITE_BADGE" | sed -n "s/^sdkVersion:'\([0-9]*\)'.*/\1/p")"
+  LITE_SIZE="$(wc -c < "$LITE_APK" | tr -d ' ')"
+  LITE_SHA="$(sha256sum "$LITE_APK" | cut -d' ' -f1)"
+  JAVA_HOME="$JAVA_HOME" "$APKSIGNER" verify "$(cygpath -w "$LITE_APK")"
+  REMOTE_TMP_LITE="/tmp/heika-lite-$LITE_NAME-code$LITE_CODE.apk"
+  scp "${SSH_OPTS[@]}" "$LITE_APK" "$HOST:$REMOTE_TMP_LITE"
+  ssh "${SSH_OPTS[@]}" "$HOST" "bash -s -- '$LITE_NAME' '$LITE_CODE' '$LITE_SIZE' '$LITE_SHA' '${LITE_MIN_SDK:-26}' '$REMOTE_TMP_LITE'" <<'REMOTE_LITE'
+set -euo pipefail
+NAME="$1"; CODE="$2"; SIZE="$3"; SHA="$4"; MIN_SDK="$5"; TMP_APK="$6"
+DL=/home/ubuntu/downloads
+mkdir -p "$DL"
+TARGET="$DL/heika-lite-$NAME-code$CODE.apk"
+mv -f "$TMP_APK" "$TARGET"
+chmod 644 "$TARGET"
+ln -sfn "heika-lite-$NAME-code$CODE.apk" "$DL/heika-lite-latest.apk"
+VERSION="$NAME" CODE="$CODE" SIZE="$SIZE" SHA="$SHA" MIN_SDK="$MIN_SDK" /usr/bin/python3 - <<'PY'
+import datetime, json, os
+path = "/home/ubuntu/downloads/manifest.json"
+try:
+    manifest = json.load(open(path, encoding="utf-8"))
+except Exception:
+    manifest = {}
+manifest["updated_at"] = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+manifest["lite"] = {
+    "label": "轻量版",
+    "version": os.environ["VERSION"],
+    "code": int(os.environ["CODE"]),
+    "file": "heika-lite-latest.apk",
+    "size": int(os.environ["SIZE"]),
+    "sha256": os.environ["SHA"],
+    "min_sdk": int(os.environ["MIN_SDK"] or 26),
+    "updated": datetime.date.today().isoformat(),
+    "notes": [
+        "纯黑/纯白官方底色与输入法安全区适配",
+        "支持智能下拉刷新、图片/链接长按菜单、拍照直传与端侧图片压缩",
+        "支持第三方应用跳转兜底、桌面快捷入口、静默检查更新与运行诊断面板"
+    ],
+}
+with open(path, "w", encoding="utf-8") as h:
+    json.dump(manifest, h, ensure_ascii=False, indent=2)
+    h.write("\n")
+PY
+find "$DL" -maxdepth 1 -name "heika-lite-*-code*.apk" ! -name "heika-lite-$NAME-code$CODE.apk" -delete
+REMOTE_LITE
 fi
 
 # 6. 记录发版基线与线上最终验收
