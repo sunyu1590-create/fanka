@@ -1020,20 +1020,18 @@ export default function AppsDeveloperClient() {
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     {data.apps.length > 1 && (
-                      <select
-                        className="apps-input"
+                      <ChoiceSelect
+                        label="应用视角"
                         value={analyticsAppId}
-                        onChange={(e) => setAnalyticsAppId(e.target.value)}
-                        aria-label="选择应用查看独立数据"
-                        style={{ height: 30, padding: "0 10px", fontSize: 12, width: "auto", minWidth: 128 }}
-                      >
-                        <option value="all">全部应用汇总</option>
-                        {data.apps.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.revisions[0]?.name || a.slug}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setAnalyticsAppId}
+                        options={[
+                          { value: "all", label: "全部应用汇总" },
+                          ...data.apps.map((a) => ({
+                            value: a.id,
+                            label: a.revisions[0]?.name || a.slug,
+                          })),
+                        ]}
+                      />
                     )}
                     <div className="dev-filter-group" role="tablist" aria-label="趋势时间跨度">
                       <button
