@@ -43,6 +43,9 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(132, "2026.12.14", listOf(
+        "修复液态玻璃透镜图层（kyantLiquidLensLayer）在组件缩放或列表滚动尺寸小于 3px 时 coerceIn 上限小于下限导致的 IllegalArgumentException 闪退问题。",
+    )),
     NativeRelease(131, "2026.12.14", listOf(
         "彻底重做「装扮中心 / 创作工坊」UI：全面适配深浅双色主题、统一圆角分组卡片、重做 2×8 规整色板网格与弹窗 Hex 调色，精简顶部与预览区。",
         "消除液态玻璃与背景模糊的双重叠加发脏问题：开启液态玻璃时底层自定义背景自动保持清晰通透，APP 与网页端模糊效果各自独立生效。",

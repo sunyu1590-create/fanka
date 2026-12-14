@@ -408,9 +408,11 @@ fun Modifier.kyantLiquidLensLayer(
     return this.graphicsLayer {
         val w = size.width
         val h = size.height
-        if (w <= 4f || h <= 4f) return@graphicsLayer
+        if (!w.isFinite() || !h.isFinite() || w <= 8f || h <= 8f) return@graphicsLayer
+        val maxRefH = min(w, h) * 0.45f
+        if (!maxRefH.isFinite() || maxRefH <= 3f) return@graphicsLayer
         val radii = resolveCornerRadiiPx(shape, size, layoutDirection, this)
-        val refH = refractionHeight.toPx().coerceIn(3f, min(w, h) * 0.45f)
+        val refH = refractionHeight.toPx().coerceIn(3f, maxRefH)
         val refAmt = refractionAmount.toPx().coerceIn(1f, 64f)
         val dispAmt = dispersionAmount.toPx().coerceIn(0f, 18f)
         val s = holder.shader
