@@ -130,7 +130,7 @@ test("APP 个人中心按网页版式：通栏封面、跨封面头像与下划�
   // 顶栏实心占位：品牌栏抬高层级并用主题背景，列表正常落到屏幕底边（不再 offset 挖坑）
   assert.match(profile, /zIndex\(2f\)/);
   assert.doesNotMatch(profile, /hazeEffect\(/);
-  assert.match(profile, /padding\(top = HeikaSpacing\.headerHeight\)/);
+  assert.match(profile, /hazeSource\(profileHaze\)/);
   // 封面通栏不能再靠 requiredWidth + offset（会把整块内容左移 18dp、右边少一条）
   assert.match(profile, /bleedHorizontal\(pageGutter\)/);
   assert.doesNotMatch(profile, /requiredWidth\(viewportWidth\)/);
