@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.35",
+    date: "2026.12.14",
+    notes: [
+      { category: "体验优化", text: "应用中心首页精选卡改为获取与查看详情双按钮常驻，缩减热门排行、最新发布与最近浏览的冗余注释并折叠重复板块，全局内容与卡片圆角统一收敛。" },
+      { category: "问题修复", text: "修复发现页顶栏与吸顶分类栏之间的穿透缝隙，重构全部上架应用列表为双行自适应布局，消除窄屏文字遮挡与无封面大占位框。" },
+      { category: "新功能", text: "新增快捷渠道获取抽屉与搜索框最近搜索/热门直达面板，发现页对比悬浮条与底栏安全避让对齐。" },
+    ],
+  },
+  {
     version: "2.78.34",
     date: "2026.12.14",
     notes: [

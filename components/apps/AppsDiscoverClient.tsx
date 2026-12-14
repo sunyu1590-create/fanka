@@ -7,6 +7,7 @@ import { resolveCuratedCover, useCuratedPrefs, type SearchCuratedModuleKey } fro
 import AppsShell from "./AppsShell";
 import AppCollectionsPanel from "./AppCollectionsDrawer";
 import AppCompareModal, { type CompareAppItem } from "./AppCompareModal";
+import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
 import { AppImage } from "./AppImage";
 import { IosSwitch } from "./IosSwitch";
 import {
@@ -94,6 +95,8 @@ export default function AppsDiscoverClient() {
   const [viewMode, setViewMode] = useState<"list" | "card">("list");
   const [curatedCollapsed, setCuratedCollapsed] = useState(false);
   const [bookmarkSlug, setBookmarkSlug] = useState<string | null>(null);
+  const [quickAcquireApp, setQuickAcquireApp] = useState<AppCardItem | null>(null);
+  const [acquiredMap, setAcquiredMap] = useState<Record<string, { acquiredAt?: string }>>({});
   const [discoverNotice, setDiscoverNotice] = useState("");
   const [error, setError] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
@@ -104,6 +107,7 @@ export default function AppsDiscoverClient() {
   const auditMode = prefs.audit.enableCuratedPreview || prefs.audit.showCuratedBadgeOverlay;
 
   useEffect(() => {
+    setAcquiredMap(readAcquiredSlugMap());
     try {
       const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
       if (Array.isArray(saved)) setRecent(saved.filter((x) => typeof x === "string").slice(0, 6));
@@ -595,15 +599,9 @@ export default function AppsDiscoverClient() {
                       className={`apps-card curated-cover-card mode-${cardCover.mode}${item.featured ? " featured-hairline" : ""}`}
                       style={{ padding: 12, gap: 10 }}
                     >
-                      {cardCover.visible && (
+                      {cardCover.visible && cardCover.imageUrl && (
                         <div className={`curated-mini-cover mode-${cardCover.mode} preset-${cardCover.preset}`}>
-                          {cardCover.imageUrl ? (
-                            <img src={cardCover.imageUrl} alt={item.name} loading="lazy" />
-                          ) : (
-                            <div className={`curated-mini-cover-fallback preset-${cardCover.preset}`}>
-                              <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={16} style={{ width: 32, height: 32, objectFit: "cover" }} />
-                            </div>
-                          )}
+                          <img src={cardCover.imageUrl} alt={item.name} loading="lazy" />
                         </div>
                       )}
                       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -826,53 +824,66 @@ export default function AppsDiscoverClient() {
               <div className="apps-inset-group">
                 {items.map((item) => {
                   const isCompared = compareItems.some((c) => c.id === item.id);
+                  const isAcquired = Boolean(acquiredMap[item.slug]);
                   return (
-                    <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-list-row">
+                    <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-list-row apps-discover-list-row">
                       <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 44, height: 44, objectFit: "cover" }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                          <strong style={{ fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
-                          {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
-                          {item.isOpenSource && <span className="apps-badge-jade" style={{ flexShrink: 0 }}>开源</span>}
-                          {item.category?.name && <span className="apps-tag-pill" style={{ flexShrink: 0 }}>{item.category.name}</span>}
+                      <div className="apps-discover-list-body">
+                        <div className="apps-discover-list-top">
+                          <div className="apps-discover-list-title-wrap">
+                            <strong>{item.name}</strong>
+                            {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
+                          </div>
+                          <button
+                            type="button"
+                            className={`apps-get-pill${isAcquired ? " is-acquired" : ""}`}
+                            style={{ fontVariantNumeric: "tabular-nums" }}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setQuickAcquireApp(item);
+                            }}
+                          >
+                            {isAcquired ? "已获取" : item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                          </button>
                         </div>
-                        <span style={{ display: "block", fontSize: 12.5, color: "var(--apps-ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {item.tagline || item.developer?.displayName || "独立应用"}
-                        </span>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                        {item.ratingCount > 0 && (
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11.5, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-                            <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          className="apps-circle-tool is-xs"
-                          aria-label={`收藏 ${item.name} 到装机清单`}
-                          title="加入装机清单"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setBookmarkSlug(item.slug);
-                          }}
-                        >
-                          <IpBookmark size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          className={`apps-compare-pick${isCompared ? " active" : ""}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            toggleCompareItem(item);
-                          }}
-                        >
-                          {isCompared ? "已选" : "对比"}
-                        </button>
-                        <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
-                          {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
-                        </span>
+                        <div className="apps-discover-list-sub">
+                          <div className="apps-discover-list-meta">
+                            {item.isOpenSource && <span className="apps-badge-jade">开源</span>}
+                            {item.category?.name && <span className="apps-tag-pill">{item.category.name}</span>}
+                            {item.ratingCount > 0 && (
+                              <span className="apps-discover-list-star">
+                                <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                              </span>
+                            )}
+                          </div>
+                          <div className="apps-discover-list-actions">
+                            <button
+                              type="button"
+                              className="apps-circle-tool is-xs"
+                              aria-label={`收藏 ${item.name} 到装机清单`}
+                              title="加入装机清单"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setBookmarkSlug(item.slug);
+                              }}
+                            >
+                              <IpBookmark size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className={`apps-compare-pick${isCompared ? " active" : ""}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                toggleCompareItem(item);
+                              }}
+                            >
+                              {isCompared ? "已选" : "对比"}
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </Link>
                   );
@@ -956,9 +967,18 @@ export default function AppsDiscoverClient() {
                             >
                               {isCompared ? "已选" : "对比"}
                             </button>
-                            <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
-                              {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
-                            </span>
+                            <button
+                              type="button"
+                              className={`apps-get-pill${acquiredMap[item.slug] ? " is-acquired" : ""}`}
+                              style={{ fontVariantNumeric: "tabular-nums" }}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setQuickAcquireApp(item);
+                              }}
+                            >
+                              {acquiredMap[item.slug] ? "已获取" : item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                            </button>
                           </span>
                         </div>
                       </div>
@@ -1246,6 +1266,12 @@ export default function AppsDiscoverClient() {
           </div>
         </div>
       )}
+      <AppQuickAcquireDrawer
+        app={quickAcquireApp}
+        suffix={suffix}
+        onClose={() => setQuickAcquireApp(null)}
+        onAcquired={(slug) => setAcquiredMap((prev) => ({ ...prev, [slug]: { acquiredAt: new Date().toISOString() } }))}
+      />
     </AppsShell>
   );
 }

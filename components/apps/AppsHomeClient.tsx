@@ -5,15 +5,18 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
+import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
 import { AppImage } from "./AppImage";
 import {
   IpArrowRight,
   IpBookmark,
   IpCertified,
+  IpClose,
   IpCode,
   IpDownload,
   IpEarth,
   IpFilter,
+  IpHistory,
   IpPlus,
   IpRefresh,
   IpSearch,
@@ -63,6 +66,13 @@ export type RecentViewedApp = {
 export const RECENT_VIEWED_APPS_KEY = "heika-apps-recent-viewed-v1";
 const ACQUIRED_STORAGE_KEY = "heika-apps-acquired-state-v1";
 const EXPLORE_BANNER_SEEN_KEY = "heika-apps-explore-seen-v1";
+const RECENT_SEARCH_KEY = "heika-apps-recent-searches";
+const HOT_SEARCH_TAGS = [
+  { label: "开源", href: "/apps/discover?openSource=1" },
+  { label: "Web 即用", href: "/apps/discover?channel=web_app" },
+  { label: "AI Agent", q: "Agent" },
+  { label: "Markdown", q: "Markdown" },
+];
 
 function readContinuityApps(): RecentViewedApp[] {
   if (typeof window === "undefined") return [];
@@ -140,6 +150,10 @@ export default function AppsHomeClient() {
   const [heroIdx, setHeroIdx] = useState(0);
   const [continuityApps, setContinuityApps] = useState<RecentViewedApp[]>([]);
   const [showExploreBanner, setShowExploreBanner] = useState(false);
+  const [quickAcquireApp, setQuickAcquireApp] = useState<AppCardItem | null>(null);
+  const [acquiredMap, setAcquiredMap] = useState<Record<string, { acquiredAt?: string }>>({});
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   const load = useCallback(async (cat: string) => {
     setLoading(true);
@@ -163,11 +177,14 @@ export default function AppsHomeClient() {
 
   useEffect(() => {
     setContinuityApps(readContinuityApps());
+    setAcquiredMap(readAcquiredSlugMap());
     try {
       if (!localStorage.getItem(EXPLORE_BANNER_SEEN_KEY)) {
         setShowExploreBanner(true);
         localStorage.setItem(EXPLORE_BANNER_SEEN_KEY, "1");
       }
+      const saved = JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY) || "[]");
+      if (Array.isArray(saved)) setRecentSearches(saved.filter((x) => typeof x === "string").slice(0, 6));
     } catch {
       /* ignore */
     }
@@ -222,21 +239,34 @@ export default function AppsHomeClient() {
       })
       .map((sec) => {
         const fresh = sec.items.filter((i) => !shownIds.has(i.id));
-        const nextItems = fresh.length > 0 ? fresh : sec.items;
-        nextItems.forEach((i) => shownIds.add(i.id));
-        return { ...sec, items: nextItems };
-      });
+        fresh.forEach((i) => shownIds.add(i.id));
+        return { ...sec, items: fresh };
+      })
+      .filter((sec) => sec.items.length > 0);
   }, [nonEmptySections, hasGoldenStage, activeHero, trendingSection]);
 
-  const handleSearchSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const q = quickQuery.trim();
+  const navigateSearch = (rawQuery: string) => {
+    const q = rawQuery.trim();
+    if (q) {
+      const next = [q, ...recentSearches.filter((x) => x !== q)].slice(0, 6);
+      setRecentSearches(next);
+      try {
+        localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+    }
     const qs = new URLSearchParams();
     if (q) qs.set("q", q);
     if (activeCategory !== "all") qs.set("category", activeCategory);
     if (suffix) qs.set("app", "1");
     const qsStr = qs.toString();
     router.push(`/apps/discover${qsStr ? `?${qsStr}` : ""}`);
+  };
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    navigateSearch(quickQuery);
   };
 
   return (
@@ -301,11 +331,89 @@ export default function AppsHomeClient() {
             <IpSearch size={15} />
             <input
               value={quickQuery}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
               onChange={(e) => setQuickQuery(e.target.value)}
               placeholder="搜索应用、开源项目、开发者"
               aria-label="搜索应用"
             />
+            {quickQuery && (
+              <button
+                type="button"
+                className="apps-search-clear-btn"
+                aria-label="清空输入"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setQuickQuery("")}
+              >
+                <IpClose size={13} />
+              </button>
+            )}
           </div>
+          {searchFocused && (
+            <div className="apps-search-suggest-panel" onMouseDown={(e) => e.preventDefault()}>
+              {recentSearches.length > 0 && (
+                <div className="apps-search-suggest-group">
+                  <div className="apps-search-suggest-head">
+                    <span><IpHistory size={12} /> 最近搜索</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecentSearches([]);
+                        try { localStorage.removeItem(RECENT_SEARCH_KEY); } catch { /* ignore */ }
+                      }}
+                    >
+                      清空
+                    </button>
+                  </div>
+                  <div className="apps-search-suggest-chips">
+                    {recentSearches.map((item) => (
+                      <span key={item} className="apps-suggest-chip">
+                        <button type="button" onClick={() => navigateSearch(item)}>{item}</button>
+                        <button
+                          type="button"
+                          aria-label={`删除 ${item}`}
+                          onClick={() => {
+                            const next = recentSearches.filter((x) => x !== item);
+                            setRecentSearches(next);
+                            try { localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+                          }}
+                        >
+                          <IpClose size={10} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="apps-search-suggest-group">
+                <div className="apps-search-suggest-head">
+                  <span>热门直达</span>
+                </div>
+                <div className="apps-search-suggest-chips">
+                  {HOT_SEARCH_TAGS.map((tag) =>
+                    tag.href ? (
+                      <Link
+                        key={tag.label}
+                        href={`${tag.href}${suffix ? "&app=1" : ""}`}
+                        className="apps-suggest-chip is-hot"
+                      >
+                        {tag.label}
+                      </Link>
+                    ) : (
+                      <button
+                        key={tag.label}
+                        type="button"
+                        className="apps-suggest-chip is-hot"
+                        onClick={() => navigateSearch(tag.q || tag.label)}
+                      >
+                        {tag.label}
+                      </button>
+                    ),
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </form>
 
         {/* 首次进入应用中心时展示探索横幅，后续访问不再显示 */}
@@ -365,7 +473,6 @@ export default function AppsHomeClient() {
                       {item.isLater && <IpBookmark size={11} color="var(--apps-gold)" />}
                     </div>
                     <strong>{item.name}</strong>
-                    <p>{item.tagline}</p>
                     <span className="apps-continuity-cta">
                       {item.isLater ? "前往安装 →" : "继续查看 →"}
                     </span>
@@ -435,32 +542,22 @@ export default function AppsHomeClient() {
 
                   {(() => {
                     const heroCover = resolveCuratedCover(activeHero.coverUrl || activeHero.screenshots?.[0], prefs);
+                    const hasHeroCover = Boolean(heroCover.visible && heroCover.imageUrl);
+                    const isHeroAcquired = Boolean(acquiredMap[activeHero.slug]);
                     return (
-                      <div className={`apps-spotlight-banner mode-${heroCover.mode}`}>
-                        {heroCover.visible && (
+                      <div className={`apps-spotlight-banner mode-${hasHeroCover ? heroCover.mode : "none"}`}>
+                        {hasHeroCover && (
                           <Link
                             href={`/apps/${encodeURIComponent(activeHero.slug)}${suffix}`}
                             className={`apps-spotlight-visual mode-${heroCover.mode} preset-${heroCover.preset}`}
                             tabIndex={-1}
                             aria-hidden="true"
                           >
-                            {heroCover.imageUrl ? (
-                              <img
-                                src={heroCover.imageUrl}
-                                alt={activeHero.name}
-                                className="apps-spotlight-img"
-                              />
-                            ) : (
-                              <div className={`apps-spotlight-ambient preset-${heroCover.preset}`}>
-                                <AppImage
-                                  src={activeHero.iconUrl}
-                                  alt={activeHero.name}
-                                  squircle
-                                  fallbackSize={40}
-                                  style={{ width: 84, height: 84, objectFit: "cover" }}
-                                />
-                              </div>
-                            )}
+                            <img
+                              src={heroCover.imageUrl!}
+                              alt={activeHero.name}
+                              className="apps-spotlight-img"
+                            />
                           </Link>
                         )}
 
@@ -506,11 +603,15 @@ export default function AppsHomeClient() {
                           </p>
 
                           <div className="apps-spotlight-actions">
-                            <Link href={`/apps/${encodeURIComponent(activeHero.slug)}${suffix}`} className="apps-btn-primary apps-spotlight-cta">
-                              <IpDownload size={14} /> {priceText(activeHero)}
-                            </Link>
-                            <Link href={`/apps/${encodeURIComponent(activeHero.slug)}${suffix}`} className="apps-editorial-link">
-                              查看详情 ↗
+                            <button
+                              type="button"
+                              className="apps-btn-primary apps-spotlight-cta"
+                              onClick={() => setQuickAcquireApp(activeHero)}
+                            >
+                              <IpDownload size={14} /> {isHeroAcquired ? "打开应用" : priceText(activeHero)}
+                            </button>
+                            <Link href={`/apps/${encodeURIComponent(activeHero.slug)}${suffix}`} className="apps-btn-ghost apps-spotlight-cta">
+                              查看详情
                             </Link>
                           </div>
                         </div>
@@ -540,7 +641,17 @@ export default function AppsHomeClient() {
                                 {formatCount(item.acquisitionCount)}
                               </span>
                             </div>
-                            <span className="apps-get-pill">{priceText(item)}</span>
+                            <button
+                              type="button"
+                              className={`apps-get-pill${acquiredMap[item.slug] ? " is-acquired" : ""}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setQuickAcquireApp(item);
+                              }}
+                            >
+                              {acquiredMap[item.slug] ? "已获取" : priceText(item)}
+                            </button>
                           </Link>
                         ))}
                       </div>
@@ -577,17 +688,23 @@ export default function AppsHomeClient() {
                               {item.isOpenSource && <span className="apps-badge-jade" style={{ flexShrink: 0 }}>开源</span>}
                               {auditOverlay && <span className="apps-tag-pill">{item.featured ? "编辑精选" : "社区推荐"}</span>}
                             </div>
-                            <span style={{ display: "block", fontSize: 12.5, color: "var(--apps-ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                              {item.tagline || item.developer?.displayName || "独立应用"}
+                            <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--apps-ink-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {item.category?.name || item.developer?.displayName || "独立应用"}
+                              {item.ratingCount > 0 ? ` · ★ ${item.ratingAverage}` : ""}
                             </span>
                           </div>
-                          <div style={{ display: "grid", justifyItems: "end", gap: 3, flexShrink: 0 }}>
-                            <span className="apps-get-pill">{priceText(item)}</span>
-                            {item.ratingCount > 0 && (
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-                                <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
-                              </span>
-                            )}
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className={`apps-get-pill${acquiredMap[item.slug] ? " is-acquired" : ""}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setQuickAcquireApp(item);
+                              }}
+                            >
+                              {acquiredMap[item.slug] ? "已获取" : priceText(item)}
+                            </button>
                           </div>
                         </Link>
                       ))}
@@ -654,7 +771,17 @@ export default function AppsHomeClient() {
                                 <span className="apps-media-stats">
                                   <span>{formatCount(item.acquisitionCount)}</span>
                                 </span>
-                                <span className="apps-get-pill">{priceText(item)}</span>
+                                <button
+                                  type="button"
+                                  className={`apps-get-pill${acquiredMap[item.slug] ? " is-acquired" : ""}`}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setQuickAcquireApp(item);
+                                  }}
+                                >
+                                  {acquiredMap[item.slug] ? "已获取" : priceText(item)}
+                                </button>
                               </div>
                             </div>
                           </Link>
@@ -668,6 +795,12 @@ export default function AppsHomeClient() {
           </>
         )}
       </div>
+      <AppQuickAcquireDrawer
+        app={quickAcquireApp}
+        suffix={suffix}
+        onClose={() => setQuickAcquireApp(null)}
+        onAcquired={(slug) => setAcquiredMap((prev) => ({ ...prev, [slug]: { acquiredAt: new Date().toISOString() } }))}
+      />
     </AppsShell>
   );
 }
