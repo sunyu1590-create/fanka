@@ -80,7 +80,9 @@ fun LiquidGlassSettingsScreen(
     onSelectPreset: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val dark = LocalHeikaDark.current
+    val darkSystem = LocalHeikaDark.current
+    var previewDark by remember(darkSystem) { mutableStateOf(darkSystem) }
+    val dark = previewDark
     val previewHaze = rememberHazeState()
     val accentBlue = if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
     val activePreset = LiquidGlassPreset.fromId(config.presetId)
@@ -101,7 +103,15 @@ fun LiquidGlassSettingsScreen(
     val squishY = (if (draggingSample) 1f - (abs(dragVelocity) * 0.008f).coerceIn(0f, 0.09f) * jelly else 1f) * pressScale
 
     Column(Modifier.fillMaxSize()) {
-        BackHeader("液态玻璃效果", onBack)
+        BackHeader(
+            "液态玻璃效果",
+            onBack,
+            trailing = {
+                androidx.compose.material3.TextButton(onClick = { onSelectPreset(LiquidGlassPreset.Clear.id) }) {
+                    Text("恢复默认", color = accentBlue, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                }
+            },
+        )
         Column(
             Modifier
                 .weight(1f)
@@ -183,8 +193,9 @@ fun LiquidGlassSettingsScreen(
                     }
                 }
 
-                // 可直接点击按压或左右拖动体验 Q 弹、水滴按压扩散与实时折射的悬浮液态玻璃样本
+                // 可直接点击按压或左右拖动体验 Q 弹、按压膨大与实时折射的悬浮液态玻璃样本
                 CompositionLocalProvider(
+                    LocalHeikaDark provides previewDark,
                     LocalHeikaGlassPreset provides activePreset,
                     LocalHeikaGlassConfig provides config,
                 ) {
@@ -255,6 +266,22 @@ fun LiquidGlassSettingsScreen(
                                 Icon(HeikaIcons.Profile, null, tint = if (dark) HeikaAppleGlass.InactiveGray else Color(0xFF636366), modifier = Modifier.size(21.dp))
                             }
                         }
+                    }
+                    Row(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable { previewDark = !previewDark }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            if (previewDark) "深色预览" else "浅色预览",
+                            color = Color.White,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
             }

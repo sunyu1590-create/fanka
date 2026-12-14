@@ -635,23 +635,9 @@ fun HeikaLiquidGlassBox(
         Color.White.copy(alpha = if (isMenuTier) 0.14f else 0.22f)
     }
 
-    val effectiveShadow = if (motion.mode == "lite") 0.dp else if (!dark) shadowElevation.coerceAtLeast(4.dp) else shadowElevation
-
     Box(
         propagateMinConstraints = true,
         modifier = modifier
-            .then(
-                if (effectiveShadow > 0.dp) {
-                    Modifier.shadow(
-                        elevation = effectiveShadow,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.10f),
-                        spotColor = Color.Black.copy(alpha = if (dark) 0.46f else 0.14f),
-                    )
-                } else {
-                    Modifier
-                },
-            )
             .clip(shape)
             .kyantLiquidSpecularRim(
                 shape = shape,
@@ -659,7 +645,7 @@ fun HeikaLiquidGlassBox(
                 rimWidth = rimWidth,
                 rimIntensity = config.rimBrightness * rimIntensity,
                 drawMeniscusSheen = drawMeniscusSheen && glassOn,
-                baseBorderColor = borderColor,
+                baseBorderColor = borderColor ?: if (!dark) Color.Black.copy(alpha = 0.08f) else null,
                 enabled = true,
             ),
     ) {

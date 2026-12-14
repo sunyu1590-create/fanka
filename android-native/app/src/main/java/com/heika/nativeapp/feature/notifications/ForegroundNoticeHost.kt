@@ -100,8 +100,8 @@ fun ForegroundNoticeHost(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = slideInVertically(tween(220)) { it / 3 } + fadeIn(tween(200)),
-        exit = slideOutVertically(tween(180)) { it / 3 } + fadeOut(tween(160)),
+        enter = slideInVertically(tween(220)) { -it / 2 } + fadeIn(tween(200)),
+        exit = slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(160)),
     ) {
         val blurRadius by transition.animateDp(label = "notice-blur") { state -> if (state == EnterExitState.Visible) 16.dp else 0.dp }
         val surfaceAlpha by transition.animateFloat(label = "notice-glass-alpha") { state -> if (state == EnterExitState.Visible) 1f else 0f }

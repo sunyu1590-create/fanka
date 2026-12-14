@@ -102,36 +102,59 @@ fun SearchScreen(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 9.dp),
+            Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = onBack) { Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground) }
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = viewModel::setQuery,
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("搜索作品、合集、应用或 8 位用户编号", fontSize = 13.sp) },
-                singleLine = true,
-                shape = RoundedCornerShape(11.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    focusManager.clearFocus()
-                    keyboard?.hide()
-                    viewModel.search()
-                }),
-                trailingIcon = {
-                    if (state.query.isNotEmpty()) IconButton(onClick = { viewModel.setQuery("") }) {
-                        Icon(HeikaIcons.Close, contentDescription = "清空", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onBack, hazeState = null, size = 38.dp) {
+                Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
+            }
+            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                hazeState = null,
+                modifier = Modifier.weight(1f).height(42.dp),
+                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(21.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+                shadowElevation = 0.dp,
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(HeikaIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (state.query.isBlank()) {
+                            Text("搜索作品、合集、应用或 8 位用户编号", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = state.query,
+                            onValueChange = viewModel::setQuery,
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                viewModel.search()
+                            }),
+                        )
                     }
-                },
-            )
+                    if (state.query.isNotEmpty()) {
+                        Icon(
+                            HeikaIcons.Close,
+                            contentDescription = "清空",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp).clickable { viewModel.setQuery("") },
+                        )
+                    }
+                }
+            }
             TextButton(onClick = {
                 focusManager.clearFocus()
                 keyboard?.hide()
                 viewModel.search()
             }, enabled = state.query.isNotBlank() && !state.loading) {
-                Text("搜索", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                Text("搜索", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
 

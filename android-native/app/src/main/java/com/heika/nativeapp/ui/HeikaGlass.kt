@@ -111,8 +111,10 @@ fun HeikaSolidBadgeSurface(
     contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val badgeBg = Color(0xFF14161B).copy(alpha = 0.68f)
-    val badgeBorder = Color.White.copy(alpha = 0.16f)
+    val dark = LocalHeikaDark.current
+    val badgeBg = if (dark) Color(0xFF14161B).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.86f)
+    val badgeBorder = if (dark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
+    val badgeContent = if (dark) Color.White.copy(alpha = 0.96f) else Color(0xFF1C1C1E)
     Box(
         modifier
             .clip(shape)
@@ -120,7 +122,7 @@ fun HeikaSolidBadgeSurface(
             .border(0.5.dp, badgeBorder, shape)
             .padding(contentPadding),
     ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White.copy(alpha = 0.96f)) {
+        CompositionLocalProvider(LocalContentColor provides badgeContent) {
             content()
         }
     }

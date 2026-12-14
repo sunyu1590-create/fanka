@@ -508,32 +508,60 @@ private fun ChannelOption(label: String, selected: Boolean, compact: Boolean = f
 @Composable
 private fun CategoryTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val motion = LocalHeikaMotion.current
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val animSpec = tween<Color>(
         HeikaMotion.scaled(HeikaMotion.quick, motion.mode, motion.speed),
         easing = HeikaMotion.openEasing,
     )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+        if (selected) com.heika.nativeapp.ui.HeikaAppleGlass.LightInk else MaterialTheme.colorScheme.onSurfaceVariant,
         animSpec, label = "discover-category-color-$label",
     )
-    val background by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .68f) else Color.Transparent,
-        animSpec, label = "discover-category-bg-$label",
-    )
-    Box(
-        Modifier.height(32.dp).clip(RoundedCornerShape(HeikaRadii.chip))
-            .background(background)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            color = color,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
+    val selectedBg = if (dark) Color(0xFFEBEBF0).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.94f)
+    if (selected) {
+        com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+            hazeState = null,
+            modifier = Modifier
+                .height(30.dp)
+                .heikaElasticPress(pressed, pressedScale = 0.94f)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+            shape = RoundedCornerShape(999.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+            glassColor = selectedBg,
+            tintAlpha = 0.90f,
+            shadowElevation = 0.dp,
+        ) {
+            Text(
+                label,
+                color = color,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    } else {
+        Box(
+            Modifier
+                .height(30.dp)
+                .heikaElasticPress(pressed, pressedScale = 0.94f)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                color = color,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
     }
 }
 

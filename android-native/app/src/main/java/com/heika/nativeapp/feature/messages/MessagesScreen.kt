@@ -240,11 +240,16 @@ fun MessagesScreen(
                     Button(onClick = onLogin) { Text("登录") }
                 }
             } else {
-                Box(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f))
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    tier = LiquidGlassTier.Navigation,
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                    refractionHeight = 6.dp,
+                    refractionAmount = 8.dp,
+                    dispersionAmount = 1.0.dp,
+                    shadowElevation = 0.dp,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         Icon(if (peopleMode) HeikaIcons.Profile else HeikaIcons.Search, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -427,9 +432,19 @@ fun MessagesScreen(
                     }
                 }
             }
-            val chatScrolled = conversationListState.firstVisibleItemIndex > 0 || conversationListState.firstVisibleItemScrollOffset > 24
-            Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeikaLiquidGlassIconButton(onClick = { viewModel.closeConversation() }, hazeState = null, size = 38.dp, glassEnabled = !chatScrolled) {
+            val chatTopDark = com.heika.nativeapp.ui.LocalHeikaDark.current
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (chatTopDark) 8.dp else 0.dp, vertical = if (chatTopDark) 2.dp else 0.dp)
+                    .clip(RoundedCornerShape(if (chatTopDark) 22.dp else 0.dp))
+                    .background(if (chatTopDark) Color(0xFF101216).copy(alpha = 0.44f) else Color.Transparent)
+                    .height(58.dp)
+                    .padding(horizontal = if (chatTopDark) 8.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HeikaLiquidGlassIconButton(onClick = { viewModel.closeConversation() }, hazeState = null, size = 38.dp, glassEnabled = true) {
                     Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onBackground)
                 }
                 if (peer != null) HeikaAvatar(peer.avatar, peer.name, 36.dp)
@@ -442,10 +457,10 @@ fun MessagesScreen(
                     BadgeMarks(peer?.badges.orEmpty())
                     if (state.activeSettings?.muted == true) Icon(HeikaIcons.VolumeOff, "免打扰", Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = null, size = 38.dp, glassEnabled = !chatScrolled) {
+                HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = null, size = 38.dp, glassEnabled = true) {
                     Icon(HeikaIcons.Search, "搜索聊天记录", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
                 }
-                HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = null, size = 38.dp, glassEnabled = !chatScrolled) {
+                HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = null, size = 38.dp, glassEnabled = true) {
                     Icon(HeikaIcons.More, "会话设置", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
                 }
             }

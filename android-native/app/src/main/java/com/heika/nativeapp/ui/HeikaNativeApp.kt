@@ -969,12 +969,6 @@ fun HeikaNativeApp(
                 }
                 }
             }
-            var noticeVisible by remember { mutableStateOf(false) }
-            val barBottomGap by androidx.compose.animation.core.animateDpAsState(
-                targetValue = if (noticeVisible) 44.dp else 8.dp,
-                animationSpec = tween(220, easing = HeikaMotion.standard),
-                label = "nav-notice-gap",
-            )
             // 底栏进出用淡入淡出 + 轻微下滑，而不是直接 if 掉：
             // 进详情时瞬间抽走会让人以为底栏被「抽」了一下，个人页尤其明显。
             AnimatedVisibility(
@@ -993,14 +987,13 @@ fun HeikaNativeApp(
                         navigateTopLevel(nav, target)
                     },
                     onPublish = { openDestination(HeikaDestination.Publish) },
-                    modifier = Modifier.navigationBarsPadding().padding(bottom = barBottomGap),
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
                 )
             }
             ForegroundNoticeHost(
-                // 通知胶囊放在底栏正下方，不遮挡顶栏 Logo 与分段滑块。
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
+                // 紧凑灵动通知胶囊从顶部状态栏下方滑出，不再遮挡整行顶栏。
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                 hazeState = hazeState,
-                onVisibleChanged = { noticeVisible = it },
                 onOpen = { item ->
                     when {
                         item.postId != null -> item.postId.toIntOrNull()?.let { openDestination(HeikaDestination.CommunityPost(it)) }

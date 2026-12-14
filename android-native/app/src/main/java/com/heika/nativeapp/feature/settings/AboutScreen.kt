@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(128, "2026.12.14", listOf(
+        "设置「个性化」恢复统一横向列表排版；修复浅色模式评分与角标黑底黑字、浅色玻璃圆钮内部多边形硬件阴影问题。",
+        "「黑卡 HEIKA」品牌标题接入液态玻璃胶囊防撞色；主页、发现、个人、私聊与详情顶栏按钮保持通透液态玻璃，深色模式底部与顶栏新增圆角矩形半透明衬底。",
+        "紧凑通知小胶囊改回顶部向下滑出；发现页分类胶囊、消息与全局搜索框、翻卡确认按钮同步升级液态玻璃，设置页新增「恢复默认」与深浅预览切换。",
+    )),
     NativeRelease(127, "2026.12.14", listOf(
         "按压反馈重做为苹果式整体膨大回弹，移除水波纹散开效果，并同步更新设置页按压膨大预设与强度滑块。",
         "发现页顶栏与消息页分段切换升级为可跟手拖动、连续滑行的液态玻璃水滴滑块。",

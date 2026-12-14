@@ -674,31 +674,35 @@ private fun PreviewCardBack(
             } else if (!canConfirm) {
                 Text("本周期翻卡次数已用完", color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp)
             }
-            Button(
-                onClick = {
-                    if (!reduceMotion) {
-                        pressScope.launch {
-                            pressScale.snapTo(.97f)
-                            pressScale.animateTo(1f, tween(105, easing = FastOutSlowInEasing))
-                        }
-                    }
-                    onConfirm()
-                },
-                enabled = !opening && canConfirm,
-                modifier = Modifier.fillMaxWidth().height(48.dp).graphicsLayer {
-                    scaleX = pressScale.value
-                    scaleY = pressScale.value
-                },
-                shape = RoundedCornerShape(10.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = cardPalette.actionBg,
-                    contentColor = cardPalette.actionText,
-                    disabledContainerColor = cardPalette.actionBg.copy(alpha = .45f),
-                    disabledContentColor = cardPalette.actionText.copy(alpha = .55f),
-                ),
+            val flipInteraction = remember { MutableInteractionSource() }
+            val flipPressed by flipInteraction.collectIsPressedAsState()
+            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                hazeState = null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .heikaElasticPress(flipPressed && !opening && canConfirm, pressedScale = 0.96f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable(
+                        interactionSource = flipInteraction,
+                        indication = null,
+                        enabled = !opening && canConfirm,
+                        onClick = onConfirm,
+                    ),
+                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(24.dp),
+                contentAlignment = Alignment.Center,
+                glassColor = cardPalette.actionBg,
+                tintAlpha = if (!opening && canConfirm) 0.90f else 0.45f,
+                shadowElevation = 0.dp,
             ) {
-                if (opening) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = Color(0xFF25292B))
-                else Text(if (error != null) "重试翻开" else "确认翻开", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (opening) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = cardPalette.actionText)
+                else Text(
+                    if (error != null) "重试翻开" else "确认翻开",
+                    color = if (!opening && canConfirm) cardPalette.actionText else cardPalette.actionText.copy(alpha = 0.55f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }

@@ -74,15 +74,23 @@ fun ReadingTopBar(
     hazeState: HazeState? = null,
 ) {
     val palette = customPalette ?: heikaReadingPalette()
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val animated by animateFloatAsState(progress.coerceIn(0f, 1f), tween(160), label = "reading-progress")
-    val topGlassEnabled = progress <= 0.02f
+    val isScrolled = progress > 0.02f
     val barBgAlpha by animateFloatAsState(
-        targetValue = if (!topGlassEnabled) 0.92f else 0f,
+        targetValue = if (isScrolled) (if (dark) 0.56f else 0f) else 0f,
         animationSpec = tween(220),
         label = "reading-topbar-bg",
     )
-    Column(modifier.fillMaxWidth().background(palette.page.copy(alpha = barBgAlpha)).zIndex(2f)) {
-        Box(Modifier.fillMaxWidth().height(58.dp)) {
+    Column(modifier.fillMaxWidth().zIndex(2f)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (dark && isScrolled) 8.dp else 0.dp, vertical = if (dark && isScrolled) 2.dp else 0.dp)
+                .clip(RoundedCornerShape(if (dark && isScrolled) 22.dp else 0.dp))
+                .background(if (dark) Color(0xFF101216).copy(alpha = barBgAlpha) else Color.Transparent)
+                .height(58.dp),
+        ) {
             Row(
                 Modifier.fillMaxSize().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -92,7 +100,7 @@ fun ReadingTopBar(
                     onClick = onBack,
                     hazeState = hazeState,
                     size = 40.dp,
-                    glassEnabled = topGlassEnabled,
+                    glassEnabled = true,
                 ) {
                     Icon(HeikaIcons.Back, contentDescription = "返回", tint = palette.title, modifier = Modifier.size(19.dp))
                 }
@@ -102,23 +110,35 @@ fun ReadingTopBar(
                         onClick = onToc,
                         hazeState = hazeState,
                         size = 40.dp,
-                        glassEnabled = topGlassEnabled,
+                        glassEnabled = true,
                     ) {
                         Icon(HeikaIcons.List, contentDescription = "文章目录", tint = palette.title, modifier = Modifier.size(18.dp))
                     }
                 }
-                trailing(topGlassEnabled)
+                trailing(true)
             }
-            Text(
-                brand,
-                Modifier.align(Alignment.Center),
-                color = palette.title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                maxLines = 1,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                hazeState = hazeState,
+                modifier = Modifier.align(Alignment.Center),
+                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                shape = androidx.compose.foundation.shape.CircleShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+                refractionHeight = 7.dp,
+                refractionAmount = 9.dp,
+                dispersionAmount = 1.2.dp,
+                shadowElevation = 0.dp,
+            ) {
+                Text(
+                    brand,
+                    color = palette.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    maxLines = 1,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
         }
         if (showProgress) {
             Box(Modifier.fillMaxWidth().height(1.5.dp).background(palette.progressTrack)) {

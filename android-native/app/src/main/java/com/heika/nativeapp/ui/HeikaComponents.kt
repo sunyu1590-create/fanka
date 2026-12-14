@@ -84,26 +84,52 @@ fun BrandHeader(
     hazeState: HazeState? = null,
     glassEnabled: Boolean = true,
 ) {
+    val dark = LocalHeikaDark.current
+    val headerModifier = if (dark) {
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF101216).copy(alpha = 0.42f))
+            .height(HeikaSpacing.headerHeight)
+            .padding(horizontal = (HeikaSpacing.pageHorizontal - 8.dp).coerceAtLeast(8.dp))
+    } else {
+        Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal)
+    }
     Box(
-        modifier = Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal),
+        modifier = headerModifier,
     ) {
-        // 品牌为整体锁定：中文与英文按基线对齐，不各自垂直居中，避免小字上浮。
+        // 品牌「黑卡 HEIKA」接入液态玻璃胶囊，避免向下滚动时与底层图文撞色重合。
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "黑卡",
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = HeikaType.brand,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.1.sp,
-                modifier = Modifier.alignByBaseline(),
-            )
-            Text(
-                "HEIKA",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = HeikaType.brandLatin,
-                letterSpacing = 1.6.sp,
-                modifier = Modifier.padding(start = 7.dp).alignByBaseline(),
-            )
+            HeikaLiquidGlassBox(
+                hazeState = hazeState,
+                tier = LiquidGlassTier.Navigation,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+                refractionHeight = 7.dp,
+                refractionAmount = 9.dp,
+                dispersionAmount = 1.2.dp,
+                shadowElevation = 0.dp,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "黑卡",
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.0.sp,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                    Text(
+                        "HEIKA",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(start = 6.dp).alignByBaseline(),
+                    )
+                }
+            }
             if (onOpenApps != null) {
                 val appsInteraction = remember { MutableInteractionSource() }
                 val appsPressed by appsInteraction.collectIsPressedAsState()
@@ -345,8 +371,11 @@ fun GlassNavigationBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .height(64.dp),
+            .padding(horizontal = 10.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .background(if (dark) Color(0xFF0E1014).copy(alpha = 0.42f) else Color.Transparent)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .height(60.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -320,17 +320,36 @@ fun SettingsScreen(onBack: () -> Unit, onSection: (String) -> Unit) {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 110.dp)) {
             SettingGroups.forEach { (heading, entries) ->
                 item(key = "heading-$heading") { SettingsGroupTitle(heading) }
-                if (heading == "个性化") {
-                    item(key = "group-personalization-bento") {
-                        PersonalizationBentoSection(onSection = onSection)
-                    }
-                } else {
-                    item(key = "group-$heading") {
-                        SettingsGroup {
-                            entries.forEachIndexed { index, entry ->
-                                SettingsRow(entry.title, iconRes = entry.iconRes) { onSection(entry.key) }
-                                if (index < entries.lastIndex) SettingsDivider()
+                item(key = "group-$heading") {
+                    val activeGlassLabel = com.heika.nativeapp.ui.LocalHeikaGlassPreset.current.label
+                    SettingsGroup {
+                        entries.forEachIndexed { index, entry ->
+                            val badgeText = when (entry.key) {
+                                "decor-liquid-glass" -> activeGlassLabel
+                                "decor-bg-hub" -> "5 场景"
+                                else -> null
                             }
+                            SettingsRow(
+                                title = entry.title,
+                                iconRes = entry.iconRes,
+                                trailing = if (badgeText != null) {
+                                    {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                badgeText,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 12.sp,
+                                            )
+                                            Icon(
+                                                HeikaIcons.Forward, null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                        }
+                                    }
+                                } else null,
+                            ) { onSection(entry.key) }
+                            if (index < entries.lastIndex) SettingsDivider()
                         }
                     }
                 }

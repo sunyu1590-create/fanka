@@ -568,23 +568,31 @@ fun ProfileScreen(
         // 旧实现把它塞进 Column 当占位项，导致列表高度少了一个顶栏，
         // 底栏那一段永远没有内容经过，玻璃自然看起来像一块实心板。
         val headerScrolled = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 48
+        val darkProfile = com.heika.nativeapp.ui.LocalHeikaDark.current
         val headerBgAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (headerScrolled) 0.94f else 0f,
+            targetValue = if (headerScrolled) (if (darkProfile) 0.50f else 0f) else 0f,
             animationSpec = androidx.compose.animation.core.tween(180),
             label = "profile-header-bg",
         )
-        val headerBg = MaterialTheme.colorScheme.background.copy(alpha = headerBgAlpha)
+        val headerModifier = if (darkProfile && headerScrolled) {
+            Modifier.zIndex(2f)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF101216).copy(alpha = headerBgAlpha))
+        } else {
+            Modifier.zIndex(2f)
+        }
         if (userId == null && !stuckTabs) {
             ProfileBrandHeader(
                 onSettings = onSettings,
                 onOpenBackground = onOpenBackground,
                 onMembership = onMembership,
                 hazeState = profileHaze,
-                glassEnabled = !headerScrolled,
-                modifier = Modifier.zIndex(2f).background(headerBg),
+                glassEnabled = true,
+                modifier = headerModifier,
             )
         } else if (userId != null) {
-            BackHeader("用户主页", onBack, modifier = Modifier.zIndex(2f).background(headerBg), hazeState = profileHaze, glassEnabled = !headerScrolled)
+            BackHeader("用户主页", onBack, modifier = headerModifier, hazeState = profileHaze, glassEnabled = true)
         }
     }
     LaunchedEffect(selected, gridState, state.own, state.hasMoreWorks, state.hasMoreBookmarks, state.hasMoreLiked, state.loadingMore) {
@@ -650,10 +658,23 @@ private fun ProfileBrandHeader(
 ) {
     Box(modifier.fillMaxWidth()) {
     Box(Modifier.fillMaxWidth().padding(top = topInset).height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal)) {
-        // 与 BrandHeader 同一锁定：中英文基线对齐、同一字号与间距。
-        Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            Text("黑卡", color = MaterialTheme.colorScheme.onBackground, fontSize = HeikaType.brand, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, modifier = Modifier.alignByBaseline())
-            Text("HEIKA", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = HeikaType.brandLatin, letterSpacing = 1.6.sp, modifier = Modifier.padding(start = 7.dp).alignByBaseline())
+        // 品牌「黑卡 HEIKA」接入液态玻璃胶囊。
+        com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.CenterStart),
+            tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+            refractionHeight = 7.dp,
+            refractionAmount = 9.dp,
+            dispersionAmount = 1.2.dp,
+            shadowElevation = 0.dp,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("黑卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.0.sp, modifier = Modifier.alignByBaseline())
+                Text("HEIKA", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 6.dp).alignByBaseline())
+            }
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val memberInteraction = remember { MutableInteractionSource() }
