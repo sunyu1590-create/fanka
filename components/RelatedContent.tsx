@@ -42,9 +42,14 @@ function Strip({ title, hint, items, onOpen }: { title: string; hint?: string; i
     <div className="related-group-head"><strong>{title}</strong>{hint && <small>{hint}</small>}</div>
     <div className="related-strip">
       {items.map((item) => <button key={item.id} type="button" className="related-card" onClick={() => onOpen(item.id)}>
-        <span className="related-card-cover"><Cover item={item} /></span>
-        <strong>{item.title}</strong>
-        <small>{item.tag || (item.channel === "ai" ? "AI 资源" : "作品")}{item.author ? ` · ${item.author}` : ""}</small>
+        <span className="related-card-cover">
+          <Cover item={item} />
+          <i className="related-card-badge">{item.tag || (item.channel === "ai" ? "AI 资源" : "精选")}</i>
+        </span>
+        <span className="related-card-body">
+          <strong>{item.title}</strong>
+          <small>{item.author || (item.channel === "ai" ? "黑卡 AI" : "黑卡社区")}</small>
+        </span>
       </button>)}
     </div>
   </div>;

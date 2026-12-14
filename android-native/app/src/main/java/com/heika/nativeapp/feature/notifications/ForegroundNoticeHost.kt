@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
@@ -123,36 +125,9 @@ fun ForegroundNoticeHost(
         val smartAuraBrush = remember(isDark) {
             Brush.linearGradient(
                 colors = if (isDark) {
-                    listOf(
-                        Color(0xFF60A5FA),
-                        Color(0xFFA78BFA),
-                        Color(0xFF34D399),
-                        Color(0xFFFBBF24),
-                    )
+                    listOf(Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFC084FC), Color(0xFF2DD4BF))
                 } else {
-                    listOf(
-                        Color(0xFF2563EB),
-                        Color(0xFF7C3AED),
-                        Color(0xFF059669),
-                        Color(0xFFD97706),
-                    )
-                },
-            )
-        }
-        val smartTintWash = remember(isDark) {
-            Brush.horizontalGradient(
-                colors = if (isDark) {
-                    listOf(
-                        Color(0x2860A5FA),
-                        Color(0x22A78BFA),
-                        Color(0x2434D399),
-                    )
-                } else {
-                    listOf(
-                        Color(0x1C3B82F6),
-                        Color(0x188B5CF6),
-                        Color(0x1A10B981),
-                    )
+                    listOf(Color(0xFF0284C7), Color(0xFF4F46E5), Color(0xFF9333EA), Color(0xFF0D9488))
                 },
             )
         }
@@ -165,19 +140,19 @@ fun ForegroundNoticeHost(
                     if (isSmart) {
                         Modifier
                             .shadow(
-                                elevation = 12.dp,
+                                elevation = 10.dp,
                                 shape = shape,
-                                ambientColor = Color(0xFF7C3AED),
-                                spotColor = Color(0xFF3B82F6),
+                                ambientColor = Color(0xFF6366F1).copy(alpha = 0.45f),
+                                spotColor = Color(0xFF0EA5E9).copy(alpha = 0.45f),
                             )
-                            .border(1.15.dp, smartAuraBrush, shape)
+                            .border(0.75.dp, Color.White.copy(alpha = if (isDark) 0.22f else 0.35f), shape)
                     } else Modifier,
                 ),
             tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
             shape = shape,
             glassColor = surface,
-            tintAlpha = if (isDark) .74f else .86f,
-            blurRadius = 12.dp,
+            tintAlpha = if (isDark) .78f else .88f,
+            blurRadius = 14.dp,
             vibrancy = 1.08f,
             shadowElevation = if (isSmart) 0.dp else 6.dp,
         ) {
@@ -192,22 +167,42 @@ fun ForegroundNoticeHost(
                 }
                 val iconTint = when (item.kind) {
                     HeikaNoticeKind.ERROR -> MaterialTheme.colorScheme.error
-                    HeikaNoticeKind.SMART -> if (isDark) Color(0xFF93C5FD) else Color(0xFF2563EB)
+                    HeikaNoticeKind.SMART -> Color.White
                     else -> MaterialTheme.colorScheme.onBackground
                 }
                 Row(
                     Modifier
-                        .then(if (isSmart) Modifier.background(smartTintWash) else Modifier)
                         .padding(
-                            start = 12.dp,
+                            start = if (isSmart) 9.dp else 12.dp,
                             end = if (isSelection) 14.dp else 6.dp,
-                            top = if (isSmart) 8.dp else 7.dp,
-                            bottom = if (isSmart) 8.dp else 7.dp,
+                            top = if (isSmart) 7.dp else 7.dp,
+                            bottom = if (isSmart) 7.dp else 7.dp,
                         ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(icon, null, tint = iconTint, modifier = Modifier.size(if (isSmart) 16.dp else 15.dp))
+                    if (isSmart) {
+                        // 方案 B：局部张扬彩色星标微光徽章 + 细竖条，主体保持纯净液态玻璃
+                        Box(
+                            Modifier
+                                .width(3.dp)
+                                .height(18.dp)
+                                .clip(CircleShape)
+                                .background(smartAuraBrush),
+                        )
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .shadow(8.dp, CircleShape, ambientColor = Color(0xFF818CF8), spotColor = Color(0xFF38BDF8))
+                                .clip(CircleShape)
+                                .background(smartAuraBrush),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(icon, null, tint = iconTint, modifier = Modifier.size(14.dp))
+                        }
+                    } else {
+                        Icon(icon, null, tint = iconTint, modifier = Modifier.size(15.dp))
+                    }
                     Text(
                         item.message,
                         Modifier.weight(1f, fill = false),
@@ -218,6 +213,7 @@ fun ForegroundNoticeHost(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (isSmart && !item.actionLabel.isNullOrBlank() && item.onAction != null) {
+                        val actionBg = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
                         Text(
                             text = item.actionLabel,
                             color = Color.White,
@@ -225,12 +221,12 @@ fun ForegroundNoticeHost(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(smartAuraBrush)
+                                .background(actionBg)
                                 .clickable {
                                     transientQueue.removeAll { it.id == item.id }
                                     item.onAction.invoke()
                                 }
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
                         )
                     }
                     if (!isSelection) {

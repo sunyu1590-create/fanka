@@ -87,9 +87,19 @@
 /* Chat 2.0 message decorations */
 .message-safety{display:flex;align-items:center;gap:4px;max-width:min(320px,80%);margin-top:4px;font-size:10px;line-height:1.5;color:#a98336;background:rgba(169,131,54,.08);border-radius:7px;padding:4px 7px}
 .message-row.own .message-safety{margin-left:auto;justify-content:flex-end}
-.message-reactions{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
-.message-reactions button{border:1px solid var(--line);background:var(--surface-muted,#f3f2ee);color:var(--ink);border-radius:20px;padding:2px 8px;font-size:12px}
+.message-reactions{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.message-reactions button{border:1px solid color-mix(in srgb,var(--line) 85%,transparent);background:color-mix(in srgb,var(--surface-muted,#f3f2ee) 88%,transparent);color:var(--ink);border-radius:999px;padding:3px 9px;font-size:12px;cursor:pointer;transition:transform .12s ease,background .15s ease}
+.message-reactions button:hover{transform:scale(1.04)}
 .message-row.own .message-reactions{justify-content:flex-end}
+.tg-rich-wrap{display:grid;gap:7px}
+.tg-rich-link{color:#3898ff;text-decoration:underline;word-break:break-all;cursor:pointer}
+.tg-link-preview{display:flex;align-items:stretch;gap:9px;width:100%;padding:7px 10px 7px 0;border:0;border-radius:10px;background:color-mix(in srgb,var(--ink) 6%,transparent);color:inherit;text-align:left;cursor:pointer;transition:background .15s ease}
+.tg-link-preview:hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.tg-link-bar{width:3px;border-radius:999px;background:#3898ff;flex:none}
+.tg-link-copy{display:grid;gap:2px;min-width:0}
+.tg-link-copy em{font-style:normal;font-size:11px;font-weight:600;color:#3898ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tg-link-copy strong{font-size:12.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tg-link-copy small{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .message-recalled{font-style:italic;color:var(--muted,#999);font-size:12px;padding:6px 10px;background:var(--surface-muted,#f3f2ee);border-radius:12px}
 .message-edited{display:block;font-size:10px;color:var(--muted,#999);margin-top:3px}
 .chat-quote{border-left:2px solid var(--accent,#c9a227);padding:4px 8px;margin-bottom:6px;background:var(--surface-muted,#f3f2ee);border-radius:4px;cursor:pointer;display:flex;flex-direction:column;gap:2px;max-width:100%}

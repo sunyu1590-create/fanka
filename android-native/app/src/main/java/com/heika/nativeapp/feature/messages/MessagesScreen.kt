@@ -78,9 +78,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -401,15 +406,24 @@ fun MessagesScreen(
             val context = LocalContext.current
             var actionTarget by remember(state.activeId) { mutableStateOf<NativeMessage?>(null) }
             var didInitialScroll by remember(state.activeId) { mutableStateOf(false) }
-            LaunchedEffect(state.activeId, state.messages.lastOrNull()?.id) {
+            var pendingScrollToBottom by remember(state.activeId) { mutableStateOf(0) }
+            LaunchedEffect(state.activeId, state.messages.lastOrNull()?.id, state.messages.size, pendingScrollToBottom) {
                 if (state.activeId != null && state.messages.isNotEmpty()) {
-                    val lastIndex = state.messages.lastIndex + if (state.historyHasMore) 1 else 0
+                    val total = conversationListState.layoutInfo.totalItemsCount
+                    val lastIndex = if (total > 0) total - 1 else (state.messages.lastIndex + if (state.historyHasMore) 1 else 0)
                     if (!didInitialScroll) {
                         conversationListState.scrollToItem(lastIndex)
                         didInitialScroll = true
+                        pendingScrollToBottom = 0
+                    } else if (pendingScrollToBottom > 0) {
+                        kotlinx.coroutines.yield()
+                        val updatedTotal = conversationListState.layoutInfo.totalItemsCount
+                        val targetIndex = if (updatedTotal > 0) updatedTotal - 1 else lastIndex
+                        conversationListState.animateScrollToItem(targetIndex)
+                        pendingScrollToBottom = 0
                     } else {
                         val visibleLast = conversationListState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: -1
-                        if (visibleLast >= lastIndex - 2) conversationListState.animateScrollToItem(lastIndex)
+                        if (visibleLast >= lastIndex - 3) conversationListState.animateScrollToItem(lastIndex)
                     }
                 }
             }
@@ -766,6 +780,7 @@ fun MessagesScreen(
                                     enabled = sendReady,
                                     onClick = {
                                         if (chatMotion.haptics) performHeikaHaptic(haptics, true)
+                                        pendingScrollToBottom++
                                         viewModel.send()
                                     },
                                 ),
@@ -831,6 +846,127 @@ fun MessagesScreen(
                 }
                 state.error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
             }
+            actionTarget?.let { target ->
+                val mine = state.userId != null && target.senderId == state.userId
+                var remaining by remember(target.id) {
+                    mutableStateOf(if (mine) recallRemainingSeconds(target.createdAt) else 0L)
+                }
+                LaunchedEffect(target.id) {
+                    while (mine && remaining > 0) {
+                        delay(1_000)
+                        remaining = recallRemainingSeconds(target.createdAt)
+                    }
+                }
+                BackHandler { actionTarget = null }
+                val menuDark = LocalHeikaDark.current
+                val menuText = if (menuDark) Color.White else Color(0xFF181A20)
+                val menuMuted = if (menuDark) Color.White.copy(alpha = 0.62f) else Color(0xFF525866)
+                val menuDivider = if (menuDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+                val scrimInt = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (menuDark) 0.48f else 0.28f))
+                        .clickable(interactionSource = scrimInt, indication = null) { actionTarget = null },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier
+                            .widthIn(max = 310.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // 顶部：Telegram 风格液态玻璃快捷表情胶囊
+                        HeikaLiquidGlassBox(
+                            hazeState = chatHaze,
+                            tier = LiquidGlassTier.Menu,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            shadowElevation = 12.dp,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                QUICK_REACTIONS.forEach { emoji ->
+                                    Box(
+                                        Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                if (chatMotion.haptics) performHeikaHaptic(haptics, false)
+                                                viewModel.reactMessage(target.id, emoji)
+                                                actionTarget = null
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(emoji, fontSize = 20.sp)
+                                    }
+                                }
+                            }
+                        }
+                        // 下方：二级同窗口液态玻璃操作菜单
+                        HeikaLiquidGlassBox(
+                            hazeState = chatHaze,
+                            modifier = Modifier.fillMaxWidth(),
+                            tier = LiquidGlassTier.Menu,
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(vertical = 6.dp),
+                            shadowElevation = 14.dp,
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                if (mine) {
+                                    val recallHint = if (remaining > 0) {
+                                        val clock = String.format("%02d:%02d", remaining / 60, remaining % 60)
+                                        "3 分钟内可撤回 · 剩余 $clock"
+                                    } else {
+                                        "已超过 3 分钟，不可撤回"
+                                    }
+                                    Text(
+                                        recallHint,
+                                        color = menuMuted,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                    HorizontalDivider(color = menuDivider, thickness = 0.5.dp)
+                                }
+                                MessageGlassActionRow(HeikaIcons.Messages, "引用回复", menuText) {
+                                    viewModel.setReplyTo(target); actionTarget = null
+                                }
+                                MessageGlassActionRow(HeikaIcons.Copy, "复制文本", menuText) {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("消息", target.body))
+                                    actionTarget = null
+                                }
+                                MessageGlassActionRow(HeikaIcons.Send, "转发消息", menuText) {
+                                    forwardSourceId = target.id; overlay = ChatOverlay.Forward; actionTarget = null
+                                }
+                                MessageGlassActionRow(HeikaIcons.SaveOutline, "收藏消息", menuText) {
+                                    viewModel.favoriteMessage(target.id); actionTarget = null
+                                }
+                                HorizontalDivider(color = menuDivider, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 2.dp))
+                                if (mine && target.messageType == "text" && editRemainingSeconds(target.createdAt) > 0 && !target.recalled) {
+                                    MessageGlassActionRow(HeikaIcons.Edit, "编辑消息", menuText) {
+                                        viewModel.startEdit(target); actionTarget = null
+                                    }
+                                }
+                                MessageGlassActionRow(HeikaIcons.Check, "多选管理", menuText) {
+                                    viewModel.toggleMultiSelect(); viewModel.toggleMessageSelection(target.id); actionTarget = null
+                                }
+                                MessageGlassActionRow(HeikaIcons.Report, "举报消息", menuText) {
+                                    reportTargetId = target.id; reportReason = ""; actionTarget = null
+                                }
+                                if (mine && remaining > 0) {
+                                    HorizontalDivider(color = menuDivider, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 2.dp))
+                                    MessageGlassActionRow(HeikaIcons.Delete, "撤回消息", MaterialTheme.colorScheme.error) {
+                                        viewModel.recallMessage(target.id); actionTarget = null
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             } // closes edge-to-edge root Box
             state.scanPrompt?.let { prompt ->
                 HeikaAlertDialog(
@@ -849,76 +985,10 @@ fun MessagesScreen(
                     dismissButton = { TextButton(onClick = { viewModel.dismissScanPrompt() }) { Text("返回修改") } },
                     confirmButton = {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (prompt.redacted != prompt.text) TextButton(onClick = { viewModel.sendRedacted() }) { Text("发送脱敏版") }
-                            TextButton(onClick = { viewModel.sendConfirmed() }) { Text("仍然发送") }
+                            if (prompt.redacted != prompt.text) TextButton(onClick = { pendingScrollToBottom++; viewModel.sendRedacted() }) { Text("发送脱敏版") }
+                            TextButton(onClick = { pendingScrollToBottom++; viewModel.sendConfirmed() }) { Text("仍然发送") }
                         }
                     },
-                )
-            }
-            actionTarget?.let { target ->
-                val mine = state.userId != null && target.senderId == state.userId
-                var remaining by remember(target.id) {
-                    mutableStateOf(if (mine) recallRemainingSeconds(target.createdAt) else 0L)
-                }
-                LaunchedEffect(target.id) {
-                    while (mine && remaining > 0) {
-                        delay(1_000)
-                        remaining = recallRemainingSeconds(target.createdAt)
-                    }
-                }
-                HeikaAlertDialog(
-                    onDismissRequest = { actionTarget = null },
-                    title = { Text("消息操作") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text(
-                                if (mine) {
-                                    if (remaining > 0) "撤回后你和对方都会看不到这条消息，超过 3 分钟就无法撤回。"
-                                    else "这条消息已超过 3 分钟，无法撤回。"
-                                } else "可以对这条消息进行复制、引用、回应、收藏或举报。",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp,
-                            )
-                            Text(target.body, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                            Text("表情回应", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QUICK_REACTIONS.forEach { emoji ->
-                                    Text(emoji, Modifier.clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable {
-                                        viewModel.reactMessage(target.id, emoji); actionTarget = null
-                                    }.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 17.sp)
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(onClick = {
-                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("消息", target.body)); actionTarget = null
-                                }) { Text("复制") }
-                                TextButton(onClick = { viewModel.setReplyTo(target); actionTarget = null }) { Text("引用") }
-                                TextButton(onClick = { viewModel.favoriteMessage(target.id); actionTarget = null }) { Text("收藏") }
-                                TextButton(onClick = { forwardSourceId = target.id; overlay = ChatOverlay.Forward; actionTarget = null }) { Text("转发") }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { viewModel.toggleMultiSelect(); viewModel.toggleMessageSelection(target.id); actionTarget = null }) { Text("多选") }
-                                TextButton(onClick = { reportTargetId = target.id; reportReason = ""; actionTarget = null }) { Text("举报") }
-                                if (mine && target.messageType == "text" && editRemainingSeconds(target.createdAt) > 0 && !target.recalled) {
-                                    TextButton(onClick = { viewModel.startEdit(target); actionTarget = null }) { Text("编辑") }
-                                }
-                                if (mine) {
-                                    TextButton(
-                                        enabled = remaining > 0,
-                                        onClick = { viewModel.recallMessage(target.id); actionTarget = null },
-                                    ) {
-                                        val clock = String.format("%02d:%02d", remaining / 60, remaining % 60)
-                                        Text(if (remaining > 0) "撤回 · $clock" else "已无法撤回", color = if (remaining > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    dismissButton = { TextButton(onClick = { actionTarget = null }) { Text("取消") } },
                 )
             }
         }
@@ -1180,16 +1250,57 @@ private fun MessageBubble(
                         Text("前往工作台处理 ›", color = MaterialTheme.colorScheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { onOpenContent("/apps/developer") })
                     }
                 } else {
-                    val appSlugMatch = remember(message.body) { Regex("(?:https?://[^\\s/]+)?/apps/([A-Za-z0-9._-]+)").find(message.body) }
-                    Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(message.body, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
-                        appSlugMatch?.groupValues?.getOrNull(1)?.let { slug ->
-                            Text(
-                                text = "打开应用 /apps/$slug ›",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clickable { onOpenContent("/apps/$slug") },
+                    val context = LocalContext.current
+                    val links = remember(message.body) { extractChatLinks(message.body) }
+                    val linkTint = if (customPalette != null) customPalette.accent else Color(0xFF3898FF)
+                    val openChatUrl: (String) -> Unit = { url ->
+                        val isHeika = isHeikaInternalLink(url)
+                        if (isHeika) {
+                            onOpenContent(url)
+                        } else {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        }
+                    }
+                    val annotated = remember(message.body, links, bodyTint, linkTint) {
+                        buildAnnotatedString {
+                            append(message.body)
+                            links.forEach { span ->
+                                addLink(
+                                    LinkAnnotation.Clickable(
+                                        tag = span.url,
+                                        styles = TextLinkStyles(
+                                            style = SpanStyle(
+                                                color = linkTint,
+                                                textDecoration = TextDecoration.Underline,
+                                            ),
+                                        ),
+                                        linkInteractionListener = { openChatUrl(span.url) },
+                                    ),
+                                    span.start,
+                                    span.end,
+                                )
+                            }
+                        }
+                    }
+                    Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(annotated, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
+                        val primaryLink = links.firstOrNull()
+                        if (primaryLink != null) {
+                            TelegramStyleLinkPreview(
+                                url = primaryLink.url,
+                                messageBody = message.body,
+                                accentColor = linkTint,
+                                titleColor = bodyTint,
+                                mutedColor = metaTint,
+                                onClick = { openChatUrl(primaryLink.url) },
+                            )
+                        }
+                        if (message.reactions.isNotEmpty()) {
+                            TelegramReactionsRow(
+                                reactions = message.reactions,
+                                accentColor = linkTint,
+                                textColor = bodyTint,
+                                onReaction = onReaction,
                             )
                         }
                     }
@@ -1207,18 +1318,14 @@ private fun MessageBubble(
                         )
                     }
                 }
-                if (message.reactions.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 3.dp)) {
-                        message.reactions.forEach { reaction ->
-                            Row(
-                                Modifier.clip(RoundedCornerShape(10.dp))
-                                    .background(if (reaction.mine) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f))
-                                    .clickable { onReaction(reaction.emoji) }
-                                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) { Text("${reaction.emoji} ${reaction.count}", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp) }
-                        }
-                    }
+                if (message.reactions.isNotEmpty() && message.messageType != "text") {
+                    TelegramReactionsRow(
+                        reactions = message.reactions,
+                        accentColor = if (customPalette != null) customPalette.accent else Color(0xFF3898FF),
+                        textColor = bodyTint,
+                        onReaction = onReaction,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
             if (mine) HeikaAvatar(myAvatar, "我", 32.dp, modifier = Modifier.padding(top = 17.dp, start = 7.dp))
@@ -1582,5 +1689,154 @@ private fun ConversationQuickActionChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+private data class ChatLinkSpan(val url: String, val start: Int, val end: Int)
+
+private val CHAT_URL_REGEX = Regex(
+    "(?:https?://[^\\s<>\\]\"'\\u4e00-\\u9fa5]+|/(?:apps|posts|ai|series)/[^\\s<>\\]\"'\\u4e00-\\u9fa5]+|/\\?(?:post|aiPost|series)=[^\\s<>\\]\"'\\u4e00-\\u9fa5]+)",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun extractChatLinks(text: String): List<ChatLinkSpan> {
+    if (text.isBlank()) return emptyList()
+    return CHAT_URL_REGEX.findAll(text).mapNotNull { match ->
+        var raw = match.value
+        var end = match.range.last + 1
+        while (raw.isNotEmpty() && raw.last() in charArrayOf('.', ',', ')', ']', '>', ';', '!', '?', '。', '，', '）', '】', '》')) {
+            raw = raw.dropLast(1)
+            end -= 1
+        }
+        if (raw.length < 4) null else ChatLinkSpan(raw, match.range.first, end)
+    }.toList()
+}
+
+private fun isHeikaInternalLink(url: String): Boolean {
+    if (url.startsWith("/")) return true
+    val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull().orEmpty()
+    return host == "moonclean.shop" || host.endsWith(".moonclean.shop")
+}
+
+private fun classifyChatLink(url: String, body: String): Triple<String, String, String> {
+    val uri = runCatching { Uri.parse(url) }.getOrNull()
+    val isHeika = isHeikaInternalLink(url)
+    val path = uri?.path.orEmpty()
+    val siteLabel = when {
+        uri?.getQueryParameter("aiPost") != null || path.startsWith("/ai") -> "黑卡 HEIKA · AI 资源"
+        uri?.getQueryParameter("series") != null || path.startsWith("/series") -> "黑卡 HEIKA · 连载合集"
+        uri?.getQueryParameter("post") != null || path.startsWith("/posts") -> "黑卡 HEIKA · 精选作品"
+        path.startsWith("/apps/") -> "黑卡 HEIKA · 应用中心"
+        isHeika -> "黑卡 HEIKA · 站内直达"
+        else -> uri?.host?.removePrefix("www.") ?: "外部网页链接"
+    }
+    val lines = body.lines().map { it.trim() }.filter { it.isNotBlank() && !it.contains(url) && !it.startsWith("这是黑卡的链接") }
+    val headline = lines.firstOrNull()?.removeSurrounding("《", "》")?.take(46) ?: when {
+        path.startsWith("/apps/") -> "打开应用 ${path.removePrefix("/apps/")}"
+        uri?.getQueryParameter("series") != null -> "查看黑卡连载合集"
+        uri?.getQueryParameter("aiPost") != null -> "查看黑卡 AI 资源详情"
+        uri?.getQueryParameter("post") != null -> "查看黑卡精选作品"
+        isHeika -> "点击立即打开黑卡内容"
+        else -> url.removePrefix("https://").removePrefix("http://").take(54)
+    }
+    val sub = lines.getOrNull(1)?.take(56) ?: if (isHeika) "点击直接在应用内打开" else (uri?.host ?: url)
+    return Triple(siteLabel, headline, sub)
+}
+
+@Composable
+private fun TelegramStyleLinkPreview(
+    url: String,
+    messageBody: String,
+    accentColor: Color,
+    titleColor: Color,
+    mutedColor: Color,
+    onClick: () -> Unit,
+) {
+    val (siteLabel, headline, sub) = remember(url, messageBody) { classifyChatLink(url, messageBody) }
+    val isDark = LocalHeikaDark.current
+    val cardBg = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.045f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(cardBg)
+            .clickable(onClick = onClick)
+            .padding(start = 0.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(44.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(accentColor),
+        )
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(siteLabel, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(headline, color = titleColor, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = mutedColor, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(6.dp))
+        Icon(HeikaIcons.Forward, contentDescription = "打开链接", tint = accentColor, modifier = Modifier.size(14.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TelegramReactionsRow(
+    reactions: List<MessageReaction>,
+    accentColor: Color,
+    textColor: Color,
+    onReaction: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = LocalHeikaDark.current
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        reactions.forEach { reaction ->
+            val bg = when {
+                reaction.mine -> accentColor.copy(alpha = if (isDark) 0.24f else 0.16f)
+                isDark -> Color.White.copy(alpha = 0.10f)
+                else -> Color.Black.copy(alpha = 0.06f)
+            }
+            val borderColor = if (reaction.mine) accentColor.copy(alpha = 0.65f) else Color.Transparent
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(bg)
+                    .then(if (reaction.mine) Modifier.border(0.7.dp, borderColor, RoundedCornerShape(999.dp)) else Modifier)
+                    .clickable { onReaction(reaction.emoji) }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(reaction.emoji, fontSize = 12.sp)
+                Text("${reaction.count}", color = if (reaction.mine) accentColor else textColor.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageGlassActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }

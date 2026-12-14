@@ -5,6 +5,7 @@ import { ArrowDownUp, Image, BookOpen, Bookmark, Check, ChevronDown, ChevronUp, 
 import { cloudRequest, publicRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import ChoiceSelect from "./ChoiceSelect";
+import SharePanel, { type SharePayload } from "./SharePanel";
 
 type Chapter = { id: string; clientId: number; title: string; excerpt: string; image: string | null; status: string; chapter: number; date: string; read?: boolean };
 type Series = {
@@ -33,6 +34,7 @@ const KIND_LABEL: Record<string, string> = { serial: "连载", tutorial: "教程
 
 export default function CollectionView({ id, accountId, ownPosts = [], onBack, onOpenChapter, onLogin, onNotice, onChanged }: Props) {
   const [series, setSeries] = useState<Series | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,14 +77,24 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
     }
   };
 
-  const share = async () => {
+  const sharePayload: SharePayload | null = useMemo(() => {
+    if (!series) return null;
+    const url = typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}?series=${series.id}` : `https://moonclean.shop/?series=${series.id}`;
+    const blurb = (series.description || `${KIND_LABEL[series.kind] || "合集"} · ${series.publishedCount} 章`).slice(0, 80);
+    return {
+      title: series.title,
+      blurb,
+      url,
+      text: `《${series.title}》\n${blurb}\n这是黑卡的链接，打开后可以进入黑卡探索更多内容：\n${url}`,
+      cover: series.coverUrl || undefined,
+      author: series.creator?.nickname || "黑卡创作者",
+      source: `黑卡 HEIKA · ${KIND_LABEL[series.kind] || "合集"}`,
+    };
+  }, [series]);
+
+  const share = () => {
     if (!series) return;
-    const url = `${window.location.origin}${window.location.pathname}?series=${series.id}`;
-    try {
-      if (navigator.share) { await navigator.share({ title: series.title, text: series.description, url }); return; }
-      await navigator.clipboard.writeText(url);
-      onNotice("合集链接已复制");
-    } catch { onNotice("分享未完成"); }
+    setShareOpen(true);
   };
 
   const save = async () => {
@@ -357,5 +369,13 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
       </> : <div className="collection-empty"><Layers size={18} /> 合集还没有章节{series.isOwner ? "，去「管理」里添加一篇已有作品。" : "。"}</div>}
       {chapters.length > publishedChapters.length && <p className="book-toc-note">另有 {chapters.length - publishedChapters.length} 篇未发布的章节，仅作者可见。</p>}
     </section>
+    <SharePanel
+      open={shareOpen}
+      payload={sharePayload}
+      clientId={accountId}
+      target={series ? { type: "series", id: series.id } : null}
+      onClose={() => setShareOpen(false)}
+      onNotice={onNotice}
+    />
   </section>;
 }

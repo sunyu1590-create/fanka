@@ -1312,6 +1312,18 @@ fun HeikaNativeApp(
                     }
                 },
             )
+            var activeSharePayload by remember { mutableStateOf<HeikaSharePayload?>(null) }
+            LaunchedEffect(Unit) {
+                HeikaShareBus.events.collect { payload -> activeSharePayload = payload }
+            }
+            activeSharePayload?.let { payload ->
+                Box(Modifier.fillMaxSize().zIndex(45f)) {
+                    NativeEntityShareSheet(
+                        payload = payload,
+                        onDismiss = { activeSharePayload = null },
+                    )
+                }
+            }
             PlatformTransitionOverlay(
                 direction = platformTransition,
                 onMidpoint = {
@@ -1377,16 +1389,21 @@ private fun HeikaPost.destination(): HeikaDestination =
 
 private fun shareNativeApp(context: android.content.Context, app: HeikaAppItem) {
     val url = "https://moonclean.shop/apps/${Uri.encode(app.slug)}"
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, app.name)
-        val summary = app.tagline.ifBlank { app.description }.take(180)
-        putExtra(
-            Intent.EXTRA_TEXT,
-            listOf(app.name, summary, app.developer?.name?.takeIf { it.isNotBlank() }?.let { "开发者：$it" }.orEmpty(), url).filter(String::isNotBlank).joinToString("\n"),
-        )
-    }
-    runCatching { context.startActivity(Intent.createChooser(send, "分享应用")) }
+    val summary = app.tagline.ifBlank { app.description }.take(180)
+    val text = listOf(app.name, summary, app.developer?.name?.takeIf { it.isNotBlank() }?.let { "开发者：$it" }.orEmpty(), url).filter(String::isNotBlank).joinToString("\n")
+    HeikaShareBus.open(
+        HeikaSharePayload(
+            sheetTitle = "分享应用",
+            title = app.name,
+            subtitle = app.developer?.name?.takeIf { it.isNotBlank() } ?: summary.ifBlank { "黑卡应用中心" },
+            badge = "黑卡 HEIKA · 应用中心",
+            thumbUrl = app.iconUrl,
+            shareUrl = url,
+            shareText = text,
+            resourceType = "app",
+            resourceId = app.id.ifBlank { app.slug },
+        ),
+    )
 }
 
 @Composable
@@ -1479,29 +1496,42 @@ private fun shareNativePost(context: android.content.Context, post: HeikaPost) {
     } else {
         "https://moonclean.shop/?post=${post.id}"
     }
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, post.title)
-        val summary = post.aiSummary ?: post.body.replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(180)
-        putExtra(Intent.EXTRA_TEXT, listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n"))
-    }
-    runCatching { context.startActivity(Intent.createChooser(send, "分享内容")) }
+    val summary = post.aiSummary ?: post.body.replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(180)
+    val text = listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n")
+    HeikaShareBus.open(
+        HeikaSharePayload(
+            sheetTitle = "分享作品",
+            title = post.title,
+            subtitle = post.author,
+            badge = if (post.channel == "ai") "黑卡 HEIKA · AI 资源" else "黑卡 HEIKA · 内容社区",
+            thumbUrl = post.thumbnail ?: post.images.firstOrNull(),
+            shareUrl = url,
+            shareText = text,
+            resourceType = if (post.channel == "ai") "ai_resource" else "post",
+            resourceId = post.cloudId,
+        ),
+    )
 }
 
 private fun shareNativeCollection(context: android.content.Context, collection: HeikaCollection) {
     val url = "https://moonclean.shop/?series=${Uri.encode(collection.id)}"
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, collection.title)
-        val summary = collection.description.take(180)
-        putExtra(
-            Intent.EXTRA_TEXT,
-            listOf(collection.title, "${collection.kindLabel} · ${collection.statusLabel} · ${collection.publishedCount} 章", summary, "作者：${collection.creatorName}", url)
-                .filter(String::isNotBlank)
-                .joinToString("\n"),
-        )
-    }
-    runCatching { context.startActivity(Intent.createChooser(send, "分享合集")) }
+    val summary = collection.description.take(180)
+    val text = listOf(collection.title, "${collection.kindLabel} · ${collection.statusLabel} · ${collection.publishedCount} 章", summary, "作者：${collection.creatorName}", url)
+        .filter(String::isNotBlank)
+        .joinToString("\n")
+    HeikaShareBus.open(
+        HeikaSharePayload(
+            sheetTitle = "分享合集",
+            title = collection.title,
+            subtitle = "${collection.creatorName} · ${collection.publishedCount} 章",
+            badge = "黑卡 HEIKA · ${collection.kindLabel}",
+            thumbUrl = collection.coverUrl,
+            shareUrl = url,
+            shareText = text,
+            resourceType = "series",
+            resourceId = collection.id,
+        ),
+    )
 }
 
 private fun navigateTopLevel(nav: androidx.navigation.NavHostController, target: String) {

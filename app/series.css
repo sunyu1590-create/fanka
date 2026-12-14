@@ -405,14 +405,16 @@
 .related-series-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
 .related-series-copy strong { overflow: hidden; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 .related-series-copy small { color: var(--muted); font-size: 10px; }
-.related-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 132px; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.related-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 164px; gap: 11px; overflow-x: auto; scrollbar-width: none; }
 .related-strip::-webkit-scrollbar { display: none; }
-.related-card { display: grid; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
-.related-card-cover { position: relative; overflow: hidden; aspect-ratio: 3 / 2; border-radius: 9px; background: var(--surface); }
+.related-card { display: grid; grid-template-rows: auto 1fr; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; transition: transform .16s ease, border-color .16s ease; }
+.related-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--ink) 20%, var(--line)); }
+.related-card-cover { position: relative; overflow: hidden; aspect-ratio: 16 / 10; background: color-mix(in srgb, var(--ink) 6%, var(--surface)); }
 .related-card-cover img { width: 100%; height: 100%; object-fit: cover; }
-.related-card-cover span { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
-.related-card strong { display: -webkit-box; overflow: hidden; font-size: 11.5px; font-weight: 590; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.related-card small { color: var(--muted); font-size: 9.5px; }
+.related-card-badge { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(18, 20, 26, .74); color: #fff; font-style: normal; font-size: 9.5px; font-weight: 560; line-height: 1.4; }
+.related-card-body { display: grid; align-content: space-between; gap: 6px; padding: 10px 11px; }
+.related-card strong { display: -webkit-box; overflow: hidden; font-size: 12px; font-weight: 600; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.related-card small { color: var(--muted); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .related-topics { display: flex; flex-wrap: wrap; gap: 6px; }
 .related-topics button { min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: 10.5px; cursor: pointer; }
 

@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -157,9 +158,22 @@ private fun NavCard(kicker: String, title: String, modifier: Modifier = Modifier
 
 @Composable
 private fun RelatedCard(post: HeikaRelatedPost, label: String, onClick: () -> Unit) {
-    Column(Modifier.width(132.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    val shape = RoundedCornerShape(14.dp)
+    val isDark = com.heika.nativeapp.ui.LocalHeikaDark.current
+    val cardBg = if (isDark) Color(0xFF14161B) else Color(0xFFF7F8FA)
+    val borderColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+    Column(
+        Modifier
+            .width(164.dp)
+            .clip(shape)
+            .background(cardBg)
+            .border(0.75.dp, borderColor, shape)
+            .clickable(onClick = onClick),
+    ) {
         Box(
-            Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(8.dp))
+            Modifier
+                .fillMaxWidth()
+                .height(94.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             val cover = post.cover
@@ -173,31 +187,83 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, onClick: () -> Un
                     contentDescription = null,
                     imageLoader = LocalHeikaImageLoader.current,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(76.dp),
+                    modifier = Modifier.fillMaxWidth().height(94.dp),
                 )
             } else {
                 Box(
-                    Modifier.fillMaxWidth().height(76.dp).background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = .16f),
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f),
+                    Modifier
+                        .fillMaxWidth()
+                        .height(94.dp)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = .18f),
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f),
+                                ),
                             ),
-                        ),
-                    ),
+                        )
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HeikaIcons.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary.copy(alpha = .6f), modifier = Modifier.size(16.dp))
+                    Text(
+                        post.title,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
+            // 三级内容层角标：半透明深炭实底胶囊，禁止使用液态玻璃
+            Text(
+                text = post.tag ?: label,
+                color = Color.White,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xB314161A))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
         }
-        Text(post.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 2, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
-        Text(
-            post.tag ?: label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
-            fontSize = 8.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                post.title,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                lineHeight = 16.sp,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    post.author ?: label,
+                    Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    HeikaIcons.Forward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
     }
 }

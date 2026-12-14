@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,10 +52,24 @@ import androidx.compose.foundation.shape.CircleShape
 import com.heika.nativeapp.feature.detail.ShareContact
 import com.heika.nativeapp.feature.detail.ShareUiState
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.heika.nativeapp.R
 import com.heika.nativeapp.data.HeikaPost
+import com.heika.nativeapp.data.HeikaRepository
+import com.heika.nativeapp.feature.detail.ShareTargetResult
+import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * 原生分享面板。
@@ -369,5 +384,371 @@ private fun ShareSecondaryButton(
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = palette.title, fontSize = 12.sp)
+    }
+}
+
+data class HeikaSharePayload(
+    val sheetTitle: String,
+    val title: String,
+    val subtitle: String,
+    val badge: String,
+    val thumbUrl: String?,
+    val shareUrl: String,
+    val shareText: String,
+    val resourceType: String,
+    val resourceId: String,
+)
+
+object HeikaShareBus {
+    private val _events = MutableSharedFlow<HeikaSharePayload>(extraBufferCapacity = 4)
+    val events = _events.asSharedFlow()
+
+    fun open(payload: HeikaSharePayload) {
+        _events.tryEmit(payload)
+    }
+}
+
+@HiltViewModel
+class NativeShareViewModel @Inject constructor(
+    private val repository: HeikaRepository,
+) : ViewModel() {
+    private val _shareState = MutableStateFlow(ShareUiState())
+    val shareState: StateFlow<ShareUiState> = _shareState.asStateFlow()
+    private var idempotencyKey = java.util.UUID.randomUUID().toString()
+
+    fun reset() {
+        idempotencyKey = java.util.UUID.randomUUID().toString()
+        _shareState.value = ShareUiState()
+    }
+
+    fun loadContacts(query: String? = null) {
+        _shareState.update { it.copy(loading = true, notice = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.shareContacts(query) }
+                .onSuccess { data ->
+                    val items = data.optJSONArray("items")
+                    val contacts = buildList {
+                        if (items != null) {
+                            for (index in 0 until items.length()) {
+                                val row = items.optJSONObject(index) ?: continue
+                                val id = row.optString("id")
+                                if (id.isBlank()) continue
+                                add(
+                                    ShareContact(
+                                        id = id,
+                                        nickname = row.optString("nickname").ifBlank { "探索者" },
+                                        avatar = row.optString("avatar_url").takeIf(String::isNotBlank),
+                                        conversationId = row.optString("conversation_id").takeIf(String::isNotBlank),
+                                        verified = row.optBoolean("verified"),
+                                        canMessage = row.optBoolean("can_message"),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    _shareState.update { it.copy(loading = false, contacts = contacts) }
+                }
+                .onFailure { error ->
+                    _shareState.update { it.copy(loading = false, notice = error.message ?: "联系人加载失败") }
+                }
+        }
+    }
+
+    fun sendShare(resourceType: String, resourceId: String, peerIds: List<String>, note: String) {
+        if (peerIds.isEmpty() || resourceId.isBlank()) return
+        _shareState.update { it.copy(sending = true, notice = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.sendShare(resourceType, resourceId, note, peerIds, idempotencyKey) }
+                .onSuccess { data ->
+                    val rows = data.optJSONArray("results")
+                    val results = buildList {
+                        if (rows != null) {
+                            for (index in 0 until rows.length()) {
+                                val row = rows.optJSONObject(index) ?: continue
+                                add(
+                                    ShareTargetResult(
+                                        peerId = row.optString("peerId"),
+                                        ok = row.optBoolean("ok"),
+                                        error = row.optString("error").takeIf(String::isNotBlank),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    val succeeded = results.count { it.ok }
+                    val message = if (succeeded == results.size && results.isNotEmpty()) {
+                        "已发送给 $succeeded 位联系人"
+                    } else {
+                        "成功 $succeeded 位，失败 ${results.size - succeeded} 位"
+                    }
+                    _shareState.update { it.copy(sending = false, results = results, notice = message) }
+                }
+                .onFailure { error ->
+                    _shareState.update { it.copy(sending = false, notice = error.message ?: "发送失败") }
+                }
+        }
+    }
+}
+
+@Composable
+fun NativeEntityShareSheet(
+    payload: HeikaSharePayload,
+    onDismiss: () -> Unit,
+    viewModel: NativeShareViewModel = hiltViewModel(),
+) {
+    val context = LocalContext.current
+    val palette = heikaReadingPalette()
+    val shareState by viewModel.shareState.collectAsState()
+    var tab by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(payload.resourceId, payload.resourceType) {
+        viewModel.reset()
+        viewModel.loadContacts(null)
+    }
+    LaunchedEffect(query) {
+        kotlinx.coroutines.delay(260)
+        viewModel.loadContacts(query.takeIf { it.isNotBlank() })
+    }
+
+    fun copyText(message: String) {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText("HEIKA 分享文案", payload.shareText))
+        HeikaNoticeBus.show(message)
+    }
+
+    fun sendTo(packageName: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, payload.title)
+            putExtra(Intent.EXTRA_TEXT, payload.shareText)
+            setPackage(packageName)
+        }
+        try {
+            context.startActivity(intent)
+            onDismiss()
+        } catch (_: ActivityNotFoundException) {
+            copyText("未安装对应应用，分享文案已复制")
+        } catch (_: SecurityException) {
+            copyText("系统限制了直接分享，文案已复制")
+        }
+    }
+
+    fun systemShare() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, payload.title)
+            putExtra(Intent.EXTRA_TEXT, payload.shareText)
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "分享到")) }
+            .onSuccess { onDismiss() }
+            .onFailure { copyText("系统分享不可用，文案已复制") }
+    }
+
+    val items = listOf(
+        ShareItem("wechat", "微信", Color(0xFF07C160), R.drawable.ic_brand_wechat) { sendTo("com.tencent.mm") },
+        ShareItem("moments", "朋友圈", Color(0xFF12B45A), R.drawable.ic_brand_moments) { copyText("文案已复制，去朋友圈粘贴发布") },
+        ShareItem("telegram", "Telegram", Color(0xFF229ED9), R.drawable.ic_brand_telegram) { sendTo("org.telegram.messenger") },
+        ShareItem("x", "X", Color(0xFF14171A), R.drawable.ic_brand_x) { sendTo("com.twitter.android") },
+        ShareItem("qq", "QQ", Color(0xFF12B7F5), R.drawable.ic_brand_qq) { sendTo("com.tencent.mobileqq") },
+    )
+
+    val scrim = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = .45f))
+            .clickable(interactionSource = scrim, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(palette.panel)
+                .border(.8.dp, palette.line, RoundedCornerShape(22.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(38.dp).height(4.dp).clip(RoundedCornerShape(999.dp)).background(palette.line))
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(payload.sheetTitle, color = palette.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("可直接发送到黑卡私聊，或分享到站外。", color = palette.muted, fontSize = 11.sp)
+                }
+                Box(
+                    Modifier.size(32.dp).clip(RoundedCornerShape(50))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(HeikaIcons.Close, contentDescription = "关闭分享面板", tint = palette.muted, modifier = Modifier.size(17.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("发给黑卡好友", "分享到站外").forEachIndexed { index, label ->
+                    Box(
+                        Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(999.dp))
+                            .background(if (tab == index) palette.field else Color.Transparent)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tab = index },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = if (tab == index) palette.title else palette.muted, fontSize = 12.sp, fontWeight = if (tab == index) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.field)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!payload.thumbUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = payload.thumbUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(46.dp, 56.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(payload.title, color = palette.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+                    Text(payload.subtitle, color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(payload.badge, color = palette.accent, fontSize = 10.sp)
+                }
+            }
+            if (tab == 1) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    items.forEach { item ->
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = item.onClick),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                Modifier.size(46.dp).background(item.color, RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    painter = painterResource(item.icon),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp),
+                                    colorFilter = ColorFilter.tint(Color.White),
+                                )
+                            }
+                            Text(item.label, color = palette.secondary, fontSize = 10.sp, maxLines = 1)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ShareSecondaryButton("系统分享", palette, Modifier.weight(1f)) { systemShare() }
+                    ShareSecondaryButton("复制文案与链接", palette, Modifier.weight(1f)) { copyText("分享文案已复制") }
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it.take(30) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = palette.title, fontSize = 13.sp),
+                        modifier = Modifier.fillMaxWidth()
+                            .background(palette.field, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        decorationBox = { inner ->
+                            if (query.isBlank()) Text("搜索昵称，或从最近会话选择", color = palette.muted, fontSize = 13.sp)
+                            inner()
+                        },
+                    )
+                    if (shareState.loading) {
+                        Text("正在加载联系人…", color = palette.muted, fontSize = 11.sp)
+                    }
+                    if (!shareState.loading && shareState.contacts.isEmpty()) {
+                        Text("还没有可发送的联系人，先去私信里聊两句", color = palette.muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp))
+                    }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        shareState.contacts.forEach { contact ->
+                            val checked = selected.contains(contact.id)
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (checked) palette.field else Color.Transparent)
+                                    .clickable(enabled = contact.canMessage) {
+                                        selected = if (checked) selected - contact.id else selected + contact.id
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            ) {
+                                Box(Modifier.size(30.dp).clip(CircleShape).background(palette.line), contentAlignment = Alignment.Center) {
+                                    if (!contact.avatar.isNullOrBlank()) {
+                                        AsyncImage(model = contact.avatar, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    } else {
+                                        Text(contact.nickname.take(1), color = palette.title, fontSize = 12.sp)
+                                    }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(contact.nickname + if (contact.verified) " · 官方认证" else "", color = palette.title, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (!contact.canMessage) "对方暂不接受私信" else if (contact.conversationId != null) "最近聊过" else "可发送",
+                                        color = palette.muted, fontSize = 10.sp,
+                                    )
+                                }
+                                if (checked) Text("✓", color = palette.accent, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                    BasicTextField(
+                        value = note,
+                        onValueChange = { note = it.take(200) },
+                        textStyle = TextStyle(color = palette.title, fontSize = 12.5.sp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .background(palette.field, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        decorationBox = { inner ->
+                            if (note.isBlank()) Text("附一句留言（可选）", color = palette.muted, fontSize = 12.5.sp)
+                            inner()
+                        },
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("已选 ${selected.size} 人", color = palette.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(if (selected.isEmpty() || shareState.sending) palette.line else palette.accent)
+                                .clickable(enabled = selected.isNotEmpty() && !shareState.sending) {
+                                    viewModel.sendShare(payload.resourceType, payload.resourceId, selected.toList(), note)
+                                }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                        ) {
+                            Text(if (shareState.sending) "发送中…" else "发送", color = if (selected.isEmpty()) palette.muted else Color(0xFF17140C), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (shareState.results.isNotEmpty()) {
+                        Column(Modifier.fillMaxWidth().heightIn(max = 140.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            shareState.results.forEach { result ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(if (result.ok) "✓ 已送达" else "✕ ${result.error ?: "发送失败"}", color = if (result.ok) palette.secondary else Color(0xFFE0685F), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                    if (!shareState.notice.isNullOrBlank()) {
+                        Text(shareState.notice.orEmpty(), color = palette.secondary, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
     }
 }

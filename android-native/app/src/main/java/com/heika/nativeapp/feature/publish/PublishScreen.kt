@@ -640,41 +640,6 @@ fun PublishScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (!bodyPreview && !state.loading && state.error != "登录后可以发布内容") {
-                HeikaLiquidGlassBox(
-                    hazeState = hazeState,
-                    modifier = Modifier.fillMaxWidth(),
-                    tier = LiquidGlassTier.Navigation,
-                    shape = RoundedCornerShape(22.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    shadowElevation = 4.dp,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        listOf("粗体" to "**重点**", "小标题" to "## 小标题", "引用" to "> 引用", "列表" to "- 列表项", "链接" to "[标题](https://)", "代码" to "`代码`").forEach { (label, token) ->
-                            val chipInt = remember { MutableInteractionSource() }
-                            val chipPressed by chipInt.collectIsPressedAsState()
-                            Text(
-                                label,
-                                Modifier
-                                    .heikaElasticPress(chipPressed, pressedScale = 0.92f)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f))
-                                    .clickable(interactionSource = chipInt, indication = null) {
-                                        val separator = if (state.body.isEmpty() || state.body.endsWith("\n")) "" else "\n"
-                                        viewModel.edit(body = (state.body + separator + token).take(5000))
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 10.5.sp,
-                            )
-                        }
-                    }
-                }
-            }
             HeikaLiquidGlassBox(
                 hazeState = hazeState,
                 modifier = Modifier.fillMaxWidth(),

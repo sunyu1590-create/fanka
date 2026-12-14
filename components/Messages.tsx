@@ -822,6 +822,7 @@ export default function Messages({
     }
     await load(active);
     void refresh();
+    requestAnimationFrame(() => list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }));
     return results;
   };
 
@@ -1395,7 +1396,9 @@ export default function Messages({
                             </div>
                           );
                         })()}
-                        {m.body !== "[图片]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && <p>{m.body}</p>}
+                        {m.body !== "[图片]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && (
+                          <RichMessageBody body={m.body} onOpenResource={onOpenResource} />
+                        )}
                         {media[m.id] && (
                           <img
                             src={media[m.id]}
@@ -1632,5 +1635,96 @@ export default function Messages({
         />
       )}
     </section>
+  );
+}
+
+const CHAT_LINK_RE = /(?:https?:\/\/[^\s<>\[\]"'\u4e00-\u9fa5]+|\/(?:apps|posts|ai|series)\/[^\s<>\[\]"'\u4e00-\u9fa5]+|\/\?(?:post|aiPost|series)=[^\s<>\[\]"'\u4e00-\u9fa5]+)/gi;
+
+function extractWebLinks(text: string): Array<{ url: string; start: number; end: number }> {
+  const out: Array<{ url: string; start: number; end: number }> = [];
+  CHAT_LINK_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CHAT_LINK_RE.exec(text)) !== null) {
+    let url = match[0];
+    let end = match.index + url.length;
+    while (url.length > 0 && /[.,)\]>;!?。，）】》]/.test(url[url.length - 1])) {
+      url = url.slice(0, -1);
+      end -= 1;
+    }
+    if (url.length >= 4) out.push({ url, start: match.index, end });
+  }
+  return out;
+}
+
+function resolveWebInternalTarget(rawUrl: string): { type: string; id: string; siteLabel: string; fallbackTitle: string; sub: string; isInternal: boolean } {
+  try {
+    const u = new URL(rawUrl, typeof window !== "undefined" ? window.location.origin : "https://moonclean.shop");
+    const isInternal = u.hostname === "moonclean.shop" || u.hostname.endsWith(".moonclean.shop") || rawUrl.startsWith("/");
+    const aiPost = u.searchParams.get("aiPost");
+    const post = u.searchParams.get("post");
+    const series = u.searchParams.get("series");
+    if (aiPost) return { type: "ai_resource", id: aiPost, siteLabel: "黑卡 HEIKA · AI 资源", fallbackTitle: "查看 AI 资源详情", sub: "点击在黑卡中直接打开", isInternal };
+    if (series) return { type: "series", id: series, siteLabel: "黑卡 HEIKA · 连载合集", fallbackTitle: "查看黑卡连载合集", sub: "点击在黑卡中直接打开", isInternal };
+    if (post) return { type: "post", id: post, siteLabel: "黑卡 HEIKA · 精选作品", fallbackTitle: "查看黑卡精选作品", sub: "点击在黑卡中直接打开", isInternal };
+    if (u.pathname.startsWith("/apps/")) {
+      const slug = u.pathname.replace(/^\/apps\//, "").split("/")[0] || "";
+      return { type: "app", id: slug, siteLabel: "黑卡 HEIKA · 应用中心", fallbackTitle: `打开应用 ${slug}`, sub: "点击直达应用详情", isInternal };
+    }
+    if (isInternal) return { type: "post", id: "", siteLabel: "黑卡 HEIKA", fallbackTitle: "打开黑卡站内链接", sub: u.pathname + u.search, isInternal: true };
+    return { type: "external", id: "", siteLabel: u.hostname.replace(/^www\./, ""), fallbackTitle: rawUrl.replace(/^https?:\/\//, "").slice(0, 56), sub: u.hostname, isInternal: false };
+  } catch {
+    return { type: "external", id: "", siteLabel: "网页链接", fallbackTitle: rawUrl.slice(0, 56), sub: rawUrl, isInternal: false };
+  }
+}
+
+function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResource?: (type: string, id: string, url: string) => void }) {
+  const links = extractWebLinks(body);
+  const openUrl = (url: string, event: React.MouseEvent) => {
+    event.stopPropagation();
+    const target = resolveWebInternalTarget(url);
+    if (target.isInternal && onOpenResource && target.id) {
+      onOpenResource(target.type, target.id, url);
+      return;
+    }
+    if (target.isInternal && typeof window !== "undefined") {
+      window.location.href = url;
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  if (!links.length) return <p>{body}</p>;
+
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  links.forEach((item, index) => {
+    if (item.start > cursor) nodes.push(body.slice(cursor, item.start));
+    nodes.push(
+      <a key={`${index}-${item.start}`} href={item.url} className="tg-rich-link" onClick={(e) => { e.preventDefault(); openUrl(item.url, e); }}>
+        {item.url}
+      </a>
+    );
+    cursor = item.end;
+  });
+  if (cursor < body.length) nodes.push(body.slice(cursor));
+
+  const primary = links[0];
+  const info = resolveWebInternalTarget(primary.url);
+  const lines = body.split("\n").map((l) => l.trim()).filter((l) => l && !l.includes(primary.url) && !l.startsWith("这是黑卡的链接"));
+  const headline = (lines[0] || info.fallbackTitle).replace(/^《|》$/g, "").slice(0, 48);
+  const sub = (lines[1] || info.sub).slice(0, 56);
+
+  return (
+    <div className="tg-rich-wrap">
+      <p>{nodes}</p>
+      <button type="button" className="tg-link-preview" onClick={(e) => openUrl(primary.url, e)}>
+        <span className="tg-link-bar" aria-hidden="true" />
+        <span className="tg-link-copy">
+          <em>{info.siteLabel}</em>
+          <strong>{headline}</strong>
+          <small>{sub}</small>
+        </span>
+      </button>
+    </div>
   );
 }

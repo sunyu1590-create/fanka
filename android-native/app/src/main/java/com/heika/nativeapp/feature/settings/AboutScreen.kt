@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(138, "2026.12.14", listOf(
+        "重做私聊长按消息弹窗为同窗口液态玻璃快捷表情胶囊与分组操作菜单；修复发送私信后自动回滚到最新消息。",
+        "全面升级私聊文本链接识别与排版（支持带文案标题的站内外链接点击直达），采用纸飞机样式内嵌链接预览卡片与气泡底部圆润表情回应；合集、应用与发现页分享统一呼出站内私聊分享面板。",
+        "智能提醒采用方案 B 局部彩色星标微光与强调竖条；精简发布页底栏移除重复工具条；文章详情页底部同主题/作者/AI 资源推荐升级为精致圆角卡片，并与网页端同步落地。",
+    )),
     NativeRelease(137, "2026.12.14", listOf(
         "修复液态玻璃图标按压弹出透明白色方块的裁切异常，改用轮廓矢量高亮实现顺滑圆角 Q 弹。",
         "发布页升级悬浮液态玻璃底栏与键盘跟随 Markdown 快捷玻璃工具条；阅读详情页「离线可用」并入元信息行，AI 摘要默认折叠并支持一键复制要点。",
