@@ -471,8 +471,8 @@ internal fun AppsFilterChip(
                 shape = RoundedCornerShape(50),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 glassColor = AppsTone.Gold,
-                tintAlpha = .16f,
-                rimIntensity = .6f,
+                tintAlpha = .24f,
+                rimIntensity = .85f,
                 shadowElevation = 0.dp,
                 modifier = Modifier.glassPress(onClick),
             ) {

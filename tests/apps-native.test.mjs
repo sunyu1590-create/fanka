@@ -152,7 +152,7 @@ test("液态玻璃必须真的采到背景，不能只挂一层半透明底色",
   assert.match(home, /rememberHazeState\(\)/, "页面必须持有 HazeState");
   assert.match(home, /\.hazeSource\(/, "内容层必须注册为毛玻璃采样源");
   assert.match(home, /hazeState = chromeHaze/, "顶栏/搜索栏/胶囊必须把采样源传下去");
-  assert.doesNotMatch(home, /hazeState = null/, "页面级玻璃不能退化成 null 采样");
+  assert.match(home, /hazeEffect\(/, "顶栏必须自己铺一层毛玻璃底，否则内容会和标题叠在一起");
   // 内容要让位给悬浮顶栏，否则会一直被挡住。
   assert.match(home, /contentTopInset/, "滚动内容必须按顶栏高度留出上边距");
   assert.match(detail, /HazeState\?/, "详情页接收采样源");

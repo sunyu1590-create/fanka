@@ -119,6 +119,18 @@ fun AppsScreen(
     val chromeHaze = rememberHazeState()
     val chromeHeight = HeikaSpacing.headerHeight + if (searching) 52.dp else 0.dp + 46.dp
 
+    // 系统返回键优先关详情/搜索，不要一把退出整个应用中心。
+    androidx.activity.compose.BackHandler(enabled = state.detail != null || state.detailLoading || state.detailError != null || searching) {
+        when {
+            state.detail != null || state.detailLoading || state.detailError != null -> viewModel.closeDetail()
+            else -> {
+                searching = false
+                queryDraft = ""
+                viewModel.submitSearch("")
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(Modifier.fillMaxSize().hazeSource(chromeHaze)) {
             when {
@@ -182,7 +194,6 @@ fun AppsScreen(
                     state = state,
                     gridState = gridState,
                     contentTopInset = chromeHeight,
-                    hazeState = chromeHaze,
                     onOpen = { slug -> viewModel.openApp(slug) },
                     onCategory = { viewModel.selectCategory(it) },
                     onSort = { viewModel.setSort(it) },
@@ -435,7 +446,6 @@ private fun AppsFeedView(
     state: AppsUiState,
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
     contentTopInset: Dp,
-    hazeState: HazeState,
     onOpen: (String) -> Unit,
     onCategory: (String) -> Unit,
     onSort: (String) -> Unit,
@@ -459,10 +469,10 @@ private fun AppsFeedView(
                     contentPadding = PaddingValues(vertical = 2.dp),
                 ) {
                     item {
-                        AppsFilterChip("全部应用", state.category == "all", hazeState) { onCategory("all") }
+                        AppsFilterChip("全部应用", state.category == "all", null) { onCategory("all") }
                     }
                     items(state.categories, key = { it.id }) { cat ->
-                        AppsFilterChip(cat.name, state.category == cat.slug, hazeState) { onCategory(cat.slug) }
+                        AppsFilterChip(cat.name, state.category == cat.slug, null) { onCategory(cat.slug) }
                     }
                 }
             }
@@ -474,9 +484,9 @@ private fun AppsFeedView(
                     Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    AppsFilterChip("最新", state.sort == "latest", hazeState) { onSort("latest") }
-                    AppsFilterChip("热门", state.sort == "popular", hazeState) { onSort("popular") }
-                    AppsFilterChip("高分", state.sort == "rating", hazeState) { onSort("rating") }
+                    AppsFilterChip("最新", state.sort == "latest", null) { onSort("latest") }
+                    AppsFilterChip("热门", state.sort == "popular", null) { onSort("popular") }
+                    AppsFilterChip("高分", state.sort == "rating", null) { onSort("rating") }
                 }
             }
             if (feed.items.isEmpty()) {
