@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.37",
+    date: "2026.12.15",
+    notes: [
+      { category: "新功能", text: "安卓客户端应用中心完成全量原生重构：发现、分类浏览、详情、我的应用、开发者工作台与发布编辑器全部改为本地原生实现，不再以网页容器承载。" },
+      { category: "体验优化", text: "应用中心整套界面接入液态玻璃材质与统一的按压回弹反馈，顶栏、筛选胶囊、详情页操作与发布按钮均按同一套设计令牌对齐网页端视觉。" },
+      { category: "新功能", text: "私信分享全流程打通：应用、开发者、商品三类卡片在私信会话内正确呈现类型标签与摘要，安卓端支持站内发送、复制链接、系统分享与应用内直达四种出口。" },
+      { category: "问题修复", text: "应用相关通知点击后可直接跳转到对应应用详情页，修复此前点击无响应的问题。" },
+    ],
+  },
+  {
     version: "2.78.36",
     date: "2026.12.14",
     notes: [

@@ -29,9 +29,12 @@ test('tokens.css 与 tokens.json 内容一致（暗色/浅色全部颜色值逐�
 });
 
 test('生成脚本连跑两次产物字节完全一致（幂等）', () => {
-  const before = readFileSync(cssPath, 'utf8') + readFileSync(ktPath, 'utf8');
+  // Windows 上 core.autocrlf=true 会把文件签出成 CRLF，而生成器写的是 LF；
+  // 比较前统一换行符，断言验证的仍是"生成结果确定"，不因签出策略误报。
+  const norm = (value) => value.replace(/\r\n/g, '\n');
+  const before = norm(readFileSync(cssPath, 'utf8')) + norm(readFileSync(ktPath, 'utf8'));
   execFileSync('node', [join(root, 'scripts', 'gen-tokens.mjs')], { cwd: root, stdio: 'pipe' });
-  const after = readFileSync(cssPath, 'utf8') + readFileSync(ktPath, 'utf8');
+  const after = norm(readFileSync(cssPath, 'utf8')) + norm(readFileSync(ktPath, 'utf8'));
   assert.equal(after, before, '两次生成的产物必须字节一致');
 });
 

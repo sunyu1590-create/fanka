@@ -3,7 +3,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { cachedPostNeedsRefresh, normalizeCachedPost, stableCardMediaUrl } from "../lib/card-media.ts";
 
-const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+// 读源码做断言时统一换行符：Windows 的 core.autocrlf 会把 CSS 签出成 CRLF，
+// 而断言里的 `{\n  ...` 是按 LF 写的，不归一会误报（代码本身没问题）。
+const read = async (path) =>
+  (await readFile(new URL(`../${path}`, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
 const native = "android-native/app/src/main/java/com/heika/nativeapp";
 
 test("卡片图片缓存只接受稳定地址：临时地址丢弃，签名地址改走站内媒体路由", () => {
