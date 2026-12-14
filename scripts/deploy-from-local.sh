@@ -78,7 +78,12 @@ fi
 
 echo "== 1/5 本地类型检查与单元测试 =="
 npx tsc --noEmit
-NODE_OPTIONS=--experimental-strip-types node --test tests/*.test.mjs
+if [ "${SKIP_ANDROID:-0}" = "1" ]; then
+  mapfile -t WEB_TESTS < <(find tests -maxdepth 1 -name '*.test.mjs' ! -name '*android*' | sort)
+  NODE_OPTIONS=--experimental-strip-types node --test "${WEB_TESTS[@]}"
+else
+  NODE_OPTIONS=--experimental-strip-types node --test tests/*.test.mjs
+fi
 
 # 3. 查询服务器上次发版基线，决定增量范围
 BASE_SHA="$(ssh "${SSH_OPTS[@]}" "$HOST" "cat /home/ubuntu/.last-release-sha 2>/dev/null || true" | tr -d '\r\n')"
