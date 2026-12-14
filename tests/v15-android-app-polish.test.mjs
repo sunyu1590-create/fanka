@@ -111,6 +111,6 @@ test('v15-8: Reading custom background (solid color + cropped image + blur + dim
   assert.match(sheet, /heikaGaussianBlur/, 'Custom blur slider applies Gaussian blur');
   assert.match(detail, /阅读背景/, 'Reading page overflow menu has Reading Background entry');
   assert.match(detail, /ReadingBackgroundLayer\(/, 'PostDetailScreen renders ReadingBackgroundLayer');
-  assert.match(settings, /"decor-reading-bg"/, 'Settings Personalization group has Reading Background entry');
+  assert.match(settings, /"decor-bg-hub"/, 'Settings Personalization group has unified Background Center entry');
   assert.match(app, /composable\("reading-bg"\)/, 'Nav route reading-bg registered');
 });

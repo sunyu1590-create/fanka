@@ -38,7 +38,7 @@ test('v18 #2: Settings Decor Center adds Chat Background entry wired to chat-bg 
   const nav = readKt('ui/HeikaNativeApp.kt');
   const cs = readKt('feature/messages/ChatScreens.kt');
 
-  assert.match(ss, /SettingsEntry\("decor-chat-bg",\s*"聊天背景"/);
+  assert.match(ss, /SettingsEntry\("decor-bg-hub",\s*"背景装扮"/);
   assert.match(svm, /val chatBackground = preferences\.chatBackground/);
   assert.match(svm, /fun setChatBackground/);
   assert.match(nav, /"decor-chat-bg"\s*->\s*nav\.navigate\("chat-bg"\)/);
