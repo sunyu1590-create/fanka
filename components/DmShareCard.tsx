@@ -32,6 +32,8 @@ const TYPE_LABEL: Record<string, string> = {
   ai_resource: "AI 资源",
   profile: "用户主页",
   product: "商城商品",
+  app: "应用",
+  developer: "开发者",
 };
 
 /** 只在值真实存在且不是字符串脏值时返回文本，避免界面出现 null / undefined。 */
