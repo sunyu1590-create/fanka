@@ -185,16 +185,19 @@ data class HeikaMotionSettings(
     val speed: String = "standard",
     val glass: Boolean = true,
     val haptics: Boolean = true,
+    val turboPerformance: Boolean = true,
+    val smartPrompts: Boolean = true,
+    val dataSaver: Boolean = false,
 )
 
 val LocalHeikaMotion = staticCompositionLocalOf { HeikaMotionSettings() }
 
-/** 当前 Composable 是否应降级装饰性动效：显式 reduce/lite 或系统减少动态效果。 */
+/** 当前 Composable 是否应降级装饰性动效：极速性能模式、显式 reduce 或系统减少动态效果。 */
 @Composable
 fun rememberMotionReduced(): Boolean {
     val settings = LocalHeikaMotion.current
     val systemReduce = rememberReduceMotion()
-    return settings.mode == "reduce" || systemReduce
+    return settings.turboPerformance || settings.mode == "reduce" || systemReduce
 }
 
 /** 统一触觉反馈入口：只在用户开启时触发，避免普通操作频繁振动。 */

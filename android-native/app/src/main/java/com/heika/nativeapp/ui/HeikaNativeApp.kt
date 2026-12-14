@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -138,8 +139,134 @@ fun HeikaNativeApp(
         val appUpdate by appUpdateViewModel.update.collectAsState()
         AnnouncementHost()
         val nav = rememberNavController()
+        val smartDismissed by rootSettingsVm.smartDismissedKeys.collectAsState()
+        val globalBgForSmart by rootSettingsVm.globalBackground.collectAsState()
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        LaunchedEffect(Unit) {
+            rootSettingsVm.runStartupSmartChecks(context) { nav.navigate("settings/motion") }
+            HeikaSmartAdvisor.checkPowerAndBattery(
+                context = context,
+                smartEnabled = motionSettings.smartPrompts,
+                turboActive = motionSettings.turboPerformance,
+                dismissed = smartDismissed,
+                onEnableTurbo = {
+                    rootSettingsVm.setTurboPerformance(true)
+                    HeikaNoticeBus.show("已开启极速性能模式", HeikaNoticeKind.SUCCESS)
+                },
+                onDismissForever = rootSettingsVm::dismissSmartPrompt,
+            )
+            HeikaSmartAdvisor.checkMeteredNetwork(
+                context = context,
+                smartEnabled = motionSettings.smartPrompts,
+                dataSaverActive = motionSettings.dataSaver,
+                dismissed = smartDismissed,
+                onEnableDataSaver = {
+                    rootSettingsVm.setDataSaver(true)
+                    HeikaNoticeBus.show("已开启移动网络省流加载", HeikaNoticeKind.SUCCESS)
+                },
+                onDismissForever = rootSettingsVm::dismissSmartPrompt,
+            )
+        }
+        LaunchedEffect(globalBgForSmart.mode, globalBgForSmart.imagePath, globalBgForSmart.dimAlpha) {
+            HeikaSmartAdvisor.checkBackgroundContrast(
+                bg = globalBgForSmart,
+                smartEnabled = motionSettings.smartPrompts,
+                dismissed = smartDismissed,
+                onOptimizeDim = {
+                    rootSettingsVm.setGlobalBackground(globalBgForSmart.copy(dimAlpha = 0.48f))
+                    HeikaNoticeBus.show("已优化背景遮罩对比度", HeikaNoticeKind.SUCCESS)
+                },
+                onDismissForever = rootSettingsVm::dismissSmartPrompt,
+            )
+        }
+        DisposableEffect(lifecycleOwner, motionSettings.smartPrompts) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    HeikaSmartAdvisor.checkClipboardQuickJump(
+                        context = context,
+                        smartEnabled = motionSettings.smartPrompts,
+                        onOpenUrl = { path ->
+                            when {
+                                path.startsWith("/apps") -> nav.navigate("apps?path=${Uri.encode(path)}")
+                                path.startsWith("/posts/") -> {
+                                    val slug = path.removePrefix("/posts/").substringBefore("?").substringBefore("/")
+                                    slug.toIntOrNull()?.let { nav.navigate("post/$it") }
+                                        ?: nav.navigate("post/0?key=${Uri.encode(slug)}")
+                                }
+                                path.startsWith("/u/") -> {
+                                    val uid = path.removePrefix("/u/").substringBefore("?").substringBefore("/")
+                                    if (uid.isNotBlank()) nav.navigate("user/${Uri.encode(uid)}")
+                                }
+                            }
+                        },
+                        onOpenRedeem = { _ -> nav.navigate("settings/certification") },
+                    )
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        DisposableEffect(context, motionSettings.smartPrompts) {
+            val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            var wasLost = false
+            val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    if (wasLost) {
+                        wasLost = false
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            HeikaSmartAdvisor.notifyNetworkRestored(motionSettings.smartPrompts) {
+                                val route = nav.currentBackStackEntry?.destination?.route
+                                if (route != null) {
+                                    nav.navigate(route) { launchSingleTop = true }
+                                }
+                            }
+                        }
+                    }
+                }
+                override fun onLost(network: android.net.Network) {
+                    wasLost = true
+                }
+            }
+            runCatching { cm?.registerDefaultNetworkCallback(callback) }
+            onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+        }
     var platformTransition by remember { mutableStateOf(PlatformTransitionDirection.NONE) }
     var pendingPlatformAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun isAppsTabRoute(r: String?): Boolean {
+        val s = r.orEmpty()
+        return s.startsWith("apps?") || s == "apps-home" || s.startsWith("apps-discover") || s == "apps-acquisitions" || s == "apps-developer"
+    }
+    fun isAnyAppsRoute(r: String?): Boolean {
+        val s = r.orEmpty()
+        return isAppsTabRoute(s) || s.startsWith("apps-detail") || s.startsWith("apps-publish") || s.startsWith("apps-developer-profile")
+    }
+    fun navigateAppsTab(targetRoute: String) {
+        val current = nav.currentBackStackEntry?.destination?.route
+        if (current == targetRoute) return
+        val rootAppsDestId = nav.currentBackStack.value.firstOrNull { entry ->
+            isAppsTabRoute(entry.destination.route)
+        }?.destination?.id
+        nav.navigate(targetRoute) {
+            launchSingleTop = true
+            if (rootAppsDestId != null) {
+                popUpTo(rootAppsDestId) { inclusive = true }
+            }
+        }
+    }
+    fun popAllAppsRoutes() {
+        val lastMainEntry = nav.currentBackStack.value.lastOrNull { entry ->
+            val r = entry.destination.route
+            !r.isNullOrBlank() && !isAnyAppsRoute(r)
+        }
+        val targetRoute = lastMainEntry?.destination?.route
+        if (targetRoute != null) {
+            nav.popBackStack(targetRoute, inclusive = false)
+        } else {
+            nav.navigate("home") {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    }
     fun navigateToAppsWithTransition(path: String = "/apps?app=1") {
         if (platformTransition != PlatformTransitionDirection.NONE) return
         pendingPlatformAction = { nav.navigate("apps?path=${Uri.encode(path)}") }
@@ -147,10 +274,10 @@ fun HeikaNativeApp(
     }
     fun returnFromAppsWithTransition() {
         if (platformTransition != PlatformTransitionDirection.NONE) {
-            nav.popBackStack()
+            popAllAppsRoutes()
             return
         }
-        pendingPlatformAction = { nav.popBackStack() }
+        pendingPlatformAction = { popAllAppsRoutes() }
         platformTransition = PlatformTransitionDirection.TO_MAIN
     }
         val hazeState = rememberHazeState()
@@ -409,15 +536,15 @@ fun HeikaNativeApp(
                     val rawPath = entry.arguments?.getString("path").orEmpty().ifBlank { "/apps?app=1" }
                     AppsNativePathHost(
                         rawPath = rawPath,
-                        onOpenHome = { nav.navigate("apps-home") { launchSingleTop = true } },
+                        onOpenHome = { navigateAppsTab("apps-home") },
                         onOpenDiscover = { q, cat, sort, os, ch ->
-                            nav.navigate(
+                            navigateAppsTab(
                                 "apps-discover?q=${Uri.encode(q)}&category=${Uri.encode(cat)}&sort=${Uri.encode(sort)}&openSource=$os&channel=${Uri.encode(ch)}",
-                            ) { launchSingleTop = true }
+                            )
                         },
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
-                        onOpenAcquisitions = { nav.navigate("apps-acquisitions") { launchSingleTop = true } },
-                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenAcquisitions = { navigateAppsTab("apps-acquisitions") },
+                        onOpenDeveloper = { navigateAppsTab("apps-developer") },
                         onOpenPublish = { appId ->
                             val suffix = appId?.takeIf { it.isNotBlank() }?.let { "?appId=${Uri.encode(it)}" } ?: ""
                             nav.navigate("apps-publish$suffix")
@@ -432,13 +559,13 @@ fun HeikaNativeApp(
                 composable("apps-home") {
                     AppsHomeScreen(
                         onOpenDiscover = { q, cat, sort, os, ch ->
-                            nav.navigate(
+                            navigateAppsTab(
                                 "apps-discover?q=${Uri.encode(q)}&category=${Uri.encode(cat)}&sort=${Uri.encode(sort)}&openSource=$os&channel=${Uri.encode(ch)}",
-                            ) { launchSingleTop = true }
+                            )
                         },
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
-                        onOpenAcquisitions = { nav.navigate("apps-acquisitions") { launchSingleTop = true } },
-                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenAcquisitions = { navigateAppsTab("apps-acquisitions") },
+                        onOpenDeveloper = { navigateAppsTab("apps-developer") },
                         onOpenPublish = { nav.navigate("apps-publish") },
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
@@ -461,10 +588,10 @@ fun HeikaNativeApp(
                         initialSort = args?.getString("sort").orEmpty().ifBlank { "latest" },
                         initialOpenSource = args?.getBoolean("openSource") ?: false,
                         initialChannel = args?.getString("channel").orEmpty(),
-                        onOpenHome = { nav.navigate("apps-home") { launchSingleTop = true } },
+                        onOpenHome = { navigateAppsTab("apps-home") },
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
-                        onOpenAcquisitions = { nav.navigate("apps-acquisitions") { launchSingleTop = true } },
-                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenAcquisitions = { navigateAppsTab("apps-acquisitions") },
+                        onOpenDeveloper = { navigateAppsTab("apps-developer") },
                         onOpenPublish = { nav.navigate("apps-publish") },
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
@@ -486,9 +613,9 @@ fun HeikaNativeApp(
                 }
                 composable("apps-acquisitions") {
                     AppsAcquisitionsScreen(
-                        onOpenHome = { nav.navigate("apps-home") { launchSingleTop = true } },
-                        onOpenDiscover = { nav.navigate("apps-discover?q=&category=&sort=latest&openSource=false&channel=") { launchSingleTop = true } },
-                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenHome = { navigateAppsTab("apps-home") },
+                        onOpenDiscover = { navigateAppsTab("apps-discover?q=&category=&sort=latest&openSource=false&channel=") },
+                        onOpenDeveloper = { navigateAppsTab("apps-developer") },
                         onOpenPublish = { nav.navigate("apps-publish") },
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
                         onBackToMain = { returnFromAppsWithTransition() },
@@ -497,9 +624,9 @@ fun HeikaNativeApp(
                 }
                 composable("apps-developer") {
                     AppsDeveloperScreen(
-                        onOpenHome = { nav.navigate("apps-home") { launchSingleTop = true } },
-                        onOpenDiscover = { nav.navigate("apps-discover?q=&category=&sort=latest&openSource=false&channel=") { launchSingleTop = true } },
-                        onOpenAcquisitions = { nav.navigate("apps-acquisitions") { launchSingleTop = true } },
+                        onOpenHome = { navigateAppsTab("apps-home") },
+                        onOpenDiscover = { navigateAppsTab("apps-discover?q=&category=&sort=latest&openSource=false&channel=") },
+                        onOpenAcquisitions = { navigateAppsTab("apps-acquisitions") },
                         onOpenPublish = { appId ->
                             val suffix = appId?.takeIf { it.isNotBlank() }?.let { "?appId=${Uri.encode(it)}" } ?: ""
                             nav.navigate("apps-publish$suffix")
@@ -759,6 +886,7 @@ fun HeikaNativeApp(
                         config = glassCfg,
                         onUpdate = settingsVm::setLiquidGlassConfig,
                         onSelectPreset = settingsVm::setLiquidGlassPreset,
+                        onToggleTurbo = settingsVm::setTurboPerformance,
                         onBack = { nav.popBackStack() },
                     )
                 }

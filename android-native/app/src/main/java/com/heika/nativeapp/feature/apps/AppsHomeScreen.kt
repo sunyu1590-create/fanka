@@ -77,9 +77,20 @@ fun AppsHomeScreen(
     val p = rememberAppsPalette()
     val hazeState = remember { HazeState() }
     val glassEnabled = rememberHeikaLiquidGlassEnabled()
+    val motion = com.heika.nativeapp.ui.LocalHeikaMotion.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var searchText by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) { viewModel.refreshLocal() }
+    LaunchedEffect(Unit) {
+        viewModel.refreshLocal()
+        com.heika.nativeapp.ui.HeikaSmartAdvisor.checkPendingAppDraft(
+            context = context,
+            smartEnabled = motion.smartPrompts,
+            dismissed = emptySet(),
+            onResumeDraft = onOpenPublish,
+            onDismissForever = {},
+        )
+    }
 
     val heroSection = remember(state.sections) { state.sections.firstOrNull { it.key == "hero" } }
     val trendingSection = remember(state.sections) { state.sections.firstOrNull { it.key == "trending" } }
@@ -108,7 +119,7 @@ fun AppsHomeScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 82.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(top = 82.dp, bottom = 124.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // 1. 分类横滑胶囊条 + 右侧筛选按钮
@@ -540,6 +551,19 @@ private fun HeroFeaturedCard(
                 )
                 if (app.openSource) AppTier3Badge("开源", accent = p.jade)
                 if (hasWeb) AppTier3Badge("Web 即用")
+            }
+
+            val heroCover = app.coverUrl?.takeIf { it.isNotBlank() } ?: app.screenshots.firstOrNull()
+            if (!heroCover.isNullOrBlank()) {
+                coil3.compose.AsyncImage(
+                    model = heroCover,
+                    contentDescription = app.name,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(156.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
             }
 
             Row(

@@ -43,6 +43,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(135, "2026.12.14", listOf(
+        "新增「极速性能模式」（默认开启）：关闭高开销液态玻璃折射与装饰动效，保留干净的单层轻量模糊与清晰轮廓；同步补齐深色与浅色模式下的应用中心对比度与弹窗可读性。",
+        "全新升级全站智能通知胶囊（特殊极光色彩氛围光晕与快捷操作按钮），落地 10 项全站智能提示：低性能设备自动降级、省电/低电量联动、列表掉帧提示、移动网络省流与断网恢复刷新、自定义背景反差校准、未提交草稿续写、长文阅读进度与深夜护眼、应用本机架构推荐、剪贴板链接/兑换码直达、图片缓存清理建议。",
+    )),
     NativeRelease(134, "2026.12.14", listOf(
         "重做 HEIKA APPS 原生应用中心（100% Jetpack Compose 实现，彻底移除网页套壳），UI 1:1 对齐网页端 4-Tab 体系（首页 / 发现 / 已获取 / 开发者）并注入 3 级液态玻璃与 Q 弹流体底栏交互。",
         "补齐应用详情页、应用发布/编辑页、开发者公开主页、我的已获取与生态激励报告、开发者工作台（7天/30天趋势图、版本与包体上传、所有权转让与团队管理）。",

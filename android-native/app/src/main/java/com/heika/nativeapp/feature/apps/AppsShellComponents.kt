@@ -237,16 +237,16 @@ fun AppsShellHeader(
                     }
                 }
 
-                // 暖金发布按钮（对齐网页端右侧 + 号）
+                // 暖金发布按钮（统一圆形几何，与右侧书签/返回圆钮对齐）
                 val pubInteraction = remember { MutableInteractionSource() }
                 val pubPressed by pubInteraction.collectIsPressedAsState()
                 Box(
                     modifier = Modifier
                         .size(38.dp)
                         .heikaElasticPress(pressed = pubPressed, pressedScale = 0.90f)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(CircleShape)
                         .background(p.gold)
-                        .border(0.6.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(11.dp))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                         .clickable(interactionSource = pubInteraction, indication = null, onClick = onPublish),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -339,8 +339,8 @@ fun AppsGlassBottomBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val barHeight = 56.dp
-    val outerRadius = 28.dp
+    val barHeight = 52.dp
+    val outerRadius = 26.dp
     val innerPad = 4.dp
     val innerRadius = outerRadius - innerPad
     val tabShape = RoundedCornerShape(outerRadius)
@@ -349,11 +349,10 @@ fun AppsGlassBottomBar(
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
     val glassConfig = LocalHeikaGlassConfig.current
-    val jelly = glassConfig.jellyStrength.coerceIn(0f, 1.8f)
+    val effectiveJelly = if (motion.turboPerformance || motion.mode == "reduce") 0f else glassConfig.jellyStrength.coerceIn(0f, 1.8f)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val glassActive = rememberHeikaLiquidGlassEnabled()
 
     val tabKeys = remember { listOf("home", "discover", "acquisitions", "developer") }
     val tabLabels = remember { listOf("首页", "发现", "已获取", "开发者") }
@@ -366,43 +365,36 @@ fun AppsGlassBottomBar(
     var dragVelocity by remember { mutableFloatStateOf(0f) }
     var lastHapticIndex by remember { mutableIntStateOf(selectedIndex) }
 
-    LaunchedEffect(selectedIndex, isDragging) {
+    LaunchedEffect(selectedIndex, isDragging, effectiveJelly) {
         if (!isDragging) {
-            lensPos.animateTo(
-                targetValue = selectedIndex.toFloat(),
-                animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-            )
+            if (effectiveJelly <= 0.01f) {
+                lensPos.snapTo(selectedIndex.toFloat())
+            } else {
+                lensPos.animateTo(
+                    targetValue = selectedIndex.toFloat(),
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                )
+            }
             dragVelocity = 0f
         }
     }
 
-    val pressDamping = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.80f)
+    val pressDamping = (0.72f - 0.16f * effectiveJelly).coerceIn(0.42f, 0.80f)
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed || isDragging) (1f + 0.11f * (0.4f + 0.6f * jelly)) else 1f,
-        animationSpec = spring(dampingRatio = pressDamping, stiffness = 430f),
+        targetValue = if (effectiveJelly > 0.01f && (isPressed || isDragging)) (1f + 0.11f * (0.4f + 0.6f * effectiveJelly)) else 1f,
+        animationSpec = if (effectiveJelly <= 0.01f) tween(0) else spring(dampingRatio = pressDamping, stiffness = 430f),
         label = "apps-lens-press",
     )
-    val velocityStretch = (abs(dragVelocity) * 0.020f * jelly).coerceIn(0f, 0.16f)
-    val stretchX = (if (isDragging) 1f + velocityStretch else 1f) * pressScale
-    val squishY = (if (isDragging) 1f - velocityStretch * 0.65f else 1f) * pressScale
+    val velocityStretch = (abs(dragVelocity) * 0.020f * effectiveJelly).coerceIn(0f, 0.16f)
+    val stretchX = (if (isDragging && effectiveJelly > 0.01f) 1f + velocityStretch else 1f) * pressScale
+    val squishY = (if (isDragging && effectiveJelly > 0.01f) 1f - velocityStretch * 0.65f else 1f) * pressScale
 
     val obsidianGlassBg = if (dark) HeikaAppleGlass.DarkSurface else HeikaAppleGlass.LightSurface
-    val liquidAlpha = if (dark) 0.44f else 0.60f
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (!glassActive) {
-                    Modifier
-                        .padding(horizontal = 12.dp)
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(if (dark) Color(0xEB111318) else Color(0xEBF6F7F9))
-                        .padding(4.dp)
-                } else {
-                    Modifier.padding(horizontal = 16.dp)
-                },
-            )
+            .padding(horizontal = 16.dp)
             .height(60.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -415,13 +407,6 @@ fun AppsGlassBottomBar(
             shape = tabShape,
             contentPadding = PaddingValues(innerPad),
             glassColor = obsidianGlassBg,
-            tintAlpha = liquidAlpha,
-            refractionHeight = 11.dp,
-            refractionAmount = 14.dp,
-            dispersionAmount = 2.8.dp,
-            vibrancy = 1.16f,
-            rimWidth = 0.85.dp,
-            rimIntensity = 1.0f,
             shadowElevation = 8.dp,
         ) {
             BoxWithConstraints(
@@ -487,9 +472,9 @@ fun AppsGlassBottomBar(
                 val slotWidthPx = with(density) { slotWidthDp.toPx() }
                 val activeLensX = (lensPos.value * slotWidthPx).roundToInt()
                 val lensFillColor = if (dark) {
-                    Color(0xFFEBEBF0).copy(alpha = if (isPressed || isDragging) 0.92f else 0.84f)
+                    Color.White.copy(alpha = if (isPressed || isDragging) 0.24f else 0.16f)
                 } else {
-                    Color(0xFFFFFFFF).copy(alpha = if (isPressed || isDragging) 0.96f else 0.90f)
+                    Color.White.copy(alpha = if (isPressed || isDragging) 0.90f else 0.76f)
                 }
 
                 // 悬浮液态水滴指示器
@@ -508,15 +493,15 @@ fun AppsGlassBottomBar(
                             0.7.dp,
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = if (dark) 0.55f else 0.92f),
-                                    Color.White.copy(alpha = 0.08f),
+                                    Color.White.copy(alpha = if (dark) 0.48f else 0.92f),
+                                    if (dark) Color.White.copy(alpha = 0.10f) else Color(0xFF0F172A).copy(alpha = 0.08f),
                                 ),
                             ),
                             lensShape,
                         ),
                 )
 
-                // 4 个 Tab 图标与文字
+                // 4 个纯图标 Tab（无文字标签，避免挤压换行与视觉遮挡）
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -524,30 +509,22 @@ fun AppsGlassBottomBar(
                     tabKeys.forEachIndexed { index, _ ->
                         val active = (if (isDragging) lensPos.value.roundToInt() else selectedIndex) == index
                         val tint = when {
+                            active && dark -> Color.White
                             active -> Color(0xFF111214)
                             dark -> Color(0xFF8E8E93)
                             else -> Color(0xFF6B7280)
                         }
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = tabIcons[index],
                                 contentDescription = tabLabels[index],
                                 tint = tint,
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = tabLabels[index],
-                                color = tint,
-                                fontSize = 10.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
+                                modifier = Modifier.size(21.dp),
                             )
                         }
                     }
@@ -638,12 +615,27 @@ fun AppFilterPill(
             .heikaElasticPress(pressed = pressed, pressedScale = 0.95f)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) p.primaryBg else p.surface,
-        border = BorderStroke(0.7.dp, if (selected) p.primaryBg else p.lineStrong),
+        color = when {
+            selected && p.dark -> p.gold.copy(alpha = 0.16f)
+            selected -> p.primaryBg
+            else -> p.surface
+        },
+        border = BorderStroke(
+            0.7.dp,
+            when {
+                selected && p.dark -> p.gold.copy(alpha = 0.45f)
+                selected -> p.primaryBg
+                else -> p.lineStrong
+            },
+        ),
     ) {
         Text(
             text = label,
-            color = if (selected) p.primaryInk else p.ink2,
+            color = when {
+                selected && p.dark -> p.gold
+                selected -> p.primaryInk
+                else -> p.ink2
+            },
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -661,7 +653,7 @@ fun AppsGlassModal(
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
         HeikaGlassSurface(
-            hazeState = hazeState,
+            hazeState = null,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             contentPadding = PaddingValues(0.dp),

@@ -148,6 +148,11 @@ export default function PlatformTransitionOverlay() {
     // Safety release if route takes unexpectedly long or stays on same path
     schedule(() => {
       if (activeRef.current) {
+        const currentOnApps = pathnameRef.current === "/apps" || pathnameRef.current.startsWith("/apps/");
+        if (targetAppsRef.current !== null && currentOnApps !== targetAppsRef.current) {
+          window.location.assign(dest);
+          return;
+        }
         routeReadyRef.current = true;
         minHoldDoneRef.current = true;
         finishTransition(dir);

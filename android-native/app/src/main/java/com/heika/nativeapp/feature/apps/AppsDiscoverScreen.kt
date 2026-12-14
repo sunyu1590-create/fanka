@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -77,6 +78,28 @@ fun AppsDiscoverScreen(
     val p = rememberAppsPalette()
     val hazeState = remember { HazeState() }
     val glassEnabled = rememberHeikaLiquidGlassEnabled()
+    val motion = com.heika.nativeapp.ui.LocalHeikaMotion.current
+    val discoverListState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    LaunchedEffect(discoverListState.isScrollInProgress, motion.turboPerformance, motion.smartPrompts) {
+        if (discoverListState.isScrollInProgress && !motion.turboPerformance && motion.smartPrompts) {
+            var lastFrameMs = androidx.compose.runtime.withFrameMillis { it }
+            while (discoverListState.isScrollInProgress) {
+                val nowMs = androidx.compose.runtime.withFrameMillis { it }
+                com.heika.nativeapp.ui.HeikaSmartAdvisor.reportScrollFrameDuration(
+                    frameMs = (nowMs - lastFrameMs).coerceAtLeast(0L),
+                    smartEnabled = motion.smartPrompts,
+                    turboActive = motion.turboPerformance,
+                    dismissed = emptySet(),
+                    onEnableTurbo = {
+                        com.heika.nativeapp.ui.HeikaNoticeBus.show("请在「设置 -> 动效与材质」中确认极速性能模式", com.heika.nativeapp.ui.HeikaNoticeKind.INFO)
+                    },
+                    onDismissForever = {},
+                )
+                lastFrameMs = nowMs
+            }
+        }
+    }
 
     LaunchedEffect(initialQuery, initialCategory, initialSort, initialOpenSource, initialChannel) {
         viewModel.initParams(initialQuery, initialCategory, initialSort, initialOpenSource, initialChannel)
@@ -97,6 +120,7 @@ fun AppsDiscoverScreen(
                 .hazeSource(hazeState),
         ) {
             LazyColumn(
+                state = discoverListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 82.dp, bottom = 128.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -661,6 +685,18 @@ private fun DiscoverGridCard(
         border = BorderStroke(0.7.dp, p.lineStrong),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val cardCover = app.coverUrl?.takeIf { it.isNotBlank() } ?: app.screenshots.firstOrNull()
+            if (!cardCover.isNullOrBlank()) {
+                coil3.compose.AsyncImage(
+                    model = cardCover,
+                    contentDescription = app.name,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(92.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
                 AppTier3Badge(if (acquired) "已获取" else if (app.priceCoins > 0) "${app.priceCoins}币" else "免费", accent = if (acquired) p.gold else null)

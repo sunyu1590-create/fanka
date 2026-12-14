@@ -238,12 +238,33 @@ fun PostDetailScreen(
 
     // 阅读位置恢复：只对长文生效，且只在首次测量完成后执行一次。
     var restored by remember(state.post?.cloudId, post?.cloudId) { mutableStateOf(false) }
+    val motionForSmart = LocalHeikaMotion.current
+    val isDarkForSmart = com.heika.nativeapp.ui.LocalHeikaDark.current
     LaunchedEffect(articleHeight, state.post?.cloudId, post?.cloudId) {
         val id = state.post?.cloudId ?: post?.cloudId
         if (!restored && readable && articleHeight > 1200f && !id.isNullOrBlank()) {
             restored = true
             val saved = viewModel.readingProgress(id)
-            if (saved != null && saved > 0.05f) listState.scrollToItem(0, (articleHeight * saved).toInt())
+            if (saved != null && saved > 0.05f) {
+                listState.scrollToItem(0, (articleHeight * saved).toInt())
+                com.heika.nativeapp.ui.HeikaSmartAdvisor.checkReadingProgressResume(
+                    postKey = id,
+                    progressFraction = saved,
+                    smartEnabled = motionForSmart.smartPrompts,
+                    onJumpToSaved = {
+                        scope.launch { listState.animateScrollToItem(0, 0) }
+                    },
+                )
+            }
+            com.heika.nativeapp.ui.HeikaSmartAdvisor.checkLateNightEyeCare(
+                isDark = isDarkForSmart,
+                smartEnabled = motionForSmart.smartPrompts,
+                dismissed = emptySet(),
+                onSwitchDark = {
+                    com.heika.nativeapp.ui.HeikaNoticeBus.show("请在「设置 -> 外观与阅读 -> 主题模式」切换深色", com.heika.nativeapp.ui.HeikaNoticeKind.INFO)
+                },
+                onDismissForever = {},
+            )
         }
     }
     // 进度写盘做节流：只在停手 1.2s 后写一次，且变化超过 2%。

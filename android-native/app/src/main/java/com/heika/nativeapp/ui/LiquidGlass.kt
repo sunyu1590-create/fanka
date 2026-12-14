@@ -222,8 +222,8 @@ enum class LiquidGlassPreset(
     Lite(
         id = "lite",
         label = "轻量关闭",
-        blurMul = 0f,
-        alphaOffset = +0.42f,
+        blurMul = 0.75f,
+        alphaOffset = +0.34f,
         refractionMul = 0f,
         rimMul = 0.65f,
         shadersEnabled = false,
@@ -231,11 +231,11 @@ enum class LiquidGlassPreset(
             presetId = "lite",
             refractionStrength = 0f,
             dispersionStrength = 0f,
-            blurRadiusDp = 0f,
-            tintAlpha = 0.82f,
+            blurRadiusDp = 10f,
+            tintAlpha = 0.72f,
             rimBrightness = 0.65f,
-            jellyStrength = 0.70f,
-            pressBloomStrength = 0.45f,
+            jellyStrength = 0f,
+            pressBloomStrength = 0f,
             shadersEnabled = false,
         ),
     );
@@ -255,7 +255,7 @@ val LocalHeikaGlassConfig = staticCompositionLocalOf { LiquidGlassPreset.Clear.d
 fun rememberHeikaLiquidGlassEnabled(): Boolean {
     val motion = LocalHeikaMotion.current
     val config = LocalHeikaGlassConfig.current
-    return motion.glass && motion.mode != "lite" && config.shadersEnabled && config.presetId != "lite"
+    return motion.glass && !motion.turboPerformance && motion.mode != "lite" && config.shadersEnabled && config.presetId != "lite"
 }
 
 private const val KYANT_ROUNDED_RECT_SDF = """
@@ -517,7 +517,9 @@ fun Modifier.heikaElasticPress(
     inflateOnPress: Boolean = true,
 ): Modifier = composed {
     val config = LocalHeikaGlassConfig.current
+    val motion = LocalHeikaMotion.current
     val dark = LocalHeikaDark.current
+    if (motion.turboPerformance || motion.mode == "reduce") return@composed this
     val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
     val bloomStrength = config.pressBloomStrength.coerceIn(0f, 1.8f)
     val targetScale = if (inflateOnPress && bloomStrength > 0.01f) {
@@ -585,18 +587,20 @@ fun HeikaLiquidGlassBox(
     val motion = LocalHeikaMotion.current
     val config = LocalHeikaGlassConfig.current
     val isMenuTier = tier == LiquidGlassTier.Menu
-    val glassOn = motion.glass && motion.mode != "lite" && config.shadersEnabled && config.presetId != "lite"
-    val shaderActive = rememberLiquidGlassShaderEnabled() && !isMenuTier && hazeState != null
+    val glassOn = motion.glass && !motion.turboPerformance && motion.mode != "lite" && config.shadersEnabled && config.presetId != "lite"
+    val blurOnlyMode = !glassOn && motion.glass && hazeState != null
+    val shaderActive = rememberLiquidGlassShaderEnabled() && !isMenuTier && hazeState != null && glassOn
 
     val resolvedBlur = when {
-        !glassOn -> 0.dp
-        isMenuTier -> blurRadius ?: config.blurRadiusDp.coerceAtLeast(22f).dp
-        else -> {
+        glassOn && isMenuTier -> blurRadius ?: config.blurRadiusDp.coerceAtLeast(22f).dp
+        glassOn -> {
             val base = blurRadius?.value ?: config.blurRadiusDp
             // When user lowers global blur slider, honor it directly across all controls
             val scale = if (blurRadius != null) (config.blurRadiusDp / 12f).coerceIn(0f, 2.4f) else 1f
             (base * scale).coerceIn(0f, 28f).dp
         }
+        blurOnlyMode -> if (isMenuTier) 16.dp else 10.dp
+        else -> 0.dp
     }
 
     val resolvedRefractionH = if (isMenuTier || !glassOn) 0.dp else {
@@ -622,6 +626,7 @@ fun HeikaLiquidGlassBox(
     }
 
     val rawAlpha = when {
+        !glassOn && blurOnlyMode -> if (isMenuTier) (if (dark) 0.80f else 0.88f) else (if (dark) 0.72f else 0.84f)
         !glassOn -> if (dark) 0.88f else 0.94f
         isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.78f else 0.86f)
         isMenuTier -> (tintAlpha ?: if (dark) 0.92f else 0.96f)
@@ -634,6 +639,7 @@ fun HeikaLiquidGlassBox(
     }
     val effectiveAlpha = when {
         isMenuTier -> rawAlpha.coerceIn(0.66f, 0.94f)
+        !glassOn && blurOnlyMode -> rawAlpha.coerceIn(0.64f, 0.90f)
         !glassOn -> rawAlpha.coerceIn(0.82f, 0.96f)
         else -> rawAlpha.coerceIn(0.08f, 0.88f)
     }
@@ -658,12 +664,12 @@ fun HeikaLiquidGlassBox(
                 enabled = true,
             ),
     ) {
-        if (hazeState != null && glassOn) {
+        if (hazeState != null && (glassOn || blurOnlyMode)) {
             Box(
                 Modifier
                     .matchParentSize()
                     .then(
-                        if (shaderActive && resolvedRefractionH > 0.dp && resolvedRefractionAmt > 0.dp) {
+                        if (glassOn && shaderActive && resolvedRefractionH > 0.dp && resolvedRefractionAmt > 0.dp) {
                             Modifier.kyantLiquidLensLayer(
                                 shape = shape,
                                 refractionHeight = resolvedRefractionH,

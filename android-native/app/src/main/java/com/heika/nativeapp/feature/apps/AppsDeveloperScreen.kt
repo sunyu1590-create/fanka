@@ -82,7 +82,7 @@ fun AppsDeveloperScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 82.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(top = 82.dp, bottom = 124.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 1. 顶栏标题 + 刷新 + 发布应用（1:1 对标截图 6）

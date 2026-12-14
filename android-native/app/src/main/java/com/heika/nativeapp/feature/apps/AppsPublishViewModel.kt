@@ -1,0 +1,546 @@
+package com.heika.nativeapp.feature.apps
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.heika.nativeapp.data.AppCategory
+import com.heika.nativeapp.data.AppsRepository
+import com.heika.nativeapp.data.DevAppItem
+import com.heika.nativeapp.ui.HeikaCoroutineGuard
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class PublishChannelDraft(
+    val type: String,
+    val label: String,
+    val url: String,
+)
+
+data class PublishPrecheckItem(
+    val id: String,
+    val title: String,
+    val detail: String,
+    val status: String, // "pass" | "warn" | "fail"
+    val step: Int,
+)
+
+data class AppsPublishState(
+    val loading: Boolean = true,
+    val saving: Boolean = false,
+    val uploadingImage: Boolean = false,
+    val uploadingPackage: Boolean = false,
+    val syncingGithub: Boolean = false,
+    val showChooser: Boolean = true,
+    val viewMode: String = "step", // "step" | "all"
+    val currentStep: Int = 1,
+    val previewModalOpen: Boolean = false,
+    val developerName: String = "黑卡开发者",
+    val categories: List<AppCategory> = emptyList(),
+    val existingApps: List<DevAppItem> = emptyList(),
+    val hasLocalDraft: Boolean = false,
+    val localDraftName: String = "",
+    val localDraftTime: String = "",
+    // Step 1: 定位
+    val appId: String? = null,
+    val name: String = "",
+    val tagline: String = "",
+    val categoryId: String = "",
+    val tags: List<String> = emptyList(),
+    val openSourceMode: String = "closed", // "closed" | "osi" | "custom"
+    val license: String = "MIT",
+    // Step 2: 视觉
+    val iconUrl: String? = null,
+    val coverUrl: String? = null,
+    val screenshots: List<String> = emptyList(),
+    val description: String = "",
+    val features: List<String> = emptyList(),
+    val privacySummary: String = "",
+    // Step 3: 渠道与版本
+    val channels: List<PublishChannelDraft> = listOf(
+        PublishChannelDraft("web_app", "Web 在线体验", ""),
+    ),
+    val githubRepoUrl: String = "",
+    val versionName: String = "1.0.0",
+    val targetPlatforms: String = "Web / 跨平台",
+    val minOs: String = "",
+    val changelog: String = "",
+    val pricingType: String = "free",
+    val priceCoins: Int = 0,
+    val videoUrl: String = "",
+    val packageFileId: String? = null,
+    val packageFileName: String? = null,
+) {
+    val isOpenSource: Boolean get() = openSourceMode != "closed"
+
+    fun computePrecheck(): Pair<Int, List<PublishPrecheckItem>> {
+        var score = 100
+        val items = mutableListOf<PublishPrecheckItem>()
+
+        val nameOk = name.trim().length >= 2 && tagline.trim().length >= 6
+        if (!nameOk) score -= 22
+        items += PublishPrecheckItem(
+            id = "basic",
+            title = "名称与一句话简介",
+            detail = if (nameOk) "名称与亮点描述完整清晰" else "应用名称至少 2 字，简介至少 6 字",
+            status = if (nameOk) "pass" else "fail",
+            step = 1,
+        )
+
+        val sensitiveWords = listOf("破解", "外挂", "盗版", "色情", "赌博")
+        val fullText = "$name $tagline $description"
+        val hit = sensitiveWords.firstOrNull { fullText.contains(it, ignoreCase = true) }
+        if (hit != null) score -= 35
+        items += PublishPrecheckItem(
+            id = "compliance",
+            title = "合规与敏感词检测",
+            detail = if (hit == null) "未命中违禁与高风险关键词" else "检测到敏感词：$hit",
+            status = if (hit == null) "pass" else "fail",
+            step = 1,
+        )
+
+        val visualOk = !iconUrl.isNullOrBlank() || screenshots.isNotEmpty() || !coverUrl.isNullOrBlank()
+        if (!visualOk) score -= 18
+        items += PublishPrecheckItem(
+            id = "visual",
+            title = "图标与多图预览",
+            detail = if (visualOk) "已配置应用视觉素材" else "缺少应用图标或展示截图",
+            status = if (visualOk) "pass" else "fail",
+            step = 2,
+        )
+
+        val validChannels = channels.count { it.url.trim().startsWith("http") } + if (packageFileId != null) 1 else 0
+        if (validChannels == 0) score -= 18
+        items += PublishPrecheckItem(
+            id = "channel",
+            title = "分发渠道与链接校验",
+            detail = if (validChannels > 0) "已校验 $validChannels 个安全分发入口" else "请至少填写 1 个有效分发地址或上传托管包",
+            status = if (validChannels > 0) "pass" else "fail",
+            step = 3,
+        )
+
+        val hasExt = channels.any { it.url.trim().isNotBlank() } && packageFileId == null
+        if (hasExt) score -= 8
+        items += PublishPrecheckItem(
+            id = "integrity",
+            title = "包体安全与完整性",
+            detail = if (!hasExt) "包体或官方托管校验通过" else "外链分发建议补充演示视频或托管安装包以便用户核验",
+            status = if (!hasExt) "pass" else "warn",
+            step = 3,
+        )
+
+        return score.coerceIn(0, 100) to items
+    }
+}
+
+@HiltViewModel
+class AppsPublishViewModel @Inject constructor(
+    private val repo: AppsRepository,
+) : ViewModel() {
+    private val _state = MutableStateFlow(AppsPublishState())
+    val state: StateFlow<AppsPublishState> = _state.asStateFlow()
+
+    private val draftPrefsName = "heika_apps_publish_draft_v1"
+    private val draftJsonKey = "draft_json"
+
+    fun init(editAppId: String?, context: Context) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(loading = true, appId = editAppId) }
+            val prefs = context.getSharedPreferences(draftPrefsName, Context.MODE_PRIVATE)
+            val savedRaw = prefs.getString(draftJsonKey, null)
+            val savedObj = savedRaw?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val hasDraft = savedObj != null && savedObj.optString("name").isNotBlank()
+
+            runCatching { repo.workspaceData() }.onSuccess { ws ->
+                val existing = editAppId?.let { id -> ws.apps.firstOrNull { it.id == id } }
+                _state.update { s ->
+                    val base = s.copy(
+                        loading = false,
+                        developerName = ws.developer?.name?.ifBlank { "黑卡开发者" } ?: "黑卡开发者",
+                        categories = ws.categories,
+                        existingApps = ws.apps,
+                        hasLocalDraft = hasDraft,
+                        localDraftName = savedObj?.optString("name").orEmpty(),
+                        localDraftTime = savedObj?.optString("savedAt").orEmpty(),
+                        showChooser = editAppId.isNullOrBlank(),
+                    )
+                    if (existing != null) applyExistingToState(base, existing) else base.copy(
+                        categoryId = ws.categories.firstOrNull()?.id.orEmpty(),
+                    )
+                }
+            }.onFailure {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        hasLocalDraft = hasDraft,
+                        localDraftName = savedObj?.optString("name").orEmpty(),
+                        localDraftTime = savedObj?.optString("savedAt").orEmpty(),
+                        showChooser = editAppId.isNullOrBlank(),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyExistingToState(base: AppsPublishState, app: DevAppItem): AppsPublishState {
+        val rev = app.latestRevision
+        val ver = app.versions.firstOrNull { it.latest } ?: app.versions.firstOrNull()
+        val chs = app.channels.map {
+            PublishChannelDraft(
+                type = it.type,
+                label = it.label.ifBlank { defaultChannelLabel(it.type) },
+                url = it.url.orEmpty(),
+            )
+        }.ifEmpty { listOf(PublishChannelDraft("web_app", "Web 在线体验", "")) }
+
+        return base.copy(
+            showChooser = false,
+            appId = app.id,
+            name = rev?.name.orEmpty(),
+            tagline = rev?.tagline.orEmpty(),
+            description = rev?.description.orEmpty(),
+            categoryId = app.categoryId ?: base.categories.firstOrNull()?.id.orEmpty(),
+            pricingType = app.pricingType,
+            openSourceMode = if (!app.isOpenSource) "closed" else if (app.license in listOf("MIT", "Apache-2.0", "GPL-3.0")) "osi" else "custom",
+            license = app.license ?: "MIT",
+            iconUrl = rev?.iconUrl,
+            coverUrl = rev?.coverUrl,
+            channels = chs,
+            versionName = ver?.name ?: "1.0.0",
+            changelog = ver?.changelog.orEmpty(),
+        )
+    }
+
+    fun update(block: (AppsPublishState) -> AppsPublishState) = _state.update(block)
+
+    fun startBlank() {
+        _state.update {
+            AppsPublishState(
+                loading = false,
+                showChooser = false,
+                developerName = it.developerName,
+                categories = it.categories,
+                existingApps = it.existingApps,
+                hasLocalDraft = it.hasLocalDraft,
+                localDraftName = it.localDraftName,
+                localDraftTime = it.localDraftTime,
+                categoryId = it.categories.firstOrNull()?.id.orEmpty(),
+            )
+        }
+    }
+
+    fun editExisting(app: DevAppItem) {
+        _state.update { applyExistingToState(it, app) }
+    }
+
+    fun applyDemoTemplate() {
+        _state.update {
+            it.copy(
+                showChooser = false,
+                currentStep = 1,
+                name = "墨匣笔记 · 示例",
+                tagline = "本地优先的双向链接与极简 Markdown 工作台",
+                tags = listOf("效率工具", "本地优先", "开源免费"),
+                openSourceMode = "osi",
+                license = "MIT",
+                description = "## 核心工作流\n- 本地文件直读直写，离线可用\n- 双向链接与毫秒级全文检索\n- 支持一键导出整洁排版与静态站点",
+                features = listOf("纯本地 Markdown 存储", "实时大纲导航与双链图谱", "暗夜画廊沉浸阅读"),
+                privacySummary = "全部笔记数据默认存储在用户本地设备，不上传云端。",
+                channels = listOf(
+                    PublishChannelDraft("web_app", "Web 在线体验", "https://moonclean.shop/apps"),
+                    PublishChannelDraft("github", "GitHub 开源仓库", "https://github.com/heika-dev/inkbox"),
+                ),
+                versionName = "1.0.0",
+                changelog = "首发版本，支持本地文档读写、双链检索与暗夜画廊主题。",
+            )
+        }
+        HeikaNoticeBus.show("已填入示范模板")
+    }
+
+    fun restoreLocalDraft(context: Context) {
+        val prefs = context.getSharedPreferences(draftPrefsName, Context.MODE_PRIVATE)
+        val raw = prefs.getString(draftJsonKey, null) ?: return
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        val tagsArr = obj.optJSONArray("tags")
+        val featsArr = obj.optJSONArray("features")
+        val shotsArr = obj.optJSONArray("screenshots")
+        val chArr = obj.optJSONArray("channels")
+        val tags = buildList {
+            if (tagsArr != null) for (i in 0 until tagsArr.length()) add(tagsArr.optString(i))
+        }.filter { it.isNotBlank() }
+        val features = buildList {
+            if (featsArr != null) for (i in 0 until featsArr.length()) add(featsArr.optString(i))
+        }.filter { it.isNotBlank() }
+        val shots = buildList {
+            if (shotsArr != null) for (i in 0 until shotsArr.length()) add(shotsArr.optString(i))
+        }.filter { it.isNotBlank() }
+        val channels = buildList {
+            if (chArr != null) {
+                for (i in 0 until chArr.length()) {
+                    val c = chArr.optJSONObject(i) ?: continue
+                    add(PublishChannelDraft(c.optString("type"), c.optString("label"), c.optString("url")))
+                }
+            }
+        }.ifEmpty { listOf(PublishChannelDraft("web_app", "Web 在线体验", "")) }
+
+        _state.update {
+            it.copy(
+                showChooser = false,
+                name = obj.optString("name"),
+                tagline = obj.optString("tagline"),
+                categoryId = obj.optString("categoryId").ifBlank { it.categoryId },
+                tags = tags,
+                openSourceMode = obj.optString("openSourceMode", "closed"),
+                license = obj.optString("license", "MIT"),
+                iconUrl = obj.optString("iconUrl").takeIf { v -> v.isNotBlank() },
+                coverUrl = obj.optString("coverUrl").takeIf { v -> v.isNotBlank() },
+                screenshots = shots,
+                description = obj.optString("description"),
+                features = features,
+                privacySummary = obj.optString("privacySummary"),
+                channels = channels,
+                versionName = obj.optString("versionName", "1.0.0"),
+                targetPlatforms = obj.optString("targetPlatforms", "Web / 跨平台"),
+                minOs = obj.optString("minOs"),
+                changelog = obj.optString("changelog"),
+                pricingType = obj.optString("pricingType", "free"),
+                videoUrl = obj.optString("videoUrl"),
+            )
+        }
+        HeikaNoticeBus.show("已恢复本机草稿")
+    }
+
+    fun saveLocalDraft(context: Context) {
+        val s = _state.value
+        val nowStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val obj = JSONObject()
+            .put("savedAt", nowStr)
+            .put("name", s.name)
+            .put("tagline", s.tagline)
+            .put("categoryId", s.categoryId)
+            .put("tags", JSONArray(s.tags))
+            .put("openSourceMode", s.openSourceMode)
+            .put("license", s.license)
+            .put("iconUrl", s.iconUrl ?: "")
+            .put("coverUrl", s.coverUrl ?: "")
+            .put("screenshots", JSONArray(s.screenshots))
+            .put("description", s.description)
+            .put("features", JSONArray(s.features))
+            .put("privacySummary", s.privacySummary)
+            .put("channels", JSONArray().apply {
+                s.channels.forEach { ch ->
+                    put(JSONObject().put("type", ch.type).put("label", ch.label).put("url", ch.url))
+                }
+            })
+            .put("versionName", s.versionName)
+            .put("targetPlatforms", s.targetPlatforms)
+            .put("minOs", s.minOs)
+            .put("changelog", s.changelog)
+            .put("pricingType", s.pricingType)
+            .put("videoUrl", s.videoUrl)
+
+        context.getSharedPreferences(draftPrefsName, Context.MODE_PRIVATE)
+            .edit()
+            .putString(draftJsonKey, obj.toString())
+            .apply()
+        _state.update {
+            it.copy(
+                hasLocalDraft = s.name.isNotBlank(),
+                localDraftName = s.name,
+                localDraftTime = nowStr,
+            )
+        }
+        HeikaNoticeBus.show("草稿已保存至本机 ($nowStr)")
+    }
+
+    fun uploadImage(target: String, fileName: String, mimeType: String, bytes: ByteArray) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(uploadingImage = true) }
+            runCatching { repo.uploadAppImage(fileName, mimeType, bytes) }
+                .onSuccess { url ->
+                    _state.update { s ->
+                        when (target) {
+                            "icon" -> s.copy(uploadingImage = false, iconUrl = url)
+                            "cover" -> s.copy(uploadingImage = false, coverUrl = url)
+                            else -> s.copy(
+                                uploadingImage = false,
+                                screenshots = (s.screenshots + url).distinct().take(8),
+                            )
+                        }
+                    }
+                    HeikaNoticeBus.show(
+                        when (target) {
+                            "icon" -> "图标上传成功"
+                            "cover" -> "封面上传成功"
+                            else -> "展示截图已添加"
+                        },
+                    )
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(uploadingImage = false) }
+                    HeikaNoticeBus.show(err.message ?: "图片上传失败")
+                }
+        }
+    }
+
+    fun uploadPackage(fileName: String, mimeType: String, bytes: ByteArray) {
+        val currentAppId = _state.value.appId
+        if (currentAppId.isNullOrBlank()) {
+            HeikaNoticeBus.show("请先点击底部「存草稿」生成应用记录，再上传托管安装包")
+            return
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(uploadingPackage = true) }
+            runCatching { repo.uploadAppPackage(currentAppId, null, fileName, mimeType, bytes) }
+                .onSuccess { json ->
+                    val fileId = json.optString("id").ifBlank { json.optString("fileId") }
+                    _state.update {
+                        it.copy(
+                            uploadingPackage = false,
+                            packageFileId = fileId.ifBlank { "uploaded" },
+                            packageFileName = fileName,
+                        )
+                    }
+                    HeikaNoticeBus.show("托管安装包上传成功")
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(uploadingPackage = false) }
+                    HeikaNoticeBus.show(err.message ?: "安装包上传失败")
+                }
+        }
+    }
+
+    fun syncGithubRelease() {
+        val raw = _state.value.githubRepoUrl.trim()
+        val match = Regex("github\\.com/([^/\\s]+)/([^/\\s?#]+)").find(raw)
+        if (match == null) {
+            HeikaNoticeBus.show("请输入有效的 GitHub 仓库地址")
+            return
+        }
+        val owner = match.groupValues[1]
+        val repoName = match.groupValues[2].removeSuffix(".git")
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(syncingGithub = true) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val conn = (URL("https://api.github.com/repos/$owner/$repoName/releases/latest").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                    }
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    JSONObject(text)
+                }
+            }.onSuccess { obj ->
+                val tag = obj.optString("tag_name").removePrefix("v").ifBlank { "1.0.0" }
+                val body = obj.optString("body").take(500)
+                _state.update {
+                    it.copy(
+                        syncingGithub = false,
+                        versionName = tag,
+                        changelog = body.ifBlank { it.changelog },
+                    )
+                }
+                HeikaNoticeBus.show("已同步 GitHub Release v$tag")
+            }.onFailure {
+                _state.update { it.copy(syncingGithub = false) }
+                HeikaNoticeBus.show("未检测到公开 Release 或请求受限")
+            }
+        }
+    }
+
+    fun submit(submitForReview: Boolean, context: Context, onDone: () -> Unit) {
+        val s = _state.value
+        if (s.name.trim().length < 2) {
+            HeikaNoticeBus.show("请填写至少 2 个字的应用名称")
+            _state.update { it.copy(currentStep = 1) }
+            return
+        }
+        if (s.tagline.trim().length < 4) {
+            HeikaNoticeBus.show("请填写至少 4 个字的一句话亮点")
+            _state.update { it.copy(currentStep = 1) }
+            return
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(saving = true) }
+            val channels = JSONArray()
+            s.channels.filter { it.url.trim().isNotBlank() }.forEach { ch ->
+                channels.put(
+                    JSONObject()
+                        .put("channelType", ch.type)
+                        .put("label", ch.label.ifBlank { defaultChannelLabel(ch.type) })
+                        .put("url", ch.url.trim())
+                        .put("targetPlatforms", JSONArray().put("android").put("web")),
+                )
+            }
+            val body = JSONObject()
+                .put("action", "save_app")
+                .put("name", s.name.trim())
+                .put("tagline", s.tagline.trim())
+                .put("description", s.description.trim().ifBlank { s.tagline.trim() })
+                .put("categoryId", s.categoryId)
+                .put("pricingType", s.pricingType)
+                .put("priceCoins", if (s.pricingType == "paid") s.priceCoins else 0)
+                .put("isOpenSource", s.isOpenSource)
+                .put("license", if (s.isOpenSource) s.license.trim() else JSONObject.NULL)
+                .put("iconUrl", s.iconUrl ?: JSONObject.NULL)
+                .put("coverUrl", s.coverUrl ?: JSONObject.NULL)
+                .put("screenshots", JSONArray(s.screenshots))
+                .put("tags", JSONArray(s.tags))
+                .put("features", JSONArray(s.features))
+                .put("privacySummary", s.privacySummary.trim())
+                .put("videoUrl", s.videoUrl.trim().ifBlank { JSONObject.NULL })
+                .put("versionName", s.versionName.trim().ifBlank { "1.0.0" })
+                .put("changelog", s.changelog.trim())
+                .put("submitForReview", submitForReview)
+                .put("channels", channels)
+            if (!s.appId.isNullOrBlank()) body.put("appId", s.appId)
+
+            runCatching { repo.developerAction(body) }
+                .onSuccess { res ->
+                    val newId = res.optString("appId").ifBlank { res.optJSONObject("app")?.optString("id").orEmpty() }
+                    _state.update {
+                        it.copy(
+                            saving = false,
+                            appId = newId.ifBlank { it.appId },
+                        )
+                    }
+                    if (!submitForReview) {
+                        saveLocalDraft(context)
+                        HeikaNoticeBus.show("云端草稿已保存")
+                    } else {
+                        HeikaNoticeBus.show("已提交审核")
+                        onDone()
+                    }
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(saving = false) }
+                    HeikaNoticeBus.show(err.message ?: "提交失败")
+                }
+        }
+    }
+}
+
+fun defaultChannelLabel(type: String): String = when (type) {
+    "web_app" -> "Web 在线体验"
+    "github" -> "GitHub 仓库"
+    "official_site" -> "官方网站下载"
+    "miniprogram" -> "微信小程序"
+    "agent_platform" -> "Agent 平台"
+    else -> "在线访问"
+}

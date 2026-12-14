@@ -78,7 +78,7 @@ fun AppsAcquisitionsScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 82.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(top = 82.dp, bottom = 124.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 1. 标题与快捷操作（1:1 对标截图 5）
@@ -146,27 +146,45 @@ fun AppsAcquisitionsScreen(
                             border = BorderStroke(0.7.dp, p.lineStrong),
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
-                                    Text("${report.monthLabel} · 黑卡生态足迹与激励", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = p.surface2,
-                                    border = BorderStroke(0.6.dp, p.lineStrong),
-                                    modifier = Modifier.clickable {
-                                        val summary = "【${report.monthLabel} 黑卡应用生态足迹】本月获取 ${report.monthlyAcquisitions} 款应用，撰写 ${report.monthlyReviews} 篇结构化评测，已解锁 +${report.earnedPotentialCoins} 黑卡币奖励。"
-                                        clipboard.setText(AnnotatedString(summary))
-                                        HeikaNoticeBus.show("已复制生态足迹卡片")
-                                    },
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Icon(HeikaIcons.Copy, contentDescription = null, tint = p.ink2, modifier = Modifier.size(13.dp))
-                                        Text("复制数据卡片", color = p.ink, fontSize = 12.sp)
+                                        Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
+                                        Text(
+                                            "${report.monthLabel} · 黑卡生态足迹与激励",
+                                            color = p.ink,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.size(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = p.surface2,
+                                        border = BorderStroke(0.6.dp, p.lineStrong),
+                                        modifier = Modifier.clickable {
+                                            val summary = "【${report.monthLabel} 黑卡应用生态足迹】本月获取 ${report.monthlyAcquisitions} 款应用，撰写 ${report.monthlyReviews} 篇结构化评测，已解锁 +${report.earnedPotentialCoins} 黑卡币奖励。"
+                                            clipboard.setText(AnnotatedString(summary))
+                                            HeikaNoticeBus.show("已复制生态足迹卡片")
+                                        },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(HeikaIcons.Copy, contentDescription = null, tint = p.ink2, modifier = Modifier.size(12.dp))
+                                            Text("复制卡片", color = p.ink, fontSize = 11.sp)
+                                        }
                                     }
                                 }
                                 HorizontalDivider(color = p.line, thickness = 0.5.dp)
@@ -188,12 +206,12 @@ fun AppsAcquisitionsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    Text(task.title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Text(task.title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     AppTier3Badge("+${task.rewardCoins} 黑卡币", accent = p.gold)
+                                                    Text("进度 ${task.progress} / ${task.target}", color = p.ink3, fontSize = 11.sp)
                                                 }
-                                                Text("进度 ${task.progress} / ${task.target}", color = p.ink3, fontSize = 11.sp)
                                             }
                                             Spacer(Modifier.size(8.dp))
                                             Surface(

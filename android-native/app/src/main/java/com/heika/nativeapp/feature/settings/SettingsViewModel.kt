@@ -44,6 +44,35 @@ class SettingsViewModel @Inject constructor(
     val themeSchedule = preferences.themeSchedule.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.heika.nativeapp.ui.ThemeScheduleConfig())
     fun setLiquidGlassPreset(presetId: String) = viewModelScope.launch { preferences.setLiquidGlassPreset(presetId) }
     fun setLiquidGlassConfig(config: com.heika.nativeapp.ui.LiquidGlassConfig) = viewModelScope.launch { preferences.setLiquidGlassConfig(config) }
+    fun setTurboPerformance(enabled: Boolean) = viewModelScope.launch { preferences.setTurboPerformance(enabled) }
+    fun setSmartPrompts(enabled: Boolean) = viewModelScope.launch { preferences.setSmartPrompts(enabled) }
+    fun setDataSaver(enabled: Boolean) = viewModelScope.launch { preferences.setDataSaver(enabled) }
+    fun dismissSmartPrompt(key: String) = viewModelScope.launch { preferences.dismissSmartPrompt(key) }
+    fun resetSmartPrompts() = viewModelScope.launch { preferences.resetSmartPrompts() }
+    fun runStartupSmartChecks(
+        context: android.content.Context,
+        onOpenMotionSettings: () -> Unit,
+    ) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val motion = motionSettings.value
+        val dismissed = smartDismissedKeys.value
+        com.heika.nativeapp.ui.HeikaSmartAdvisor.checkDevicePerformanceOnStartup(
+            context = context,
+            preferences = preferences,
+            alreadyChecked = autoPerfChecked.value,
+            smartEnabled = motion.smartPrompts,
+            dismissed = dismissed,
+            onOpenMotionSettings = onOpenMotionSettings,
+        )
+        com.heika.nativeapp.ui.HeikaSmartAdvisor.checkImageCacheBloat(
+            scope = viewModelScope,
+            imageCache = imageCache,
+            smartEnabled = motion.smartPrompts,
+            dismissed = dismissed,
+            onDismissForever = ::dismissSmartPrompt,
+        )
+    }
+    val smartDismissedKeys = preferences.smartDismissedKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val autoPerfChecked = preferences.autoPerfChecked.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     fun setGlobalBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setGlobalBackground(config) }
     fun setHomeBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setHomeBackground(config) }
     fun setDiscoverBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setDiscoverBackground(config) }

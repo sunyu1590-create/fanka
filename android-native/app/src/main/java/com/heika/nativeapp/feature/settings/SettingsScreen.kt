@@ -488,7 +488,7 @@ fun SettingsDetailScreen(
                         SettingsDivider()
                         SettingsRow("页面切换动画", transitionLabel(pageTransition), HeikaIconRes.Album) { onSection("transition") }
                         SettingsDivider()
-                        SettingsRow("动效与材质", motionModeLabel(motionSettings.mode), HeikaIconRes.Magic) { onSection("motion") }
+                        SettingsRow("动效与材质", if (motionSettings.turboPerformance) "极速性能" else motionModeLabel(motionSettings.mode), HeikaIconRes.Magic) { onSection("motion") }
                         SettingsDivider()
                         SettingsRow("字体", if (fontChoice == "oppo_sans") "OPPO Sans 4.0" else "系统默认", HeikaIconRes.Font) { onSection("font") }
                     }
@@ -599,6 +599,31 @@ fun SettingsDetailScreen(
                     }
                 }
                 "motion" -> {
+                    item { SettingsGroupTitle("极速性能与智能感知") }
+                    item {
+                        SettingsGroup {
+                            SettingsToggleRow(
+                                "极速性能模式",
+                                "关闭液态玻璃折射与装饰动效，仅保留单层轻量模糊，降低发热与掉帧",
+                                motionSettings.turboPerformance,
+                                viewModel::setTurboPerformance,
+                            )
+                            SettingsDivider()
+                            SettingsToggleRow(
+                                "智能提示与场景建议",
+                                "低性能设备自动降级、省电/弱网/草稿/缓存与阅读进度智能提醒",
+                                motionSettings.smartPrompts,
+                                viewModel::setSmartPrompts,
+                            )
+                            SettingsDivider()
+                            SettingsToggleRow(
+                                "移动网络省流加载",
+                                "蜂窝网络下降低封面与瀑布流图片解码清晰度",
+                                motionSettings.dataSaver,
+                                viewModel::setDataSaver,
+                            )
+                        }
+                    }
                     item { SettingsGroupTitle("动效模式") }
                     item { ChoiceList(SettingIconKey.TRANSITION, listOf("enhanced" to "增强", "standard" to "标准", "lite" to "精简", "reduce" to "减少动态效果"), motionSettings.mode, viewModel::setMotionMode) }
                     item { SettingsGroupTitle("动画速度") }
@@ -606,13 +631,21 @@ fun SettingsDetailScreen(
                     item { SettingsGroupTitle("材质与反馈") }
                     item {
                         SettingsGroup {
-                            SettingsToggleRow("固态玻璃效果", "关闭后使用轻量替代材质", motionSettings.glass, viewModel::setMotionGlass)
+                            SettingsToggleRow("液态玻璃基础层", "开启后保留单层模糊或完整折射效果", motionSettings.glass, viewModel::setMotionGlass)
                             SettingsDivider()
                             SettingsToggleRow("触觉反馈", "仅用于翻卡与关键确认", motionSettings.haptics, viewModel::setMotionHaptics)
                         }
                     }
-                    item { SettingsHint("减少动态效果会停用大幅位移、3D 翻转与视差；连续开关动画在标准/增强模式下完整保留。") }
-                    item { androidx.compose.material3.TextButton(onClick = viewModel::resetMotionSettings) { androidx.compose.material3.Text("恢复默认设置") } }
+                    item { SettingsHint("极速性能模式会在低配置或省电场景下优先保证跟手流畅度；关闭该模式即可恢复完整液态玻璃折射与 Q 弹动效。") }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            androidx.compose.material3.TextButton(onClick = viewModel::resetMotionSettings) { androidx.compose.material3.Text("恢复默认设置") }
+                            androidx.compose.material3.TextButton(onClick = {
+                                viewModel.resetSmartPrompts()
+                                com.heika.nativeapp.ui.HeikaNoticeBus.show("已重置智能提示记录", com.heika.nativeapp.ui.HeikaNoticeKind.SUCCESS)
+                            }) { androidx.compose.material3.Text("重置不再提示") }
+                        }
+                    }
                 }
                 "transition" -> {
                     item { SettingsGroupTitle("选择页面切换方式") }

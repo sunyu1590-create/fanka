@@ -5,7 +5,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +16,22 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -27,173 +39,34 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import com.heika.nativeapp.data.AppCategory
-import com.heika.nativeapp.data.AppsRepository
-import com.heika.nativeapp.ui.BackHeader
-import com.heika.nativeapp.ui.HeikaCoroutineGuard
-import com.heika.nativeapp.ui.HeikaIcons
-import com.heika.nativeapp.ui.HeikaLiquidSwitch
-import com.heika.nativeapp.ui.HeikaNoticeBus
-import dagger.hilt.android.lifecycle.HiltViewModel
+import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
-import javax.inject.Inject
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
-
-data class AppsPublishState(
-    val loading: Boolean = true,
-    val saving: Boolean = false,
-    val uploadingImage: Boolean = false,
-    val appId: String? = null,
-    val name: String = "",
-    val tagline: String = "",
-    val description: String = "",
-    val categoryId: String = "",
-    val pricingType: String = "free",
-    val isOpenSource: Boolean = false,
-    val license: String = "MIT",
-    val iconUrl: String? = null,
-    val coverUrl: String? = null,
-    val channelType: String = "web_app",
-    val channelUrl: String = "",
-    val channelLabel: String = "在线打开",
-    val featuresText: String = "",
-    val privacySummary: String = "",
-    val submitForReview: Boolean = true,
-    val categories: List<AppCategory> = emptyList(),
-)
-
-@HiltViewModel
-class AppsPublishViewModel @Inject constructor(
-    private val repo: AppsRepository,
-) : ViewModel() {
-    private val _state = MutableStateFlow(AppsPublishState())
-    val state: StateFlow<AppsPublishState> = _state.asStateFlow()
-
-    fun init(editAppId: String?) {
-        viewModelScope.launch(HeikaCoroutineGuard) {
-            _state.update { it.copy(loading = true, appId = editAppId) }
-            runCatching { repo.workspaceData() }.onSuccess { ws ->
-                val existing = editAppId?.let { id -> ws.apps.firstOrNull { it.id == id } }
-                val rev = existing?.latestRevision
-                val firstCh = existing?.channels?.firstOrNull()
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        categories = ws.categories,
-                        categoryId = existing?.categoryId ?: ws.categories.firstOrNull()?.id.orEmpty(),
-                        name = rev?.name.orEmpty(),
-                        tagline = rev?.tagline.orEmpty(),
-                        description = rev?.description.orEmpty(),
-                        pricingType = existing?.pricingType ?: "free",
-                        isOpenSource = existing?.isOpenSource ?: false,
-                        license = existing?.license ?: "MIT",
-                        iconUrl = rev?.iconUrl,
-                        coverUrl = rev?.coverUrl,
-                        channelType = firstCh?.type ?: "web_app",
-                        channelUrl = firstCh?.url.orEmpty(),
-                        channelLabel = firstCh?.label ?: "在线打开",
-                    )
-                }
-            }.onFailure {
-                _state.update { it.copy(loading = false) }
-            }
-        }
-    }
-
-    fun update(block: (AppsPublishState) -> AppsPublishState) = _state.update(block)
-
-    fun uploadImage(isIcon: Boolean, fileName: String, mimeType: String, bytes: ByteArray) {
-        viewModelScope.launch(HeikaCoroutineGuard) {
-            _state.update { it.copy(uploadingImage = true) }
-            runCatching { repo.uploadAppImage(fileName, mimeType, bytes) }
-                .onSuccess { url ->
-                    _state.update {
-                        if (isIcon) it.copy(uploadingImage = false, iconUrl = url)
-                        else it.copy(uploadingImage = false, coverUrl = url)
-                    }
-                    HeikaNoticeBus.show(if (isIcon) "图标上传成功" else "封面上传成功")
-                }
-                .onFailure { err ->
-                    _state.update { it.copy(uploadingImage = false) }
-                    HeikaNoticeBus.show(err.message ?: "图片上传失败")
-                }
-        }
-    }
-
-    fun submit(onDone: () -> Unit) {
-        val s = _state.value
-        if (s.name.trim().length < 2) {
-            HeikaNoticeBus.show("请填写至少 2 个字的应用名称")
-            return
-        }
-        if (s.tagline.trim().length < 4) {
-            HeikaNoticeBus.show("请填写至少 4 个字的一句话介绍")
-            return
-        }
-        viewModelScope.launch(HeikaCoroutineGuard) {
-            _state.update { it.copy(saving = true) }
-            val features = s.featuresText.lines().map { it.trim() }.filter { it.isNotBlank() }.take(8)
-            val channels = JSONArray()
-            if (s.channelUrl.trim().isNotBlank()) {
-                channels.put(
-                    JSONObject()
-                        .put("channelType", s.channelType)
-                        .put("label", s.channelLabel.ifBlank { "在线访问" })
-                        .put("url", s.channelUrl.trim())
-                        .put("targetPlatforms", JSONArray().put("android").put("web")),
-                )
-            }
-            val body = JSONObject()
-                .put("action", "save_app")
-                .put("name", s.name.trim())
-                .put("tagline", s.tagline.trim())
-                .put("description", s.description.trim().ifBlank { s.tagline.trim() })
-                .put("categoryId", s.categoryId)
-                .put("pricingType", s.pricingType)
-                .put("isOpenSource", s.isOpenSource)
-                .put("license", if (s.isOpenSource) s.license.trim() else JSONObject.NULL)
-                .put("iconUrl", s.iconUrl ?: JSONObject.NULL)
-                .put("coverUrl", s.coverUrl ?: JSONObject.NULL)
-                .put("features", JSONArray(features))
-                .put("privacySummary", s.privacySummary.trim())
-                .put("submitForReview", s.submitForReview)
-                .put("channels", channels)
-            if (!s.appId.isNullOrBlank()) body.put("appId", s.appId)
-
-            runCatching { repo.developerAction(body) }
-                .onSuccess {
-                    _state.update { it.copy(saving = false) }
-                    HeikaNoticeBus.show(if (s.submitForReview) "已提交审核" else "草稿已保存")
-                    onDone()
-                }
-                .onFailure { err ->
-                    _state.update { it.copy(saving = false) }
-                    HeikaNoticeBus.show(err.message ?: "提交失败")
-                }
-        }
-    }
-}
+import com.heika.nativeapp.ui.HeikaAppleGlass
+import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
+import com.heika.nativeapp.ui.HeikaMarkdown
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.LiquidGlassTier
+import com.heika.nativeapp.ui.heikaElasticPress
+import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -206,186 +79,1347 @@ fun AppsPublishScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val p = rememberAppsPalette()
     val hazeState = remember { HazeState() }
+    val glassEnabled = rememberHeikaLiquidGlassEnabled()
     val context = LocalContext.current
-    var pickingForIcon by remember { mutableStateOf(true) }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+    var imageUploadTarget by remember { mutableStateOf("icon") }
+    var customTagInput by remember { mutableStateOf("") }
+    var featureInput by remember { mutableStateOf("") }
+    var descMode by remember { mutableStateOf("write") } // "write" | "preview"
+    var categoryExpanded by remember { mutableStateOf(false) }
+    var pricingExpanded by remember { mutableStateOf(false) }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-            if (bytes != null) {
-                viewModel.uploadImage(pickingForIcon, "app_${System.currentTimeMillis()}.jpg", mime, bytes)
+            if (bytes != null && bytes.isNotEmpty()) {
+                val mime = context.contentResolver.getType(uri) ?: "image/png"
+                val ext = if (mime.contains("png")) "png" else if (mime.contains("webp")) "webp" else "jpg"
+                viewModel.uploadImage(imageUploadTarget, "${imageUploadTarget}_${System.currentTimeMillis()}.$ext", mime, bytes)
             }
         }
     }
 
-    LaunchedEffect(editAppId) { viewModel.init(editAppId) }
+    val pickPackage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null && bytes.isNotEmpty()) {
+                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val name = "app_package_${System.currentTimeMillis()}.apk"
+                viewModel.uploadPackage(name, mime, bytes)
+            }
+        }
+    }
 
-    Box(modifier = Modifier.fillMaxSize().background(p.bg)) {
-        Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
-            if (state.loading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = p.gold, modifier = Modifier.size(28.dp))
+    LaunchedEffect(editAppId) {
+        viewModel.init(editAppId, context)
+    }
+
+    val (precheckScore, precheckItems) = remember(
+        state.name, state.tagline, state.description,
+        state.iconUrl, state.coverUrl, state.screenshots,
+        state.channels, state.packageFileId,
+    ) { state.computePrecheck() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.bg),
+    ) {
+        if (state.loading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = p.gold, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+            }
+        } else if (state.showChooser) {
+            // 入口引导页（1:1 对标网页端「发布或修订应用」）
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(hazeState),
+                contentPadding = PaddingValues(top = 84.dp, bottom = 40.dp, start = 16.dp, end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("开发者：${state.developerName}", color = p.ink3, fontSize = 12.sp)
+                        Text("发布或修订应用", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "支持分步引导与一页全览两种创作视图，实时展示卡片效果与 100 分自动预审体检。",
+                            color = p.ink2,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                        )
+                    }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 80.dp, bottom = 40.dp, start = 16.dp, end = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                item {
+                    ChooserActionCard(
+                        icon = HeikaIcons.Add,
+                        title = "新建空白应用",
+                        subtitle = "从头创建一款桌面、移动、开源或 Web 应用",
+                        onClick = { viewModel.startBlank() },
+                    )
+                }
+                if (state.hasLocalDraft) {
+                    item {
+                        ChooserActionCard(
+                            icon = HeikaIcons.Edit,
+                            title = "继续本机草稿：${state.localDraftName}",
+                            subtitle = "上次编辑于 ${state.localDraftTime}",
+                            onClick = { viewModel.restoreLocalDraft(context) },
+                        )
+                    }
+                }
+                item {
+                    ChooserActionCard(
+                        icon = HeikaIcons.Sparkles,
+                        title = "使用示范模板体验",
+                        subtitle = "一键预填标准字段结构，快速了解上架规范",
+                        onClick = { viewModel.applyDemoTemplate() },
+                    )
+                }
+                if (state.existingApps.isNotEmpty()) {
                     item {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
                             color = p.surface,
                             border = BorderStroke(0.7.dp, p.lineStrong),
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("基础信息", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    AppSquircleIcon(
-                                        iconUrl = state.iconUrl,
-                                        name = state.name.ifBlank { "A" },
-                                        size = 56.dp,
-                                        modifier = Modifier.clickable(enabled = !state.uploadingImage) {
-                                            pickingForIcon = true
-                                            imagePicker.launch("image/*")
-                                        },
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(if (state.uploadingImage) "正在上传..." else "点击图标上传应用 Icon", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            text = if (state.coverUrl.isNullOrBlank()) "+ 上传横幅封面图" else "封面图已就绪（点击替换）",
-                                            color = p.gold,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.clickable(enabled = !state.uploadingImage) {
-                                                pickingForIcon = false
-                                                imagePicker.launch("image/*")
-                                            },
-                                        )
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("修订已有应用", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${state.existingApps.size}", color = p.ink3, fontSize = 12.sp)
+                                }
+                                state.existingApps.forEachIndexed { idx, app ->
+                                    if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { viewModel.editExisting(app) }
+                                            .padding(vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(app.latestRevision?.name ?: app.slug, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                            Text("${app.status} · 修订 #${app.latestRevision?.revisionNumber ?: 1}", color = p.ink3, fontSize = 11.sp)
+                                        }
+                                        Icon(HeikaIcons.Forward, contentDescription = null, tint = p.ink3, modifier = Modifier.size(16.dp))
                                     }
                                 }
-                                OutlinedTextField(
-                                    value = state.name,
-                                    onValueChange = { v -> viewModel.update { it.copy(name = v) } },
-                                    label = { Text("应用名称") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                OutlinedTextField(
-                                    value = state.tagline,
-                                    onValueChange = { v -> viewModel.update { it.copy(tagline = v) } },
-                                    label = { Text("一句话亮点介绍") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                OutlinedTextField(
-                                    value = state.description,
-                                    onValueChange = { v -> viewModel.update { it.copy(description = v) } },
-                                    label = { Text("详细说明") },
-                                    minLines = 3,
-                                    maxLines = 6,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Text("应用分类", color = p.ink2, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 入口页液态玻璃顶栏
+            PublishChooserTopBar(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                onBack = onBack,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        } else {
+            // 四步向导 / 全览主表单（接入 hazeSource + 液态玻璃顶底栏）
+            val topPad = if (state.viewMode == "step") 176.dp else 128.dp
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(hazeState),
+                contentPadding = PaddingValues(top = topPad, bottom = 116.dp, start = 16.dp, end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                val showStep1 = state.viewMode == "all" || state.currentStep == 1
+                val showStep2 = state.viewMode == "all" || state.currentStep == 2
+                val showStep3 = state.viewMode == "all" || state.currentStep == 3
+                val showStep4 = state.viewMode == "all" || state.currentStep == 4
+
+                // Step 1: 定位
+                if (showStep1) {
+                    item {
+                        PublishSectionCard(title = "作品定位与基础信息") {
+                            PublishFieldLabel("应用名称")
+                            OutlinedTextField(
+                                value = state.name,
+                                onValueChange = { v -> viewModel.update { it.copy(name = v) } },
+                                placeholder = { Text("输入应用名称", fontSize = 13.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            PublishFieldLabel("一句话亮点")
+                            OutlinedTextField(
+                                value = state.tagline,
+                                onValueChange = { v -> viewModel.update { it.copy(tagline = v) } },
+                                placeholder = { Text("简明概括核心价值", fontSize = 13.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            PublishFieldLabel("所属分类")
+                            val activeCatName = state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "暂不指定"
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.surface2,
+                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { categoryExpanded = !categoryExpanded },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(activeCatName, color = p.ink, fontSize = 13.sp)
+                                    Text(if (categoryExpanded) "▴" else "▾", color = p.ink3, fontSize = 12.sp)
+                                }
+                            }
+                            if (categoryExpanded) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     state.categories.forEach { cat ->
                                         AppFilterPill(cat.name, state.categoryId == cat.id) {
                                             viewModel.update { it.copy(categoryId = cat.id) }
+                                            categoryExpanded = false
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = p.surface,
-                            border = BorderStroke(0.7.dp, p.lineStrong),
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("分发渠道与开源属性", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("web_app" to "Web 应用", "external_download" to "安装包外链", "github" to "GitHub Release").forEach { (k, l) ->
-                                        AppFilterPill(l, state.channelType == k) { viewModel.update { it.copy(channelType = k) } }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PublishFieldLabel("应用标签")
+                                Text("${state.tags.size} / 6", color = p.ink3, fontSize = 11.sp)
+                            }
+                            val presetTags = listOf("效率工具", "AI 助手", "本地优先", "开源免费", "设计创作", "开发者工具", "跨平台", "隐私友好")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                presetTags.forEach { tag ->
+                                    val selected = tag in state.tags
+                                    AppFilterPill(tag, selected) {
+                                        viewModel.update { s ->
+                                            val next = if (selected) s.tags - tag else if (s.tags.size < 6) s.tags + tag else s.tags
+                                            s.copy(tags = next)
+                                        }
                                     }
                                 }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 OutlinedTextField(
-                                    value = state.channelUrl,
-                                    onValueChange = { v -> viewModel.update { it.copy(channelUrl = v) } },
-                                    label = { Text("应用访问或下载链接 (https://...)") },
+                                    value = customTagInput,
+                                    onValueChange = { if (it.length <= 16) customTagInput = it },
+                                    placeholder = { Text("输入自定义短标签", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.surface2,
+                                    border = BorderStroke(0.7.dp, p.lineStrong),
+                                    modifier = Modifier.clickable {
+                                        val clean = customTagInput.trim()
+                                        if (clean.isNotBlank() && clean !in state.tags && state.tags.size < 6) {
+                                            viewModel.update { it.copy(tags = it.tags + clean) }
+                                            customTagInput = ""
+                                        }
+                                    },
+                                ) {
+                                    Text("+ 添加", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                                }
+                            }
+
+                            PublishFieldLabel("开源与协议模式")
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("closed" to "闭源", "osi" to "主流开源协议", "custom" to "自定义开源").forEach { (mode, label) ->
+                                    AppFilterPill(label, state.openSourceMode == mode, modifier = Modifier.weight(1f)) {
+                                        viewModel.update { it.copy(openSourceMode = mode) }
+                                    }
+                                }
+                            }
+                            if (state.isOpenSource) {
+                                OutlinedTextField(
+                                    value = state.license,
+                                    onValueChange = { v -> viewModel.update { it.copy(license = v) } },
+                                    label = { Text("开源许可证（如 MIT / Apache-2.0 / GPL-3.0）", fontSize = 12.sp) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("开源项目", color = p.ink, fontSize = 14.sp)
-                                    HeikaLiquidSwitch(
-                                        checked = state.isOpenSource,
-                                        onCheckedChange = { v -> viewModel.update { it.copy(isOpenSource = v) } },
-                                    )
+                            }
+                        }
+                    }
+                }
+
+                // Step 2: 视觉
+                if (showStep2) {
+                    item {
+                        PublishSectionCard(title = "视觉封面与详情呈现") {
+                            PublishFieldLabel("应用图标（支持拖拽图片）")
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.surface2,
+                                border = BorderStroke(0.7.dp, p.line),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    AppSquircleIcon(state.iconUrl, state.name.ifBlank { "A" }, size = 56.dp, cornerRadius = 12.dp)
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = p.surface3,
+                                        border = BorderStroke(0.7.dp, p.lineStrong),
+                                        modifier = Modifier.clickable(enabled = !state.uploadingImage) {
+                                            imageUploadTarget = "icon"
+                                            pickImage.launch("image/*")
+                                        },
+                                    ) {
+                                        Text(
+                                            text = if (state.uploadingImage && imageUploadTarget == "icon") "上传中..." else "↑ 选择图片",
+                                            color = p.ink,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        )
+                                    }
                                 }
-                                if (state.isOpenSource) {
-                                    OutlinedTextField(
-                                        value = state.license,
-                                        onValueChange = { v -> viewModel.update { it.copy(license = v) } },
-                                        label = { Text("开源协议（如 MIT / Apache-2.0）") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth(),
+                            }
+
+                            PublishFieldLabel("封面图（推荐 16:9）")
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.surface2,
+                                border = BorderStroke(0.7.dp, p.line),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(148.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(p.surface3),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (!state.coverUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = state.coverUrl,
+                                                contentDescription = "封面图",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.ink3, modifier = Modifier.size(30.dp))
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = p.surface3,
+                                        border = BorderStroke(0.7.dp, p.lineStrong),
+                                        modifier = Modifier.clickable(enabled = !state.uploadingImage) {
+                                            imageUploadTarget = "cover"
+                                            pickImage.launch("image/*")
+                                        },
+                                    ) {
+                                        Text(
+                                            text = if (state.uploadingImage && imageUploadTarget == "cover") "上传中..." else "↑ 选择图片",
+                                            color = p.ink,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PublishFieldLabel("多图展示")
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("${state.screenshots.size} / 8", color = p.ink3, fontSize = 11.sp)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = p.surface2,
+                                        border = BorderStroke(0.7.dp, p.lineStrong),
+                                        modifier = Modifier.clickable(enabled = !state.uploadingImage && state.screenshots.size < 8) {
+                                            imageUploadTarget = "shot"
+                                            pickImage.launch("image/*")
+                                        },
+                                    ) {
+                                        Text("↑ 本地选图", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                    }
+                                }
+                            }
+                            if (state.screenshots.isEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.surface2,
+                                    border = BorderStroke(0.7.dp, p.line),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !state.uploadingImage) {
+                                            imageUploadTarget = "shot"
+                                            pickImage.launch("image/*")
+                                        },
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 22.dp, horizontal = 12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(HeikaIcons.Add, contentDescription = null, tint = p.ink3, modifier = Modifier.size(20.dp))
+                                        Text("点击上传展示截图，最多 8 张（PNG / JPG / WebP ≤ 4MB）", color = p.ink3, fontSize = 12.sp)
+                                    }
+                                }
+                            } else {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    itemsIndexed(state.screenshots) { idx, shotUrl ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 144.dp, height = 96.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(p.surface2),
+                                        ) {
+                                            AsyncImage(
+                                                model = shotUrl,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(4.dp)
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.65f))
+                                                    .clickable {
+                                                        viewModel.update { it.copy(screenshots = it.screenshots.filterIndexed { i, _ -> i != idx }) }
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(HeikaIcons.Close, contentDescription = "删除", tint = Color.White, modifier = Modifier.size(12.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PublishFieldLabel("功能说明与使用场景 (Markdown)")
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("${state.description.length} 字", color = p.ink3, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                                    AppFilterPill("写作", descMode == "write") { descMode = "write" }
+                                    AppFilterPill("预览", descMode == "preview") { descMode = "preview" }
+                                }
+                            }
+                            if (descMode == "write") {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val tools = listOf(
+                                        "粗体" to "**强调内容**",
+                                        "小标题" to "\n## 小标题\n",
+                                        "列表" to "\n- 特性要点",
+                                        "代码" to "`code`",
+                                        "链接" to "[链接说明](https://)",
+                                        "插入结构模板" to "\n## 核心工作流\n- \n\n## 适用人群\n- ",
                                     )
+                                    itemsIndexed(tools) { _, (label, snippet) ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = p.surface2,
+                                            border = BorderStroke(0.6.dp, p.lineStrong),
+                                            modifier = Modifier.clickable {
+                                                viewModel.update { it.copy(description = it.description + snippet) }
+                                            },
+                                        ) {
+                                            Text(label, color = p.ink2, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                        }
+                                    }
                                 }
                                 OutlinedTextField(
-                                    value = state.featuresText,
-                                    onValueChange = { v -> viewModel.update { it.copy(featuresText = v) } },
-                                    label = { Text("核心特性（每行一条）") },
-                                    minLines = 2,
+                                    value = state.description,
+                                    onValueChange = { v -> viewModel.update { it.copy(description = v) } },
+                                    placeholder = { Text("介绍核心工作流、适用人群、安装方式与设计亮点（支持 Markdown）", fontSize = 12.sp) },
+                                    minLines = 4,
+                                    maxLines = 8,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.surface2,
+                                    border = BorderStroke(0.7.dp, p.line),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Box(modifier = Modifier.padding(12.dp)) {
+                                        if (state.description.isBlank()) {
+                                            Text("暂无内容可预览", color = p.ink3, fontSize = 12.sp)
+                                        } else {
+                                            HeikaMarkdown(source = state.description, modifier = Modifier.fillMaxWidth())
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PublishFieldLabel("亮点清单")
+                                Text("${state.features.size} / 12", color = p.ink3, fontSize = 11.sp)
+                            }
+                            state.features.forEachIndexed { idx, feat ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("✓ $feat", color = p.ink, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "删除",
+                                        color = p.danger,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.clickable {
+                                            viewModel.update { it.copy(features = it.features.filterIndexed { i, _ -> i != idx }) }
+                                        },
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 OutlinedTextField(
-                                    value = state.privacySummary,
-                                    onValueChange = { v -> viewModel.update { it.copy(privacySummary = v) } },
-                                    label = { Text("隐私与数据说明") },
+                                    value = featureInput,
+                                    onValueChange = { featureInput = it },
+                                    placeholder = { Text("添加一条核心亮点", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.surface2,
+                                    border = BorderStroke(0.7.dp, p.lineStrong),
+                                    modifier = Modifier.clickable {
+                                        val clean = featureInput.trim()
+                                        if (clean.isNotBlank() && state.features.size < 12) {
+                                            viewModel.update { it.copy(features = it.features + clean) }
+                                            featureInput = ""
+                                        }
+                                    },
+                                ) {
+                                    Text("+ 添加", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                                }
+                            }
+
+                            PublishFieldLabel("隐私与权限说明")
+                            OutlinedTextField(
+                                value = state.privacySummary,
+                                onValueChange = { v -> viewModel.update { it.copy(privacySummary = v) } },
+                                placeholder = { Text("例如：所有笔记与配置均保存在本地设备，不上传云端", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+
+                // Step 3: 渠道
+                if (showStep3) {
+                    item {
+                        PublishSectionCard(title = "分发渠道与版本配置") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PublishFieldLabel("选择分发渠道")
+                                Text("已选 ${state.channels.size} 项", color = p.ink3, fontSize = 11.sp)
+                            }
+                            val channelDefs = listOf(
+                                "web_app" to "Web 在线应用",
+                                "github" to "GitHub 仓库",
+                                "official_site" to "官方网站下载",
+                                "miniprogram" to "微信小程序",
+                                "agent_platform" to "Agent 平台",
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                channelDefs.forEach { (type, label) ->
+                                    val selected = state.channels.any { it.type == type }
+                                    AppFilterPill(label, selected) {
+                                        viewModel.update { s ->
+                                            val next = if (selected) {
+                                                s.channels.filterNot { it.type == type }
+                                            } else {
+                                                s.channels + PublishChannelDraft(type, defaultChannelLabel(type), "")
+                                            }
+                                            s.copy(channels = next)
+                                        }
+                                    }
+                                }
+                            }
+
+                            state.channels.forEachIndexed { idx, ch ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.surface2,
+                                    border = BorderStroke(0.7.dp, p.line),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(defaultChannelLabel(ch.type), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Icon(
+                                                HeikaIcons.Close,
+                                                contentDescription = "移除渠道",
+                                                tint = p.ink3,
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clickable {
+                                                        viewModel.update { s -> s.copy(channels = s.channels.filterIndexed { i, _ -> i != idx }) }
+                                                    },
+                                            )
+                                        }
+                                        OutlinedTextField(
+                                            value = ch.label,
+                                            onValueChange = { v ->
+                                                viewModel.update { s ->
+                                                    s.copy(channels = s.channels.mapIndexed { i, item -> if (i == idx) item.copy(label = v) else item })
+                                                }
+                                            },
+                                            placeholder = { Text("渠道展示名称", fontSize = 12.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        OutlinedTextField(
+                                            value = ch.url,
+                                            onValueChange = { v ->
+                                                viewModel.update { s ->
+                                                    s.copy(channels = s.channels.mapIndexed { i, item -> if (i == idx) item.copy(url = v) else item })
+                                                }
+                                            },
+                                            placeholder = { Text("https://app.example.com", fontSize = 12.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+
+                            PublishFieldLabel("版本号与 GitHub 一键同步")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = state.githubRepoUrl,
+                                    onValueChange = { v -> viewModel.update { it.copy(githubRepoUrl = v) } },
+                                    placeholder = { Text("粘贴 GitHub 仓库地址同步 Release", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.surface2,
+                                    border = BorderStroke(0.7.dp, p.lineStrong),
+                                    modifier = Modifier.clickable(enabled = !state.syncingGithub) { viewModel.syncGithubRelease() },
+                                ) {
+                                    Text(
+                                        text = if (state.syncingGithub) "同步中..." else "同步 Release",
+                                        color = p.ink,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = state.versionName,
+                                onValueChange = { v -> viewModel.update { it.copy(versionName = v) } },
+                                label = { Text("版本号", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = state.targetPlatforms,
+                                onValueChange = { v -> viewModel.update { it.copy(targetPlatforms = v) } },
+                                label = { Text("适用平台", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = state.minOs,
+                                onValueChange = { v -> viewModel.update { it.copy(minOs = v) } },
+                                label = { Text("最低系统（可选）", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = state.changelog,
+                                onValueChange = { v -> viewModel.update { it.copy(changelog = v) } },
+                                label = { Text("更新日志", fontSize = 12.sp) },
+                                placeholder = { Text("简述本次新增或修复内容", fontSize = 12.sp) },
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            PublishFieldLabel("定价模式")
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.surface2,
+                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { pricingExpanded = !pricingExpanded },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(if (state.pricingType == "paid") "黑卡币付费获取" else "免费获取", color = p.ink, fontSize = 13.sp)
+                                    Text(if (pricingExpanded) "▴" else "▾", color = p.ink3, fontSize = 12.sp)
+                                }
+                            }
+                            if (pricingExpanded) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AppFilterPill("免费获取", state.pricingType == "free") {
+                                        viewModel.update { it.copy(pricingType = "free", priceCoins = 0) }
+                                        pricingExpanded = false
+                                    }
+                                    AppFilterPill("黑卡币付费", state.pricingType == "paid") {
+                                        viewModel.update { it.copy(pricingType = "paid", priceCoins = it.priceCoins.coerceAtLeast(10)) }
+                                        pricingExpanded = false
+                                    }
+                                }
+                            }
+                            if (state.pricingType == "paid") {
+                                OutlinedTextField(
+                                    value = state.priceCoins.toString(),
+                                    onValueChange = { v ->
+                                        val parsed = v.filter { it.isDigit() }.toIntOrNull() ?: 0
+                                        viewModel.update { it.copy(priceCoins = parsed) }
+                                    },
+                                    label = { Text("所需黑卡币", fontSize = 12.sp) },
+                                    singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("直接提交平台审核", color = p.ink, fontSize = 14.sp)
-                                    HeikaLiquidSwitch(
-                                        checked = state.submitForReview,
-                                        onCheckedChange = { v -> viewModel.update { it.copy(submitForReview = v) } },
+                            }
+
+                            PublishFieldLabel("演示视频地址（选填，mp4/webm 或 B站/YouTube 链接）")
+                            OutlinedTextField(
+                                value = state.videoUrl,
+                                onValueChange = { v -> viewModel.update { it.copy(videoUrl = v) } },
+                                placeholder = { Text("https://...", fontSize = 12.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            PublishFieldLabel("黑卡托管安装包（选填，≤ 100MB）")
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.surface2,
+                                border = BorderStroke(0.7.dp, p.line),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !state.uploadingPackage) { pickPackage.launch("*/*") },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 18.dp, horizontal = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(HeikaIcons.Download, contentDescription = null, tint = p.ink2, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = state.packageFileName?.let { "已上传：$it（点击替换）" }
+                                            ?: if (state.uploadingPackage) "安装包上传中..." else "点击选择安装包文件（需先存草稿生成应用记录）",
+                                        color = p.ink2,
+                                        fontSize = 12.sp,
                                     )
                                 }
                             }
                         }
                     }
+                }
 
+                // Step 4: 提交与 100 分预审体检
+                if (showStep4) {
                     item {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable(enabled = !state.saving) { viewModel.submit(onSaved) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = p.gold,
+                        PublishPreviewCard(
+                            state = state,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    item {
+                        PublishSectionCard(
+                            title = "自动预审规则体检",
+                            trailing = {
+                                val failCount = precheckItems.count { it.status == "fail" }
+                                val badgeColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
+                                AppTier3Badge("$precheckScore 分 · $failCount 项待修", accent = badgeColor)
+                            },
                         ) {
-                            Box(modifier = Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = when {
-                                        state.saving -> "正在提交..."
-                                        state.submitForReview -> "提交审核"
-                                        else -> "保存草稿"
-                                    },
-                                    color = Color(0xFF0B0C0F),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                            precheckItems.forEach { item ->
+                                val itemColor = when (item.status) {
+                                    "pass" -> p.jade
+                                    "warn" -> p.gold
+                                    else -> p.danger
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.surface2,
+                                    border = BorderStroke(0.6.dp, itemColor.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.update { it.copy(viewMode = "step", currentStep = item.step) }
+                                        },
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(item.title, color = itemColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(item.detail, color = p.ink2, fontSize = 12.sp)
+                                    }
+                                }
                             }
+                        }
+                    }
+                    item {
+                        val validChannels = state.channels.count { it.url.trim().startsWith("http") } + if (state.packageFileId != null) 1 else 0
+                        PublishSectionCard(title = "提交前核对") {
+                            SummaryRow("应用定位", "${state.name.ifBlank { "未填写" }} · ${state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "独立应用"}")
+                            SummaryRow("开源协议", if (state.isOpenSource) state.license else "闭源")
+                            SummaryRow("标签与亮点", "标签 ${state.tags.size} 个 · 亮点 ${state.features.size} 条")
+                            SummaryRow("视觉素材", "图标 ${if (state.iconUrl.isNullOrBlank()) "未传" else "已传"} · 封面 ${if (state.coverUrl.isNullOrBlank()) "未传" else "已传"} · 展示图 ${state.screenshots.size} 张")
+                            SummaryRow("渠道与版本", "有效渠道 $validChannels 个 · v${state.versionName}")
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QuickJumpChip("去填名称") { viewModel.update { it.copy(viewMode = "step", currentStep = 1) } }
+                                QuickJumpChip("去传图片") { viewModel.update { it.copy(viewMode = "step", currentStep = 2) } }
+                                QuickJumpChip("去配渠道") { viewModel.update { it.copy(viewMode = "step", currentStep = 3) } }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 顶部液态玻璃向导控制栏
+            PublishWizardTopBar(
+                hazeState = hazeState,
+                glassEnabled = glassEnabled,
+                viewMode = state.viewMode,
+                currentStep = state.currentStep,
+                precheckScore = precheckScore,
+                onBack = onBack,
+                onTogglePreview = { viewModel.update { it.copy(previewModalOpen = true) } },
+                onToggleViewMode = { mode -> viewModel.update { it.copy(viewMode = mode) } },
+                onFillDemo = { viewModel.applyDemoTemplate() },
+                onSelectStep = { step -> viewModel.update { it.copy(currentStep = step) } },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+
+            // 底部液态玻璃操作栏（上一步 / 下一步 / 存草稿 / 提交审核）
+            PublishBottomGlassBar(
+                hazeState = hazeState,
+                currentStep = state.currentStep,
+                viewMode = state.viewMode,
+                saving = state.saving,
+                onPrev = {
+                    if (state.currentStep > 1) viewModel.update { it.copy(currentStep = it.currentStep - 1) }
+                },
+                onNext = {
+                    if (state.currentStep < 4) viewModel.update { it.copy(currentStep = it.currentStep + 1) }
+                },
+                onSaveDraft = { viewModel.submit(submitForReview = false, context = context, onDone = onSaved) },
+                onSubmitReview = { viewModel.submit(submitForReview = true, context = context, onDone = onSaved) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+
+            if (state.previewModalOpen) {
+                AppsGlassModal(
+                    onDismissRequest = { viewModel.update { it.copy(previewModalOpen = false) } },
+                    hazeState = hazeState,
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("应用卡片实时预览", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Icon(
+                                HeikaIcons.Close,
+                                contentDescription = "关闭",
+                                tint = p.ink2,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { viewModel.update { it.copy(previewModalOpen = false) } },
+                            )
+                        }
+                        PublishPreviewCard(state = state, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublishChooserTopBar(
+    hazeState: HazeState,
+    glassEnabled: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = rememberAppsPalette()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
+            Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(18.dp))
+        }
+        Text("发布应用", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun PublishWizardTopBar(
+    hazeState: HazeState,
+    glassEnabled: Boolean,
+    viewMode: String,
+    currentStep: Int,
+    precheckScore: Int,
+    onBack: () -> Unit,
+    onTogglePreview: () -> Unit,
+    onToggleViewMode: (String) -> Unit,
+    onFillDemo: () -> Unit,
+    onSelectStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = rememberAppsPalette()
+    val glassBg = if (p.dark) HeikaAppleGlass.DarkSurface else HeikaAppleGlass.LightSurface
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HeikaLiquidGlassBox(
+            hazeState = hazeState,
+            modifier = Modifier.fillMaxWidth(),
+            tier = LiquidGlassTier.Navigation,
+            shape = RoundedCornerShape(18.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            glassColor = glassBg,
+            shadowElevation = 6.dp,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 34.dp, glassEnabled = glassEnabled) {
+                            Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(16.dp))
+                        }
+                        Text("发布应用", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = p.surface2,
+                        border = BorderStroke(0.6.dp, p.lineStrong),
+                        modifier = Modifier.clickable(onClick = onTogglePreview),
+                    ) {
+                        Text("👁 预览", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AppFilterPill("分步", viewMode == "step") { onToggleViewMode("step") }
+                        AppFilterPill("全览", viewMode == "all") { onToggleViewMode("all") }
+                        val scoreColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = scoreColor.copy(alpha = 0.16f),
+                            border = BorderStroke(0.6.dp, scoreColor.copy(alpha = 0.45f)),
+                            modifier = Modifier.clickable {
+                                onToggleViewMode("step")
+                                onSelectStep(4)
+                            },
+                        ) {
+                            Text(
+                                text = "预审 $precheckScore 分",
+                                color = scoreColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = p.surface2,
+                        border = BorderStroke(0.6.dp, p.lineStrong),
+                        modifier = Modifier.clickable(onClick = onFillDemo),
+                    ) {
+                        Text("✨ 填入示例", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                    }
+                }
+            }
+        }
+
+        if (viewMode == "step") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(1 to "定位", 2 to "视觉", 3 to "渠道", 4 to "提交").forEach { (step, label) ->
+                    val active = currentStep == step
+                    val done = currentStep > step
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSelectStep(step) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) p.surface2 else p.surface,
+                        border = BorderStroke(0.7.dp, if (active) p.ink else if (done) p.goldLine else p.lineStrong),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (done) "✓ $label" else "$step $label",
+                                color = if (active) p.ink else if (done) p.gold else p.ink2,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublishBottomGlassBar(
+    hazeState: HazeState,
+    currentStep: Int,
+    viewMode: String,
+    saving: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onSaveDraft: () -> Unit,
+    onSubmitReview: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = rememberAppsPalette()
+    val glassBg = if (p.dark) HeikaAppleGlass.DarkSurface else HeikaAppleGlass.LightSurface
+    val submitInteraction = remember { MutableInteractionSource() }
+    val submitPressed by submitInteraction.collectIsPressedAsState()
+
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        tier = LiquidGlassTier.Navigation,
+        shape = RoundedCornerShape(22.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        glassColor = glassBg,
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            if (viewMode == "step") {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = p.surface2,
+                    border = BorderStroke(0.6.dp, p.lineStrong),
+                    modifier = Modifier.clickable(enabled = currentStep > 1, onClick = onPrev),
+                ) {
+                    Text(
+                        "上一步",
+                        color = if (currentStep > 1) p.ink else p.ink3,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = p.surface2,
+                    border = BorderStroke(0.6.dp, p.lineStrong),
+                    modifier = Modifier.clickable(enabled = currentStep < 4, onClick = onNext),
+                ) {
+                    Text(
+                        "下一步",
+                        color = if (currentStep < 4) p.ink else p.ink3,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = p.surface2,
+                border = BorderStroke(0.6.dp, p.lineStrong),
+                modifier = Modifier.clickable(enabled = !saving, onClick = onSaveDraft),
+            ) {
+                Text(
+                    "存草稿",
+                    color = p.ink,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = p.gold,
+                modifier = Modifier
+                    .weight(1f)
+                    .heikaElasticPress(pressed = submitPressed, pressedScale = 0.95f)
+                    .clickable(interactionSource = submitInteraction, indication = null, enabled = !saving, onClick = onSubmitReview),
+            ) {
+                Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (saving) "提交中..." else "提交审核",
+                        color = Color(0xFF0B0C0F),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublishPreviewCard(
+    state: AppsPublishState,
+    modifier: Modifier = Modifier,
+) {
+    val p = rememberAppsPalette()
+    val images = remember(state.coverUrl, state.screenshots) {
+        buildList {
+            state.coverUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+            addAll(state.screenshots)
+        }.distinct()
+    }
+    var slideIndex by remember(images.size) { mutableIntStateOf(0) }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (images.isNotEmpty()) {
+            val activeUrl = images.getOrElse(slideIndex.coerceIn(0, images.lastIndex)) { images.first() }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(164.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(p.surface2),
+            ) {
+                AsyncImage(
+                    model = activeUrl,
+                    contentDescription = "应用截图预览",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.Black.copy(alpha = 0.6f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        "${slideIndex + 1} / ${images.size}",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            if (images.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    images.forEachIndexed { idx, _ ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (slideIndex == idx) p.ink else p.surface2,
+                            modifier = Modifier.clickable { slideIndex = idx },
+                        ) {
+                            Text(
+                                "${idx + 1}",
+                                color = if (slideIndex == idx) p.bg else p.ink2,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
                         }
                     }
                 }
             }
         }
 
-        BackHeader(
-            title = if (editAppId == null) "发布应用" else "编辑应用",
-            onBack = onBack,
-            hazeState = hazeState,
-        )
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = p.surface,
+            border = BorderStroke(0.7.dp, p.lineStrong),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AppSquircleIcon(state.iconUrl, state.name.ifBlank { "未" }, size = 48.dp, cornerRadius = 12.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(state.name.ifBlank { "未命名应用" }, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(state.developerName, color = p.ink3, fontSize = 12.sp)
+                    }
+                    AppTier3Badge("获取", accent = p.gold)
+                }
+                Text(state.tagline.ifBlank { "一句话亮点" }, color = p.ink2, fontSize = 12.5.sp)
+                HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "独立应用",
+                        color = p.ink3,
+                        fontSize = 11.5.sp,
+                    )
+                    Text("v${state.versionName.ifBlank { "1.0.0" }}", color = p.ink3, fontSize = 11.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChooserActionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val p = rememberAppsPalette()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = p.surface,
+        border = BorderStroke(0.7.dp, p.lineStrong),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = p.surface2,
+                border = BorderStroke(0.6.dp, p.lineStrong),
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = p.ink, modifier = Modifier.size(18.dp))
+                }
+            }
+            Text(title, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = p.ink2, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun PublishSectionCard(
+    title: String,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val p = rememberAppsPalette()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = p.surface,
+        border = BorderStroke(0.7.dp, p.lineStrong),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                trailing?.invoke()
+            }
+            HorizontalDivider(color = p.line, thickness = 0.5.dp)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PublishFieldLabel(text: String) {
+    val p = rememberAppsPalette()
+    Text(text, color = p.ink2, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+private fun SummaryRow(label: String, value: String) {
+    val p = rememberAppsPalette()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = p.ink3, fontSize = 12.sp)
+        Spacer(Modifier.width(12.dp))
+        Text(value, color = p.ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun QuickJumpChip(label: String, onClick: () -> Unit) {
+    val p = rememberAppsPalette()
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = p.surface2,
+        border = BorderStroke(0.6.dp, p.lineStrong),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(label, color = p.ink, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
     }
 }

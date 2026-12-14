@@ -178,7 +178,7 @@ export default function AppsShell({
             </button>
 
             <Link
-              href="/"
+              href={`/${suffix}`}
               className="apps-topbar-return-main"
               title="返回黑卡主站"
               aria-label="返回黑卡主站"

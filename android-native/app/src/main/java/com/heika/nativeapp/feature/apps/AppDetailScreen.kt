@@ -47,8 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,8 +60,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.heika.nativeapp.data.HeikaAppItem
+import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.LiquidGlassTier
@@ -82,6 +87,7 @@ fun AppDetailScreen(
     val hazeState = remember { HazeState() }
     val glassEnabled = rememberHeikaLiquidGlassEnabled()
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(slug) { viewModel.load(slug) }
 
@@ -110,11 +116,16 @@ fun AppDetailScreen(
                     val app = detail.app
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 80.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(top = 80.dp, bottom = 116.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        // 1. 封面与主信息卡
+                        // 1. 封面与主信息卡（1:1 对标网页端详情页 Hero + 3 快捷操作钮）
                         item {
+                            val latestVerName = app.versions.firstOrNull { it.latest }?.name
+                                ?: app.versions.firstOrNull()?.name
+                                ?: "1.0.0"
+                            val appUrl = "https://moonclean.shop/apps/${app.slug}"
+                            val primaryChannelUrl = app.channels.firstOrNull { !it.url.isNullOrBlank() }?.url ?: appUrl
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -135,75 +146,77 @@ fun AppDetailScreen(
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Top,
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    AppSquircleIcon(app.iconUrl, app.name, size = 68.dp, cornerRadius = 16.dp)
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Text(app.name, color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    AppSquircleIcon(app.iconUrl, app.name, size = 72.dp, cornerRadius = 16.dp)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(app.name, color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                             if (app.developer?.verified == true) {
-                                                Icon(HeikaIcons.Check, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
+                                                AppTier3Badge("官方认证", accent = p.gold)
+                                            }
+                                            if (app.openSource) {
+                                                AppTier3Badge("开源", accent = p.jade)
                                             }
                                         }
-                                        Text(
-                                            text = app.developer?.name ?: "独立开发者",
-                                            color = p.gold,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            modifier = Modifier.clickable(enabled = !app.developer?.slug.isNullOrBlank()) {
-                                                app.developer?.slug?.let(onOpenDeveloperProfile)
-                                            },
-                                        )
-                                        Text(app.tagline, color = p.ink2, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    app.category?.name?.let { AppTier3Badge(it) }
-                                    if (app.openSource) AppTier3Badge(app.license?.let { "开源 · $it" } ?: "开源", accent = p.jade)
-                                    AppTier3Badge(if (app.priceCoins > 0) "${app.priceCoins} 黑卡币" else "免费获取", accent = p.gold)
-                                    AppTier3Badge("★ ${if (app.ratingCount > 0) String.format("%.1f", app.rating) else "5.0"} (${app.ratingCount})")
-                                    AppTier3Badge("${app.acquisitions} 获取")
-                                }
-
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { viewModel.setAcquireSheetOpen(true) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = p.gold,
-                                    ) {
+                                        Text(app.tagline, color = p.ink2, fontSize = 13.sp, lineHeight = 18.sp)
                                         Row(
-                                            modifier = Modifier.padding(vertical = 12.dp),
-                                            horizontalArrangement = Arrangement.Center,
                                             verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Icon(HeikaIcons.Download, contentDescription = null, tint = Color(0xFF0B0C0F), modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("获取 / 打开应用", color = Color(0xFF0B0C0F), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                    Surface(
-                                        modifier = Modifier.clickable { viewModel.toggleFavorite() },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = p.surface,
-                                        border = BorderStroke(0.7.dp, if (detail.favorited) p.goldLine else p.lineStrong),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (detail.favorited) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
-                                                contentDescription = "收藏",
-                                                tint = if (detail.favorited) p.gold else p.ink2,
-                                                modifier = Modifier.size(16.dp),
+                                            Text(
+                                                text = app.developer?.name ?: "独立开发者",
+                                                color = p.ink2,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.clickable(enabled = !app.developer?.slug.isNullOrBlank()) {
+                                                    app.developer?.slug?.let(onOpenDeveloperProfile)
+                                                },
                                             )
-                                            Text(if (detail.favorited) "已收藏" else "收藏", color = if (detail.favorited) p.gold else p.ink, fontSize = 13.sp)
+                                            Text(
+                                                text = "★ ${if (app.ratingCount > 0) String.format("%.0f", app.rating) else "5"} (${app.ratingCount})",
+                                                color = p.gold,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text("${app.acquisitions} 次获取", color = p.ink3, fontSize = 12.sp)
+                                            Text("v$latestVerName", color = p.ink3, fontSize = 12.sp)
                                         }
+                                    }
+                                }
+
+                                // 3 等宽快捷操作钮（复制链接 / 复制渠道 / 文章引用）
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    DetailQuickActionBtn(
+                                        icon = HeikaIcons.Copy,
+                                        label = "复制链接",
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        clipboard.setText(AnnotatedString(appUrl))
+                                        HeikaNoticeBus.show("已复制应用链接")
+                                    }
+                                    DetailQuickActionBtn(
+                                        icon = HeikaIcons.Download,
+                                        label = "复制渠道",
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        clipboard.setText(AnnotatedString(primaryChannelUrl))
+                                        HeikaNoticeBus.show("已复制获取渠道链接")
+                                    }
+                                    DetailQuickActionBtn(
+                                        icon = HeikaIcons.Share,
+                                        label = "文章引用",
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        clipboard.setText(AnnotatedString("[${app.name}]($appUrl)"))
+                                        HeikaNoticeBus.show("已复制文章引用")
                                     }
                                 }
                             }
@@ -234,7 +247,7 @@ fun AppDetailScreen(
                             }
                         }
 
-                        // 3. 简介与特性
+                        // 3. 应用介绍整合卡（对标网页端：介绍 + 绿色对勾特性 + 开源许可证 + 隐私盾牌）
                         item {
                             Surface(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -246,19 +259,117 @@ fun AppDetailScreen(
                                     Text("应用介绍", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                     Text(app.description.ifBlank { app.tagline }, color = p.ink2, fontSize = 13.sp, lineHeight = 20.sp)
                                     if (app.features.isNotEmpty()) {
-                                        HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                        Text("核心特性", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        app.features.forEach { feat ->
-                                            Text("• $feat", color = p.ink2, fontSize = 12.sp)
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            app.features.forEach { feat ->
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Icon(HeikaIcons.Check, contentDescription = null, tint = p.jade, modifier = Modifier.size(14.dp))
+                                                    Text(feat, color = p.ink, fontSize = 12.5.sp)
+                                                }
+                                            }
                                         }
                                     }
-                                    if (app.privacySummary.isNotBlank() || app.permissions.isNotEmpty()) {
+                                    if (app.openSource || app.privacySummary.isNotBlank() || app.permissions.isNotEmpty()) {
                                         HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                        Text("隐私与权限说明", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        if (app.privacySummary.isNotBlank()) Text(app.privacySummary, color = p.ink2, fontSize = 12.sp)
+                                        if (app.openSource) {
+                                            AppTier3Badge(app.license?.let { "开源 · $it" } ?: "开源项目", accent = p.jade)
+                                        }
+                                        if (app.privacySummary.isNotBlank()) {
+                                            Text(app.privacySummary, color = p.ink3, fontSize = 12.sp)
+                                        }
                                         if (app.permissions.isNotEmpty()) {
                                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 app.permissions.forEach { perm -> AppTier3Badge(perm) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3.5 获取渠道直出卡（1:1 对标网页端）
+                        if (app.channels.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = p.surface,
+                                    border = BorderStroke(0.7.dp, p.lineStrong),
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text("获取渠道", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                            Text("${app.channels.size} 个可用", color = p.ink3, fontSize = 12.sp)
+                                        }
+                                        app.channels.forEach { ch ->
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = p.surface2,
+                                                border = BorderStroke(0.6.dp, p.line),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(enabled = !state.acquiring && ch.available) {
+                                                        viewModel.acquireChannel(ch.id) { res ->
+                                                            if (res.url.isNotBlank()) {
+                                                                runCatching {
+                                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url)))
+                                                                }.onFailure {
+                                                                    HeikaNoticeBus.show("已生成链接，请检查默认浏览器")
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        val abiMatch = com.heika.nativeapp.ui.HeikaSmartAdvisor.isChannelMatchingDevice("${ch.label} ${ch.type}")
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            Text(ch.label.ifBlank { ch.type }, color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                                            if (abiMatch) {
+                                                                Surface(
+                                                                    shape = RoundedCornerShape(999.dp),
+                                                                    color = p.jade.copy(alpha = 0.16f),
+                                                                    border = BorderStroke(0.5.dp, p.jade.copy(alpha = 0.45f)),
+                                                                ) {
+                                                                    Text(
+                                                                        "本机架构推荐",
+                                                                        color = p.jade,
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        Text(channelSubtitle(ch.type), color = p.ink3, fontSize = 11.5.sp)
+                                                    }
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = p.surface3,
+                                                        border = BorderStroke(0.6.dp, p.lineStrong),
+                                                    ) {
+                                                        Text(
+                                                            text = if (ch.available) "打开" else "不可用",
+                                                            color = if (ch.available) p.ink else p.ink3,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -471,6 +582,78 @@ fun AppDetailScreen(
                 }
                 HeikaLiquidGlassIconButton(onClick = { viewModel.setMoreMenuOpen(!state.moreMenuOpen) }, hazeState = hazeState, size = 40.dp, glassEnabled = glassEnabled) {
                     Icon(HeikaIcons.More, contentDescription = "更多", tint = p.ink, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // 底部悬浮液态玻璃操作栏（1:1 对标网页端底栏：收藏 / 清单 / 待装 / 立即获取）
+        state.detail?.let { detail ->
+            val app = detail.app
+            val glassTint = if (p.dark) HeikaAppleGlass.DarkSurface else HeikaAppleGlass.LightSurface
+            HeikaLiquidGlassBox(
+                hazeState = hazeState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                glassColor = glassTint,
+                tintAlpha = if (p.dark) 0.52f else 0.72f,
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DetailBarIconBtn(
+                        icon = if (detail.favorited) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
+                        label = if (detail.favorited) "已收藏" else "收藏",
+                        tint = if (detail.favorited) p.gold else p.ink,
+                        onClick = { viewModel.toggleFavorite() },
+                    )
+                    DetailBarIconBtn(
+                        icon = HeikaIcons.Add,
+                        label = "清单",
+                        tint = p.ink,
+                        onClick = { viewModel.openCollections() },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = p.surface2,
+                        border = BorderStroke(0.6.dp, if (state.installLater) p.goldLine else p.lineStrong),
+                        modifier = Modifier.clickable { viewModel.toggleInstallLater() },
+                    ) {
+                        Text(
+                            text = if (state.installLater) "已加待装" else "稍后安装",
+                            color = if (state.installLater) p.gold else p.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = p.gold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { viewModel.setAcquireSheetOpen(true) },
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (app.priceCoins > 0) "${app.priceCoins} 币获取" else "立即获取",
+                                color = Color(0xFF0B0C0F),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -689,4 +872,59 @@ private fun SimpleTextActionDialog(
             }
         }
     }
+}
+
+@Composable
+private fun DetailQuickActionBtn(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = rememberAppsPalette()
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = p.surface,
+        border = BorderStroke(0.7.dp, p.lineStrong),
+    ) {
+        Row(
+            modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = p.ink2, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun DetailBarIconBtn(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(17.dp))
+        Text(label, color = tint, fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+private fun channelSubtitle(type: String): String = when (type) {
+    "web_app" -> "Web 在线应用"
+    "github" -> "GitHub 仓库 / Releases"
+    "heika_hosted" -> "黑卡官方托管下载"
+    "app_store" -> "App Store 应用商店"
+    "google_play" -> "Google Play 应用商店"
+    else -> "外部官方分发渠道"
 }

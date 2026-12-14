@@ -78,6 +78,7 @@ fun LiquidGlassSettingsScreen(
     config: LiquidGlassConfig,
     onUpdate: (LiquidGlassConfig) -> Unit,
     onSelectPreset: (String) -> Unit,
+    onToggleTurbo: (Boolean) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val darkSystem = LocalHeikaDark.current
@@ -120,8 +121,9 @@ fun LiquidGlassSettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 总开关：低性能设备可一键关闭液态玻璃，恢复常规实底遮罩与低功耗渲染。
-            val glassMasterEnabled = config.shadersEnabled && config.presetId != LiquidGlassPreset.Lite.id
+            // 总开关：与极速性能模式联动，关闭光学折射时仍保留单层轻量模糊。
+            val motion = com.heika.nativeapp.ui.LocalHeikaMotion.current
+            val glassMasterEnabled = !motion.turboPerformance && config.shadersEnabled && config.presetId != LiquidGlassPreset.Lite.id
             val switchShape = RoundedCornerShape(HeikaRadii.group)
             Row(
                 Modifier
@@ -130,7 +132,12 @@ fun LiquidGlassSettingsScreen(
                     .background(MaterialTheme.colorScheme.surface)
                     .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), switchShape)
                     .clickable {
-                        onSelectPreset(if (glassMasterEnabled) LiquidGlassPreset.Lite.id else LiquidGlassPreset.Clear.id)
+                        if (glassMasterEnabled) {
+                            onToggleTurbo(true)
+                        } else {
+                            onToggleTurbo(false)
+                            onSelectPreset(LiquidGlassPreset.Clear.id)
+                        }
                     }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -139,7 +146,7 @@ fun LiquidGlassSettingsScreen(
                 Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("开启液态玻璃效果", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (glassMasterEnabled) "已开启实时折射与透明悬浮顶栏" else "已关闭（低性能省电模式 · 顶栏恢复遮罩）",
+                        if (glassMasterEnabled) "已开启实时折射与透明悬浮顶栏" else "已关闭（极速性能模式 · 仅保留单层轻量模糊）",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.5.sp,
                     )
@@ -147,7 +154,12 @@ fun LiquidGlassSettingsScreen(
                 com.heika.nativeapp.ui.HeikaLiquidSwitch(
                     checked = glassMasterEnabled,
                     onCheckedChange = { enabled ->
-                        onSelectPreset(if (enabled) LiquidGlassPreset.Clear.id else LiquidGlassPreset.Lite.id)
+                        if (enabled) {
+                            onToggleTurbo(false)
+                            onSelectPreset(LiquidGlassPreset.Clear.id)
+                        } else {
+                            onToggleTurbo(true)
+                        }
                     },
                 )
             }

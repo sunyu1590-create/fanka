@@ -47,6 +47,11 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val motionSpeedKey = stringPreferencesKey("motion_speed")
     private val motionGlassKey = booleanPreferencesKey("motion_glass")
     private val motionHapticsKey = booleanPreferencesKey("motion_haptics")
+    private val turboPerformanceKey = booleanPreferencesKey("turbo_performance_mode")
+    private val smartPromptsKey = booleanPreferencesKey("smart_prompts_enabled")
+    private val dataSaverKey = booleanPreferencesKey("data_saver_enabled")
+    private val smartDismissedKey = stringPreferencesKey("smart_prompt_dismissed_keys")
+    private val autoPerfCheckedKey = booleanPreferencesKey("auto_perf_checked")
     private val fontChoiceKey = stringPreferencesKey("font_choice")
     private val bodyTextSizeKey = stringPreferencesKey("body_text_size")
     private val titleTextSizeKey = stringPreferencesKey("title_text_size")
@@ -92,8 +97,18 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             speed = HeikaMotion.normalizeSpeed(value[motionSpeedKey].orEmpty()),
             glass = value[motionGlassKey] ?: true,
             haptics = value[motionHapticsKey] ?: true,
+            turboPerformance = value[turboPerformanceKey] ?: true,
+            smartPrompts = value[smartPromptsKey] ?: true,
+            dataSaver = value[dataSaverKey] ?: false,
         )
     }
+    val smartDismissedKeys: Flow<Set<String>> = dataStore.data.map { prefs ->
+        runCatching {
+            val arr = JSONArray(prefs[smartDismissedKey].orEmpty())
+            buildSet { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
+        }.getOrDefault(emptySet())
+    }
+    val autoPerfChecked: Flow<Boolean> = dataStore.data.map { it[autoPerfCheckedKey] ?: false }
     /** Only fonts present in the APK may appear as choices. */
     val fontChoice: Flow<String> = dataStore.data.map { value ->
         HeikaFontCatalog.normalize(value[fontChoiceKey].orEmpty())
@@ -213,8 +228,24 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     suspend fun setMotionSpeed(value: String) { dataStore.edit { it[motionSpeedKey] = HeikaMotion.normalizeSpeed(value) } }
     suspend fun setMotionGlass(value: Boolean) { dataStore.edit { it[motionGlassKey] = value } }
     suspend fun setMotionHaptics(value: Boolean) { dataStore.edit { it[motionHapticsKey] = value } }
+    suspend fun setTurboPerformance(value: Boolean) { dataStore.edit { it[turboPerformanceKey] = value } }
+    suspend fun setSmartPrompts(value: Boolean) { dataStore.edit { it[smartPromptsKey] = value } }
+    suspend fun setDataSaver(value: Boolean) { dataStore.edit { it[dataSaverKey] = value } }
+    suspend fun markAutoPerfChecked() { dataStore.edit { it[autoPerfCheckedKey] = true } }
+    suspend fun dismissSmartPrompt(key: String) {
+        val clean = key.trim()
+        if (clean.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = runCatching {
+                val arr = JSONArray(prefs[smartDismissedKey].orEmpty())
+                buildSet { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
+            }.getOrDefault(emptySet())
+            prefs[smartDismissedKey] = JSONArray((current + clean).toList()).toString()
+        }
+    }
+    suspend fun resetSmartPrompts() { dataStore.edit { it.remove(smartDismissedKey) } }
     suspend fun resetMotionSettings() { dataStore.edit { prefs ->
-        prefs.remove(motionModeKey); prefs.remove(motionSpeedKey); prefs.remove(motionGlassKey); prefs.remove(motionHapticsKey)
+        prefs.remove(motionModeKey); prefs.remove(motionSpeedKey); prefs.remove(motionGlassKey); prefs.remove(motionHapticsKey); prefs.remove(turboPerformanceKey)
     } }
     suspend fun setFontChoice(value: String) { dataStore.edit { it[fontChoiceKey] = HeikaFontCatalog.normalize(value) } }
     suspend fun setBodyTextScale(value: Float) { dataStore.edit { it[bodyTextScaleKey] = value.coerceIn(0.85f, 1.35f) } }
@@ -250,6 +281,9 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     suspend fun setLiquidGlassConfig(config: LiquidGlassConfig) {
         val clean = config.normalized()
         dataStore.edit { prefs ->
+            if (clean.shadersEnabled && clean.presetId != "lite") {
+                prefs[turboPerformanceKey] = false
+            }
             prefs[liquidGlassPresetKey] = clean.presetId
             prefs[liquidGlassConfigKey] = JSONObject()
                 .put("presetId", clean.presetId)

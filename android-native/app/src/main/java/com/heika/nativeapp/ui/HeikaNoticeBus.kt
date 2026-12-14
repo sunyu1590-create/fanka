@@ -5,9 +5,17 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
-enum class HeikaNoticeKind { INFO, SELECTION, SUCCESS, ERROR, WARNING }
+enum class HeikaNoticeKind { INFO, SELECTION, SUCCESS, ERROR, WARNING, SMART }
 
-data class HeikaNotice(val id: Long, val message: String, val kind: HeikaNoticeKind)
+data class HeikaNotice(
+    val id: Long,
+    val message: String,
+    val kind: HeikaNoticeKind,
+    val smartKey: String? = null,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
+    val onDismissForever: (() -> Unit)? = null,
+)
 
 /** Single in-app notice channel so transient results never fall back to Android Toasts. */
 object HeikaNoticeBus {
@@ -21,4 +29,27 @@ object HeikaNoticeBus {
 
     /** A coalescing, low-priority confirmation for a user's current choice. */
     fun showSelection(message: String) = show(message, HeikaNoticeKind.SELECTION)
+
+    /** Smart contextual prompt with special ambient aura and optional quick action. */
+    fun showSmart(
+        message: String,
+        smartKey: String? = null,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
+        onDismissForever: (() -> Unit)? = null,
+    ) {
+        if (message.isNotBlank()) {
+            mutableEvents.tryEmit(
+                HeikaNotice(
+                    id = ids.incrementAndGet(),
+                    message = message,
+                    kind = HeikaNoticeKind.SMART,
+                    smartKey = smartKey,
+                    actionLabel = actionLabel,
+                    onAction = onAction,
+                    onDismissForever = onDismissForever,
+                ),
+            )
+        }
+    }
 }
