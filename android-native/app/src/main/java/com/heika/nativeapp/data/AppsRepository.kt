@@ -77,9 +77,9 @@ class AppsRepository @Inject constructor(
         categories = data.optJSONArray("categories").jsonObjects().map(::category),
         sections = data.optJSONArray("sections").jsonObjects().map { row ->
             AppsSection(
-                key = row.optString("section_key"),
-                title = row.optString("title"),
-                subtitle = row.optString("subtitle").takeIf(String::isNotBlank),
+                key = row.str("section_key"),
+                title = row.str("title"),
+                subtitle = row.str("subtitle").takeIf(String::isNotBlank),
                 items = row.optJSONArray("items").jsonObjects().map(::app),
             )
         },
@@ -97,7 +97,7 @@ class AppsRepository @Inject constructor(
         val app = data.optJSONObject("app")?.let(::app) ?: throw IOException("应用不存在或已下架")
         AppsDetail(
             app = app,
-            redirectedFrom = data.optString("redirectedFrom").takeIf(String::isNotBlank),
+            redirectedFrom = data.str("redirectedFrom").takeIf(String::isNotBlank),
             reviews = data.optJSONArray("reviews").jsonObjects().map(::review),
             ratingBreakdown = data.optJSONObject("ratingBreakdown")?.let { obj ->
                 (1..5).associateWith { star -> obj.optInt(star.toString()) }
@@ -106,19 +106,19 @@ class AppsRepository @Inject constructor(
             myReview = data.optJSONObject("myReview")?.let(::review),
             linkedPosts = data.optJSONArray("linkedPosts").jsonObjects().map { row ->
                 LinkedPost(
-                    id = row.optString("id"),
+                    id = row.str("id"),
                     clientId = row.optInt("client_id").takeIf { it > 0 },
-                    title = row.optString("title"),
-                    channel = row.optString("channel"),
-                    createdAt = row.optString("created_at"),
+                    title = row.str("title"),
+                    channel = row.str("channel"),
+                    createdAt = row.str("created_at"),
                 )
             },
             linkedProducts = data.optJSONArray("linkedProducts").jsonObjects().map { row ->
                 LinkedProduct(
-                    id = row.optString("id"),
-                    title = row.optString("title").ifBlank { row.optString("name") },
+                    id = row.str("id"),
+                    title = row.str("title").ifBlank { row.str("name") },
                     pricePoints = row.optLong("pricePoints"),
-                    productStatus = row.optString("productStatus"),
+                    productStatus = row.str("productStatus"),
                 )
             },
             favorited = data.optBoolean("favorited"),
@@ -159,17 +159,17 @@ class AppsRepository @Inject constructor(
             slugPath(slugOrId),
             JSONObject().put("action", "acquire").put("channelId", channelId).put("platform", "android"),
         ) ?: throw IOException("获取失败，请稍后重试")
-        when (data.optString("mode")) {
+        when (data.str("mode")) {
             "download" -> AppsAcquireResult.Download(
-                url = data.optString("url"),
-                fileName = data.optString("fileName"),
+                url = data.str("url"),
+                fileName = data.str("fileName"),
                 sizeBytes = data.optLong("sizeBytes"),
-                sha256 = data.optString("sha256").takeIf(String::isNotBlank),
+                sha256 = data.str("sha256").takeIf(String::isNotBlank),
                 expiresInSeconds = data.optInt("expiresInSeconds", 300),
             )
             "external" -> AppsAcquireResult.External(
-                url = data.optString("url"),
-                channelType = data.optString("channelType"),
+                url = data.str("url"),
+                channelType = data.str("channelType"),
             )
             else -> throw IOException("服务端返回了无法识别的获取方式")
         }
@@ -188,10 +188,10 @@ class AppsRepository @Inject constructor(
             favorites = data.optJSONArray("favorites").jsonObjects().mapNotNull(::mineItem),
             entitlements = data.optJSONArray("entitlements").jsonObjects().map { row ->
                 AppsMineEntitlement(
-                    id = row.optString("id"),
-                    title = row.optJSONObject("store_products")?.optString("title").orEmpty(),
+                    id = row.str("id"),
+                    title = row.optJSONObject("store_products")?.str("title").orEmpty(),
                     pricePoints = row.optJSONObject("store_products")?.optLong("price_points") ?: 0,
-                    grantedAt = row.optString("granted_at"),
+                    grantedAt = row.str("granted_at"),
                 )
             },
         )
@@ -199,15 +199,15 @@ class AppsRepository @Inject constructor(
 
     private fun mineItem(row: JSONObject): AppsMineItem? {
         val app = row.optJSONObject("apps") ?: return null
-        val slug = app.optString("slug")
+        val slug = app.str("slug")
         if (slug.isBlank()) return null
         return AppsMineItem(
-            id = app.optString("id"),
+            id = app.str("id"),
             slug = slug,
-            name = row.optString("appName").ifBlank { slug },
-            iconUrl = row.optString("appIconUrl").takeIf(String::isNotBlank),
-            createdAt = row.optString("created_at"),
-            eventType = row.optString("event_type").takeIf(String::isNotBlank),
+            name = row.str("appName").ifBlank { slug },
+            iconUrl = row.str("appIconUrl").takeIf(String::isNotBlank),
+            createdAt = row.str("created_at"),
+            eventType = row.str("event_type").takeIf(String::isNotBlank),
         )
     }
 
@@ -251,7 +251,7 @@ class AppsRepository @Inject constructor(
         draft.videoUrl?.takeIf(String::isNotBlank)?.let { payload.put("videoUrl", it) }
         draft.license?.takeIf(String::isNotBlank)?.let { payload.put("license", it) }
         val data = post("/api/v1/apps/developer", payload) ?: throw IOException("保存失败，服务端无响应")
-        data.optString("appId").takeIf(String::isNotBlank) ?: throw IOException("保存失败，未返回应用编号")
+        data.str("appId").takeIf(String::isNotBlank) ?: throw IOException("保存失败，未返回应用编号")
     }
 
     suspend fun withdrawRevision(appId: String) = withContext(Dispatchers.IO) {
@@ -284,7 +284,7 @@ class AppsRepository @Inject constructor(
                 bytes = bytes,
                 sortOrder = 0,
             )
-            data.optString("url").takeIf(String::isNotBlank)
+            data.str("url").takeIf(String::isNotBlank)
                 ?: throw IOException("图片已上传但未返回可用地址")
         }
 
@@ -307,22 +307,22 @@ class AppsRepository @Inject constructor(
             enabled = data.optBoolean("enabled", true),
             developer = data.optJSONObject("developer")?.let { row ->
                 NativeAppDeveloper(
-                    id = row.optString("id"),
-                    slug = row.optString("slug"),
-                    displayName = row.optString("display_name").ifBlank { row.optString("displayName") },
-                    bio = row.optString("bio"),
-                    avatarUrl = row.optString("avatar_url").takeIf(String::isNotBlank),
-                    websiteUrl = row.optString("website_url").takeIf(String::isNotBlank),
+                    id = row.str("id"),
+                    slug = row.str("slug"),
+                    displayName = row.str("display_name").ifBlank { row.str("displayName") },
+                    bio = row.str("bio"),
+                    avatarUrl = row.str("avatar_url").takeIf(String::isNotBlank),
+                    websiteUrl = row.str("website_url").takeIf(String::isNotBlank),
                     verified = row.optBoolean("verified"),
                 )
             },
-            role = data.optString("role").takeIf(String::isNotBlank),
+            role = data.str("role").takeIf(String::isNotBlank),
             categories = data.optJSONArray("categories").jsonObjects().mapNotNull { row ->
                 val id = row.optInt("id")
                 if (id <= 0) null else NativeAppCategory(
                     id = id.toString(),
-                    slug = row.optString("slug"),
-                    name = row.optString("name"),
+                    slug = row.str("slug"),
+                    name = row.str("name"),
                     description = "",
                 )
             },
@@ -348,70 +348,70 @@ class AppsRepository @Inject constructor(
         val channels = row.optJSONArray("channels").jsonObjects()
         val files = row.optJSONArray("files").jsonObjects()
         return DeveloperApp(
-            id = row.optString("id"),
-            slug = row.optString("slug"),
-            status = row.optString("status"),
-            name = latest?.optString("name").orEmpty().ifBlank { row.optString("slug") },
-            tagline = latest?.optString("tagline").orEmpty(),
-            iconUrl = latest?.optString("icon_url")?.takeIf(String::isNotBlank),
+            id = row.str("id"),
+            slug = row.str("slug"),
+            status = row.str("status"),
+            name = latest?.str("name").orEmpty().ifBlank { row.str("slug") },
+            tagline = latest?.str("tagline").orEmpty(),
+            iconUrl = latest?.str("icon_url")?.takeIf(String::isNotBlank),
             categoryId = row.optInt("category_id").takeIf { it > 0 },
-            pricingType = row.optString("pricing_type").ifBlank { "free" },
+            pricingType = row.str("pricing_type").ifBlank { "free" },
             isOpenSource = row.optBoolean("is_open_source"),
-            license = row.optString("license").takeIf(String::isNotBlank),
-            revisionStatus = latest?.optString("status").orEmpty(),
+            license = row.str("license").takeIf(String::isNotBlank),
+            revisionStatus = latest?.str("status").orEmpty(),
             revisionCount = revisions.size,
             versionCount = versions.size,
-            latestVersion = versions.firstOrNull()?.optString("version_name").orEmpty(),
+            latestVersion = versions.firstOrNull()?.str("version_name").orEmpty(),
             viewCount = row.optLong("view_count"),
             acquisitionCount = row.optLong("acquisition_count"),
-            updatedAt = row.optString("updated_at"),
+            updatedAt = row.str("updated_at"),
             channels = channels.map { ch ->
                 NativeAppChannel(
-                    id = ch.optString("id"),
-                    channelType = ch.optString("channel_type"),
-                    label = ch.optString("label").ifBlank { channelLabel(ch.optString("channel_type")) },
-                    url = ch.optString("url").takeIf(String::isNotBlank),
-                    fileId = ch.optString("file_id").takeIf(String::isNotBlank),
+                    id = ch.str("id"),
+                    channelType = ch.str("channel_type"),
+                    label = ch.str("label").ifBlank { channelLabel(ch.str("channel_type")) },
+                    url = ch.str("url").takeIf(String::isNotBlank),
+                    fileId = ch.str("file_id").takeIf(String::isNotBlank),
                     targetPlatforms = ch.optJSONArray("target_platforms").stringList(),
-                    requiresEntitlement = ch.optString("requires_entitlement_key").isNotBlank(),
+                    requiresEntitlement = ch.str("requires_entitlement_key").isNotBlank(),
                     isAvailable = ch.optBoolean("is_available", true),
                 )
             },
             fileCount = files.count { !it.optBoolean("recalled") },
-            latestRevisionId = latest?.optString("id")?.takeIf(String::isNotBlank),
+            latestRevisionId = latest?.str("id")?.takeIf(String::isNotBlank),
         )
     }
 
     // ---------------------------------------------------------------- 解析
 
     private fun category(row: JSONObject) = NativeAppCategory(
-        id = row.optString("id"),
-        slug = row.optString("slug"),
-        name = row.optString("name"),
-        description = row.optString("description"),
+        id = row.str("id"),
+        slug = row.str("slug"),
+        name = row.str("name"),
+        description = row.str("description"),
     )
 
     private fun app(row: JSONObject) = NativeApp(
-        id = row.optString("id"),
-        slug = row.optString("slug"),
-        name = row.optString("name").ifBlank { row.optString("slug") },
-        tagline = row.optString("tagline"),
-        description = row.optString("description"),
-        iconUrl = row.optString("iconUrl").takeIf(String::isNotBlank),
-        coverUrl = row.optString("coverUrl").takeIf(String::isNotBlank),
+        id = row.str("id"),
+        slug = row.str("slug"),
+        name = row.str("name").ifBlank { row.str("slug") },
+        tagline = row.str("tagline"),
+        description = row.str("description"),
+        iconUrl = row.str("iconUrl").takeIf(String::isNotBlank),
+        coverUrl = row.str("coverUrl").takeIf(String::isNotBlank),
         screenshots = row.optJSONArray("screenshots").stringList(),
-        videoUrl = row.optString("videoUrl").takeIf(String::isNotBlank),
+        videoUrl = row.str("videoUrl").takeIf(String::isNotBlank),
         features = row.optJSONArray("features").stringList(),
         permissionsSummary = row.optJSONArray("permissionsSummary").stringList(),
-        privacySummary = row.optString("privacySummary"),
-        pricingType = row.optString("pricingType").ifBlank { "free" },
+        privacySummary = row.str("privacySummary"),
+        pricingType = row.str("pricingType").ifBlank { "free" },
         priceCoins = row.optLong("priceCoins"),
         featured = row.optBoolean("featured"),
         isOpenSource = row.optBoolean("isOpenSource"),
-        license = row.optString("license").takeIf(String::isNotBlank),
-        sourceType = row.optString("sourceType").ifBlank { "original" },
-        originalAuthor = row.optString("originalAuthor").takeIf(String::isNotBlank),
-        originalUrl = row.optString("originalUrl").takeIf(String::isNotBlank),
+        license = row.str("license").takeIf(String::isNotBlank),
+        sourceType = row.str("sourceType").ifBlank { "original" },
+        originalAuthor = row.str("originalAuthor").takeIf(String::isNotBlank),
+        originalUrl = row.str("originalUrl").takeIf(String::isNotBlank),
         viewCount = row.optLong("viewCount"),
         acquisitionCount = row.optLong("acquisitionCount"),
         favoriteCount = row.optLong("favoriteCount"),
@@ -419,76 +419,76 @@ class AppsRepository @Inject constructor(
         ratingCount = row.optInt("ratingCount"),
         developer = row.optJSONObject("developer")?.let { dev ->
             NativeAppDeveloper(
-                id = dev.optString("id"),
-                slug = dev.optString("slug"),
-                displayName = dev.optString("displayName").ifBlank { dev.optString("display_name") },
-                bio = dev.optString("bio"),
-                avatarUrl = dev.optString("avatarUrl").takeIf(String::isNotBlank),
-                websiteUrl = dev.optString("websiteUrl").takeIf(String::isNotBlank),
+                id = dev.str("id"),
+                slug = dev.str("slug"),
+                displayName = dev.str("displayName").ifBlank { dev.str("display_name") },
+                bio = dev.str("bio"),
+                avatarUrl = dev.str("avatarUrl").takeIf(String::isNotBlank),
+                websiteUrl = dev.str("websiteUrl").takeIf(String::isNotBlank),
                 verified = dev.optBoolean("verified"),
             )
         },
         category = row.optJSONObject("category")?.let { cat ->
             NativeAppCategory(
-                id = cat.optString("id"),
-                slug = cat.optString("slug"),
-                name = cat.optString("name"),
+                id = cat.str("id"),
+                slug = cat.str("slug"),
+                name = cat.str("name"),
                 description = "",
             )
         },
         channels = row.optJSONArray("channels").jsonObjects().map { ch ->
             NativeAppChannel(
-                id = ch.optString("id"),
-                channelType = ch.optString("channelType"),
-                label = ch.optString("label").ifBlank { channelLabel(ch.optString("channelType")) },
-                url = ch.optString("url").takeIf(String::isNotBlank),
-                fileId = ch.optString("fileId").takeIf(String::isNotBlank),
-                fileName = ch.optString("fileName").takeIf(String::isNotBlank),
+                id = ch.str("id"),
+                channelType = ch.str("channelType"),
+                label = ch.str("label").ifBlank { channelLabel(ch.str("channelType")) },
+                url = ch.str("url").takeIf(String::isNotBlank),
+                fileId = ch.str("fileId").takeIf(String::isNotBlank),
+                fileName = ch.str("fileName").takeIf(String::isNotBlank),
                 fileSizeBytes = ch.optLong("fileSizeBytes"),
-                fileSha256 = ch.optString("fileSha256").takeIf(String::isNotBlank),
+                fileSha256 = ch.str("fileSha256").takeIf(String::isNotBlank),
                 targetPlatforms = ch.optJSONArray("targetPlatforms").stringList(),
-                requiresEntitlement = ch.optString("requiresEntitlementKey").isNotBlank(),
+                requiresEntitlement = ch.str("requiresEntitlementKey").isNotBlank(),
                 isAvailable = ch.optBoolean("isAvailable", true),
             )
         },
         versions = row.optJSONArray("versions").jsonObjects().map { v ->
             NativeAppVersion(
-                id = v.optString("id"),
-                versionName = v.optString("versionName"),
+                id = v.str("id"),
+                versionName = v.str("versionName"),
                 versionCode = v.optInt("versionCode", 1),
-                changelog = v.optString("changelog"),
-                minOs = v.optString("minOs").takeIf(String::isNotBlank),
+                changelog = v.str("changelog"),
+                minOs = v.str("minOs").takeIf(String::isNotBlank),
                 architectures = v.optJSONArray("architectures").stringList(),
                 isLatest = v.optBoolean("isLatest"),
             )
         },
-        updatedAt = row.optString("updatedAt"),
+        updatedAt = row.str("updatedAt"),
     )
 
     private fun review(row: JSONObject) = NativeAppReview(
-        id = row.optString("id"),
-        userId = row.optString("user_id"),
+        id = row.str("id"),
+        userId = row.str("user_id"),
         rating = row.optInt("rating"),
-        body = row.optString("body"),
-        versionName = row.optString("version_name").takeIf(String::isNotBlank),
-        createdAt = row.optString("created_at"),
-        nickname = row.optJSONObject("profiles")?.optString("nickname")?.takeIf(String::isNotBlank),
+        body = row.str("body"),
+        versionName = row.str("version_name").takeIf(String::isNotBlank),
+        createdAt = row.str("created_at"),
+        nickname = row.optJSONObject("profiles")?.str("nickname")?.takeIf(String::isNotBlank),
     )
 
     private fun relatedApp(row: JSONObject) = NativeApp(
-        id = row.optString("id"),
-        slug = row.optString("slug"),
-        name = row.optString("name").ifBlank { row.optString("slug") },
-        tagline = row.optString("tagline"),
+        id = row.str("id"),
+        slug = row.str("slug"),
+        name = row.str("name").ifBlank { row.str("slug") },
+        tagline = row.str("tagline"),
         description = "",
-        iconUrl = row.optString("iconUrl").takeIf(String::isNotBlank),
+        iconUrl = row.str("iconUrl").takeIf(String::isNotBlank),
         coverUrl = null,
         screenshots = emptyList(),
         videoUrl = null,
         features = emptyList(),
         permissionsSummary = emptyList(),
         privacySummary = "",
-        pricingType = row.optString("pricingType").ifBlank { "free" },
+        pricingType = row.str("pricingType").ifBlank { "free" },
         priceCoins = 0,
         featured = false,
         isOpenSource = false,
@@ -529,7 +529,7 @@ class AppsRepository @Inject constructor(
         val content = (if (result.isSuccessful) result.body() else result.errorBody())?.use { it.string() }.orEmpty()
         val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
         if (!result.isSuccessful) {
-            val message = sequenceOf("error", "message", "details").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
+            val message = sequenceOf("error", "message", "details").map { root.str(it) }.firstOrNull { it.isNotBlank() }
             throw IOException(message ?: "应用中心暂时不可用（HTTP ${result.code()}）")
         }
         val data = if (root.has("data") && !root.isNull("data")) root.opt("data") else root
@@ -839,4 +839,11 @@ internal fun JSONArray?.stringList(): List<String> {
             if (value.isNotBlank()) add(value)
         }
     }
+}
+
+/** org.json 的 optString 遇到 JSON null 会返回字面量 "null"，必须先判空再取值。 */
+private fun JSONObject.str(key: String): String {
+    if (!has(key) || isNull(key)) return ""
+    val value = optString(key)
+    return if (value == "null") "" else value
 }

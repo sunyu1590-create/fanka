@@ -142,7 +142,7 @@ test("开发者工作台保留真实状态语义，不把草稿说成已发布",
 test("发布图片走媒体通道换回地址后再随修订提交", async () => {
   const repo = await read(appsRepo);
   assert.match(repo, /uploadImage\(/, "图标/截图复用媒体上传");
-  assert.match(repo, /optString\("url"\)/, "必须使用服务端返回的地址，不自造 URL");
+  assert.match(repo, /str\("url"\)/, "必须使用服务端返回的地址，不自造 URL");
   assert.doesNotMatch(repo, /file:\/\//, "不得把本地文件路径当成线上地址");
 });
 
@@ -161,4 +161,14 @@ test("液态玻璃必须真的采到背景，不能只挂一层半透明底色",
   assert.match(share, /HeikaGlassSurface/, "分享面板用二级浮层玻璃");
   assert.match(detail, /HeikaGlassSurface/, "获取结果弹窗用二级浮层玻璃");
   assert.match(dev, /HeikaLiquidGlassIconButton/, "开发者工作台顶栏按钮统一玻璃");
+});
+
+test("org.json 的 null 不能当成字符串 null 用", async () => {
+  const repo = await read(appsRepo);
+  // optString 对 JSON null 会返回字面量 "null"，直接 isNotBlank() 会把空字段判成有值：
+  // 曾导致 requiresEntitlement 恒为真、封面地址变成 "null" 加载失败。
+  assert.match(repo, /private fun JSONObject\.str\(key: String\)/, "必须有安全的字符串读取扩展");
+  assert.match(repo, /value == \"null\"/, "显式过滤字面量 null");
+  const bare = repo.match(/\w+\.optString\("[A-Za-z0-9_]+"\)/g) || [];
+  assert.equal(bare.length, 0, `字段读取必须走 .str()，仍有 ${bare.length} 处裸 optString`);
 });

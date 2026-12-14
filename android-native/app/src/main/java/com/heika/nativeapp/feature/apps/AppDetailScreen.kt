@@ -553,7 +553,7 @@ private fun AcquireRow(
                 busy -> "处理中"
                 needsEntitlement -> "去获取"
                 channel.isHosted -> "下载"
-                else -> "打开发"
+                else -> "打开"
             },
             color = if (needsEntitlement) AppsTone.Gold else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.sp,
