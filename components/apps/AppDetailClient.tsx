@@ -33,6 +33,7 @@ import {
   IpHistory,
   IpLayers,
   IpLink,
+  IpMore,
   IpPlus,
   IpShare,
   IpShield,
@@ -177,6 +178,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [selectedChannelId, setSelectedChannelId] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [updateSubscribed, setUpdateSubscribed] = useState(false);
   const [securityReportOpen, setSecurityReportOpen] = useState(false);
   const [subScores, setSubScores] = useState({ smoothness: 5, design: 5, value: 5 });
@@ -417,12 +419,12 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   return (
     <AppsShell showBottomNav={false}>
       <div style={{ display: "grid", gap: 14, paddingBottom: 88 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+        <div className="apps-detail-topbar">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
             <button
               type="button"
               className="apps-btn-ghost"
-              style={{ padding: "6px 10px", fontSize: 12.5 }}
+              style={{ padding: "6px 10px", fontSize: 12.5, flexShrink: 0 }}
               onClick={() => {
                 triggerNativeHaptic("light");
                 if (suffix && isAtAppEmbedEntry() && closeNativeWebView()) return;
@@ -443,79 +445,135 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             )}
           </div>
           {app && (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button type="button" className="apps-btn-ghost" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => void toggleFavorite()} aria-pressed={favorited}>
-                <IpBookmark size={14} fill={favorited ? "currentColor" : "none"} /> {favorited ? "已收藏" : "收藏"}
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, position: "relative" }}>
+              <button type="button" className="apps-btn-ghost apps-detail-desktop-only" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => void toggleFavorite()} aria-pressed={favorited}>
+                <IpBookmark size={14} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} /> {favorited ? "已收藏" : "收藏"}
               </button>
               <button
                 type="button"
-                className="apps-btn-ghost"
+                className="apps-btn-ghost apps-detail-desktop-only"
                 style={{ padding: "6px 10px", fontSize: 12 }}
                 aria-pressed={collectionsOpen}
-                onClick={() => setCollectionsOpen((v) => !v)}
+                onClick={() => setCollectionsOpen(true)}
               >
                 <IpPlus size={13} /> 加入清单
               </button>
-              <button
-                type="button"
-                className="apps-btn-ghost"
-                style={{ padding: "6px 10px", fontSize: 12 }}
-                aria-pressed={updateSubscribed}
-                onClick={async () => {
-                  triggerNativeHaptic("light");
-                  setUpdateSubscribed((v) => !v);
-                  try {
-                    const res = (await cloudRequest("/api/v1/apps/subscriptions", { slug: app.slug })) as { subscribed?: boolean } | null;
-                    if (typeof res?.subscribed === "boolean") setUpdateSubscribed(res.subscribed);
-                    setNotice(res?.subscribed ? "已订阅新版本更新提醒" : "已取消更新提醒");
-                  } catch {
-                    setNotice("已本地记录更新订阅偏好");
-                  }
-                }}
-              >
-                <IpHistory size={13} /> {updateSubscribed ? "已订阅更新" : "订阅更新"}
-              </button>
-              <button
-                type="button"
-                className="apps-btn-ghost"
-                style={{ padding: "6px 10px", fontSize: 12 }}
-                onClick={async () => {
-                  const code = await promptInApp("输入开发者发放的内测邀请码（如 HK-XXXX-XXXX）", "", { title: "内测码解锁" });
-                  if (!code || !code.trim()) return;
-                  try {
-                    await cloudRequest("/api/v1/apps/beta", { action: "redeem", appId: app.id, code: code.trim() });
-                    setNotice("内测资格已解锁，现可获取灰度版本");
-                  } catch (e) {
-                    setError(e instanceof Error ? e.message : "内测码校验失败");
-                  }
-                }}
-              >
-                内测码
-              </button>
               <button type="button" className="apps-btn-ghost" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => setShareOpen(true)}>
-                <IpShare size={14} /> 分享
+                <IpShare size={14} /> <span>分享</span>
               </button>
-              <button type="button" className="apps-icon-btn" onClick={() => void reportApp()} aria-label="举报应用">
-                <IpFlag size={14} />
-              </button>
+              <div style={{ position: "relative" }}>
+                <button
+                  type="button"
+                  className="apps-icon-btn"
+                  aria-label="更多操作"
+                  aria-expanded={moreMenuOpen}
+                  onClick={() => setMoreMenuOpen((v) => !v)}
+                >
+                  <IpMore size={16} />
+                </button>
+                {moreMenuOpen && (
+                  <>
+                    <div
+                      style={{ position: "fixed", inset: 0, zIndex: 48 }}
+                      onClick={() => setMoreMenuOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div className="dev-more-menu" role="menu" style={{ zIndex: 50, minWidth: 164 }}>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="dev-more-item"
+                        onClick={async () => {
+                          setMoreMenuOpen(false);
+                          triggerNativeHaptic("light");
+                          setUpdateSubscribed((v) => !v);
+                          try {
+                            const res = (await cloudRequest("/api/v1/apps/subscriptions", { slug: app.slug })) as { subscribed?: boolean } | null;
+                            if (typeof res?.subscribed === "boolean") setUpdateSubscribed(res.subscribed);
+                            setNotice(res?.subscribed ? "已订阅新版本更新提醒" : "已取消更新提醒");
+                          } catch {
+                            setNotice("已本地记录更新订阅偏好");
+                          }
+                        }}
+                      >
+                        <IpHistory size={13} /> {updateSubscribed ? "已订阅更新" : "订阅更新"}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="dev-more-item"
+                        onClick={async () => {
+                          setMoreMenuOpen(false);
+                          const code = await promptInApp("输入开发者发放的内测邀请码（如 HK-XXXX-XXXX）", "", { title: "内测码解锁" });
+                          if (!code || !code.trim()) return;
+                          try {
+                            await cloudRequest("/api/v1/apps/beta", { action: "redeem", appId: app.id, code: code.trim() });
+                            setNotice("内测资格已解锁，现可获取灰度版本");
+                          } catch (e) {
+                            setError(e instanceof Error ? e.message : "内测码校验失败");
+                          }
+                        }}
+                      >
+                        <IpShield size={13} /> 内测码解锁
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="dev-more-item"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          const u = typeof window !== "undefined" ? `${window.location.origin}/apps/${encodeURIComponent(app.slug)}` : `/apps/${app.slug}`;
+                          void navigator.clipboard?.writeText(u);
+                          setNotice("已复制应用链接");
+                        }}
+                      >
+                        <IpCopy size={13} /> 复制应用链接
+                      </button>
+                      {primaryChannel?.url && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="dev-more-item"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            void navigator.clipboard?.writeText(primaryChannel.url!);
+                            setNotice("已复制当前渠道链接");
+                          }}
+                        >
+                          <IpExternal size={13} /> 复制当前渠道
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="dev-more-item"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          const md = `[${app.name}](/apps/${app.slug})`;
+                          void navigator.clipboard?.writeText(md);
+                          setNotice(`已复制文章引用：${md}`);
+                        }}
+                      >
+                        <IpLink size={13} /> 复制文章引用
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="dev-more-item danger"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          void reportApp();
+                        }}
+                      >
+                        <IpFlag size={13} /> 举报应用
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </div>
-
-        {app && collectionsOpen && (
-          <div style={{ position: "relative" }}>
-            <AppCollectionsPanel suffix={suffix} currentAppSlug={app.slug} onNotice={setNotice} />
-            <button
-              type="button"
-              className="apps-icon-btn"
-              aria-label="收起装机清单面板"
-              onClick={() => setCollectionsOpen(false)}
-              style={{ position: "absolute", top: 10, right: 10, width: 28, height: 28 }}
-            >
-              <IpClose size={13} />
-            </button>
-          </div>
-        )}
 
         {error && (
           <div className="apps-notice-bar error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -670,13 +728,15 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             </aside>
 
             <div className="apps-detail-main">
-            <AppGallery
-              appName={app.name}
-              tagline={app.tagline}
-              coverUrl={app.coverUrl}
-              screenshots={app.screenshots}
-              features={app.features}
-            />
+            {(Boolean(app.coverUrl) || (app.screenshots && app.screenshots.length > 0)) && (
+              <AppGallery
+                appName={app.name}
+                tagline={app.tagline}
+                coverUrl={app.coverUrl}
+                screenshots={app.screenshots}
+                features={app.features}
+              />
+            )}
 
             <article className="apps-editorial-sheet">
               <div className="apps-editorial-section">
@@ -1052,31 +1112,77 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       {app && (
         <div className="apps-detail-sticky-bar">
           <div className="apps-detail-sticky-inner">
-            <div>
-              <strong style={{ fontSize: 14.5, fontVariantNumeric: "tabular-nums" }}>
-                {app.priceCoins > 0 ? `${app.priceCoins} 黑卡币` : "免费获取"}
-              </strong>
-              <small style={{ display: "block", fontSize: 11.5, color: "var(--apps-ink-3)" }}>
-                {requiresPurchase
-                  ? buyableProduct ? "需在商城购买权益" : "暂不可售"
-                  : isInstalled
-                    ? `已获取 · v${acquiredRecord?.versionName || latestVersion}`
-                    : primaryChannel
-                      ? primaryChannel.label
-                      : "暂无渠道"}
-              </small>
-            </div>
-            {requiresPurchase && buyableProduct ? (
-              <Link href={`/store/${encodeURIComponent(buyableProduct.productId)}${suffix}`} className="apps-btn-primary">
-                前往购买
-              </Link>
-            ) : primaryChannel ? (
-              <button type="button" className="apps-btn-primary" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
-                {primaryCtaLabel}
+            <div className="apps-detail-sticky-tools">
+              <button
+                type="button"
+                className={`apps-sticky-tool-btn${favorited ? " active" : ""}`}
+                onClick={() => void toggleFavorite()}
+                aria-pressed={favorited}
+              >
+                <IpBookmark size={17} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} />
+                <span>{favorited ? "已收藏" : "收藏"}</span>
               </button>
-            ) : (
-              <button type="button" className="apps-btn-ghost" disabled>暂无渠道</button>
-            )}
+              <button
+                type="button"
+                className={`apps-sticky-tool-btn${collectionsOpen ? " active" : ""}`}
+                onClick={() => setCollectionsOpen(true)}
+                aria-pressed={collectionsOpen}
+              >
+                <IpPlus size={17} />
+                <span>清单</span>
+              </button>
+            </div>
+
+            <div className="apps-detail-sticky-ctas">
+              {!isInstalled && !requiresPurchase && (
+                <button type="button" className="apps-btn-ghost apps-sticky-later-btn" onClick={toggleInstallLater}>
+                  {isInstallLater ? "已加待装" : "稍后安装"}
+                </button>
+              )}
+              {requiresPurchase && buyableProduct ? (
+                <Link href={`/store/${encodeURIComponent(buyableProduct.productId)}${suffix}`} className="apps-btn-primary apps-sticky-main-btn">
+                  {app.priceCoins} 黑卡币购买
+                </Link>
+              ) : primaryChannel ? (
+                <button type="button" className="apps-btn-primary apps-sticky-main-btn" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
+                  {primaryCtaLabel}
+                </button>
+              ) : (
+                <button type="button" className="apps-btn-ghost" disabled>暂无渠道</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {app && collectionsOpen && (
+        <div
+          className="apps-drawer-backdrop"
+          onClick={() => setCollectionsOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="加入装机清单"
+        >
+          <div className="apps-drawer-sheet apps-collections-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="apps-sheet-head">
+              <strong>加入装机清单</strong>
+              <button
+                type="button"
+                className="apps-icon-btn"
+                onClick={() => setCollectionsOpen(false)}
+                aria-label="关闭装机清单"
+              >
+                <IpClose size={15} />
+              </button>
+            </div>
+            <AppCollectionsPanel
+              suffix={suffix}
+              currentAppSlug={app.slug}
+              onNotice={(msg) => {
+                setNotice(msg);
+                setCollectionsOpen(false);
+              }}
+            />
           </div>
         </div>
       )}

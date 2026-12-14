@@ -12,7 +12,9 @@ import { confirmInApp } from "@/lib/in-app-dialog";
 import {
   IpCertified,
   IpCheck,
+  IpChevronDown,
   IpChevronRight,
+  IpChevronUp,
   IpCopy,
   IpHistory,
   IpShield,
@@ -24,6 +26,7 @@ import {
   IpPeoples,
   IpPlus,
   IpRefresh,
+  IpSearch,
   IpUndo,
   IpUpload,
   IpUserAdd,
@@ -133,6 +136,10 @@ export default function AppsDeveloperClient() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [statusTab, setStatusTab] = useState<"all" | "draft" | "pending" | "published">("all");
+  const [appQuery, setAppQuery] = useState("");
+  const [expandedReviewMap, setExpandedReviewMap] = useState<Record<string, boolean>>({});
+  const [betaSectionExpanded, setBetaSectionExpanded] = useState(false);
+  const [teamSectionExpanded, setTeamSectionExpanded] = useState(false);
   const [openMenuAppId, setOpenMenuAppId] = useState<string | null>(null);
   const [memberFormOpen, setMemberFormOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(true);
@@ -169,6 +176,34 @@ export default function AppsDeveloperClient() {
         setDevName(res.developer.display_name);
         setDevBio(res.developer.bio || "");
         setDevSite(res.developer.website_url || "");
+      }
+      if (typeof window !== "undefined" && Array.isArray(res.apps)) {
+        try {
+          const seenRaw = JSON.parse(window.localStorage.getItem("heika-dev-review-seen-v1") || "{}") as Record<string, boolean>;
+          const nextSeen: Record<string, boolean> = { ...(seenRaw && typeof seenRaw === "object" ? seenRaw : {}) };
+          const firstTimeExpanded: Record<string, boolean> = {};
+          let changed = false;
+          for (const appItem of res.apps) {
+            const rev = appItem.revisions?.[0];
+            if (!rev?.review_note) continue;
+            const key = `${appItem.id}:${rev.revision_number}:${rev.status}`;
+            const isRejected = rev.status === "rejected" || rev.status === "changes_requested";
+            if (isRejected) {
+              firstTimeExpanded[key] = true;
+            } else if (!nextSeen[key]) {
+              // Show approved review note once on first view, then collapse on subsequent visits.
+              firstTimeExpanded[key] = true;
+              nextSeen[key] = true;
+              changed = true;
+            }
+          }
+          if (changed) {
+            window.localStorage.setItem("heika-dev-review-seen-v1", JSON.stringify(nextSeen));
+          }
+          setExpandedReviewMap((prev) => ({ ...firstTimeExpanded, ...prev }));
+        } catch {
+          /* ignore */
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
@@ -425,11 +460,21 @@ export default function AppsDeveloperClient() {
 
   const filteredApps = useMemo(() => {
     const list = data?.apps || [];
-    if (statusTab === "all") return list;
-    if (statusTab === "pending") return list.filter((a) => a.revisions[0]?.status === "pending_review");
-    if (statusTab === "draft") return list.filter((a) => a.status === "draft" || a.revisions[0]?.status === "draft");
-    return list.filter((a) => a.status === "published");
-  }, [data?.apps, statusTab]);
+    const byTab =
+      statusTab === "all"
+        ? list
+        : statusTab === "pending"
+          ? list.filter((a) => a.revisions[0]?.status === "pending_review")
+          : statusTab === "draft"
+            ? list.filter((a) => a.status === "draft" || a.revisions[0]?.status === "draft")
+            : list.filter((a) => a.status === "published");
+    const q = appQuery.trim().toLowerCase();
+    if (!q) return byTab;
+    return byTab.filter((a) => {
+      const name = (a.revisions[0]?.name || a.slug || "").toLowerCase();
+      return name.includes(q) || a.slug.toLowerCase().includes(q);
+    });
+  }, [data?.apps, statusTab, appQuery]);
 
   const usedBytes = data?.stats.storageUsedBytes || 0;
   const quotaBytes = data?.stats.storageQuotaBytes || 2 * 1024 * 1024 * 1024;
@@ -749,7 +794,17 @@ export default function AppsDeveloperClient() {
             <section className="apps-panel">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>我的应用（{filteredApps.length}）</h2>
-                <div className="dev-filter-group" role="tablist" aria-label="应用状态筛选">
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <div className="dev-app-search-box">
+                    <IpSearch size={13} color="var(--apps-ink-3)" />
+                    <input
+                      value={appQuery}
+                      onChange={(e) => setAppQuery(e.target.value)}
+                      placeholder="筛选应用名"
+                      aria-label="筛选我的应用"
+                    />
+                  </div>
+                  <div className="dev-filter-group" role="tablist" aria-label="应用状态筛选">
                   {([["all", "全部"], ["published", "已上架"], ["pending", "待审核"], ["draft", "草稿"]] as const).map(([key, label]) => (
                     <button
                       key={key}
@@ -762,6 +817,7 @@ export default function AppsDeveloperClient() {
                       {label}
                     </button>
                   ))}
+                  </div>
                 </div>
               </div>
 
@@ -801,11 +857,29 @@ export default function AppsDeveloperClient() {
                                 </>
                               )}
                             </div>
-                            {latestRev?.review_note && (
-                              <div className="dev-review-note">
-                                审核意见：{latestRev.review_note}
-                              </div>
-                            )}
+                            {latestRev?.review_note && (() => {
+                              const revKey = `${a.id}:${latestRev.revision_number}:${latestRev.status}`;
+                              const isRejected = latestRev.status === "rejected" || latestRev.status === "changes_requested";
+                              const isExpanded = Boolean(expandedReviewMap[revKey]);
+                              return (
+                                <div className={`dev-review-box${isRejected ? " is-danger" : " is-approved"}`}>
+                                  <button
+                                    type="button"
+                                    className="dev-review-toggle"
+                                    aria-expanded={isExpanded}
+                                    onClick={() => setExpandedReviewMap((prev) => ({ ...prev, [revKey]: !prev[revKey] }))}
+                                  >
+                                    <span>{isRejected ? "审核未通过说明" : "审核意见（已通过）"}</span>
+                                    {isExpanded ? <IpChevronUp size={12} /> : <IpChevronDown size={12} />}
+                                  </button>
+                                  {isExpanded && (
+                                    <div className={`dev-review-note${isRejected ? " is-danger" : " is-approved"}`}>
+                                      {latestRev.review_note}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
 
                           <div className="dev-app-actions">
@@ -957,12 +1031,20 @@ export default function AppsDeveloperClient() {
             </section>
 
             {data.apps.length > 0 && data.role !== "viewer" && (
-              <section className="apps-panel" aria-label="内测码与灰度分发">
+              <section className="apps-panel" aria-label="内测码与灰度分发" style={{ gap: betaSectionExpanded ? 12 : 0 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <IpShield size={15} color="var(--apps-gold)" /> 内测码与灰度分发
-                  </h2>
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="dev-collapse-heading"
+                    aria-expanded={betaSectionExpanded}
+                    onClick={() => setBetaSectionExpanded((v) => !v)}
+                  >
+                    <IpShield size={15} color="var(--apps-gold)" />
+                    <span>内测码与灰度分发</span>
+                    {betaSectionExpanded ? <IpChevronUp size={14} /> : <IpChevronDown size={14} />}
+                  </button>
+                  {betaSectionExpanded && (
+                    <div style={{ display: "flex", gap: 8 }}>
                     <button
                       type="button"
                       className="apps-btn-ghost"
@@ -1009,9 +1091,10 @@ export default function AppsDeveloperClient() {
                     >
                       <IpPlus size={12} /> 生成内测码
                     </button>
-                  </div>
+                    </div>
+                  )}
                 </div>
-                {betaPanelOpen && (
+                {betaSectionExpanded && betaPanelOpen && (
                   betaCodes.length === 0 ? (
                     <div style={{ fontSize: 12.5, color: "var(--apps-ink-3)" }}>暂无内测码，点击右上角即可生成限量灰度邀请码。</div>
                   ) : (
@@ -1042,12 +1125,19 @@ export default function AppsDeveloperClient() {
               </section>
             )}
 
-            <section className="apps-panel">
+            <section className="apps-panel" style={{ gap: teamSectionExpanded ? 12 : 0 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6, fontVariantNumeric: "tabular-nums" }}>
-                  <IpPeoples size={15} /> 团队成员（{data.members?.length || 1}）
-                </h2>
-                {data.role !== "viewer" && (
+                <button
+                  type="button"
+                  className="dev-collapse-heading"
+                  aria-expanded={teamSectionExpanded}
+                  onClick={() => setTeamSectionExpanded((v) => !v)}
+                >
+                  <IpPeoples size={15} />
+                  <span style={{ fontVariantNumeric: "tabular-nums" }}>团队成员（{data.members?.length || 1}）</span>
+                  {teamSectionExpanded ? <IpChevronUp size={14} /> : <IpChevronDown size={14} />}
+                </button>
+                {teamSectionExpanded && data.role !== "viewer" && (
                   <button
                     type="button"
                     className={memberFormOpen ? "apps-btn-ghost" : "apps-btn-primary"}
@@ -1059,7 +1149,7 @@ export default function AppsDeveloperClient() {
                 )}
               </div>
 
-              {memberFormOpen && data.role !== "viewer" && (
+              {teamSectionExpanded && memberFormOpen && data.role !== "viewer" && (
                 <div className="dev-member-form-box">
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <input
@@ -1116,12 +1206,14 @@ export default function AppsDeveloperClient() {
                 </div>
               )}
 
-              {data.members && data.members.length > 0 ? (
+              {teamSectionExpanded && (data.members && data.members.length > 0 ? (
                 <div className="dev-member-list">
-                  {data.members.map((m) => (
+                  {data.members.map((m, idx) => (
                     <div key={m.user_id} className="dev-member-row">
                       <div className="dev-member-meta">
-                        <span className="dev-member-id">{m.user_id.slice(0, 8)}…</span>
+                        <span className="dev-member-id">
+                          {m.role === "owner" ? (data.developer?.display_name || "主理人") : `协作开发者 #${idx + 1}（${m.user_id.slice(0, 6)}…）`}
+                        </span>
                         <span className="apps-tag-pill">{ROLE_TEXT[m.role] || m.role}</span>
                       </div>
                       {m.role !== "owner" && data.role === "owner" && (
@@ -1140,7 +1232,7 @@ export default function AppsDeveloperClient() {
                 </div>
               ) : (
                 <div style={{ fontSize: 12.5, color: "var(--apps-ink-3)" }}>当前仅包含创建者本人</div>
-              )}
+              ))}
             </section>
           </>
         )}

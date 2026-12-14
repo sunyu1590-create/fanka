@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.34",
+    date: "2026.12.14",
+    notes: [
+      { category: "体验优化", text: "应用详情页顶部精简为返回、分享与更多菜单，移动端底部升级为淘宝式操作栏（收藏、清单、稍后安装、立即获取），并收起无截图占位画廊。" },
+      { category: "体验优化", text: "开发者工作台审核意见按状态区分颜色并支持折叠，审核通过后仅首次进入默认展开，后续自动收起；新增我的应用筛选与低频管理区折叠。" },
+    ],
+  },
+  {
     version: "2.78.33",
     date: "2026.12.14",
     notes: [

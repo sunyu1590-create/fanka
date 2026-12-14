@@ -7590,3 +7590,157 @@ html[data-theme="light"] .apps-compare-bar {
   -webkit-backdrop-filter: blur(10px);
   padding-block: 6px;
 }
+
+/* --- Detail Topbar & Taobao-style Bottom Bar --- */
+.apps-detail-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 959px) {
+  .apps-detail-desktop-only,
+  .apps-detail-cta-row {
+    display: none !important;
+  }
+}
+
+.apps-detail-sticky-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.apps-detail-sticky-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.apps-sticky-tool-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 48px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--apps-ink-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.apps-sticky-tool-btn.active {
+  color: var(--apps-gold);
+}
+
+.apps-detail-sticky-ctas {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.apps-sticky-later-btn {
+  padding: 8px 12px !important;
+  font-size: 12.5px !important;
+  white-space: nowrap;
+}
+
+.apps-sticky-main-btn {
+  padding: 9px 18px !important;
+  font-size: 13.5px !important;
+  white-space: nowrap;
+}
+
+/* --- Developer Review Notes, Search & Collapsible Sections --- */
+.dev-review-box {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.dev-review-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--apps-line);
+  background: var(--apps-surface-2);
+  color: var(--apps-ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dev-review-box.is-approved .dev-review-toggle {
+  color: var(--apps-jade, #34D399);
+  border-color: color-mix(in srgb, var(--apps-jade, #34D399) 28%, transparent);
+  background: color-mix(in srgb, var(--apps-jade, #34D399) 10%, transparent);
+}
+
+.dev-review-box.is-danger .dev-review-toggle {
+  color: var(--apps-danger, #F87171);
+  border-color: color-mix(in srgb, var(--apps-danger, #F87171) 30%, transparent);
+  background: color-mix(in srgb, var(--apps-danger, #F87171) 10%, transparent);
+}
+
+.dev-review-note.is-approved {
+  color: var(--apps-ink-2);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--apps-surface-2);
+  border: 1px solid var(--apps-line);
+}
+
+.dev-review-note.is-danger {
+  color: var(--apps-danger, #F87171);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--apps-danger, #F87171) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--apps-danger, #F87171) 24%, transparent);
+}
+
+.dev-app-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--apps-line);
+  background: var(--apps-surface-2);
+}
+
+.dev-app-search-box input {
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--apps-ink);
+  font-size: 12px;
+  width: 110px;
+}
+
+.dev-collapse-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--apps-ink);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 2px 0;
+  cursor: pointer;
+}
