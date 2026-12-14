@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -124,6 +125,7 @@ fun AiHotSections(
             }
         }
         if (state.series.isNotEmpty()) {
+            if (state.hot.isNotEmpty()) AiSectionDivider()
             Column {
                 BlockHead(kicker = "按合集读", title = "热门 AI 合集", trailing = "${state.series.size} 个")
                 LazyRow(
@@ -137,6 +139,7 @@ fun AiHotSections(
             }
         }
         if (state.picks.isNotEmpty()) {
+            if (state.hot.isNotEmpty() || state.series.isNotEmpty()) AiSectionDivider()
             Column {
                 BlockHead(kicker = "按你的收藏与阅读", title = "为你推荐", trailing = null)
                 LazyRow(
@@ -150,6 +153,14 @@ fun AiHotSections(
             }
         }
     }
+}
+
+@Composable
+private fun AiSectionDivider() {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    )
 }
 
 @Composable

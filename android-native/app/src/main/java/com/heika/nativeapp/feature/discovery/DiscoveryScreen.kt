@@ -43,9 +43,11 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -233,7 +235,17 @@ fun DiscoveryScreen(
                         {
                             Column {
                                 AiHotSections(onOpenPost = onOpenPostById, onOpenSeries = onOpenSeries)
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                )
                                 AiResourceSpaceEntry(hazeState = badgeHazeState, onClick = onAiResources)
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                )
                             }
                         }
                     } else null,
@@ -296,12 +308,12 @@ fun DiscoveryScreen(
                 // 第二行：分类导航横向滚动，搜索与筛选按钮固定在右侧。
                 // 「探索 AI 资源」不放在这里，改作内容流首项随正文滚动（仅回到顶部才再次出现）。
                 Row(
-                    Modifier.fillMaxWidth().height(42.dp).padding(start = 16.dp, end = 8.dp),
+                    Modifier.fillMaxWidth().height(42.dp).padding(start = 16.dp, end = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LazyRow(
                         Modifier.weight(1f).height(42.dp),
-                        contentPadding = PaddingValues(end = 6.dp),
+                        contentPadding = PaddingValues(end = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -333,6 +345,7 @@ fun DiscoveryScreen(
                         }
                     }
                     }
+                    Spacer(Modifier.width(8.dp))
                     com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
                         onClick = onSearch,
                         hazeState = badgeHazeState,
@@ -340,15 +353,34 @@ fun DiscoveryScreen(
                     ) {
                         Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                     }
-                    com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
-                        onClick = {
-                            extraFiltersExpanded = !extraFiltersExpanded
-                            if (filter.channel == "community") communityCollapsePx = 0f else aiCollapsePx = 0f
-                        },
-                        hazeState = badgeHazeState,
-                        size = 36.dp,
-                    ) {
-                        Icon(HeikaIcons.Filter, contentDescription = if (extraFiltersExpanded) "收起筛选" else "展开筛选", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(9.dp))
+                    val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
+                    Box {
+                        com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                            onClick = {
+                                extraFiltersExpanded = !extraFiltersExpanded
+                                if (filter.channel == "community") communityCollapsePx = 0f else aiCollapsePx = 0f
+                            },
+                            hazeState = badgeHazeState,
+                            size = 36.dp,
+                        ) {
+                            Icon(
+                                HeikaIcons.Filter,
+                                contentDescription = if (extraFiltersExpanded) "收起筛选" else "展开筛选",
+                                tint = if (hasActiveFilter || extraFiltersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                        if (hasActiveFilter) {
+                            Box(
+                                Modifier
+                                    .padding(top = 3.dp, end = 3.dp)
+                                    .size(6.5.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .align(Alignment.TopEnd),
+                            )
+                        }
                     }
                 }
                 if (categoryExpanded && extraCategories.isNotEmpty()) {
@@ -367,12 +399,23 @@ fun DiscoveryScreen(
                     }
                 }
                 if (extraFiltersExpanded && tags.isNotEmpty()) {
+                    val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
                     LazyRow(
                         Modifier.height(36.dp),
                         contentPadding = PaddingValues(horizontal = 19.dp),
-                        horizontalArrangement = Arrangement.spacedBy(15.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (hasActiveFilter) {
+                            item(key = "reset-filters") {
+                                CompactFilter("重置筛选", selected = true) {
+                                    viewModel.selectTopic(null)
+                                    viewModel.selectSort("推荐")
+                                    if (filter.channel == "ai") viewModel.selectContentType(null)
+                                    HeikaNoticeBus.showSelection("已重置筛选条件")
+                                }
+                            }
+                        }
                         item(key = "all-tags") { CompactFilter("全部话题", filter.topic == null) {
                             viewModel.selectTopic(null)
                             HeikaNoticeBus.showSelection("已显示全部话题")
@@ -422,6 +465,11 @@ fun DiscoveryScreen(
                         HeikaNoticeBus.showSelection("排序：$sort")
                     } }
                 }
+                HorizontalDivider(
+                    modifier = Modifier.fillMaxWidth(),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                )
             }
         }
         }

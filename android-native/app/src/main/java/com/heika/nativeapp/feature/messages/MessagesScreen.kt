@@ -208,7 +208,7 @@ fun MessagesScreen(
             Row(
                 Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("消息", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp)
@@ -304,6 +304,11 @@ fun MessagesScreen(
                     height = 38.dp,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
                 )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 4.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
                 if (!peopleMode && state.query.trim().length >= 2) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
@@ -383,31 +388,6 @@ fun MessagesScreen(
                             items(conversations, key = { it.id }) { item ->
                                 Box(Modifier.animateItem()) {
                                     ConversationRow(item, onClick = { viewModel.openConversation(item) }, onLongClick = { conversationActionTarget = item })
-                                }
-                            }
-                            if (conversations.size <= 3 && query.isEmpty() && !unreadOnly) {
-                                item(key = "chat-discover-footer") {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(top = 12.dp, start = 2.dp, end = 2.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f))
-                                            .clickable { peopleMode = true; viewModel.setQuery("") }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Box(
-                                            Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(HeikaIcons.UserSearch, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                        }
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("寻找同好开启对话", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                                            Text("通过昵称搜索创作者或好友发起私信", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
-                                        }
-                                        Icon(HeikaIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                                    }
                                 }
                             }
                         }
@@ -1295,9 +1275,9 @@ private fun ConversationRow(item: NativeConversation, onClick: () -> Unit, onLon
         }
     }
     HorizontalDivider(
-        modifier = Modifier.padding(start = 66.dp, end = 10.dp),
+        modifier = Modifier.padding(start = 68.dp, end = 10.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
     )
     }
 }

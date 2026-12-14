@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(133, "2026.12.14", listOf(
+        "放宽发现页分类栏右侧搜索与筛选圆钮间距，新增筛选生效状态圆点提示与一键「重置筛选」，并在分类/筛选栏底部加入 0.5dp 细分割线。",
+        "AI 专区与合集频道各内容板块之间、最近更新列表行之间补充 0.5dp 细横线分割，同步优化「继续阅读」进度条清晰度。",
+        "消息列表移除底部多余「寻找同好开启对话」引导卡片，放宽顶部操作按钮间距，并在分段栏下方与会话行之间强化 0.5dp 细横线层次。",
+    )),
     NativeRelease(132, "2026.12.14", listOf(
         "修复液态玻璃透镜图层（kyantLiquidLensLayer）在组件缩放或列表滚动尺寸小于 3px 时 coerceIn 上限小于下限导致的 IllegalArgumentException 闪退问题。",
     )),

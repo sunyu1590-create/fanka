@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,7 +109,8 @@ fun SeriesChannelPane(
 
         if (data.featured.isNotEmpty()) {
             item(key = "featured") {
-                Column(Modifier.padding(top = 20.dp)) {
+                Column(Modifier.padding(top = 14.dp)) {
+                    if (data.categories.size > 1) SeriesSectionDivider()
                     SeriesSectionHead(
                         kicker = if (data.featuredSource == "editorial") "编辑精选" else "值得从头读",
                         title = "本周精选",
@@ -135,7 +137,8 @@ fun SeriesChannelPane(
 
         if (data.trending.isNotEmpty()) {
             item(key = "trending") {
-                Column(Modifier.padding(top = 22.dp)) {
+                Column(Modifier.padding(top = 16.dp)) {
+                    SeriesSectionDivider()
                     SeriesSectionHead(kicker = "近 72 小时互动", title = "近期热门", trailing = "按点赞 · 收藏 · 阅读")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
@@ -152,7 +155,8 @@ fun SeriesChannelPane(
         // 继续阅读固定排在近期热门之后；没有阅读记录时整块不渲染。
         if (data.continueReading.isNotEmpty()) {
             item(key = "continue") {
-                Column(Modifier.padding(top = 22.dp)) {
+                Column(Modifier.padding(top = 16.dp)) {
+                    SeriesSectionDivider()
                     SeriesSectionHead(kicker = "接着上次", title = "继续阅读", trailing = "${data.continueReading.size} 个合集")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
@@ -168,11 +172,20 @@ fun SeriesChannelPane(
 
         if (data.updated.isNotEmpty()) {
             item(key = "updated") {
-                Column(Modifier.padding(top = 22.dp)) {
+                Column(Modifier.padding(top = 16.dp)) {
+                    SeriesSectionDivider()
                     SeriesSectionHead(kicker = "刚更新", title = "最近更新", trailing = null)
-                    Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        data.updated.take(6).forEach { card ->
+                    Column(Modifier.padding(horizontal = 18.dp)) {
+                        val updatedList = data.updated.take(6)
+                        updatedList.forEachIndexed { index, card ->
                             UpdatedSeriesRow(card) { onOpenSeries(card.id) }
+                            if (index < updatedList.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 41.dp, end = 2.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                )
+                            }
                         }
                     }
                 }
@@ -181,7 +194,8 @@ fun SeriesChannelPane(
 
         if (data.recommended.isNotEmpty()) {
             item(key = "recommended") {
-                Column(Modifier.padding(top = 22.dp)) {
+                Column(Modifier.padding(top = 16.dp)) {
+                    SeriesSectionDivider()
                     SeriesSectionHead(
                         kicker = if (data.recommendedColdStart) "先看看大家都在读" else "按你的收藏与阅读",
                         title = "为你推荐",
@@ -200,7 +214,8 @@ fun SeriesChannelPane(
         }
 
         item(key = "all-head") {
-            Column(Modifier.padding(top = 26.dp)) {
+            Column(Modifier.padding(top = 18.dp)) {
+                SeriesSectionDivider()
                 SeriesSectionHead(kicker = "按标签读下去", title = "全部合集", trailing = "${data.total} 个")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 18.dp),
@@ -420,8 +435,8 @@ private fun ContinueSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
         Column(Modifier.widthIn(max = 170.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("已读 ${card.readCount}/${card.chapters} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.5.sp)
-            Box(Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                Box(Modifier.fillMaxWidth((card.progressPercent / 100f).coerceIn(0f, 1f)).height(2.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+            Box(Modifier.fillMaxWidth().height(3.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Box(Modifier.fillMaxWidth((card.progressPercent / 100f).coerceIn(0f, 1f)).height(3.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
             }
         }
     }
@@ -445,6 +460,15 @@ private fun TrendingSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
         Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 2, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
         Text("${card.chapters} 篇 · ${card.authorName}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+@Composable
+private fun SeriesSectionDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    )
 }
 
 @Composable

@@ -32,7 +32,7 @@ test('v15-2: MessagesScreen UI polish supports dark+light ambient backdrop, segm
   assert.match(msg, /未读/, 'Unread tab present');
   assert.match(msg, /找人/, 'Find people tab present');
   assert.match(msg, /RoundedCornerShape\(16\.dp\)/, 'Soft rounded conversation cards');
-  assert.match(msg, /寻找同好开启对话/, 'Bottom discovery prompt for sparse conversation list');
+  assert.doesNotMatch(msg, /寻找同好开启对话/, 'Bottom discovery prompt removed per UI cleanup');
 });
 
 test('v15-3: ProfileScreen adds ProfileAppsCard aligned with web HEIKA APPS and wires routes', () => {
