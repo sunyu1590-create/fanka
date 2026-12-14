@@ -120,13 +120,20 @@ if [ "${SKIP_WEB:-0}" != "1" ]; then
     TAR_FILE="$BUILD_ROOT/heika-web-prebuilt-$VERSION.tar.gz"
     mkdir -p "$BUILD_ROOT"
 
-    if [ ! -d "$WT_DIR/.git" ] && [ ! -f "$WT_DIR/.git" ]; then
+    TARGET_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+    if [ ! -e "$WT_DIR/.git" ] || ! git -C "$WT_DIR" cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
       rm -rf "$WT_DIR"
       git worktree prune || true
-      git worktree add --detach "$WT_DIR" HEAD
+      git worktree add --detach "$WT_DIR" "$TARGET_SHA"
     else
-      git -C "$WT_DIR" checkout --detach HEAD --force
+      git -C "$WT_DIR" checkout --detach "$TARGET_SHA" --force
       git -C "$WT_DIR" clean -fd -e .next/cache -e node_modules
+    fi
+
+    WT_VERSION="$(node -p "require(process.argv[1]).version" "$WT_DIR/package.json" 2>/dev/null || true)"
+    if [ "$WT_VERSION" != "$VERSION" ]; then
+      echo "ERROR: 构建工作区版本 ($WT_VERSION) 与目标版本 ($VERSION) 不一致。" >&2
+      exit 1
     fi
 
     if [ ! -e "$WT_DIR/node_modules" ]; then
