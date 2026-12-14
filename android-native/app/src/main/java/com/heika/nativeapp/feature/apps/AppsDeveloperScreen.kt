@@ -215,9 +215,21 @@ private fun DevRegisterForm(
         item { DevField("主页链接（可选）", site, 200) { site = it } }
         item { DevField("联系邮箱（可选，不公开）", email, 120) { email = it } }
         item {
-            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.CenterEnd) {
-                TextButton(onClick = { onSubmit(name, bio, site, email) }, enabled = !busy && name.trim().length >= 2) {
-                    Text("开通开发者身份", fontSize = 12.sp, color = if (name.trim().length >= 2) AppsTone.Gold else MaterialTheme.colorScheme.onSurfaceVariant)
+            val ready = !busy && name.trim().length >= 2
+            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                hazeState = null,
+                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(HeikaRadii.control),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+                glassColor = AppsTone.Gold,
+                tintAlpha = if (ready) .2f else .06f,
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).glassPress { if (ready) onSubmit(name, bio, site, email) },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.6.dp, color = AppsTone.Gold)
+                    Text("开通开发者身份", color = if (ready) AppsTone.Gold else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -692,7 +704,7 @@ private fun DevField(
                 .fillMaxWidth()
                 .heightIn(min = minHeight.dp)
                 .clip(RoundedCornerShape(HeikaRadii.control))
-                .background(Color.Black.copy(alpha = .22f))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f))
                 .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f), RoundedCornerShape(HeikaRadii.control))
                 .padding(horizontal = 10.dp, vertical = 9.dp),
         ) {
@@ -717,7 +729,7 @@ private fun DevFieldInline(value: String, placeholder: String, onChange: (String
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(HeikaRadii.control))
-            .background(Color.Black.copy(alpha = .2f))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f))
             .padding(horizontal = 9.dp, vertical = 7.dp),
     ) {
         if (value.isBlank()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f), fontSize = 10.sp)

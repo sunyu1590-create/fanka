@@ -298,7 +298,7 @@ fun AppsScreen(
                                 .fillMaxWidth()
                                 .height(76.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Black.copy(alpha = .22f))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f))
                                 .padding(8.dp),
                         ) {
                             BasicTextField(

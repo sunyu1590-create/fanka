@@ -189,7 +189,7 @@ internal fun AppsShareSheet(
                         .fillMaxWidth()
                         .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(Color.Black.copy(alpha = .2f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f))
                         .padding(9.dp),
                 ) {
                     if (state.note.isBlank()) {

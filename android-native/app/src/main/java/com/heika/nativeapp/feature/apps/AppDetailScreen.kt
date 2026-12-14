@@ -694,7 +694,7 @@ private fun ReviewComposer(
                 .fillMaxWidth()
                 .heightIn(min = 68.dp)
                 .clip(RoundedCornerShape(HeikaRadii.control))
-                .background(Color.Black.copy(alpha = .22f))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f))
                 .padding(9.dp),
         ) {
             if (body.isBlank()) {
