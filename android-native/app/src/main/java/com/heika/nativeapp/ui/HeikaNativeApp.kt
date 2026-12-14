@@ -992,7 +992,7 @@ fun HeikaNativeApp(
             }
             ForegroundNoticeHost(
                 // 紧凑灵动通知胶囊从顶部状态栏下方滑出，不再遮挡整行顶栏。
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
+                modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                 hazeState = hazeState,
                 onOpen = { item ->
                     when {

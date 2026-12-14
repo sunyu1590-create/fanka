@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(131, "2026.12.14", listOf(
+        "彻底重做「装扮中心 / 创作工坊」UI：全面适配深浅双色主题、统一圆角分组卡片、重做 2×8 规整色板网格与弹窗 Hex 调色，精简顶部与预览区。",
+        "消除液态玻璃与背景模糊的双重叠加发脏问题：开启液态玻璃时底层自定义背景自动保持清晰通透，APP 与网页端模糊效果各自独立生效。",
+        "修复开启液态玻璃时顶部悬浮通知胶囊不可见的问题，补齐顶层 zIndex 并稳定离屏渲染层级。",
+    )),
     NativeRelease(130, "2026.12.14", listOf(
         "修复探索页长时滚动多图加载时因卡片内嵌重复 hazeSource 与未降采样大图导致的显存/内存溢出卡退问题。",
         "发现页瀑布流、翻卡页、个人页、轮播横幅、详情与榜单等全站多图页面统一接入分场景尺寸降采样、LRU 比例缓存、系统内存自动回收与轻量流光加载占位动画。",

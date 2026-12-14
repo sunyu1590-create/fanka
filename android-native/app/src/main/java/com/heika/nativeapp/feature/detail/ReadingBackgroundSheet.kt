@@ -109,6 +109,8 @@ fun ReadingBackgroundLayer(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalHeikaDark.current
+    val glassEnabled = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
+    val effectiveBlurDp = if (glassEnabled) 0f else config.blurDp
     if (config.mode == "ambient") {
         Box(modifier.fillMaxSize().heikaAuroraAmbientBackground())
         return
@@ -130,13 +132,13 @@ fun ReadingBackgroundLayer(
                         .memoryCacheKey("reading-bg-${file.lastModified()}")
                         .build()
                 }
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && config.blurDp > 0.5f) {
-                    var compatBlurred by remember(config.imagePath, file.lastModified(), config.blurDp.toInt()) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && effectiveBlurDp > 0.5f) {
+                    var compatBlurred by remember(config.imagePath, file.lastModified(), effectiveBlurDp.toInt()) {
                         mutableStateOf<Bitmap?>(null)
                     }
-                    LaunchedEffect(config.imagePath, file.lastModified(), config.blurDp.toInt()) {
+                    LaunchedEffect(config.imagePath, file.lastModified(), effectiveBlurDp.toInt()) {
                         compatBlurred = withContext(Dispatchers.IO) {
-                            buildCompatBlurredBitmap(file, config.blurDp)
+                            buildCompatBlurredBitmap(file, effectiveBlurDp)
                         }
                     }
                     val bmp = compatBlurred
@@ -162,7 +164,7 @@ fun ReadingBackgroundLayer(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .heikaGaussianBlur(config.blurDp.dp, enabled = config.blurDp > 0.5f),
+                            .heikaGaussianBlur(effectiveBlurDp.dp, enabled = effectiveBlurDp > 0.5f),
                     )
                 }
                 val scrimColor = if (dark) Color.Black else Color.White
@@ -446,14 +448,27 @@ fun ReadingBackgroundEditorContent(
                         Text(if (config.imagePath.isBlank()) "选择图片并裁切" else "更换图片并重新裁切", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+                val glassEnabled = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("模糊程度", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        Text("${config.blurDp.roundToInt()} dp", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "模糊程度",
+                            color = if (glassEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            if (glassEnabled) "液态玻璃开启中 · 已保持清晰" else "${config.blurDp.roundToInt()} dp",
+                            color = if (glassEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                     Slider(
-                        value = config.blurDp,
+                        value = if (glassEnabled) 0f else config.blurDp,
                         onValueChange = { onUpdate(config.copy(blurDp = it.coerceIn(0f, 28f))) },
+                        enabled = !glassEnabled,
                         valueRange = 0f..28f,
                         colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
                     )

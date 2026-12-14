@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -158,7 +160,7 @@ fun DecorModeToggle(dark: Boolean, onChange: (Boolean) -> Unit, modifier: Modifi
     Row(
         modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x14808080))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -167,10 +169,16 @@ fun DecorModeToggle(dark: Boolean, onChange: (Boolean) -> Unit, modifier: Modifi
             Box(
                 Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (active) Color(0xFFC9A961) else Color.Transparent)
+                    .background(if (active) MaterialTheme.colorScheme.surface else Color.Transparent)
+                    .clickable { onChange(isDark) }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
-                Text(label, color = if (active) Color(0xFF17130A) else Color(0xFFB9BCC4), fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                Text(
+                    label,
+                    color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                )
             }
         }
     }
@@ -179,5 +187,5 @@ fun DecorModeToggle(dark: Boolean, onChange: (Boolean) -> Unit, modifier: Modifi
 /** 资源类型小标签。 */
 @Composable
 fun DecorSectionHint(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, color = Color(0xFF8E9099), fontSize = 10.5.sp, lineHeight = 15.sp)
+    Text(text, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -105,32 +106,42 @@ fun DecorCenterScreen(
         if (mineSection == "submissions") viewModel.load("mine")
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF0B0D0F))) {
-        BackHeader("装扮中心", onBack)
-
-        // 标签栏
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            TABS.forEach { (id, label) ->
-                val active = tab == id
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) Color(0xFFC9A961) else Color(0x14FFFFFF))
-                        .clickable {
-                            tab = id
-                            detail = null
-                        }
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
-                ) {
-                    Text(label, color = if (active) Color(0xFF17130A) else Color(0xFFB9BCC4), fontSize = 11.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        BackHeader(
+            title = "装扮中心",
+            onBack = onBack,
+            trailing = if (tab == "studio") {
+                {
+                    Text(
+                        "投稿方案",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                            .clickable { submitOpen = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
-            }
+            } else {
+                {}
+            },
+        )
+
+        // 顶部统一液态分段切换（发现装扮 / 我的装扮 / 创作工坊）
+        val tabIndex = TABS.indexOfFirst { it.first == tab }.coerceAtLeast(0)
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
+                labels = TABS.map { it.second },
+                selectedIndex = tabIndex,
+                onSelect = { idx ->
+                    val next = TABS.getOrNull(idx)?.first ?: return@HeikaLiquidSegmentedBar
+                    tab = next
+                    detail = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Box(Modifier.weight(1f)) {
@@ -164,14 +175,7 @@ fun DecorCenterScreen(
                         )
                     }
                 }
-                else -> Column(Modifier.fillMaxSize()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("创作工坊", color = Color(0xFFF2E7C8), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { submitOpen = true }) { Text("投稿当前方案", color = Color(0xFFC9A961), fontSize = 11.5.sp) }
-                    }
+                else -> Box(Modifier.fillMaxSize()) {
                     DecorStudioContent(viewModel, initialKind = studioKind)
                 }
             }
@@ -219,9 +223,9 @@ private fun SegmentedRow(options: List<Pair<String, String>>, selected: String, 
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x0FFFFFFF))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -232,14 +236,14 @@ private fun SegmentedRow(options: List<Pair<String, String>>, selected: String, 
                     .weight(1f)
                     .height(32.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (active) Color(0xFF20242A) else Color.Transparent)
+                    .background(if (active) MaterialTheme.colorScheme.surface else Color.Transparent)
                     .clickable { onSelect(id) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
-                    color = if (active) Color(0xFFF2F0EA) else Color(0xFF8E9099),
-                    fontSize = 11.5.sp,
+                    color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                 )
@@ -256,28 +260,29 @@ private fun ActiveDecorPanel(
     onDiscover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = com.heika.nativeapp.ui.LocalHeikaDark.current
     Column(
         modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF14161A))
-                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
                 .padding(14.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                DecorCardBackPreview(config, dark = true, modifier = Modifier.fillMaxWidth())
-                DecorBarPreview(config, dark = true, modifier = Modifier.fillMaxWidth())
+                DecorCardBackPreview(config, dark = isDark, modifier = Modifier.fillMaxWidth())
+                DecorBarPreview(config, dark = isDark, modifier = Modifier.fillMaxWidth())
             }
         }
         Text(
             "这是账号当前生效的装扮，其他登录设备读到的也是它。调整会先进草稿，确认后才同步。",
-            color = Color(0xFF8E9099),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.5.sp,
             lineHeight = 17.sp,
             modifier = Modifier.padding(top = 12.dp, bottom = 14.dp),
@@ -295,15 +300,15 @@ private fun ActionPill(label: String, primary: Boolean, modifier: Modifier = Mod
         modifier
             .height(44.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (primary) Color(0xFFC9A961) else Color(0x14FFFFFF))
+            .background(if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (primary) Color(0xFF17130A) else Color(0xFFF2F0EA),
-            fontSize = 12.5.sp,
-            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
+            fontSize = 13.sp,
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }
@@ -320,19 +325,19 @@ private fun ThemeList(
 ) {
     if (state.loading) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = Color(0xFFC9A961))
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         return
     }
     if (state.error != null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(state.error ?: "加载失败", color = Color(0xFFE08A72), fontSize = 12.sp)
+            Text(state.error ?: "加载失败", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
         return
     }
     if (state.items.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(emptyMessage, color = Color(0xFF8E9099), fontSize = 12.sp, modifier = Modifier.padding(28.dp))
+            Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(28.dp))
         }
         return
     }
@@ -367,12 +372,13 @@ private fun ThemeCard(
             com.heika.nativeapp.data.DecorConfig.fromSettings(resolved)
         }.getOrDefault(com.heika.nativeapp.data.DecorConfig.DEFAULT)
     }
+    val isDark = com.heika.nativeapp.ui.LocalHeikaDark.current
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF14161A))
-            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
             .clickable { onOpen(item) }
             .padding(13.dp),
     ) {
@@ -380,36 +386,36 @@ private fun ThemeCard(
             Modifier
                 .fillMaxWidth()
                 .height(92.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF0B0D0F)),
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             if (item.kind == "card") {
-                DecorCardBackPreview(previewConfig, dark = true, modifier = Modifier.fillMaxHeight().padding(vertical = 6.dp))
+                DecorCardBackPreview(previewConfig, dark = isDark, modifier = Modifier.fillMaxHeight().padding(vertical = 6.dp))
             } else {
-                DecorBarPreview(previewConfig, dark = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+                DecorBarPreview(previewConfig, dark = isDark, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 9.dp)) {
-            Text(item.title, color = Color(0xFFF2F0EA), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(item.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (item.origin == "official") {
-                Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x1FC9A961)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                    Text("官方", color = Color(0xFFC9A961), fontSize = 9.sp)
+                Box(Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    Text("官方", color = MaterialTheme.colorScheme.primary, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
         if (item.description.isNotBlank()) {
-            Text(item.description, color = Color(0xFF8E9099), fontSize = 10.5.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Text(item.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(item.authorName, color = Color(0xFF6F7178), fontSize = 10.sp)
-            Text("${item.installCount} 人使用", color = Color(0xFF6F7178), fontSize = 10.sp)
+            Text(item.authorName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+            Text("${item.installCount} 人使用", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
             TextButton(onClick = { onFavorite(item) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
-                Text(if (item.favorite) "已收藏 ${item.favoriteCount}" else "收藏 ${item.favoriteCount}", color = if (item.favorite) Color(0xFFE08A72) else Color(0xFF8E9099), fontSize = 10.sp)
+                Text(if (item.favorite) "已收藏 ${item.favoriteCount}" else "收藏 ${item.favoriteCount}", color = if (item.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
             }
             Spacer(Modifier.weight(1f))
             if (showStatus) {

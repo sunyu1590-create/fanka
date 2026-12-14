@@ -6,14 +6,11 @@ import com.heika.nativeapp.ui.HeikaNotice
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.LocalHeikaDark
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -103,8 +100,6 @@ fun ForegroundNoticeHost(
         enter = slideInVertically(tween(220)) { -it / 2 } + fadeIn(tween(200)),
         exit = slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(160)),
     ) {
-        val blurRadius by transition.animateDp(label = "notice-blur") { state -> if (state == EnterExitState.Visible) 16.dp else 0.dp }
-        val surfaceAlpha by transition.animateFloat(label = "notice-glass-alpha") { state -> if (state == EnterExitState.Visible) 1f else 0f }
         val isDark = LocalHeikaDark.current
         val isSelection = transient?.kind == HeikaNoticeKind.SELECTION
         val shape = if (transient != null) CircleShape else RoundedCornerShape(20.dp)
@@ -113,16 +108,15 @@ fun ForegroundNoticeHost(
             hazeState = hazeState,
             modifier = Modifier
                 .wrapContentWidth()
-                .widthIn(max = if (foreground != null) 332.dp else 290.dp)
-                .graphicsLayer { alpha = surfaceAlpha },
+                .widthIn(max = if (foreground != null) 332.dp else 290.dp),
             tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
             shape = shape,
             glassColor = surface,
-            tintAlpha = if (isDark) .68f else .82f,
-            blurRadius = blurRadius,
-            refractionHeight = 5.dp,
-            refractionAmount = 6.dp,
-            dispersionAmount = 0.8.dp,
+            tintAlpha = if (isDark) .72f else .84f,
+            blurRadius = 16.dp,
+            refractionHeight = 4.dp,
+            refractionAmount = 5.dp,
+            dispersionAmount = 0.6.dp,
             vibrancy = 1.10f,
             shadowElevation = 6.dp,
         ) {
