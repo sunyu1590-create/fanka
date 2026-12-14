@@ -87,7 +87,7 @@ test('v15-7: Reading page UI overhaul — opaque top bar, unified collection car
   const related = readKt('feature/detail/RelatedBlocks.kt');
   const chrome = readKt('feature/detail/ReadingChrome.kt');
 
-  assert.match(chrome, /\.background\(palette\.page(?:\.copy\(alpha = barBgAlpha\))?\)/, 'ReadingTopBar smoothly backs scrolled content to prevent text bleed');
+  assert.match(chrome, /HeikaLiquidGlassBox\(/, 'ReadingTopBar uses Liquid Glass brand pill and dark-mode rounded scrim');
   assert.match(detail, /合集连载 · 第 \$\{state\.chapterIndex\} \/ \$\{state\.chapterCount\} 章/, 'Unified single collection continuation card exists');
   assert.match(detail, /showSeriesNav\s*=\s*false/, 'RelatedBlocks hides duplicate series nav when unified card is rendered');
   assert.doesNotMatch(detail, /参与讨论/, 'Redundant discuss card removed from reading body');

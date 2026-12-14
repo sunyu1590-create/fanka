@@ -47,7 +47,7 @@ test("v20 #3: Tier-3 badges drop liquid glass; ReadingDock & in-window menu shar
   assert.match(pd, /hazeState = dockHaze/);
   assert.doesNotMatch(pd, /\bPopup\(/);
   assert.match(fn, /HeikaLiquidGlassBox\(/);
-  assert.match(hg, /Color\(0xFF14161B\)\.copy\(alpha = 0\.68f\)/);
+  assert.match(hg, /Color\(0xFF14161B\)\.copy\(alpha = 0\.72f\)/);
   assert.match(ms, /hazeSource\(chatHaze\)/);
   assert.match(ms, /LiquidGlassTier\.Navigation/);
   assert.match(pto, /kyantLiquidSpecularRim\(/);
