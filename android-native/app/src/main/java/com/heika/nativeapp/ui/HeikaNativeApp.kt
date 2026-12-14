@@ -55,6 +55,8 @@ import androidx.navigation.navArgument
 import kotlinx.coroutines.delay
 import coil3.ImageLoader
 import com.heika.nativeapp.auth.AccountScreen
+import com.heika.nativeapp.feature.apps.AppsDeveloperScreen
+import com.heika.nativeapp.feature.apps.AppsScreen
 import com.heika.nativeapp.feature.navigation.DestinationResolver
 import com.heika.nativeapp.feature.navigation.DestinationTarget
 import com.heika.nativeapp.feature.navigation.HeikaDestination
@@ -390,27 +392,36 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                // 商城统一承载：APP 只保留入口与桥接，页面由官方网页商城实现，
-                // 首页只有一套网页底栏，二级页由网页自行隐藏并显示二级页头。
-                // HEIKA APPS 统一网页承载：复用经审计的 NativeWebScreen，不重复开发原生业务 UI。
+                // HEIKA APPS 全原生承载：列表、详情、我的、获取与评价全部走 Compose。
+                // route 名保持不变（apps?path=…），深链与既有 navigate 调用无需改动。
                 composable(
                     route = "apps?path={path}",
                     arguments = listOf(
                         navArgument("path") { type = NavType.StringType; defaultValue = "/apps?app=1" },
                     ),
                 ) { entry ->
-                    val appsWebViewModel: WebContainerViewModel = hiltViewModel()
-                    val appsSession by appsWebViewModel.session.collectAsState()
-                    val path = entry.arguments?.getString("path").orEmpty().ifBlank { "/apps?app=1" }
-                    NativeWebScreen(
-                        title = "HEIKA APPS",
-                        path = path,
-                        sessionJson = appsSession,
-                        showHeader = false,
+                    val rawPath = entry.arguments?.getString("path").orEmpty().ifBlank { "/apps?app=1" }
+                    AppsScreen(
+                        initialSlug = appsSlugFromPath(rawPath),
                         onBack = { returnFromAppsWithTransition() },
-                        onEvent = { type, _ ->
-                            if (type == "close") returnFromAppsWithTransition()
+                        onOpenPost = { clientId, cloudId ->
+                            when {
+                                clientId > 0 -> nav.navigate("post/client-$clientId")
+                                !cloudId.isNullOrBlank() -> nav.navigate("post/${cloudId.lowercase()}")
+                            }
                         },
+                        onOpenDeveloper = { slug ->
+                            nav.navigate("apps?path=${Uri.encode("/apps/developers/$slug?app=1")}")
+                        },
+                        onOpenMembership = { nav.navigate("membership") },
+                        onOpenDeveloperConsole = { nav.navigate("apps-developer") },
+                        onLogin = { nav.navigate("account") },
+                    )
+                }
+                composable("apps-developer") {
+                    AppsDeveloperScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenApp = { slug -> nav.navigate("apps?path=${Uri.encode("/apps/$slug?app=1")}") },
                     )
                 }
                 composable(
@@ -596,6 +607,7 @@ fun HeikaNativeApp(
                             if (isPost) openDestination(id.toIntOrNull()?.let(HeikaDestination::CommunityPost) ?: HeikaDestination.CommunityPost(0, id))
                             else openDestination(HeikaDestination.UserProfile(id))
                         },
+                        onApp = { appId -> nav.navigate("apps?path=${Uri.encode("/apps/$appId?app=1")}") },
                     )
                 }
                 composable("settings") {
@@ -1097,8 +1109,7 @@ private fun shareNativeCollection(context: android.content.Context, collection: 
     runCatching { context.startActivity(Intent.createChooser(send, "分享合集")) }
 }
 
-private fun navigateTopLevel(nav: androidx.navigation.NavHostController, target: String) {
-    val destination = when (target) {
+private fun navigateTopLevel(nav: androidx.navigation.NavHostController, target: String) {    val destination = when (target) {
         "discovery" -> "discovery"
         "messages" -> "messages"
         "profile" -> "profile"
@@ -1113,6 +1124,22 @@ private fun navigateTopLevel(nav: androidx.navigation.NavHostController, target:
 
 /** APP 内网页容器的目标页：只直达功能子页，不经过网页首页。
  *  装扮与创意工坊已改原生（DecorCenterScreen），不再从这里进入。 */
+/**
+ * 从 `/apps/{slug}` 形式的路径里取出应用 slug。
+ *
+ * 只认真正的应用详情段：`/apps`、`/apps/discover`、`/apps/developer`、`/apps/developers/x`、
+ * `/apps/acquisitions` 都是列表或工作台入口，交给原生首页处理，不当作 slug。
+ */
+private fun appsSlugFromPath(rawPath: String): String? {
+    val clean = rawPath.substringBefore('?').substringBefore('#')
+    val segments = clean.trim('/').split('/').filter { it.isNotBlank() }
+    if (segments.size < 2 || !segments[0].equals("apps", ignoreCase = true)) return null
+    val reserved = setOf("discover", "developer", "developers", "acquisitions", "publish")
+    val slug = segments[1]
+    if (slug.lowercase() in reserved) return null
+    return runCatching { java.net.URLDecoder.decode(slug, "UTF-8") }.getOrDefault(slug).takeIf { it.isNotBlank() }
+}
+
 private fun webTitle(feature: String): String = when (feature) {
     "missions" -> "今日任务"
     "explore-center" -> "探索中心"

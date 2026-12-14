@@ -206,6 +206,10 @@ private val SHARE_TYPE_LABEL = mapOf(
     "collection" to "合集",
     "ai_resource" to "AI 资源",
     "profile" to "用户主页",
+    // HEIKA APPS 与商城：服务端 /api/v1/share 已支持这三类，客户端缺标签会退化成「分享」。
+    "app" to "应用",
+    "developer" to "开发者",
+    "product" to "商品",
 )
 
 private fun plainShareSummary(value: String): String = value

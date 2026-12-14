@@ -139,6 +139,8 @@ data class HeikaNotification(
     val actorAvatar: String?,
     val postTitle: String?,
     val postId: String?,
+    /** 业务实体 ID：应用类通知（notification_type = moderation）里是 app id，用于点开直达详情。 */
+    val entityId: String?,
     val body: String?,
     val imageUrl: String?,
     val actionLabel: String?,
@@ -160,6 +162,7 @@ data class HeikaNotification(
                 postTitle = post?.optString("title")?.takeIf(String::isNotBlank),
                 // The existing website's share/detail route accepts the numeric client id.
                 postId = post?.optInt("id")?.takeIf { it > 0 }?.toString(),
+                entityId = json.optString("entity_id").takeIf(String::isNotBlank),
                 body = json.optString("body").takeIf(String::isNotBlank),
                 imageUrl = json.optString("image_url").takeIf(String::isNotBlank)?.toWebUrl(),
                 actionLabel = json.optString("action_label").takeIf(String::isNotBlank),

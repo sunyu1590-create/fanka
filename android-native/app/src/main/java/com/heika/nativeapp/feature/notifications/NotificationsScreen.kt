@@ -66,6 +66,7 @@ fun NotificationsScreen(
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onContent: (String, Boolean) -> Unit,
+    onApp: (String) -> Unit = {},
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -162,6 +163,7 @@ fun NotificationsScreen(
                         NotificationRow(item, onClick = {
                             if (item.readAt == null) viewModel.markRead(item.id)
                             if (item.type == "system_announcement") selectedNotice = item
+                            else if (item.type == "moderation" && !item.entityId.isNullOrBlank()) onApp(item.entityId!!)
                             else item.postId?.let { onContent(it, true) } ?: item.actorId?.let { onContent(it, false) }
                         })
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 72.dp, end = 18.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = .28f), thickness = .5.dp)

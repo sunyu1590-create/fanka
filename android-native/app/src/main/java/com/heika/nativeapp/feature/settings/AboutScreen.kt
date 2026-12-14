@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(134, "2026.12.15", listOf(
+        "应用中心全量原生化：发现、全部、详情、我的、开发者工作台与发布编辑器不再用网页容器承载，全部改为 Compose 原生页面，数据与网页端同一套接口。",
+        "顶栏、搜索栏、筛选胶囊与详情页操作按钮接入液态玻璃材质，并按深浅主题自动切换语义色，浅色下不再出现灰底白字。",
+        "新增应用私信分享（站内发送、复制链接、系统分享、应用内直达）与应用通知点击直达详情页，补齐应用/开发者/商品三类分享卡片类型。",
+    )),
     NativeRelease(133, "2026.12.14", listOf(
         "放宽发现页分类栏右侧搜索与筛选圆钮间距，新增筛选生效状态圆点提示与一键「重置筛选」，并在分类/筛选栏底部加入 0.5dp 细分割线。",
         "AI 专区与合集频道各内容板块之间、最近更新列表行之间补充 0.5dp 细横线分割，同步优化「继续阅读」进度条清晰度。",
