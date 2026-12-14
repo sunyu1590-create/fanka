@@ -24,6 +24,7 @@ data class CollectionState(
     val notice: String? = null,
     val ownWorks: List<HeikaPost> = emptyList(),
     val pickerLoading: Boolean = false,
+    val cachingOffline: Boolean = false,
 )
 
 @HiltViewModel
@@ -94,6 +95,29 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
             repository.recordCollectionProgress(collection.id, postId)
             mutableState.update { state ->
                 state.collection?.let { state.copy(collection = it.copy(progressPostId = postId)) } ?: state
+            }
+        }
+    }
+
+    fun cacheAllChapters() {
+        val collection = mutableState.value.collection ?: return
+        if (mutableState.value.cachingOffline) return
+        val targets = collection.chapters.filter { it.published }
+        if (targets.isEmpty()) {
+            mutableState.update { it.copy(notice = "暂无可离线缓存的已发布章节") }
+            return
+        }
+        mutableState.update { it.copy(cachingOffline = true) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            var ok = 0
+            targets.forEach { ch ->
+                if (runCatching { repository.postDetailByKey(ch.id) }.isSuccess) ok++
+            }
+            mutableState.update {
+                it.copy(
+                    cachingOffline = false,
+                    notice = if (ok > 0) "已离线缓存 $ok/${targets.size} 章，断网可读" else "离线缓存失败，请检查网络",
+                )
             }
         }
     }

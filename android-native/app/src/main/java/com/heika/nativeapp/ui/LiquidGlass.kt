@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -515,6 +516,7 @@ fun Modifier.heikaElasticPress(
     pressedScale: Float = 0.93f,
     enableGlow: Boolean = true,
     inflateOnPress: Boolean = true,
+    glowShape: Shape = RoundedCornerShape(999.dp),
 ): Modifier = composed {
     val config = LocalHeikaGlassConfig.current
     val motion = LocalHeikaMotion.current
@@ -548,11 +550,12 @@ fun Modifier.heikaElasticPress(
             scaleY = scale
         }
         .drawWithCache {
+            val outline = glowShape.createOutline(size, layoutDirection, this)
             onDrawWithContent {
                 drawContent()
                 if (glowAlpha > 0.005f) {
                     val tint = if (dark) Color.White else Color(0xFFFFFFFF)
-                    drawRect(tint.copy(alpha = glowAlpha))
+                    drawOutline(outline, color = tint.copy(alpha = glowAlpha))
                 }
             }
         }

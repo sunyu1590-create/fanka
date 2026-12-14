@@ -31,9 +31,26 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.zIndex
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaSpacing
+import com.heika.nativeapp.ui.LiquidGlassTier
+import com.heika.nativeapp.ui.heikaElasticPress
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -150,80 +167,71 @@ fun PublishScreen(
             onViewPost = { post -> viewModel.consumePublishedOutcome(reset = true); onPublished(post) },
         )
     } else {
-    Column(Modifier.fillMaxSize()) {
-        BackHeader(if (state.revisionMode) "修改作品" else "发布内容", onBack = { viewModel.saveDraft(onBack) }, trailing = {
-            if (state.revisionMode) {
-                Text(if (state.saving) "保存中" else "保存修改", Modifier.clickable { viewModel.saveDraft() }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            } else {
-                androidx.compose.material3.TextButton(
-                    onClick = viewModel::deleteLocalDraft,
-                    enabled = !state.saving && !state.publishing,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                ) {
-                    Icon(HeikaIcons.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Text("删除草稿", fontSize = 10.sp)
-                }
-            }
-        })
-        if (!state.loading && state.error != "登录后可以发布内容") {
-            // 编辑阶段不调用模型：这里只展示状态，真正的分类与审核发生在点击发布之后。
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("发布状态", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        when {
-                            state.revisionMode -> "沿用原分类"
-                            state.publishing || state.routeChecking -> "正在检查内容"
-                            else -> "等待发布"
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp,
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(
-                        if (state.channel == "ai") HeikaIcons.Robot else HeikaIcons.Discovery,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (state.publishing || state.routeChecking) "正在检查内容" else routeLabel(state),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            if (state.publishing || state.routeChecking) "分类与审核完成后会直接提交，不需要再次确认。"
-                            else state.routeReason.ifBlank { "发布时将自动完成分类与审核，需要调整可到下方分类设置。" },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp,
-                        )
-                    }
-                }
-            }
-        }
+    val hazeState = rememberHazeState()
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HeikaSpacing.headerHeight + 6.dp
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 132.dp
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
         if (state.error == "登录后可以发布内容") {
-            Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = topInset + 20.dp, start = 28.dp, end = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("登录后可以发布内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = onLogin) { Text("登录") }
             }
         } else if (state.loading) {
-            HeikaPulsePage(cards = 3, cardHeight = 92.dp)
+            Box(Modifier.fillMaxSize().padding(top = topInset)) {
+                HeikaPulsePage(cards = 3, cardHeight = 92.dp)
+            }
         } else {
             androidx.compose.foundation.lazy.LazyColumn(
                 state = publishListState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 19.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = topInset, bottom = bottomInset),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("发布状态", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                when {
+                                    state.revisionMode -> "沿用原分类"
+                                    state.publishing || state.routeChecking -> "正在检查内容"
+                                    else -> "等待发布"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp,
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(
+                                if (state.channel == "ai") HeikaIcons.Robot else HeikaIcons.Discovery,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (state.publishing || state.routeChecking) "正在检查内容" else routeLabel(state),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    if (state.publishing || state.routeChecking) "分类与审核完成后会直接提交，不需要再次确认。"
+                                    else state.routeReason.ifBlank { "发布时将自动完成分类与审核，需要调整可到下方分类设置。" },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    lineHeight = 15.sp,
+                                )
+                            }
+                        }
+                    }
+                }
                 item {
                     OutlinedTextField(value = state.title, onValueChange = { viewModel.edit(title = it) }, modifier = Modifier.fillMaxWidth(), label = { Text("标题") }, placeholder = { Text("给这次发现一个标题") }, singleLine = true, supportingText = { Text("${state.title.length}/80") })
                 }
@@ -600,43 +608,126 @@ fun PublishScreen(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 17.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (state.saving) "正在保存到本机" else "草稿自动保存到本机", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                Spacer(Modifier.weight(1f))
-                OutlinedButton(
-                    onClick = {
-                        aiAssistantOpen = true
-                        aiMode = "markdown"
-                        aiOutput = ""; aiMessages = emptyList(); aiPreApply = null
-                        if (state.body.isBlank()) {
-                            HeikaNoticeBus.show("先写下正文，再做 Markdown 优化", HeikaNoticeKind.ERROR)
-                        } else if (!aiBusy) {
-                            aiBusy = true
-                            scope.launch(HeikaCoroutineGuard) {
-                                try {
-                                    aiOutput = viewModel.generateAiWorkbench("markdown", "", emptyList())
-                                } catch (error: Exception) {
-                                    HeikaNoticeBus.show(error.message ?: "Markdown 优化失败，请重试", HeikaNoticeKind.ERROR)
-                                } finally { aiBusy = false }
-                            }
-                        }
-                    },
-                    enabled = !state.publishing && !aiBusy,
-                    shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.padding(end = 8.dp),
-                ) { Text(if (aiBusy && aiMode == "markdown") "优化中…" else "Markdown 优化", fontSize = 11.sp) }
-                Button(
-                    onClick = viewModel::requestPublish,
-                    enabled = !state.publishing && !state.saving && !state.attachmentBusy && state.categories.isNotEmpty(),
-                    shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+        }
+        } // closes hazeSource
+        BackHeader(
+            title = if (state.revisionMode) "修改作品" else "发布内容",
+            onBack = { viewModel.saveDraft(onBack) },
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(2f).statusBarsPadding(),
+            trailing = {
+                if (state.revisionMode) {
+                    Text(if (state.saving) "保存中" else "保存修改", Modifier.clickable { viewModel.saveDraft() }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                } else {
+                    androidx.compose.material3.TextButton(
+                        onClick = viewModel::deleteLocalDraft,
+                        enabled = !state.saving && !state.publishing,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
+                        Icon(HeikaIcons.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text("删除草稿", fontSize = 10.sp)
+                    }
+                }
+            },
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(2f)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!bodyPreview && !state.loading && state.error != "登录后可以发布内容") {
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
+                    modifier = Modifier.fillMaxWidth(),
+                    tier = LiquidGlassTier.Navigation,
+                    shape = RoundedCornerShape(22.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shadowElevation = 4.dp,
                 ) {
-                    if (state.publishing) HeikaPulseDot(size = 17.dp, color = MaterialTheme.colorScheme.onPrimary)
-                    else {
-                        Icon(HeikaIcons.ArrowUpRight, null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(if (state.revisionMode) "提交修改" else "发布", fontWeight = FontWeight.SemiBold)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf("粗体" to "**重点**", "小标题" to "## 小标题", "引用" to "> 引用", "列表" to "- 列表项", "链接" to "[标题](https://)", "代码" to "`代码`").forEach { (label, token) ->
+                            val chipInt = remember { MutableInteractionSource() }
+                            val chipPressed by chipInt.collectIsPressedAsState()
+                            Text(
+                                label,
+                                Modifier
+                                    .heikaElasticPress(chipPressed, pressedScale = 0.92f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f))
+                                    .clickable(interactionSource = chipInt, indication = null) {
+                                        val separator = if (state.body.isEmpty() || state.body.endsWith("\n")) "" else "\n"
+                                        viewModel.edit(body = (state.body + separator + token).take(5000))
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 10.5.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            HeikaLiquidGlassBox(
+                hazeState = hazeState,
+                modifier = Modifier.fillMaxWidth(),
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(26.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                shadowElevation = 8.dp,
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (state.saving) "保存中…" else "本地已存", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+                    Spacer(Modifier.weight(1f))
+                    val optInt = remember { MutableInteractionSource() }
+                    val optPressed by optInt.collectIsPressedAsState()
+                    OutlinedButton(
+                        onClick = {
+                            aiAssistantOpen = true
+                            aiMode = "markdown"
+                            aiOutput = ""; aiMessages = emptyList(); aiPreApply = null
+                            if (state.body.isBlank()) {
+                                HeikaNoticeBus.show("先写下正文，再做 Markdown 优化", HeikaNoticeKind.ERROR)
+                            } else if (!aiBusy) {
+                                aiBusy = true
+                                scope.launch(HeikaCoroutineGuard) {
+                                    try {
+                                        aiOutput = viewModel.generateAiWorkbench("markdown", "", emptyList())
+                                    } catch (error: Exception) {
+                                        HeikaNoticeBus.show(error.message ?: "Markdown 优化失败，请重试", HeikaNoticeKind.ERROR)
+                                    } finally { aiBusy = false }
+                                }
+                            }
+                        },
+                        enabled = !state.publishing && !aiBusy,
+                        interactionSource = optInt,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(end = 8.dp).heikaElasticPress(optPressed, pressedScale = 0.93f),
+                    ) { Text(if (aiBusy && aiMode == "markdown") "优化中…" else "Markdown 优化", fontSize = 11.sp) }
+                    val pubInt = remember { MutableInteractionSource() }
+                    val pubPressed by pubInt.collectIsPressedAsState()
+                    Button(
+                        onClick = viewModel::requestPublish,
+                        enabled = !state.publishing && !state.saving && !state.attachmentBusy && state.categories.isNotEmpty(),
+                        interactionSource = pubInt,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        modifier = Modifier.heikaElasticPress(pubPressed, pressedScale = 0.93f),
+                    ) {
+                        if (state.publishing) HeikaPulseDot(size = 17.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        else {
+                            Icon(HeikaIcons.ArrowUpRight, null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text(if (state.revisionMode) "提交修改" else "发布", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

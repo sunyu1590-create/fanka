@@ -405,24 +405,20 @@ fun PostDetailScreen(
                                 else Text("待评级", color = reading.muted, fontSize = 11.sp)
                             }
                             Spacer(Modifier.weight(1f))
-                            Text("${item.viewCount} 阅读", Modifier.detailContentReveal(sharedElementsEnabled, delayMillis = 30), color = reading.muted, fontSize = 10.sp)
-                        }
-                        // 标题不再做跨页共享：15sp 卡面标题与 22sp 详情标题字号差距太大，
-                        // 共享过程里字号会出现跳变，不如让它随正文一起淡入。
-                        // 只读正文与标题允许选择复制；不做成输入框，避免误改。
-                        if (state.offlineCached || state.loadedFromOfflineCache) {
-                            Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (state.offlineCached || state.loadedFromOfflineCache) {
                                 Text(
-                                    if (state.loadedFromOfflineCache) "离线模式 · 已从本地缓存加载（断网可读）" else "已缓存 · 断网可读",
+                                    if (state.loadedFromOfflineCache) "离线已载" else "离线可用",
                                     color = reading.accent,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
+                                        .padding(end = 8.dp)
+                                        .clip(RoundedCornerShape(999.dp))
                                         .background(reading.accent.copy(alpha = 0.12f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
                                 )
                             }
+                            Text("${item.viewCount} 阅读", Modifier.detailContentReveal(sharedElementsEnabled, delayMillis = 30), color = reading.muted, fontSize = 10.sp)
                         }
                         SelectionContainer {
                             Text(
@@ -435,40 +431,61 @@ fun PostDetailScreen(
                             )
                         }
                         item.aiSummary?.let { summary ->
-                            // 内联摘要：不使用卡片底色或边框，靠金色标识与次级文字融入阅读排版。
+                            // 默认收起为单行精致胶囊，避免标题与作者信息之间显得杂乱；点击展开并支持一键复制要点。
                             var summaryExpanded by remember(summary) { mutableStateOf(false) }
-                            val summaryCollapsible = summary.length > 96
+                            val summaryContext = LocalContext.current
                             Column(
-                                Modifier.fillMaxWidth().detailContentReveal(enabled = true, delayMillis = 75),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .detailContentReveal(enabled = true, delayMillis = 75)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                                    .border(0.6.dp, reading.accent.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                                    .animateContentSize()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Row(
                                     Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .clickable(enabled = summaryCollapsible) { summaryExpanded = !summaryExpanded }
-                                        .padding(vertical = 2.dp),
+                                        .fillMaxWidth()
+                                        .clickable { summaryExpanded = !summaryExpanded },
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(HeikaIcons.Robot, contentDescription = null, tint = reading.accent, modifier = Modifier.size(12.dp))
-                                    Text("AI 摘要", color = reading.accent, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-                                    if (summaryCollapsible) {
+                                    Icon(HeikaIcons.Robot, contentDescription = null, tint = reading.accent, modifier = Modifier.size(13.dp))
+                                    Text("AI 摘要", color = reading.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (summaryExpanded) "收起" else "查看核心要点 ▾",
+                                        color = reading.muted,
+                                        fontSize = 10.5.sp,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (summaryExpanded) {
                                         Text(
-                                            if (summaryExpanded) "收起" else "展开",
-                                            color = reading.muted,
-                                            fontSize = 10.sp,
+                                            "复制要点",
+                                            color = reading.accent,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(reading.accent.copy(alpha = 0.12f))
+                                                .clickable {
+                                                    val cm = summaryContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("AI 摘要", summary))
+                                                    HeikaNoticeBus.show("已复制 AI 摘要", HeikaNoticeKind.SUCCESS)
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 3.dp),
                                         )
                                     }
                                 }
-                                Text(
-                                    summary,
-                                    Modifier.animateContentSize(),
-                                    color = reading.secondary,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 19.sp,
-                                    maxLines = if (summaryExpanded || !summaryCollapsible) Int.MAX_VALUE else 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (summaryExpanded) {
+                                    Text(
+                                        summary,
+                                        color = reading.secondary,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                }
                             }
                         }
                         Column(Modifier.fillMaxWidth().detailContentReveal(sharedElementsEnabled, delayMillis = 170), verticalArrangement = Arrangement.spacedBy(10.dp)) {

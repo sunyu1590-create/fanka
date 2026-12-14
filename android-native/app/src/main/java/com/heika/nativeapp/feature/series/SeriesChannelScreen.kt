@@ -86,6 +86,13 @@ fun SeriesChannelPane(
         return
     }
 
+    val coverById = remember(data) {
+        if (data == null) emptyMap()
+        else (data.featured + data.continueReading + data.trending + data.updated + data.all)
+            .mapNotNull { c -> c.coverUrl?.takeIf { it.isNotBlank() }?.let { c.id to it } }
+            .toMap()
+    }
+
     LazyColumn(
         modifier.fillMaxSize(),
         state = listState,
@@ -209,7 +216,8 @@ fun SeriesChannelPane(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(data.recommended, key = { "rec-${it.id}" }) { card ->
-                            RecommendSeriesCard(card) { onOpenSeries(card.id) }
+                            val resolved = if (card.coverUrl.isNullOrBlank()) card.copy(coverUrl = coverById[card.id]) else card
+                            RecommendSeriesCard(resolved) { onOpenSeries(card.id) }
                         }
                     }
                 }
@@ -334,6 +342,20 @@ private fun SeriesCover(card: HeikaSeriesCard, modifier: Modifier = Modifier, co
                 modifier = Modifier.fillMaxSize(),
                 onError = { failed = true },
             )
+            if (!compact && card.progressPercent in 1..99) {
+                Text(
+                    "${card.progressPercent}%",
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         } else {
             Box(
                 Modifier.fillMaxSize().background(

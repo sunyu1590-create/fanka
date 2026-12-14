@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(137, "2026.12.14", listOf(
+        "修复液态玻璃图标按压弹出透明白色方块的裁切异常，改用轮廓矢量高亮实现顺滑圆角 Q 弹。",
+        "发布页升级悬浮液态玻璃底栏与键盘跟随 Markdown 快捷玻璃工具条；阅读详情页「离线可用」并入元信息行，AI 摘要默认折叠并支持一键复制要点。",
+        "重构合集详情页为沉浸模糊封面 Hero + 底部悬浮液态玻璃操作栏（支持整本离线缓存）；修复合集频道「为你推荐」缺封面问题并新增阅读进度角标。",
+    )),
     NativeRelease(136, "2026.12.14", listOf(
         "优化应用中心底栏切换流畅度（根层级共享 HazeState 与状态保留，零卡顿滑行）与全站边缘到边缘沉浸内容延伸。",
         "修复关闭液态玻璃后顶部与底栏多余长条遮罩，保留干净单层磨砂模糊；补回「稍后安装」列表快捷安装按钮，强化剪贴板链接在窗口聚焦后的自动识别并下移通知胶囊避免遮挡顶栏。",

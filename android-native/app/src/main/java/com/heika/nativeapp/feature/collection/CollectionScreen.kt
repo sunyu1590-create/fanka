@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -45,12 +46,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
+import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaGlassSurface
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaLiquidSwitch
 import com.heika.nativeapp.ui.HeikaSpacing
+import com.heika.nativeapp.ui.LiquidGlassTier
+import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.heikaElasticPress
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -136,8 +143,9 @@ fun CollectionScreen(
     }
 
     val hazeState = rememberHazeState()
+    val dark = LocalHeikaDark.current
     val topInsetPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HeikaSpacing.headerHeight + 6.dp
-    val bottomInsetPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 36.dp
+    val bottomInsetPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
@@ -191,6 +199,88 @@ fun CollectionScreen(
                         }
                     },
                 )
+            }
+        }
+
+        // 底部悬浮液态玻璃阅读操作栏（收藏 / 离线整本 / 继续阅读）
+        if (!manageMode && collection != null) {
+            val glassTint = if (dark) HeikaAppleGlass.DarkSurface else HeikaAppleGlass.LightSurface
+            HeikaLiquidGlassBox(
+                hazeState = hazeState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(2f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(26.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                glassColor = glassTint,
+                tintAlpha = if (dark) 0.52f else 0.72f,
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val followInt = remember { MutableInteractionSource() }
+                    val followPressed by followInt.collectIsPressedAsState()
+                    Row(
+                        Modifier
+                            .heikaElasticPress(followPressed, pressedScale = 0.92f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                            .clickable(interactionSource = followInt, indication = null, enabled = !state.busy, onClick = viewModel::toggleFollow)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            if (collection.following) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline,
+                            contentDescription = null,
+                            tint = if (collection.following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(if (collection.following) "已藏" else "收藏", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    val cacheInt = remember { MutableInteractionSource() }
+                    val cachePressed by cacheInt.collectIsPressedAsState()
+                    Row(
+                        Modifier
+                            .heikaElasticPress(cachePressed, pressedScale = 0.92f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                            .clickable(interactionSource = cacheInt, indication = null, enabled = !state.cachingOffline, onClick = viewModel::cacheAllChapters)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(HeikaIcons.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(15.dp))
+                        Text(if (state.cachingOffline) "缓存中" else "离线", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    val resumeInt = remember { MutableInteractionSource() }
+                    val resumePressed by resumeInt.collectIsPressedAsState()
+                    val resumeLabel = if (collection.progressIndex >= 0) "继续第 ${collection.progressIndex + 1} 章" else "开始阅读"
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .heikaElasticPress(resumePressed, pressedScale = 0.95f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(
+                                interactionSource = resumeInt,
+                                indication = null,
+                                enabled = !state.busy && collection.resumeChapter != null,
+                                onClick = { collection.resumeChapter?.let(onOpenChapter) },
+                            )
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(resumeLabel, color = MaterialTheme.colorScheme.surface, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
 
@@ -376,9 +466,9 @@ private fun ReadBody(
     val visible = ordered.take(tocLimit)
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+        contentPadding = PaddingValues(bottom = bottomPadding),
     ) {
-        item { CollectionSummary(collection, imageLoader, onAuthor) }
+        item { CollectionSummary(collection, imageLoader, topPadding, onAuthor) }
         item { CollectionActions(collection, busy, onResume = onResume, onToggleFollow = onToggleFollow, onToggleNotify = onToggleNotify, onManage = onManage) }
         if (collection.publishedCount > 0) item { ReadingProgress(collection) }
         reviewNoteOrState(collection)?.let { note ->
@@ -418,6 +508,13 @@ private fun ReadBody(
         }
         items(visible.size, key = { visible[it].id }) { index ->
             val chapter = visible[index]
+            if (index > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+                )
+            }
             ChapterRow(
                 chapter = chapter,
                 active = chapter.id == collection.progressPostId,
@@ -519,30 +616,71 @@ private fun ReviewStrip(title: String, text: String, tone: String) {
 
 /** 紧凑封面：竖版 3:4 放在左侧，右侧是名称 / 作者 / 类型 / 状态 / 章数，没有封面时用品牌色渐变占位。 */
 @Composable
-private fun CollectionSummary(collection: HeikaCollection, imageLoader: coil3.ImageLoader, onAuthor: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+private fun CollectionSummary(collection: HeikaCollection, imageLoader: coil3.ImageLoader, topPadding: Dp, onAuthor: () -> Unit) {
+    val bgColor = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxWidth()) {
+        collection.coverUrl?.let { cover ->
+            val context = LocalContext.current
+            val bgReq = remember(context, cover, collection.id) {
+                heikaSmallCoverRequest(context, cover, collection.id, "collection-hero-bg")
+            }
+            AsyncImage(
+                model = bgReq,
+                contentDescription = null,
+                imageLoader = imageLoader,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .blur(26.dp),
+                alpha = 0.34f,
+            )
             Box(
-                Modifier.width(88.dp).aspectRatio(0.75f).clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                val cover = collection.coverUrl
-                if (cover != null) {
-                    val context = LocalContext.current
-                    var coverFailed by remember(cover) { mutableStateOf(false) }
-                    val request = remember(context, cover, collection.id) {
-                        heikaSmallCoverRequest(context, cover, collection.id, "collection-cover")
-                    }
-                    if (!coverFailed) {
-                        AsyncImage(
-                            model = request,
-                            contentDescription = "${collection.title}封面",
-                            imageLoader = imageLoader,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                            onError = { coverFailed = true },
-                        )
-                    } else {
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                bgColor.copy(alpha = 0.25f),
+                                bgColor.copy(alpha = 0.72f),
+                                bgColor,
+                            ),
+                        ),
+                    ),
+            )
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = topPadding, start = 20.dp, end = 20.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(
+                    Modifier
+                        .width(96.dp)
+                        .aspectRatio(0.75f)
+                        .shadow(10.dp, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                ) {
+                    val cover = collection.coverUrl
+                    if (cover != null) {
+                        val context = LocalContext.current
+                        var coverFailed by remember(cover) { mutableStateOf(false) }
+                        val request = remember(context, cover, collection.id) {
+                            heikaSmallCoverRequest(context, cover, collection.id, "collection-cover")
+                        }
+                        if (!coverFailed) {
+                            AsyncImage(
+                                model = request,
+                                contentDescription = "${collection.title}封面",
+                                imageLoader = imageLoader,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                                onError = { coverFailed = true },
+                            )
+                        } else {
                         CoverFallback(collection)
                     }
                 } else {
@@ -589,6 +727,7 @@ private fun CollectionSummary(collection: HeikaCollection, imageLoader: coil3.Im
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        }
     }
 }
 
@@ -621,70 +760,30 @@ private fun CollectionActions(
     onToggleNotify: (Boolean) -> Unit,
     onManage: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val resumeLabel = if (collection.progressIndex >= 0) "继续阅读 · 第 ${collection.progressIndex + 1} 章" else "开始阅读"
-            val resumeInteraction = remember { MutableInteractionSource() }
-            val resumePressed by resumeInteraction.collectIsPressedAsState()
-            Text(
-                resumeLabel,
-                Modifier.weight(1f)
-                    .heikaElasticPress(resumePressed, pressedScale = 0.95f)
-                    .clip(RoundedCornerShape(HeikaRadii.chip))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable(
-                        interactionSource = resumeInteraction,
-                        indication = null,
-                        enabled = !busy && collection.resumeChapter != null,
-                        onClick = onResume,
-                    )
-                    .padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            )
-            val followInteraction = remember { MutableInteractionSource() }
-            val followPressed by followInteraction.collectIsPressedAsState()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        if (collection.isOwner) {
+            val manageInteraction = remember { MutableInteractionSource() }
+            val managePressed by manageInteraction.collectIsPressedAsState()
             Row(
                 Modifier
-                    .heikaElasticPress(followPressed, pressedScale = 0.94f)
+                    .fillMaxWidth()
+                    .heikaElasticPress(managePressed, pressedScale = 0.96f)
                     .clip(RoundedCornerShape(HeikaRadii.chip))
-                    .border(1.dp, if (collection.following) MaterialTheme.colorScheme.primary.copy(alpha = .55f) else MaterialTheme.colorScheme.outline.copy(alpha = .6f), RoundedCornerShape(HeikaRadii.chip))
-                    .clickable(interactionSource = followInteraction, indication = null, enabled = !busy, onClick = onToggleFollow)
-                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                    .border(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(HeikaRadii.chip))
+                    .clickable(interactionSource = manageInteraction, indication = null, onClick = onManage)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    if (collection.following) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline,
-                    contentDescription = null,
-                    tint = if (collection.following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(if (collection.following) "已收藏" else "收藏", color = if (collection.following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            }
-            if (collection.isOwner) {
-                val manageInteraction = remember { MutableInteractionSource() }
-                val managePressed by manageInteraction.collectIsPressedAsState()
-                Row(
-                    Modifier
-                        .heikaElasticPress(managePressed, pressedScale = 0.94f)
-                        .clip(RoundedCornerShape(HeikaRadii.chip))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .clickable(interactionSource = manageInteraction, indication = null, onClick = onManage)
-                        .padding(horizontal = 13.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(HeikaIcons.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                    Text("管理", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                }
+                Icon(HeikaIcons.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("管理合集与章节顺序", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
         if (collection.following) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("新章节过审后提醒我", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                Text("新章节过审后提醒我", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 HeikaLiquidSwitch(
                     checked = collection.notify,
                     onCheckedChange = onToggleNotify,
