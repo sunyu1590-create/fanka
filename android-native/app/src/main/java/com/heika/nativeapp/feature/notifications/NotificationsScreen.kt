@@ -56,10 +56,13 @@ import com.heika.nativeapp.HeikaApplication
 import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaAlertDialog
+import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaPulsePage
 import com.heika.nativeapp.data.toWebUrl
 import coil3.compose.AsyncImage
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 @Composable
 fun NotificationsScreen(
@@ -94,10 +97,11 @@ fun NotificationsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(Unit) { viewModel.load() }
-    Column(Modifier.fillMaxSize()) {
-        BackHeader("通知中心", onBack) {
-            androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
-                Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    val hazeState = rememberHazeState()
+    Column(Modifier.fillMaxSize().hazeSource(hazeState)) {
+        BackHeader("通知中心", onBack, hazeState = hazeState) {
+            HeikaLiquidGlassIconButton(onClick = { if (!state.refreshing) viewModel.load(force = true) }, hazeState = hazeState, size = 38.dp) {
+                Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {

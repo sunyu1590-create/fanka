@@ -804,13 +804,6 @@ fun MessagesScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .then(
-                            if (!chatGlassActive) {
-                                Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
-                            } else {
-                                Modifier
-                            },
-                        )
                         .height(58.dp)
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,

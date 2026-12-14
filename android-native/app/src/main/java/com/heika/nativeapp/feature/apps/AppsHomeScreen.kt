@@ -119,7 +119,10 @@ fun AppsHomeScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 82.dp, bottom = 124.dp),
+                contentPadding = PaddingValues(
+                    top = rememberAppsTopContentPadding(),
+                    bottom = rememberAppsBottomContentPadding(),
+                ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // 1. 分类横滑胶囊条 + 右侧筛选按钮
@@ -484,23 +487,6 @@ fun AppsHomeScreen(
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
             modifier = Modifier.align(Alignment.TopCenter),
-        )
-
-        // 底部 Q 弹液态玻璃 4-Tab 导航栏
-        AppsGlassBottomBar(
-            selectedTab = "home",
-            hazeState = hazeState,
-            onSelect = { tab ->
-                when (tab) {
-                    "discover" -> onOpenDiscover("", "", "latest", false, "")
-                    "acquisitions" -> onOpenAcquisitions()
-                    "developer" -> onOpenDeveloper()
-                }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 10.dp),
         )
 
         if (state.collectionsOpen) {

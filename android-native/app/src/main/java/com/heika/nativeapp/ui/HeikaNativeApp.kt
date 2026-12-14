@@ -179,32 +179,19 @@ fun HeikaNativeApp(
                 onDismissForever = rootSettingsVm::dismissSmartPrompt,
             )
         }
-        DisposableEffect(lifecycleOwner, motionSettings.smartPrompts) {
-            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                    HeikaSmartAdvisor.checkClipboardQuickJump(
-                        context = context,
-                        smartEnabled = motionSettings.smartPrompts,
-                        onOpenUrl = { path ->
-                            when {
-                                path.startsWith("/apps") -> nav.navigate("apps?path=${Uri.encode(path)}")
-                                path.startsWith("/posts/") -> {
-                                    val slug = path.removePrefix("/posts/").substringBefore("?").substringBefore("/")
-                                    slug.toIntOrNull()?.let { nav.navigate("post/$it") }
-                                        ?: nav.navigate("post/0?key=${Uri.encode(slug)}")
-                                }
-                                path.startsWith("/u/") -> {
-                                    val uid = path.removePrefix("/u/").substringBefore("?").substringBefore("/")
-                                    if (uid.isNotBlank()) nav.navigate("user/${Uri.encode(uid)}")
-                                }
-                            }
-                        },
-                        onOpenRedeem = { _ -> nav.navigate("settings/certification") },
-                    )
-                }
+        val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+        // 占位：openSharedContent 在下方定义，这里通过延迟回调引用。
+        var clipboardUrlHandler by remember { mutableStateOf<(String) -> Unit>({}) }
+        LaunchedEffect(windowInfo.isWindowFocused, motionSettings.smartPrompts) {
+            if (windowInfo.isWindowFocused) {
+                delay(160)
+                HeikaSmartAdvisor.checkClipboardQuickJump(
+                    context = context,
+                    smartEnabled = motionSettings.smartPrompts,
+                    onOpenUrl = { rawUrl -> clipboardUrlHandler(rawUrl) },
+                    onOpenRedeem = { _ -> nav.navigate("settings/certification") },
+                )
             }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
         DisposableEffect(context, motionSettings.smartPrompts) {
             val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
@@ -248,8 +235,9 @@ fun HeikaNativeApp(
         }?.destination?.id
         nav.navigate(targetRoute) {
             launchSingleTop = true
+            restoreState = true
             if (rootAppsDestId != null) {
-                popUpTo(rootAppsDestId) { inclusive = true }
+                popUpTo(rootAppsDestId) { saveState = true; inclusive = false }
             }
         }
     }
@@ -303,6 +291,25 @@ fun HeikaNativeApp(
             }
         }
         val showBottomBar = topLevelRoute && !(route == "messages" && chatConversationOpen)
+        val appsSelectedTab = when {
+            route == "apps-home" -> "home"
+            route.startsWith("apps-discover") -> "discover"
+            route == "apps-acquisitions" -> "acquisitions"
+            route == "apps-developer" -> "developer"
+            route.startsWith("apps?") -> {
+                val raw = backStack?.arguments?.getString("path").orEmpty()
+                val segs = runCatching { Uri.parse(raw).pathSegments.orEmpty().filter { it.isNotBlank() } }.getOrDefault(emptyList())
+                val sub = if (segs.firstOrNull()?.equals("apps", ignoreCase = true) == true) segs.drop(1) else segs
+                when {
+                    sub.isEmpty() -> "home"
+                    sub[0] == "discover" -> "discover"
+                    sub[0] == "acquisitions" -> "acquisitions"
+                    sub[0] == "developer" && sub.getOrNull(1) != "publish" -> "developer"
+                    else -> null
+                }
+            }
+            else -> null
+        }
         val openDestination: (HeikaDestination) -> Unit = remember(nav) {
             { destination ->
                 when (val target = DestinationResolver.resolve(destination)) {
@@ -324,6 +331,26 @@ fun HeikaNativeApp(
                     is SharedContentTarget.Series -> nav.navigate("webpage?path=${Uri.encode(target.path)}")
                     is SharedContentTarget.Product -> nav.navigate("mall?path=${Uri.encode(target.path)}")
                     is SharedContentTarget.Apps -> nav.navigate("apps?path=${Uri.encode(target.path)}")
+                }
+            }
+        }
+        clipboardUrlHandler = { rawUrl ->
+            if (parseSharedContentLink(rawUrl) != null) {
+                openSharedContent(rawUrl)
+            } else {
+                val parsed = runCatching { Uri.parse(rawUrl) }.getOrNull()
+                val path = parsed?.encodedPath.orEmpty() + (parsed?.encodedQuery?.let { "?$it" } ?: "")
+                when {
+                    path.startsWith("/apps") -> nav.navigate("apps?path=${Uri.encode(path)}")
+                    path.startsWith("/posts/") -> {
+                        val slug = path.removePrefix("/posts/").substringBefore("?").substringBefore("/")
+                        slug.toIntOrNull()?.let { nav.navigate("post/$it") }
+                            ?: nav.navigate("post/0?key=${Uri.encode(slug)}")
+                    }
+                    path.startsWith("/u/") -> {
+                        val uid = path.removePrefix("/u/").substringBefore("?").substringBefore("/")
+                        if (uid.isNotBlank()) nav.navigate("user/${Uri.encode(uid)}")
+                    }
                 }
             }
         }
@@ -368,12 +395,14 @@ fun HeikaNativeApp(
                     startDestination = "home",
                     modifier = Modifier.fillMaxSize()
                         .then(
-                            if (topLevelRoute && !(route == "messages" && chatConversationOpen)) Modifier
+                            if ((topLevelRoute && !(route == "messages" && chatConversationOpen)) || isAnyAppsRoute(route)) Modifier
                             else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
                         )
                         .imePadding(),
                     enterTransition = {
-                        if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
+                        if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
+                            androidx.compose.animation.EnterTransition.None
+                        } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
                             fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
                             fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
@@ -388,7 +417,9 @@ fun HeikaNativeApp(
                         }
                     },
                     exitTransition = {
-                        if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
+                        if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
+                            androidx.compose.animation.ExitTransition.None
+                        } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
                             fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
                             fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
@@ -404,7 +435,9 @@ fun HeikaNativeApp(
                         }
                     },
                     popEnterTransition = {
-                        if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
+                        if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
+                            androidx.compose.animation.EnterTransition.None
+                        } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
                             fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
                             fadeIn(tween(HeikaMotion.control, easing = HeikaMotion.standard))
@@ -418,7 +451,9 @@ fun HeikaNativeApp(
                         }
                     },
                     popExitTransition = {
-                        if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
+                        if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
+                            androidx.compose.animation.ExitTransition.None
+                        } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
                             fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
                             fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
@@ -1243,9 +1278,29 @@ fun HeikaNativeApp(
                     modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
                 )
             }
+            AnimatedVisibility(
+                visible = appsSelectedTab != null,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(140, easing = HeikaMotion.standard)),
+                exit = fadeOut(tween(110, easing = HeikaMotion.standard)),
+            ) {
+                com.heika.nativeapp.feature.apps.AppsGlassBottomBar(
+                    selectedTab = appsSelectedTab ?: "home",
+                    hazeState = hazeState,
+                    onSelect = { tab ->
+                        when (tab) {
+                            "home" -> navigateAppsTab("apps-home")
+                            "discover" -> navigateAppsTab("apps-discover?q=&category=&sort=latest&openSource=false&channel=")
+                            "acquisitions" -> navigateAppsTab("apps-acquisitions")
+                            "developer" -> navigateAppsTab("apps-developer")
+                        }
+                    },
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
+                )
+            }
             ForegroundNoticeHost(
-                // 紧凑灵动通知胶囊从顶部状态栏下方滑出，不再遮挡整行顶栏。
-                modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
+                // 下移至顶栏正下方，避免遮挡频道切换器与顶部按钮。
+                modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(top = 60.dp, start = 16.dp, end = 16.dp),
                 hazeState = hazeState,
                 onOpen = { item ->
                     val action = item.actionUrl.orEmpty()

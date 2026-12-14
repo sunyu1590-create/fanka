@@ -570,14 +570,8 @@ fun ProfileScreen(
         // 顶栏放在内容层之上、且在根 Box 里只出现一次：
         // 旧实现把它塞进 Column 当占位项，导致列表高度少了一个顶栏，
         // 底栏那一段永远没有内容经过，玻璃自然看起来像一块实心板。
-        val headerScrolled = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 48
         val glassActive = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
-        val headerBgAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (!glassActive && headerScrolled) 0.94f else 0f,
-            animationSpec = androidx.compose.animation.core.tween(180),
-            label = "profile-header-bg",
-        )
-        val headerModifier = Modifier.zIndex(2f).background(MaterialTheme.colorScheme.background.copy(alpha = headerBgAlpha))
+        val headerModifier = Modifier.zIndex(2f)
         if (userId == null && !stuckTabs) {
             ProfileBrandHeader(
                 onSettings = onSettings,
@@ -675,34 +669,19 @@ private fun ProfileBrandHeader(
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val memberInteraction = remember { MutableInteractionSource() }
             val memberPressed by memberInteraction.collectIsPressedAsState()
-            if (glassEnabled) {
-                com.heika.nativeapp.ui.HeikaLiquidGlassBox(
-                    hazeState = hazeState,
-                    modifier = Modifier
-                        .height(36.dp)
-                        .heikaElasticPress(memberPressed, pressedScale = 0.91f)
-                        .clip(CircleShape)
-                        .clickable(interactionSource = memberInteraction, indication = null, onClick = onMembership),
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 13.dp),
-                    contentAlignment = Alignment.Center,
-                    shadowElevation = 4.dp,
-                ) {
-                    Text("会员中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                }
-            } else {
-                Box(
-                    Modifier
-                        .height(36.dp)
-                        .heikaElasticPress(memberPressed, pressedScale = 0.91f)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                        .clickable(interactionSource = memberInteraction, indication = null, onClick = onMembership)
-                        .padding(horizontal = 13.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("会员中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                }
+            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                hazeState = hazeState,
+                modifier = Modifier
+                    .height(36.dp)
+                    .heikaElasticPress(memberPressed, pressedScale = 0.91f)
+                    .clip(CircleShape)
+                    .clickable(interactionSource = memberInteraction, indication = null, onClick = onMembership),
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 13.dp),
+                contentAlignment = Alignment.Center,
+                shadowElevation = 4.dp,
+            ) {
+                Text("会员中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
             }
             com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onSettings, hazeState = hazeState, size = 36.dp, glassEnabled = glassEnabled) {
                 Icon(HeikaIcons.Settings, "设置", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))

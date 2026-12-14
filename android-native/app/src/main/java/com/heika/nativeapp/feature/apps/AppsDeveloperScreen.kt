@@ -82,7 +82,10 @@ fun AppsDeveloperScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 82.dp, bottom = 124.dp),
+                contentPadding = PaddingValues(
+                    top = rememberAppsTopContentPadding(),
+                    bottom = rememberAppsBottomContentPadding(),
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 1. 顶栏标题 + 刷新 + 发布应用（1:1 对标截图 6）
@@ -379,22 +382,6 @@ fun AppsDeveloperScreen(
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
             modifier = Modifier.align(Alignment.TopCenter),
-        )
-
-        AppsGlassBottomBar(
-            selectedTab = "developer",
-            hazeState = hazeState,
-            onSelect = { tab ->
-                when (tab) {
-                    "home" -> onOpenHome()
-                    "discover" -> onOpenDiscover()
-                    "acquisitions" -> onOpenAcquisitions()
-                }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 10.dp),
         )
 
         // 编辑开发者资料弹窗

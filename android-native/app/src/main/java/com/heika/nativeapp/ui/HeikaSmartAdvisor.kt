@@ -310,15 +310,20 @@ object HeikaSmartAdvisor {
             return
         }
 
-        val urlMatch = Regex("https?://[^\\s]+(/(?:posts|apps|u)/[^\\s]+)", RegexOption.IGNORE_CASE).find(text)
+        val urlMatch = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(text)
         if (urlMatch != null) {
-            val path = urlMatch.groupValues[1]
-            HeikaNoticeBus.showSmart(
-                message = "检测到黑卡站内链接，可快速直达",
-                smartKey = "smart_clip_$path",
-                actionLabel = "立即直达",
-                onAction = { onOpenUrl(path) },
-            )
+            val rawUrl = urlMatch.value.trimEnd('.', ',', ';', ')', ']', '>', '"', '\'', '。', '，', '）')
+            val lower = rawUrl.lowercase()
+            val isHeikaHost = lower.contains("moonclean.shop") || lower.contains("heika")
+            val hasHeikaPath = Regex("/(?:posts|p|apps|u|series|mall|store|collection)/?", RegexOption.IGNORE_CASE).containsMatchIn(lower)
+            if (isHeikaHost || hasHeikaPath) {
+                HeikaNoticeBus.showSmart(
+                    message = "检测到剪贴板中的黑卡站内链接",
+                    smartKey = "smart_clip_${rawUrl.hashCode()}",
+                    actionLabel = "立即直达",
+                    onAction = { onOpenUrl(rawUrl) },
+                )
+            }
         }
     }
 

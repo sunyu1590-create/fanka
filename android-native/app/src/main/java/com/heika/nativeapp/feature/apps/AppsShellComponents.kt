@@ -26,11 +26,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -157,6 +161,14 @@ fun rememberAppsPalette(): AppsPalette {
         }
     }
 }
+
+@Composable
+fun rememberAppsTopContentPadding(extra: Dp = 62.dp): Dp =
+    WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + extra
+
+@Composable
+fun rememberAppsBottomContentPadding(extra: Dp = 88.dp): Dp =
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + extra
 
 /** 网页端 AppsShell 顶栏 1:1 原生还原 + 一级液态玻璃。 */
 @Composable

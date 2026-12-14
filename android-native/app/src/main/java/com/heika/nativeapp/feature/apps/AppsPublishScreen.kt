@@ -136,7 +136,12 @@ fun AppsPublishScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(hazeState),
-                contentPadding = PaddingValues(top = 84.dp, bottom = 40.dp, start = 16.dp, end = 16.dp),
+                contentPadding = PaddingValues(
+                    top = rememberAppsTopContentPadding(62.dp),
+                    bottom = rememberAppsBottomContentPadding(24.dp),
+                    start = 16.dp,
+                    end = 16.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
@@ -226,12 +231,17 @@ fun AppsPublishScreen(
             )
         } else {
             // 四步向导 / 全览主表单（接入 hazeSource + 液态玻璃顶底栏）
-            val topPad = if (state.viewMode == "step") 176.dp else 128.dp
+            val topPad = rememberAppsTopContentPadding(if (state.viewMode == "step") 146.dp else 98.dp)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(hazeState),
-                contentPadding = PaddingValues(top = topPad, bottom = 116.dp, start = 16.dp, end = 16.dp),
+                contentPadding = PaddingValues(
+                    top = topPad,
+                    bottom = rememberAppsBottomContentPadding(88.dp),
+                    start = 16.dp,
+                    end = 16.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 val showStep1 = state.viewMode == "all" || state.currentStep == 1

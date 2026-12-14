@@ -1,5 +1,7 @@
 package com.heika.nativeapp.feature.series
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +57,7 @@ import com.heika.nativeapp.ui.HeikaPulseBlock
 import com.heika.nativeapp.ui.HeikaPulseLine
 import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.heikaElasticPress
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
 
 private val SORTS = listOf("recommended" to "推荐", "hot" to "热门", "updated" to "更新", "new" to "最新", "follows" to "收藏")
@@ -295,12 +298,16 @@ private fun SeriesSectionHead(kicker: String, title: String, trailing: String?) 
 @Composable
 private fun SeriesChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Text(
         label,
-        Modifier.clip(RoundedCornerShape(50))
+        Modifier
+            .heikaElasticPress(pressed, pressedScale = 0.94f)
+            .clip(RoundedCornerShape(50))
             .background(if (selected) accent.copy(alpha = .14f) else Color.Transparent)
             .border(.8.dp, if (selected) accent.copy(alpha = .55f) else MaterialTheme.colorScheme.outline.copy(alpha = .45f), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 10.5.sp,

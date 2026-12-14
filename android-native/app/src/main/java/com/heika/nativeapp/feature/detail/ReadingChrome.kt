@@ -77,17 +77,10 @@ fun ReadingTopBar(
     val palette = customPalette ?: heikaReadingPalette()
     val glassActive = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
     val animated by animateFloatAsState(progress.coerceIn(0f, 1f), tween(160), label = "reading-progress")
-    val isScrolled = progress > 0.02f
-    val barBgAlpha by animateFloatAsState(
-        targetValue = if (!glassActive && isScrolled) 0.92f else 0f,
-        animationSpec = tween(220),
-        label = "reading-topbar-bg",
-    )
     Column(modifier.fillMaxWidth().zIndex(2f)) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .background(palette.page.copy(alpha = barBgAlpha))
                 .height(58.dp),
         ) {
             Row(

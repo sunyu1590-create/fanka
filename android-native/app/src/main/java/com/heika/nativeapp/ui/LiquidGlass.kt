@@ -735,25 +735,6 @@ fun HeikaLiquidGlassIconButton(
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    if (!glassEnabled) {
-        Box(
-            modifier = modifier
-                .size(size)
-                .heikaElasticPress(pressed, pressedScale = 0.89f)
-                .clip(CircleShape)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = {
-                        if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onClick()
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-            content = content,
-        )
-        return
-    }
     HeikaLiquidGlassBox(
         hazeState = hazeState,
         modifier = modifier

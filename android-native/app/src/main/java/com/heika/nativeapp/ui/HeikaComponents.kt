@@ -85,19 +85,10 @@ fun BrandHeader(
     glassEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val activeGlass = glassEnabled && rememberHeikaLiquidGlassEnabled()
-    val headerModifier = if (!activeGlass) {
-        modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
-            .height(HeikaSpacing.headerHeight)
-            .padding(horizontal = HeikaSpacing.pageHorizontal)
-    } else {
-        modifier
-            .fillMaxWidth()
-            .height(HeikaSpacing.headerHeight)
-            .padding(horizontal = HeikaSpacing.pageHorizontal)
-    }
+    val headerModifier = modifier
+        .fillMaxWidth()
+        .height(HeikaSpacing.headerHeight)
+        .padding(horizontal = HeikaSpacing.pageHorizontal)
     Box(
         modifier = headerModifier,
     ) {
@@ -370,21 +361,10 @@ fun GlassNavigationBar(
     val publishTintAlpha = if (dark) 0.46f else 0.62f
     val publishIconTint = if (dark) Color.White else HeikaAppleGlass.LightInk
 
-    val glassActive = rememberHeikaLiquidGlassEnabled()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (!glassActive) {
-                    Modifier
-                        .padding(horizontal = 10.dp)
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                } else {
-                    Modifier.padding(horizontal = 14.dp)
-                },
-            )
+            .padding(horizontal = 14.dp)
             .height(64.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,

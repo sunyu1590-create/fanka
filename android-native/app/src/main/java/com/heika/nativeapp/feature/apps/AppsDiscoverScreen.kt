@@ -122,7 +122,10 @@ fun AppsDiscoverScreen(
             LazyColumn(
                 state = discoverListState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 82.dp, bottom = 128.dp),
+                contentPadding = PaddingValues(
+                    top = rememberAppsTopContentPadding(),
+                    bottom = rememberAppsBottomContentPadding(),
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 1. 顶部分类胶囊 + 筛选按钮
@@ -426,23 +429,6 @@ fun AppsDiscoverScreen(
                 }
             }
         }
-
-        // 底部 Q 弹液态玻璃 4-Tab 导航栏
-        AppsGlassBottomBar(
-            selectedTab = "discover",
-            hazeState = hazeState,
-            onSelect = { tab ->
-                when (tab) {
-                    "home" -> onOpenHome()
-                    "acquisitions" -> onOpenAcquisitions()
-                    "developer" -> onOpenDeveloper()
-                }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 10.dp),
-        )
 
         // 多维筛选同窗口弹窗
         if (state.filterSheetOpen) {

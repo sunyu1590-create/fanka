@@ -116,7 +116,10 @@ fun AppDetailScreen(
                     val app = detail.app
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 80.dp, bottom = 116.dp),
+                        contentPadding = PaddingValues(
+                            top = rememberAppsTopContentPadding(58.dp),
+                            bottom = rememberAppsBottomContentPadding(88.dp),
+                        ),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         // 1. 封面与主信息卡（1:1 对标网页端详情页 Hero + 3 快捷操作钮）

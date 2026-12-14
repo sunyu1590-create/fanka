@@ -1,8 +1,15 @@
 package com.heika.nativeapp.feature.collection
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,21 +17,24 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,10 +42,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.zIndex
+import com.heika.nativeapp.ui.HeikaGlassSurface
+import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
+import com.heika.nativeapp.ui.HeikaLiquidSwitch
+import com.heika.nativeapp.ui.HeikaSpacing
+import com.heika.nativeapp.ui.heikaElasticPress
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,87 +135,127 @@ fun CollectionScreen(
         viewModel.clearNotice()
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val hazeState = rememberHazeState()
+    val topInsetPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HeikaSpacing.headerHeight + 6.dp
+    val bottomInsetPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 36.dp
+
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+            when {
+                state.loading && collection == null -> Box(Modifier.fillMaxSize().padding(top = topInsetPadding, start = 20.dp, end = 20.dp)) {
+                    HeikaPulseRow(Modifier.fillMaxWidth(), height = 96.dp)
+                }
+                collection == null -> Column(Modifier.fillMaxSize().padding(top = topInsetPadding, start = 24.dp, end = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(state.error ?: "合集暂时无法显示", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    TextButton(onClick = { seriesId?.let { viewModel.load(it, force = true) } }) { Text("重试") }
+                }
+                manageMode -> ManageBody(
+                    collection = collection,
+                    busy = state.busy,
+                    expandedChapter = expandedChapter,
+                    topPadding = topInsetPadding,
+                    bottomPadding = bottomInsetPadding,
+                    onEditMeta = { metaOpen = true },
+                    onAddWorks = { selectedWorks = emptySet(); viewModel.loadOwnWorks(); pickerOpen = true },
+                    onToggleChapterMenu = { id -> expandedChapter = if (expandedChapter == id) null else id },
+                    onMoveChapter = { chapter, delta -> expandedChapter = null; viewModel.move(chapter, delta) },
+                    onRemoveChapter = { chapter -> expandedChapter = null; viewModel.removeChapter(chapter) },
+                    onOpenChapter = { chapter ->
+                        viewModel.recordProgress(chapter.id)
+                        manageMode = false
+                        onOpenChapter(chapter)
+                    },
+                    onResubmit = {
+                        viewModel.saveMeta(
+                            collection.title, collection.description, collection.kind, collection.status, collection.coverUrl,
+                        ) {}
+                    },
+                )
+                else -> ReadBody(
+                    collection = collection,
+                    busy = state.busy,
+                    imageLoader = imageLoader,
+                    topPadding = topInsetPadding,
+                    bottomPadding = bottomInsetPadding,
+                    onAuthor = { onAuthor(collection.creatorId) },
+                    onManage = { manageMode = true },
+                    onResume = { collection.resumeChapter?.let(onOpenChapter) },
+                    onToggleFollow = viewModel::toggleFollow,
+                    onToggleNotify = viewModel::setNotify,
+                    onOpenChapter = { chapter ->
+                        if (chapter.published) {
+                            viewModel.recordProgress(chapter.id)
+                            onOpenChapter(chapter)
+                        } else {
+                            HeikaNoticeBus.show("本章还在审核中，通过后才会公开", HeikaNoticeKind.WARNING)
+                        }
+                    },
+                )
+            }
+        }
+
         BackHeader(
             title = if (manageMode) "管理合集" else collection?.let { "${it.kindLabel}合集" } ?: "合集",
             onBack = { if (manageMode) manageMode = false else onBack() },
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(2f).statusBarsPadding(),
             trailing = collection?.let { value ->
                 {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { onShare(value) }) {
-                            Icon(HeikaIcons.Share, contentDescription = "分享合集", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeikaLiquidGlassIconButton(onClick = { onShare(value) }, hazeState = hazeState, size = 38.dp) {
+                            Icon(HeikaIcons.Share, contentDescription = "分享合集", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                         }
                         if (value.isOwner) {
-                            Box {
-                                IconButton(onClick = { moreOpen = true }) {
-                                    Icon(HeikaIcons.More, contentDescription = "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
-                                }
-                                DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (manageMode) "返回阅读页" else "管理合集", fontSize = 12.sp) },
-                                        onClick = { moreOpen = false; manageMode = !manageMode },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("封面设置", fontSize = 12.sp) },
-                                        onClick = { moreOpen = false; onOpenCover() },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("删除合集", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) },
-                                        onClick = { moreOpen = false; deleteOpen = true },
-                                    )
-                                }
+                            HeikaLiquidGlassIconButton(onClick = { moreOpen = !moreOpen }, hazeState = hazeState, size = 38.dp) {
+                                Icon(HeikaIcons.More, contentDescription = "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
                 }
             },
         )
-        when {
-            state.loading && collection == null -> Box(Modifier.fillMaxSize().padding(20.dp)) {
-                HeikaPulseRow(Modifier.fillMaxWidth(), height = 96.dp)
-            }
-            collection == null -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(state.error ?: "合集暂时无法显示", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                TextButton(onClick = { seriesId?.let { viewModel.load(it, force = true) } }) { Text("重试") }
-            }
-            manageMode -> ManageBody(
-                collection = collection,
-                busy = state.busy,
-                expandedChapter = expandedChapter,
-                onEditMeta = { metaOpen = true },
-                onAddWorks = { selectedWorks = emptySet(); viewModel.loadOwnWorks(); pickerOpen = true },
-                onToggleChapterMenu = { id -> expandedChapter = if (expandedChapter == id) null else id },
-                onMoveChapter = { chapter, delta -> expandedChapter = null; viewModel.move(chapter, delta) },
-                onRemoveChapter = { chapter -> expandedChapter = null; viewModel.removeChapter(chapter) },
-                onOpenChapter = { chapter ->
-                    viewModel.recordProgress(chapter.id)
-                    manageMode = false
-                    onOpenChapter(chapter)
-                },
-                onResubmit = {
-                    viewModel.saveMeta(
-                        collection.title, collection.description, collection.kind, collection.status, collection.coverUrl,
-                    ) {}
-                },
+
+        if (moreOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .zIndex(3f)
+                    .background(Color.Black.copy(alpha = 0.20f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { moreOpen = false },
+                    ),
             )
-            else -> ReadBody(
-                collection = collection,
-                busy = state.busy,
-                imageLoader = imageLoader,
-                onAuthor = { onAuthor(collection.creatorId) },
-                onManage = { manageMode = true },
-                onResume = { collection.resumeChapter?.let(onOpenChapter) },
-                onToggleFollow = viewModel::toggleFollow,
-                onToggleNotify = viewModel::setNotify,
-                onOpenChapter = { chapter ->
-                    if (chapter.published) {
-                        viewModel.recordProgress(chapter.id)
-                        onOpenChapter(chapter)
-                    } else {
-                        HeikaNoticeBus.show("本章还在审核中，通过后才会公开", HeikaNoticeKind.WARNING)
+        }
+        AnimatedVisibility(
+            visible = moreOpen && collection != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.94f),
+            exit = fadeOut() + scaleOut(targetScale = 0.94f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .zIndex(4f)
+                .statusBarsPadding()
+                .padding(top = 58.dp, end = 14.dp),
+        ) {
+            HeikaGlassSurface(hazeState = hazeState, modifier = Modifier.width(176.dp), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(6.dp)) {
+                    CollectionGlassMenuRow(if (manageMode) "返回阅读页" else "管理合集") {
+                        moreOpen = false
+                        manageMode = !manageMode
                     }
-                },
-            )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), thickness = 0.5.dp)
+                    CollectionGlassMenuRow("封面设置") {
+                        moreOpen = false
+                        onOpenCover()
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), thickness = 0.5.dp)
+                    CollectionGlassMenuRow("删除合集", color = MaterialTheme.colorScheme.error) {
+                        moreOpen = false
+                        deleteOpen = true
+                    }
+                }
+            }
         }
     }
 
@@ -283,10 +341,25 @@ fun CollectionScreen(
 /* ------------------------------ 阅读态 ------------------------------ */
 
 @Composable
+private fun CollectionGlassMenuRow(label: String, color: Color = MaterialTheme.colorScheme.onBackground, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = color,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    )
+}
+
+@Composable
 private fun ReadBody(
     collection: HeikaCollection,
     busy: Boolean,
     imageLoader: coil3.ImageLoader,
+    topPadding: Dp,
+    bottomPadding: Dp,
     onAuthor: () -> Unit,
     onManage: () -> Unit,
     onResume: () -> Unit,
@@ -303,7 +376,7 @@ private fun ReadBody(
     val visible = ordered.take(tocLimit)
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 120.dp),
+        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
     ) {
         item { CollectionSummary(collection, imageLoader, onAuthor) }
         item { CollectionActions(collection, busy, onResume = onResume, onToggleFollow = onToggleFollow, onToggleNotify = onToggleNotify, onManage = onManage) }
@@ -551,21 +624,34 @@ private fun CollectionActions(
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val resumeLabel = if (collection.progressIndex >= 0) "继续阅读 · 第 ${collection.progressIndex + 1} 章" else "开始阅读"
+            val resumeInteraction = remember { MutableInteractionSource() }
+            val resumePressed by resumeInteraction.collectIsPressedAsState()
             Text(
                 resumeLabel,
-                Modifier.weight(1f).clip(RoundedCornerShape(HeikaRadii.chip))
+                Modifier.weight(1f)
+                    .heikaElasticPress(resumePressed, pressedScale = 0.95f)
+                    .clip(RoundedCornerShape(HeikaRadii.chip))
                     .background(MaterialTheme.colorScheme.primary)
-                    .clickable(enabled = !busy && collection.resumeChapter != null, onClick = onResume)
+                    .clickable(
+                        interactionSource = resumeInteraction,
+                        indication = null,
+                        enabled = !busy && collection.resumeChapter != null,
+                        onClick = onResume,
+                    )
                     .padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.surface,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
             )
+            val followInteraction = remember { MutableInteractionSource() }
+            val followPressed by followInteraction.collectIsPressedAsState()
             Row(
-                Modifier.clip(RoundedCornerShape(HeikaRadii.chip))
+                Modifier
+                    .heikaElasticPress(followPressed, pressedScale = 0.94f)
+                    .clip(RoundedCornerShape(HeikaRadii.chip))
                     .border(1.dp, if (collection.following) MaterialTheme.colorScheme.primary.copy(alpha = .55f) else MaterialTheme.colorScheme.outline.copy(alpha = .6f), RoundedCornerShape(HeikaRadii.chip))
-                    .clickable(enabled = !busy, onClick = onToggleFollow)
+                    .clickable(interactionSource = followInteraction, indication = null, enabled = !busy, onClick = onToggleFollow)
                     .padding(horizontal = 13.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -579,10 +665,14 @@ private fun CollectionActions(
                 Text(if (collection.following) "已收藏" else "收藏", color = if (collection.following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
             if (collection.isOwner) {
+                val manageInteraction = remember { MutableInteractionSource() }
+                val managePressed by manageInteraction.collectIsPressedAsState()
                 Row(
-                    Modifier.clip(RoundedCornerShape(HeikaRadii.chip))
+                    Modifier
+                        .heikaElasticPress(managePressed, pressedScale = 0.94f)
+                        .clip(RoundedCornerShape(HeikaRadii.chip))
                         .background(MaterialTheme.colorScheme.surface)
-                        .clickable(onClick = onManage)
+                        .clickable(interactionSource = manageInteraction, indication = null, onClick = onManage)
                         .padding(horizontal = 13.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -595,11 +685,10 @@ private fun CollectionActions(
         if (collection.following) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("新章节过审后提醒我", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                Switch(
+                HeikaLiquidSwitch(
                     checked = collection.notify,
                     onCheckedChange = onToggleNotify,
                     enabled = !busy,
-                    modifier = Modifier.height(26.dp),
                 )
             }
         }
@@ -613,6 +702,8 @@ private fun ManageBody(
     collection: HeikaCollection,
     busy: Boolean,
     expandedChapter: String?,
+    topPadding: Dp,
+    bottomPadding: Dp,
     onEditMeta: () -> Unit,
     onAddWorks: () -> Unit,
     onToggleChapterMenu: (String) -> Unit,
@@ -623,7 +714,7 @@ private fun ManageBody(
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 120.dp),
+        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
     ) {
         item {
             ManageGroup("合集资料") {

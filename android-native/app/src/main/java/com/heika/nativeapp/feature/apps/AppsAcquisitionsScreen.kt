@@ -78,7 +78,10 @@ fun AppsAcquisitionsScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 82.dp, bottom = 124.dp),
+                contentPadding = PaddingValues(
+                    top = rememberAppsTopContentPadding(),
+                    bottom = rememberAppsBottomContentPadding(),
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 1. 标题与快捷操作（1:1 对标截图 5）
@@ -337,12 +340,30 @@ fun AppsAcquisitionsScreen(
                                                         Text(item.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                                         Text(item.tagline, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     }
-                                                    Text(
-                                                        text = "移除",
-                                                        color = p.ink3,
-                                                        fontSize = 11.sp,
-                                                        modifier = Modifier.clickable { viewModel.removeInstallLater(item) },
-                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "移除",
+                                                            color = p.ink3,
+                                                            fontSize = 11.sp,
+                                                            modifier = Modifier.clickable { viewModel.removeInstallLater(item) },
+                                                        )
+                                                        Surface(
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            color = p.gold,
+                                                            modifier = Modifier.clickable { onOpenAppDetail(item.slug) },
+                                                        ) {
+                                                            Text(
+                                                                text = "安装",
+                                                                color = Color(0xFF0B0C0F),
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -404,22 +425,6 @@ fun AppsAcquisitionsScreen(
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
             modifier = Modifier.align(Alignment.TopCenter),
-        )
-
-        AppsGlassBottomBar(
-            selectedTab = "acquisitions",
-            hazeState = hazeState,
-            onSelect = { tab ->
-                when (tab) {
-                    "home" -> onOpenHome()
-                    "discover" -> onOpenDiscover()
-                    "developer" -> onOpenDeveloper()
-                }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 10.dp),
         )
 
         if (state.collectionsOpen) {
