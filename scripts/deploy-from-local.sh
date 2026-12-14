@@ -52,7 +52,12 @@ fi
 export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 
 # 2. 仓库与版本前置检查
-if [ -n "$(git status --porcelain)" ]; then
+if [ "${SKIP_ANDROID:-0}" = "1" ]; then
+  DIRTY_STATUS="$(git status --porcelain -- ':!android-native' ':!android-lite')"
+else
+  DIRTY_STATUS="$(git status --porcelain)"
+fi
+if [ -n "$DIRTY_STATUS" ]; then
   echo "ERROR: 本地工作区不干净，请先提交并推送到 origin/main。" >&2
   git status --short
   exit 1
