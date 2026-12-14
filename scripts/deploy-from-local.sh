@@ -53,7 +53,7 @@ export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 
 # 2. 仓库与版本前置检查
 if [ "${SKIP_ANDROID:-0}" = "1" ]; then
-  DIRTY_STATUS="$(git status --porcelain -- ':!android-native' ':!android-lite')"
+  DIRTY_STATUS="$(git status --porcelain -- ':!android-native' ':!android-lite' ':!tests/*android*')"
 else
   DIRTY_STATUS="$(git status --porcelain)"
 fi
