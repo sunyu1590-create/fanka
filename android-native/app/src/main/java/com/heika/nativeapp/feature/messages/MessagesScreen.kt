@@ -432,41 +432,9 @@ fun MessagesScreen(
                     }
                 }
             }
-            val chatTopDark = com.heika.nativeapp.ui.LocalHeikaDark.current
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (chatTopDark) 8.dp else 0.dp, vertical = if (chatTopDark) 2.dp else 0.dp)
-                    .clip(RoundedCornerShape(if (chatTopDark) 22.dp else 0.dp))
-                    .background(if (chatTopDark) Color(0xFF101216).copy(alpha = 0.44f) else Color.Transparent)
-                    .height(58.dp)
-                    .padding(horizontal = if (chatTopDark) 8.dp else 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HeikaLiquidGlassIconButton(onClick = { viewModel.closeConversation() }, hazeState = null, size = 38.dp, glassEnabled = true) {
-                    Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onBackground)
-                }
-                if (peer != null) HeikaAvatar(peer.avatar, peer.name, 36.dp)
-                Row(
-                    Modifier.weight(1f).clickable(enabled = peer != null) { peer?.let { onProfile(it.id) } },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(peer?.name ?: "私信", Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BadgeMarks(peer?.badges.orEmpty())
-                    if (state.activeSettings?.muted == true) Icon(HeikaIcons.VolumeOff, "免打扰", Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = null, size = 38.dp, glassEnabled = true) {
-                    Icon(HeikaIcons.Search, "搜索聊天记录", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
-                }
-                HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = null, size = 38.dp, glassEnabled = true) {
-                    Icon(HeikaIcons.More, "会话设置", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
-                }
-            }
-            state.error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
             val chatThemeBackground = chatDecorationColors(state.decoration.theme, state.decoration.bubble).first
             val chatHaze = rememberHazeState()
+            val chatGlassActive = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
             val customChatBgActive = chatBackground.mode != "default"
             val customChatPalette = heikaReadingPalette(chatBackground)
             val chatDark = LocalHeikaDark.current
@@ -499,7 +467,7 @@ fun MessagesScreen(
             }
             var sessionRiskOpen by remember(state.activeId, sessionRisk?.third) { mutableStateOf(false) }
             var sessionRiskDismissed by remember(state.activeId, sessionRisk?.third) { mutableStateOf(false) }
-            // 私信对话根容器：背景从顶部贯通到底部，LazyColumn 通底延伸至悬浮输入栏下方（消除硬切色块断层）
+            // 私信对话根容器：背景与消息列表从顶到底全屏贯通，顶栏与底栏悬浮采样（消除硬切色块断层）
             Box(Modifier.weight(1f).fillMaxWidth()) {
             Box(Modifier.fillMaxSize().hazeSource(chatHaze)) {
             if (customChatBgActive) {
@@ -511,7 +479,7 @@ fun MessagesScreen(
                 state = conversationListState,
                 modifier = Modifier.fillMaxSize(),
                 reverseLayout = false,
-                contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 92.dp),
+                contentPadding = PaddingValues(start = 14.dp, top = 68.dp, end = 14.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (sessionRisk != null && !sessionRiskDismissed) {
@@ -851,6 +819,44 @@ fun MessagesScreen(
                 }
             }
             } // closes floating bottom overlay Column
+            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (!chatGlassActive) {
+                                Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .height(58.dp)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HeikaLiquidGlassIconButton(onClick = { viewModel.closeConversation() }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
+                        Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onBackground)
+                    }
+                    if (peer != null) HeikaAvatar(peer.avatar, peer.name, 36.dp)
+                    Row(
+                        Modifier.weight(1f).clickable(enabled = peer != null) { peer?.let { onProfile(it.id) } },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(peer?.name ?: "私信", Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BadgeMarks(peer?.badges.orEmpty())
+                        if (state.activeSettings?.muted == true) Icon(HeikaIcons.VolumeOff, "免打扰", Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
+                        Icon(HeikaIcons.Search, "搜索聊天记录", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                    }
+                    HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
+                        Icon(HeikaIcons.More, "会话设置", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                    }
+                }
+                state.error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+            }
             } // closes edge-to-edge root Box
             state.scanPrompt?.let { prompt ->
                 HeikaAlertDialog(

@@ -75,11 +75,11 @@ fun ReadingTopBar(
     hazeState: HazeState? = null,
 ) {
     val palette = customPalette ?: heikaReadingPalette()
-    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
+    val glassActive = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
     val animated by animateFloatAsState(progress.coerceIn(0f, 1f), tween(160), label = "reading-progress")
     val isScrolled = progress > 0.02f
     val barBgAlpha by animateFloatAsState(
-        targetValue = if (isScrolled) (if (dark) 0.56f else 0f) else 0f,
+        targetValue = if (!glassActive && isScrolled) 0.92f else 0f,
         animationSpec = tween(220),
         label = "reading-topbar-bg",
     )
@@ -87,9 +87,7 @@ fun ReadingTopBar(
         Box(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (dark && isScrolled) 8.dp else 0.dp, vertical = if (dark && isScrolled) 2.dp else 0.dp)
-                .clip(RoundedCornerShape(if (dark && isScrolled) 22.dp else 0.dp))
-                .background(if (dark) Color(0xFF101216).copy(alpha = barBgAlpha) else Color.Transparent)
+                .background(palette.page.copy(alpha = barBgAlpha))
                 .height(58.dp),
         ) {
             Row(
@@ -101,7 +99,7 @@ fun ReadingTopBar(
                     onClick = onBack,
                     hazeState = hazeState,
                     size = 40.dp,
-                    glassEnabled = true,
+                    glassEnabled = glassActive,
                 ) {
                     Icon(HeikaIcons.Back, contentDescription = "返回", tint = palette.title, modifier = Modifier.size(19.dp))
                 }
@@ -111,12 +109,12 @@ fun ReadingTopBar(
                         onClick = onToc,
                         hazeState = hazeState,
                         size = 40.dp,
-                        glassEnabled = true,
+                        glassEnabled = glassActive,
                     ) {
                         Icon(HeikaIcons.List, contentDescription = "文章目录", tint = palette.title, modifier = Modifier.size(18.dp))
                     }
                 }
-                trailing(true)
+                trailing(glassActive)
             }
             com.heika.nativeapp.ui.HeikaLiquidGlassBox(
                 hazeState = hazeState,

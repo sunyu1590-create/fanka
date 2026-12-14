@@ -193,7 +193,49 @@ fun DiscoveryScreen(
     // 合集频道有自己的分区结构，不需要社区/AI 的分类吸顶条，避免它压住频道内容。
     val collapseRange = if (seriesActive) 0.dp else rangeDp
     val collapsePx = if (seriesActive) 0f else collapsedPx
-    Column(Modifier.fillMaxSize().nestedScroll(collapseConnection)) {
+    val visibleFilterHeightDp = with(density) { (collapseRange.toPx() - collapsePx).coerceAtLeast(0f).toDp() }
+    val topContentOffset = com.heika.nativeapp.ui.HeikaSpacing.headerHeight + visibleFilterHeightDp
+    Box(Modifier.fillMaxSize().nestedScroll(collapseConnection)) {
+        if (seriesActive) {
+            SeriesChannelPane(
+                onOpenSeries = onOpenSeries,
+                onLogin = onLogin,
+                modifier = Modifier.fillMaxSize().padding(top = com.heika.nativeapp.ui.HeikaSpacing.headerHeight).hazeSource(badgeHazeState),
+            )
+        } else {
+            val gridState = if (filter.channel == "community") communityGrid else aiGrid
+            PullToRefreshBox(
+                isRefreshing = posts.itemCount > 0 && posts.loadState.refresh is LoadState.Loading,
+                onRefresh = { posts.refresh(); adViewModel.refresh() },
+                modifier = Modifier.fillMaxSize().hazeSource(badgeHazeState),
+            ) {
+                FeedGrid(
+                    posts = posts,
+                    state = gridState,
+                    onPost = onPost,
+                    columns = if (feedLayout == "single") 1 else 2,
+                    modifier = Modifier.fillMaxSize(),
+                    filter = filter,
+                    onSortChange = viewModel::selectSort,
+                    hazeState = badgeHazeState,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharedElementsEnabled = sharedElementsEnabled,
+                    topContentPadding = topContentOffset + 6.dp,
+                    ad = if (filter.channel == "community") adState.ad else null,
+                    adUnavailable = filter.channel == "community" && adState.unavailable,
+                    aiEntry = if (filter.channel == "ai") {
+                        {
+                            Column {
+                                AiHotSections(onOpenPost = onOpenPostById, onOpenSeries = onOpenSeries)
+                                AiResourceSpaceEntry(hazeState = badgeHazeState, onClick = onAiResources)
+                            }
+                        }
+                    } else null,
+                )
+            }
+        }
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
         BrandHeader(
             onSearch = onSearch,
             onNotifications = onNotifications,
@@ -377,43 +419,6 @@ fun DiscoveryScreen(
                 }
             }
         }
-        if (seriesActive) {
-            SeriesChannelPane(
-                onOpenSeries = onOpenSeries,
-                onLogin = onLogin,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-            return@Column
-        }
-        val gridState = if (filter.channel == "community") communityGrid else aiGrid
-        PullToRefreshBox(
-            isRefreshing = posts.itemCount > 0 && posts.loadState.refresh is LoadState.Loading,
-            onRefresh = { posts.refresh(); adViewModel.refresh() },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) {
-            FeedGrid(
-                posts = posts,
-                state = gridState,
-                onPost = onPost,
-                columns = if (feedLayout == "single") 1 else 2,
-                modifier = Modifier.fillMaxSize(),
-                filter = filter,
-                onSortChange = viewModel::selectSort,
-                hazeState = badgeHazeState,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                sharedElementsEnabled = sharedElementsEnabled,
-                ad = if (filter.channel == "community") adState.ad else null,
-                adUnavailable = filter.channel == "community" && adState.unavailable,
-                aiEntry = if (filter.channel == "ai") {
-                    {
-                        Column {
-                            AiHotSections(onOpenPost = onOpenPostById, onOpenSeries = onOpenSeries)
-                            AiResourceSpaceEntry(hazeState = badgeHazeState, onClick = onAiResources)
-                        }
-                    }
-                } else null,
-            )
         }
     }
 }
@@ -653,6 +658,7 @@ internal fun FeedGrid(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     sharedElementsEnabled: Boolean,
+    topContentPadding: androidx.compose.ui.unit.Dp = 9.dp,
     ad: DiscoveryAd? = null,
     adUnavailable: Boolean = false,
     aiEntry: (@Composable () -> Unit)? = null,
@@ -661,7 +667,7 @@ internal fun FeedGrid(
         columns = StaggeredGridCells.Fixed(columns.coerceIn(1, 2)),
         state = state,
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 9.dp, bottom = 128.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = topContentPadding, bottom = 128.dp),
         horizontalArrangement = Arrangement.spacedBy(13.dp),
         verticalItemSpacing = 18.dp,
     ) {

@@ -83,18 +83,20 @@ fun BrandHeader(
     onOpenApps: (() -> Unit)? = null,
     hazeState: HazeState? = null,
     glassEnabled: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
-    val dark = LocalHeikaDark.current
-    val headerModifier = if (dark) {
-        Modifier
+    val activeGlass = glassEnabled && rememberHeikaLiquidGlassEnabled()
+    val headerModifier = if (!activeGlass) {
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF101216).copy(alpha = 0.42f))
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
             .height(HeikaSpacing.headerHeight)
-            .padding(horizontal = (HeikaSpacing.pageHorizontal - 8.dp).coerceAtLeast(8.dp))
+            .padding(horizontal = HeikaSpacing.pageHorizontal)
     } else {
-        Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal)
+        modifier
+            .fillMaxWidth()
+            .height(HeikaSpacing.headerHeight)
+            .padding(horizontal = HeikaSpacing.pageHorizontal)
     }
     Box(
         modifier = headerModifier,
@@ -368,14 +370,22 @@ fun GlassNavigationBar(
     val publishTintAlpha = if (dark) 0.46f else 0.62f
     val publishIconTint = if (dark) Color.White else HeikaAppleGlass.LightInk
 
+    val glassActive = rememberHeikaLiquidGlassEnabled()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
-            .clip(RoundedCornerShape(32.dp))
-            .background(if (dark) Color(0xFF0E1014).copy(alpha = 0.42f) else Color.Transparent)
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-            .height(60.dp),
+            .then(
+                if (!glassActive) {
+                    Modifier
+                        .padding(horizontal = 10.dp)
+                        .clip(RoundedCornerShape(32.dp))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                } else {
+                    Modifier.padding(horizontal = 14.dp)
+                },
+            )
+            .height(64.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

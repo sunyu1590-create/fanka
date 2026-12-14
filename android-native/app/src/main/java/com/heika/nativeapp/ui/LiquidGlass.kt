@@ -251,6 +251,13 @@ enum class LiquidGlassPreset(
 val LocalHeikaGlassPreset = staticCompositionLocalOf { LiquidGlassPreset.Clear }
 val LocalHeikaGlassConfig = staticCompositionLocalOf { LiquidGlassPreset.Clear.defaultConfig }
 
+@Composable
+fun rememberHeikaLiquidGlassEnabled(): Boolean {
+    val motion = LocalHeikaMotion.current
+    val config = LocalHeikaGlassConfig.current
+    return motion.glass && motion.mode != "lite" && config.shadersEnabled && config.presetId != "lite"
+}
+
 private const val KYANT_ROUNDED_RECT_SDF = """
 float radiusAt(float2 centeredCoord, float4 radii) {
     if (centeredCoord.x >= 0.0) {

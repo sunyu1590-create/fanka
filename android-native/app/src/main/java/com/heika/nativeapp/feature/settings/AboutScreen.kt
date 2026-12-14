@@ -43,6 +43,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(129, "2026.12.14", listOf(
+        "开启液态玻璃时彻底移除顶栏与底栏长条遮罩，主页、发现、个人、私聊与阅读详情内容全屏通顶延伸至悬浮玻璃胶囊下方，实现真实可辨的实时折射。",
+        "「液态玻璃效果」设置页顶部新增总开关，低性能设备可一键关闭并自动恢复常规实底遮罩，兼顾流畅与省电。",
+    )),
     NativeRelease(128, "2026.12.14", listOf(
         "设置「个性化」恢复统一横向列表排版；修复浅色模式评分与角标黑底黑字、浅色玻璃圆钮内部多边形硬件阴影问题。",
         "「黑卡 HEIKA」品牌标题接入液态玻璃胶囊防撞色；主页、发现、个人、私聊与详情顶栏按钮保持通透液态玻璃，深色模式底部与顶栏新增圆角矩形半透明衬底。",

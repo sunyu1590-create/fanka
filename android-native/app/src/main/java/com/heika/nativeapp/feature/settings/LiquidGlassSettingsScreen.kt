@@ -120,6 +120,38 @@ fun LiquidGlassSettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // 总开关：低性能设备可一键关闭液态玻璃，恢复常规实底遮罩与低功耗渲染。
+            val glassMasterEnabled = config.shadersEnabled && config.presetId != LiquidGlassPreset.Lite.id
+            val switchShape = RoundedCornerShape(HeikaRadii.group)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(switchShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), switchShape)
+                    .clickable {
+                        onSelectPreset(if (glassMasterEnabled) LiquidGlassPreset.Lite.id else LiquidGlassPreset.Clear.id)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("开启液态玻璃效果", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (glassMasterEnabled) "已开启实时折射与透明悬浮顶栏" else "已关闭（低性能省电模式 · 顶栏恢复遮罩）",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                com.heika.nativeapp.ui.HeikaLiquidSwitch(
+                    checked = glassMasterEnabled,
+                    onCheckedChange = { enabled ->
+                        onSelectPreset(if (enabled) LiquidGlassPreset.Clear.id else LiquidGlassPreset.Lite.id)
+                    },
+                )
+            }
+
             // 干净高对比实时光学测试舞台：左纯白海报区 + 右深色画布区，无会被遮挡的说明文字。
             val previewShape = RoundedCornerShape(HeikaRadii.group)
             BoxWithConstraints(

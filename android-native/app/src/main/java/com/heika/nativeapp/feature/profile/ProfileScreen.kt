@@ -249,7 +249,6 @@ fun ProfileScreen(
         // 滚到底栏那一段时有真实内容经过，玻璃才有东西可以模糊。
         Box(
             Modifier.fillMaxSize()
-                .padding(top = HeikaSpacing.headerHeight)
                 .hazeSource(profileHaze)
         ) {
             // 栅格的 contentPadding 会把每一项往里收 18dp。封面要通栏，
@@ -568,31 +567,24 @@ fun ProfileScreen(
         // 旧实现把它塞进 Column 当占位项，导致列表高度少了一个顶栏，
         // 底栏那一段永远没有内容经过，玻璃自然看起来像一块实心板。
         val headerScrolled = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 48
-        val darkProfile = com.heika.nativeapp.ui.LocalHeikaDark.current
+        val glassActive = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
         val headerBgAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (headerScrolled) (if (darkProfile) 0.50f else 0f) else 0f,
+            targetValue = if (!glassActive && headerScrolled) 0.94f else 0f,
             animationSpec = androidx.compose.animation.core.tween(180),
             label = "profile-header-bg",
         )
-        val headerModifier = if (darkProfile && headerScrolled) {
-            Modifier.zIndex(2f)
-                .padding(horizontal = 8.dp, vertical = 2.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF101216).copy(alpha = headerBgAlpha))
-        } else {
-            Modifier.zIndex(2f)
-        }
+        val headerModifier = Modifier.zIndex(2f).background(MaterialTheme.colorScheme.background.copy(alpha = headerBgAlpha))
         if (userId == null && !stuckTabs) {
             ProfileBrandHeader(
                 onSettings = onSettings,
                 onOpenBackground = onOpenBackground,
                 onMembership = onMembership,
                 hazeState = profileHaze,
-                glassEnabled = true,
+                glassEnabled = glassActive,
                 modifier = headerModifier,
             )
         } else if (userId != null) {
-            BackHeader("用户主页", onBack, modifier = headerModifier, hazeState = profileHaze, glassEnabled = true)
+            BackHeader("用户主页", onBack, modifier = headerModifier, hazeState = profileHaze, glassEnabled = glassActive)
         }
     }
     LaunchedEffect(selected, gridState, state.own, state.hasMoreWorks, state.hasMoreBookmarks, state.hasMoreLiked, state.loadingMore) {

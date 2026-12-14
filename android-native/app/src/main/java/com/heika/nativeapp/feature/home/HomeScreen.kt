@@ -189,27 +189,25 @@ fun HomeScreen(
         Modifier.fillMaxSize()
             .onGloballyPositioned { containerOrigin = it.positionInRoot() },
     ) {
-        Column(
+        Box(
             Modifier.fillMaxSize()
-                .heikaGaussianBlur(backdropBlurRadius, enabled = backdropBlurRadius.value > .1f)
-                .hazeSource(previewHaze),
+                .heikaGaussianBlur(backdropBlurRadius, enabled = backdropBlurRadius.value > .1f),
         ) {
-            BrandHeader(
-                onSearch = onSearch,
-                onNotifications = onNotifications,
-                onOpenApps = onOpenApps,
-                hazeState = previewHaze,
-            )
             PullToRefreshBox(
                 isRefreshing = state.loading && state.candidateIds.isNotEmpty(),
                 onRefresh = { viewModel.reload(); bannerViewModel.refreshIfStale() },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.fillMaxSize().hazeSource(previewHaze),
             ) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 19.dp, end = 19.dp, top = 14.dp, bottom = 126.dp),
+                contentPadding = PaddingValues(
+                    start = 19.dp,
+                    end = 19.dp,
+                    top = com.heika.nativeapp.ui.HeikaSpacing.headerHeight + 10.dp,
+                    bottom = 126.dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -331,6 +329,13 @@ fun HomeScreen(
                 }
             }
             }
+            BrandHeader(
+                onSearch = onSearch,
+                onNotifications = onNotifications,
+                onOpenApps = onOpenApps,
+                hazeState = previewHaze,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
         }
         preview?.let { selected ->
             FlipPreviewOverlay(
