@@ -124,14 +124,6 @@ function formatCount(n: number) {
   return `${n} 获取`;
 }
 
-function eyebrowForSection(sec: HomeSection): string {
-  if (sec.subtitle) return sec.subtitle;
-  if (sec.section_key === "latest") return "最新上架与修订";
-  if (sec.section_key === "trending") return "近 72 小时互动";
-  if (sec.section_key === "open_source" || /开源/.test(sec.title)) return "透明可审计生态";
-  return "编辑部策展推荐";
-}
-
 export default function AppsHomeClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -216,15 +208,25 @@ export default function AppsHomeClient() {
   const hasGoldenStage = Boolean(heroSection && heroSection.items.length > 0);
   const heroItems = heroSection?.items || [];
   const activeHero = heroItems[heroIdx % Math.max(1, heroItems.length)] || null;
-  const remainingSections = useMemo(
-    () =>
-      nonEmptySections.filter((s) => {
+  const remainingSections = useMemo(() => {
+    const shownIds = new Set<string>();
+    if (hasGoldenStage && activeHero) shownIds.add(activeHero.id);
+    if (hasGoldenStage && trendingSection) {
+      trendingSection.items.slice(0, 5).forEach((i) => shownIds.add(i.id));
+    }
+    return nonEmptySections
+      .filter((s) => {
         if (hasGoldenStage && s.section_key === "hero") return false;
         if (hasGoldenStage && trendingSection && s.section_key === "trending") return false;
         return true;
-      }),
-    [nonEmptySections, hasGoldenStage, trendingSection],
-  );
+      })
+      .map((sec) => {
+        const fresh = sec.items.filter((i) => !shownIds.has(i.id));
+        const nextItems = fresh.length > 0 ? fresh : sec.items;
+        nextItems.forEach((i) => shownIds.add(i.id));
+        return { ...sec, items: nextItems };
+      });
+  }, [nonEmptySections, hasGoldenStage, activeHero, trendingSection]);
 
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -553,10 +555,7 @@ export default function AppsHomeClient() {
               return (
                 <section key={sec.section_key} className="apps-home-section">
                   <div className="apps-editorial-head">
-                    <div>
-                      <span className="apps-eyebrow">{eyebrowForSection(sec)}</span>
-                      <h2 className="apps-section-title">{sec.title}</h2>
-                    </div>
+                    <h2 className="apps-section-title">{sec.title}</h2>
                     <Link
                       href={`/apps/discover${activeCategory !== "all" ? `?category=${encodeURIComponent(activeCategory)}${suffix ? "&app=1" : ""}` : suffix}`}
                       className="apps-more-link"
@@ -594,42 +593,38 @@ export default function AppsHomeClient() {
                       ))}
                     </div>
                   ) : (
-                    <div className="apps-grid">
+                    <div className="apps-rec-track">
                       {sec.items.map((item) => {
                         const coverSrc = item.coverUrl || item.screenshots?.[0] || null;
                         return (
                           <Link
                             key={item.id}
                             href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
-                            className={`apps-media-card${item.featured ? " is-featured" : ""}`}
+                            className={`apps-media-card is-compact${!coverSrc ? " is-compact-nocover" : ""}${item.featured ? " is-featured" : ""}`}
                           >
-                            <div className="apps-media-cover">
-                              {coverSrc ? (
+                            {coverSrc && (
+                              <div className="apps-media-cover is-compact">
                                 <img src={coverSrc} alt={item.name} className="apps-media-cover-img" loading="lazy" />
-                              ) : (
-                                <div className="apps-media-cover-fallback">
-                                  <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={26} style={{ width: 52, height: 52, objectFit: "cover" }} />
+                                <div className="apps-media-cover-badges">
+                                  {item.category?.name && <span className="apps-media-badge">{item.category.name}</span>}
+                                  {item.isOpenSource && (
+                                    <span className="apps-media-badge jade">
+                                      <IpCode size={11} /> 开源
+                                    </span>
+                                  )}
+                                  {item.channels.some((c) => c.channelType === "web_app") && (
+                                    <span className="apps-media-badge">
+                                      <IpEarth size={11} /> Web
+                                    </span>
+                                  )}
                                 </div>
-                              )}
-                              <div className="apps-media-cover-badges">
-                                {item.category?.name && <span className="apps-media-badge">{item.category.name}</span>}
-                                {item.isOpenSource && (
-                                  <span className="apps-media-badge jade">
-                                    <IpCode size={11} /> 开源
-                                  </span>
-                                )}
-                                {item.channels.some((c) => c.channelType === "web_app") && (
-                                  <span className="apps-media-badge">
-                                    <IpEarth size={11} /> Web
+                                {item.ratingCount > 0 && (
+                                  <span className="apps-media-rating-chip">
+                                    <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
                                   </span>
                                 )}
                               </div>
-                              {item.ratingCount > 0 && (
-                                <span className="apps-media-rating-chip">
-                                  <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
-                                </span>
-                              )}
-                            </div>
+                            )}
 
                             <div className="apps-media-body">
                               <div className="apps-media-head">
@@ -642,6 +637,18 @@ export default function AppsHomeClient() {
                                   <span className="apps-media-dev">{item.developer?.displayName || "独立开发者"}</span>
                                 </div>
                               </div>
+                              {!coverSrc && (
+                                <div className="apps-nocover-tags">
+                                  {item.category?.name && <span className="apps-tag-pill">{item.category.name}</span>}
+                                  {item.isOpenSource && <span className="apps-badge-jade">开源</span>}
+                                  {item.channels.some((c) => c.channelType === "web_app") && <span className="apps-tag-pill">Web</span>}
+                                  {item.ratingCount > 0 && (
+                                    <span className="apps-tag-pill">
+                                      <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                               <p className="apps-media-desc">{item.tagline || "独立应用"}</p>
                               <div className="apps-media-foot">
                                 <span className="apps-media-stats">

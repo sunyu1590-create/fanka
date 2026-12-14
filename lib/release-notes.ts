@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.33",
+    date: "2026.12.14",
+    notes: [
+      { category: "体验优化", text: "应用中心全套图标由手绘 SVG 统一替换为 lucide-react 标准图标库，底栏与全框视觉比例彻底对齐全站。" },
+      { category: "体验优化", text: "移除应用中心各区块标签上的冗余解释性注释，本周推荐升级为紧凑多卡片横向轨道并新增无封面智能降级卡片。" },
+      { category: "新功能", text: "发现页“全部上架应用”新增列表/卡片双视图切换与精选栏折叠，支持列表/卡片快捷加入装机清单与分类条吸顶。" },
+    ],
+  },
+  {
     version: "2.78.32",
     date: "2026.12.14",
     notes: [

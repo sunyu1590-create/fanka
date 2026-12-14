@@ -7492,3 +7492,101 @@ html[data-theme="light"] .apps-compare-bar {
     margin-left: auto;
   }
 }
+
+/* --- Multi-card Weekly Recommendation Rail, Compact No-Cover & Discover View Switch --- */
+.apps-rec-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(232px, 74vw);
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.apps-rec-track::-webkit-scrollbar {
+  display: none;
+}
+
+.apps-rec-track > .apps-media-card {
+  scroll-snap-align: start;
+}
+
+@media (min-width: 768px) {
+  .apps-rec-track {
+    grid-auto-flow: initial;
+    grid-auto-columns: initial;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+}
+
+.apps-media-cover.is-compact {
+  aspect-ratio: 16 / 9;
+  max-height: 128px;
+}
+
+.apps-media-card.is-compact .apps-media-body {
+  padding: 10px 12px 11px;
+  gap: 7px;
+}
+
+.apps-media-card.is-compact-nocover {
+  justify-content: space-between;
+}
+
+.apps-nocover-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.apps-view-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--apps-surface);
+  border: 1px solid var(--apps-line);
+  gap: 2px;
+}
+
+.apps-view-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--apps-ink-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.apps-view-switch-btn.active {
+  background: var(--apps-surface-2);
+  color: var(--apps-ink);
+}
+
+.apps-circle-tool.is-xs {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+}
+
+.apps-subnav-bar.is-sticky {
+  position: sticky;
+  top: 56px;
+  z-index: 22;
+  background: color-mix(in srgb, var(--apps-bg) 92%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  padding-block: 6px;
+}

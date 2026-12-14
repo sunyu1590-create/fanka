@@ -5,16 +5,22 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs, type SearchCuratedModuleKey } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
+import AppCollectionsPanel from "./AppCollectionsDrawer";
 import AppCompareModal, { type CompareAppItem } from "./AppCompareModal";
 import { AppImage } from "./AppImage";
 import { IosSwitch } from "./IosSwitch";
 import {
+  IpApplication,
   IpArrowDown,
   IpArrowUp,
+  IpBookmark,
   IpCertified,
+  IpChevronDown,
+  IpChevronUp,
   IpClose,
   IpFilter,
   IpHistory,
+  IpList,
   IpRefresh,
   IpSearch,
   IpSettingConfig,
@@ -85,6 +91,10 @@ export default function AppsDiscoverClient() {
   const [loading, setLoading] = useState(true);
   const [compareItems, setCompareItems] = useState<CompareAppItem[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"list" | "card">("list");
+  const [curatedCollapsed, setCuratedCollapsed] = useState(false);
+  const [bookmarkSlug, setBookmarkSlug] = useState<string | null>(null);
+  const [discoverNotice, setDiscoverNotice] = useState("");
   const [error, setError] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
@@ -97,10 +107,19 @@ export default function AppsDiscoverClient() {
     try {
       const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
       if (Array.isArray(saved)) setRecent(saved.filter((x) => typeof x === "string").slice(0, 6));
+      const savedView = localStorage.getItem("heika-apps-discover-view-v1");
+      if (savedView === "card" || savedView === "list") setViewMode(savedView);
+      if (localStorage.getItem("heika-apps-curated-collapsed-v1") === "1") setCuratedCollapsed(true);
     } catch {
       /* ignore */
     }
   }, []);
+
+  useEffect(() => {
+    if (!discoverNotice) return;
+    const t = window.setTimeout(() => setDiscoverNotice(""), 2600);
+    return () => window.clearTimeout(t);
+  }, [discoverNotice]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -364,7 +383,7 @@ export default function AppsDiscoverClient() {
     <AppsShell>
       <div className="apps-discover-flow" style={{ display: "grid", gap: 16 }}>
         {/* 顶部分类胶囊条 + 右侧工具按钮（对齐黑卡发现页 / AI 专区） */}
-        <div className="apps-subnav-bar">
+        <div className="apps-subnav-bar is-sticky">
           <div className="apps-channel-strip" role="tablist" aria-label="发现分类">
             <button
               type="button"
@@ -524,23 +543,43 @@ export default function AppsDiscoverClient() {
         )}
 
         {!appliedQuery && prefs.searchCurated.enabled && curatedModulesData.length > 0 && (
-          <section className="apps-panel" aria-label="精选栏" style={{ gap: 16 }}>
+          <section className="apps-panel" aria-label="精选栏" style={{ gap: curatedCollapsed ? 0 : 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                 <IpSparkles size={14} color="var(--apps-gold)" />
                 <strong style={{ fontSize: 15, fontWeight: 600 }}>精选</strong>
               </div>
-              <button
-                type="button"
-                className="apps-btn-ghost"
-                style={{ fontSize: 12, padding: "4px 10px" }}
-                onClick={() => setCuratedConfigOpen(true)}
-              >
-                <IpSettingConfig size={12} /> 自定义
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <button
+                  type="button"
+                  className="apps-btn-ghost"
+                  style={{ fontSize: 12, padding: "4px 10px" }}
+                  onClick={() => setCuratedConfigOpen(true)}
+                >
+                  <IpSettingConfig size={12} /> 自定义
+                </button>
+                <button
+                  type="button"
+                  className="apps-btn-ghost"
+                  style={{ fontSize: 12, padding: "4px 8px" }}
+                  onClick={() => {
+                    setCuratedCollapsed((prev) => {
+                      const next = !prev;
+                      try {
+                        localStorage.setItem("heika-apps-curated-collapsed-v1", next ? "1" : "0");
+                      } catch { /* ignore */ }
+                      return next;
+                    });
+                  }}
+                  aria-expanded={!curatedCollapsed}
+                  aria-label={curatedCollapsed ? "展开精选" : "收起精选"}
+                >
+                  {curatedCollapsed ? <IpChevronDown size={13} /> : <IpChevronUp size={13} />}
+                </button>
+              </div>
             </div>
 
-            {curatedModulesData.map((group) => (
+            {!curatedCollapsed && curatedModulesData.map((group) => (
               <div key={group.key} style={{ display: "grid", gap: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: "var(--apps-ink-2)" }}>{group.label}</span>
@@ -739,85 +778,195 @@ export default function AppsDiscoverClient() {
           </div>
         ) : (
           <>
+            {discoverNotice && (
+              <p className="apps-notice-bar" role="status">
+                {discoverNotice}
+              </p>
+            )}
             <div className="apps-editorial-head">
-              <div>
-                <span className="apps-eyebrow">应用目录</span>
-                <h2 className="apps-section-title">
-                  {appliedQuery ? `“${appliedQuery}” 的检索结果` : "全部上架应用"}
-                </h2>
-              </div>
+              <h2 className="apps-section-title">
+                {appliedQuery ? `“${appliedQuery}” 的检索结果` : "全部上架应用"}
+              </h2>
               <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
                 <span>共 {total} 款</span>
                 {auditMode && <span className="apps-badge-gold">审核视图已开启</span>}
+                <div className="apps-view-switch" role="group" aria-label="视图切换">
+                  <button
+                    type="button"
+                    className={`apps-view-switch-btn${viewMode === "list" ? " active" : ""}`}
+                    onClick={() => {
+                      setViewMode("list");
+                      try { localStorage.setItem("heika-apps-discover-view-v1", "list"); } catch { /* ignore */ }
+                    }}
+                    aria-pressed={viewMode === "list"}
+                    aria-label="列表视图"
+                    title="列表视图"
+                  >
+                    <IpList size={13} />
+                    <span>列表</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`apps-view-switch-btn${viewMode === "card" ? " active" : ""}`}
+                    onClick={() => {
+                      setViewMode("card");
+                      try { localStorage.setItem("heika-apps-discover-view-v1", "card"); } catch { /* ignore */ }
+                    }}
+                    aria-pressed={viewMode === "card"}
+                    aria-label="卡片视图"
+                    title="卡片视图"
+                  >
+                    <IpApplication size={13} />
+                    <span>卡片</span>
+                  </button>
+                </div>
               </div>
             </div>
-            <div className="apps-grid">
-              {items.map((item) => {
-                const coverSrc = item.coverUrl || item.screenshots?.[0] || null;
-                const isCompared = compareItems.some((c) => c.id === item.id);
-                return (
-                  <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className={`apps-media-card${item.featured ? " is-featured" : ""}`}>
-                    <div className="apps-media-cover">
-                      {coverSrc ? (
-                        <img src={coverSrc} alt={item.name} className="apps-media-cover-img" loading="lazy" />
-                      ) : (
-                        <div className="apps-media-cover-fallback">
-                          <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={26} style={{ width: 52, height: 52, objectFit: "cover" }} />
+            {viewMode === "list" ? (
+              <div className="apps-inset-group">
+                {items.map((item) => {
+                  const isCompared = compareItems.some((c) => c.id === item.id);
+                  return (
+                    <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-list-row">
+                      <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 44, height: 44, objectFit: "cover" }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <strong style={{ fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                          {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
+                          {item.isOpenSource && <span className="apps-badge-jade" style={{ flexShrink: 0 }}>开源</span>}
+                          {item.category?.name && <span className="apps-tag-pill" style={{ flexShrink: 0 }}>{item.category.name}</span>}
                         </div>
-                      )}
-                      <div className="apps-media-cover-badges">
-                        {item.category?.name && <span className="apps-media-badge">{item.category.name}</span>}
-                        {item.isOpenSource && <span className="apps-media-badge jade">开源</span>}
-                      </div>
-                      {item.ratingCount > 0 && (
-                        <span className="apps-media-rating-chip">
-                          <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                        <span style={{ display: "block", fontSize: 12.5, color: "var(--apps-ink-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {item.tagline || item.developer?.displayName || "独立应用"}
                         </span>
-                      )}
-                    </div>
-                    <div className="apps-media-body">
-                      <div className="apps-media-head">
-                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 38, height: 38, objectFit: "cover" }} />
-                        <div className="apps-media-titles">
-                          <div className="apps-media-name-row">
-                            <strong>{item.name}</strong>
-                            {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
-                          </div>
-                          <span className="apps-media-dev">{item.developer?.displayName || "独立开发者"}</span>
-                        </div>
                       </div>
-                      <p className="apps-media-desc">{item.tagline || "独立应用"}</p>
-                      <div className="apps-media-foot">
-                        <span className="apps-media-stats">
-                          <span>{item.acquisitionCount > 0 ? `${item.acquisitionCount} 获取` : "新作"}</span>
-                          {auditMode && (
-                            <span className={item.featured ? "apps-badge-gold" : "apps-tag-pill"} style={{ fontSize: 10.5, padding: "1px 6px" }}>
-                              {item.featured ? "编辑精选" : "社区推荐"}
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                        {item.ratingCount > 0 && (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11.5, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                            <IpStar size={11} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="apps-circle-tool is-xs"
+                          aria-label={`收藏 ${item.name} 到装机清单`}
+                          title="加入装机清单"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setBookmarkSlug(item.slug);
+                          }}
+                        >
+                          <IpBookmark size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`apps-compare-pick${isCompared ? " active" : ""}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleCompareItem(item);
+                          }}
+                        >
+                          {isCompared ? "已选" : "对比"}
+                        </button>
+                        <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
+                          {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="apps-grid">
+                {items.map((item) => {
+                  const coverSrc = item.coverUrl || item.screenshots?.[0] || null;
+                  const isCompared = compareItems.some((c) => c.id === item.id);
+                  return (
+                    <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className={`apps-media-card is-compact${!coverSrc ? " is-compact-nocover" : ""}${item.featured ? " is-featured" : ""}`}>
+                      {coverSrc && (
+                        <div className="apps-media-cover is-compact">
+                          <img src={coverSrc} alt={item.name} className="apps-media-cover-img" loading="lazy" />
+                          <div className="apps-media-cover-badges">
+                            {item.category?.name && <span className="apps-media-badge">{item.category.name}</span>}
+                            {item.isOpenSource && <span className="apps-media-badge jade">开源</span>}
+                          </div>
+                          {item.ratingCount > 0 && (
+                            <span className="apps-media-rating-chip">
+                              <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
                             </span>
                           )}
-                        </span>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <button
-                            type="button"
-                            className={`apps-compare-pick${isCompared ? " active" : ""}`}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              toggleCompareItem(item);
-                            }}
-                          >
-                            {isCompared ? "已选" : "对比"}
-                          </button>
-                          <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
-                            {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                        </div>
+                      )}
+                      <div className="apps-media-body">
+                        <div className="apps-media-head">
+                          <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 38, height: 38, objectFit: "cover" }} />
+                          <div className="apps-media-titles">
+                            <div className="apps-media-name-row">
+                              <strong>{item.name}</strong>
+                              {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
+                            </div>
+                            <span className="apps-media-dev">{item.developer?.displayName || "独立开发者"}</span>
+                          </div>
+                        </div>
+                        {!coverSrc && (
+                          <div className="apps-nocover-tags">
+                            {item.category?.name && <span className="apps-tag-pill">{item.category.name}</span>}
+                            {item.isOpenSource && <span className="apps-badge-jade">开源</span>}
+                            {item.ratingCount > 0 && (
+                              <span className="apps-tag-pill">
+                                <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p className="apps-media-desc">{item.tagline || "独立应用"}</p>
+                        <div className="apps-media-foot">
+                          <span className="apps-media-stats">
+                            <span>{item.acquisitionCount > 0 ? `${item.acquisitionCount} 获取` : "新作"}</span>
+                            {auditMode && (
+                              <span className={item.featured ? "apps-badge-gold" : "apps-tag-pill"} style={{ fontSize: 10.5, padding: "1px 6px" }}>
+                                {item.featured ? "编辑精选" : "社区推荐"}
+                              </span>
+                            )}
                           </span>
-                        </span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            <button
+                              type="button"
+                              className="apps-circle-tool is-xs"
+                              aria-label={`收藏 ${item.name} 到装机清单`}
+                              title="加入装机清单"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setBookmarkSlug(item.slug);
+                              }}
+                            >
+                              <IpBookmark size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className={`apps-compare-pick${isCompared ? " active" : ""}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                toggleCompareItem(item);
+                              }}
+                            >
+                              {isCompared ? "已选" : "对比"}
+                            </button>
+                            <span className="apps-get-pill" style={{ fontVariantNumeric: "tabular-nums" }}>
+                              {item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                            </span>
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
 
             {total > 16 && (
               <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12, fontSize: 12.5, color: "var(--apps-ink-2)", paddingTop: 6, fontVariantNumeric: "tabular-nums" }}>
@@ -1065,6 +1214,38 @@ export default function AppsDiscoverClient() {
         onRemove={(id) => setCompareItems((prev) => prev.filter((x) => x.id !== id))}
         onClose={() => setCompareOpen(false)}
       />
+
+      {bookmarkSlug && (
+        <div
+          className="apps-drawer-backdrop"
+          onClick={() => setBookmarkSlug(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="加入装机清单"
+        >
+          <div className="apps-drawer-sheet apps-collections-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="apps-sheet-head">
+              <strong>加入装机清单</strong>
+              <button
+                type="button"
+                className="apps-icon-btn"
+                onClick={() => setBookmarkSlug(null)}
+                aria-label="关闭装机清单"
+              >
+                <IpClose size={15} />
+              </button>
+            </div>
+            <AppCollectionsPanel
+              suffix={suffix}
+              currentAppSlug={bookmarkSlug}
+              onNotice={(msg) => {
+                setDiscoverNotice(msg);
+                setBookmarkSlug(null);
+              }}
+            />
+          </div>
+        </div>
+      )}
     </AppsShell>
   );
 }

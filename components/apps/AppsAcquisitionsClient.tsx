@@ -169,7 +169,6 @@ export default function AppsAcquisitionsClient() {
       <div style={{ display: "grid", gap: 16 }}>
         <div className="apps-editorial-head">
           <div>
-            <span className="apps-eyebrow">个人应用资产与清单</span>
             <h1 className="apps-section-title" style={{ fontSize: 20 }}>已获取与权益</h1>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
@@ -201,7 +200,6 @@ export default function AppsAcquisitionsClient() {
               <section className="apps-panel" aria-label="本机稍后安装">
                 <div className="apps-editorial-head">
                   <div>
-                    <span className="apps-eyebrow">本机暂存</span>
                     <h2 className="apps-section-title">稍后安装（{laterItems.length}）</h2>
                   </div>
                 </div>

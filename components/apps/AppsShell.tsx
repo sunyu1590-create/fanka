@@ -213,7 +213,6 @@ export default function AppsShell({
           <div className="apps-drawer-sheet apps-collections-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="apps-sheet-head">
               <div>
-                <span className="apps-eyebrow">应用合集与清单</span>
                 <strong>我的装机清单</strong>
               </div>
               <button
