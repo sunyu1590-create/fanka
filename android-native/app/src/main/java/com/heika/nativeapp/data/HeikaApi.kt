@@ -8,6 +8,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PATCH
+import retrofit2.http.PUT
 import retrofit2.http.HTTP
 import retrofit2.http.Url
 
@@ -26,6 +27,13 @@ interface HeikaApi {
     ): Response<ResponseBody>
 
     @PATCH suspend fun patch(
+        @Url url: String,
+        @Header("Authorization") authorization: String? = null,
+        @Body body: RequestBody,
+        @Header("X-Request-ID") requestId: String? = null,
+    ): Response<ResponseBody>
+
+    @PUT suspend fun put(
         @Url url: String,
         @Header("Authorization") authorization: String? = null,
         @Body body: RequestBody,

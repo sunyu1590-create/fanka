@@ -92,6 +92,7 @@ fun SearchScreen(
     onProfile: (String) -> Unit,
     onSeries: (String) -> Unit,
     onOpenApps: () -> Unit = {},
+    onOpenAppDetail: (String) -> Unit = {},
     sharedTransitionScope: androidx.compose.animation.SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     sharedElementsEnabled: Boolean = false,
@@ -267,10 +268,10 @@ fun SearchScreen(
                 onClearRecent = viewModel::clearRecentSearches,
                 onRetryTopics = viewModel::loadHotTopics,
             )
-        } else if (state.loading && state.posts.isEmpty() && state.people.isEmpty() && state.topics.isEmpty() && state.aiPosts.isEmpty()) {
+        } else if (state.loading && state.posts.isEmpty() && state.people.isEmpty() && state.topics.isEmpty() && state.aiPosts.isEmpty() && state.apps.isEmpty()) {
             HeikaPulsePage(cards = 3, cardHeight = 88.dp)
         } else if (state.kind == "apps") {
-            SearchAppsTabContent(query = state.submittedQuery, onOpenApps = onOpenApps)
+            SearchAppsTabContent(query = state.submittedQuery, apps = state.apps, onOpenApps = onOpenApps, onOpenAppDetail = onOpenAppDetail)
         } else {
             SearchResults(state, onPost, onProfile, onSeries, viewModel::setKind, viewModel::submitTopicSearch, viewModel::loadMore, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled)
         }
@@ -637,32 +638,22 @@ private val HeikaAppCatalog = listOf(
 )
 
 @Composable
-private fun SearchAppsTabContent(query: String, onOpenApps: () -> Unit) {
-    val q = query.trim().lowercase()
-    val matched = remember(q) {
-        if (q.isEmpty()) HeikaAppCatalog
-        else HeikaAppCatalog.filter {
-            it.name.lowercase().contains(q) || it.tag.lowercase().contains(q) || it.desc.lowercase().contains(q) || it.keywords.lowercase().contains(q)
-        }.ifEmpty { HeikaAppCatalog }
-    }
+private fun SearchAppsTabContent(
+    query: String,
+    apps: List<com.heika.nativeapp.data.HeikaAppItem>,
+    onOpenApps: () -> Unit,
+    onOpenAppDetail: (String) -> Unit,
+) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(
-                "HEIKA APPS 匹配结果（${matched.size}）",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-        items(matched, key = { it.name }) { entry ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surface)
-                    .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                    .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
                     .clickable(onClick = onOpenApps)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -676,11 +667,37 @@ private fun SearchAppsTabContent(query: String, onOpenApps: () -> Unit) {
                     Icon(HeikaIcons.Blocks, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("进入 HEIKA APPS 应用中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("探索全部独立工具、开源项目与开发者作品", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                }
+                Icon(HeikaIcons.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item {
+            Text(
+                if (apps.isEmpty()) "未找到「$query」相关应用" else "HEIKA APPS 匹配结果（${apps.size}）",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        items(apps, key = { it.id }) { app ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                    .clickable { onOpenAppDetail(app.slug) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                com.heika.nativeapp.feature.apps.AppSquircleIcon(app.iconUrl, app.name, size = 40.dp, cornerRadius = 10.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(entry.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(entry.tag, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                        Text(app.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        app.category?.name?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp) }
                     }
-                    Text(entry.desc, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(app.tagline, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(HeikaIcons.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }

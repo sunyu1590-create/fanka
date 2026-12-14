@@ -66,8 +66,16 @@ import com.heika.nativeapp.feature.home.HomeScreen
 import com.heika.nativeapp.feature.messages.MessagesScreen
 import com.heika.nativeapp.feature.notifications.NotificationsScreen
 import com.heika.nativeapp.feature.notifications.ForegroundNoticeHost
+import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaCollection
+import com.heika.nativeapp.feature.apps.AppDetailScreen
+import com.heika.nativeapp.feature.apps.AppsAcquisitionsScreen
+import com.heika.nativeapp.feature.apps.AppsDeveloperProfileScreen
+import com.heika.nativeapp.feature.apps.AppsDeveloperScreen
+import com.heika.nativeapp.feature.apps.AppsDiscoverScreen
+import com.heika.nativeapp.feature.apps.AppsHomeScreen
+import com.heika.nativeapp.feature.apps.AppsPublishScreen
 import com.heika.nativeapp.feature.collection.CollectionScreen
 import com.heika.nativeapp.feature.profile.ProfileScreen
 import com.heika.nativeapp.feature.decor.DecorCenterScreen
@@ -385,32 +393,146 @@ fun HeikaNativeApp(
                         onProfile = { id -> openDestination(HeikaDestination.UserProfile(id)) },
                         onSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
                         onOpenApps = { navigateToAppsWithTransition() },
+                        onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                // 商城统一承载：APP 只保留入口与桥接，页面由官方网页商城实现，
-                // 首页只有一套网页底栏，二级页由网页自行隐藏并显示二级页头。
-                // HEIKA APPS 统一网页承载：复用经审计的 NativeWebScreen，不重复开发原生业务 UI。
+                // HEIKA APPS 原生应用中心：100% Jetpack Compose 原生实现 + 液态玻璃材质。
                 composable(
                     route = "apps?path={path}",
                     arguments = listOf(
                         navArgument("path") { type = NavType.StringType; defaultValue = "/apps?app=1" },
                     ),
                 ) { entry ->
-                    val appsWebViewModel: WebContainerViewModel = hiltViewModel()
-                    val appsSession by appsWebViewModel.session.collectAsState()
-                    val path = entry.arguments?.getString("path").orEmpty().ifBlank { "/apps?app=1" }
-                    NativeWebScreen(
-                        title = "HEIKA APPS",
-                        path = path,
-                        sessionJson = appsSession,
-                        showHeader = false,
-                        onBack = { returnFromAppsWithTransition() },
-                        onEvent = { type, _ ->
-                            if (type == "close") returnFromAppsWithTransition()
+                    val rawPath = entry.arguments?.getString("path").orEmpty().ifBlank { "/apps?app=1" }
+                    AppsNativePathHost(
+                        rawPath = rawPath,
+                        onOpenHome = { nav.navigate("apps-home") { launchSingleTop = true } },
+                        onOpenDiscover = { q, cat, sort, os, ch ->
+                            nav.navigate(
+                                "apps-discover?q=${Uri.encode(q)}&category=${Uri.encode(cat)}&sort=${Uri.encode(sort)}&openSource=$os&channel=${Uri.encode(ch)}",
+                            ) { launchSingleTop = true }
                         },
+                        onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onOpenAcquisitions = { nav.navigate("apps-acquisitions") { launchSingleTop = true } },
+                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenPublish = { appId ->
+                            val suffix = appId?.takeIf { it.isNotBlank() }?.let { "?appId=${Uri.encode(it)}" } ?: ""
+                            nav.navigate("apps-publish$suffix")
+                        },
+                        onOpenDeveloperProfile = { slug -> nav.navigate("apps-developer-profile/${Uri.encode(slug)}") },
+                        onOpenPost = { postKey -> nav.navigate("post/${Uri.encode(postKey)}") },
+                        onShareApp = { app -> shareNativeApp(context, app) },
+                        onBackToMain = { returnFromAppsWithTransition() },
+                        onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                    )
+                }
+                composable("apps-home") {
+                    AppsHomeScreen(
+                        onOpenDiscover = { q, cat, sort, os, ch ->
+                            nav.navigate(
+                                "apps-discover?q=${Uri.encode(q)}&category=${Uri.encode(cat)}&sort=${Uri.encode(sort)}&openSource=$os&channel=${Uri.encode(ch)}",
+                            ) { launchSingleTop = true }
+                        },
+                        onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onOpenAcquisitions = { nav.navigate("apps-acquisitions") { launchSingleTop = true } },
+                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenPublish = { nav.navigate("apps-publish") },
+                        onBackToMain = { returnFromAppsWithTransition() },
+                        onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                    )
+                }
+                composable(
+                    route = "apps-discover?q={q}&category={category}&sort={sort}&openSource={openSource}&channel={channel}",
+                    arguments = listOf(
+                        navArgument("q") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("category") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("sort") { type = NavType.StringType; defaultValue = "latest" },
+                        navArgument("openSource") { type = NavType.BoolType; defaultValue = false },
+                        navArgument("channel") { type = NavType.StringType; defaultValue = "" },
+                    ),
+                ) { entry ->
+                    val args = entry.arguments
+                    AppsDiscoverScreen(
+                        initialQuery = args?.getString("q").orEmpty(),
+                        initialCategory = args?.getString("category").orEmpty(),
+                        initialSort = args?.getString("sort").orEmpty().ifBlank { "latest" },
+                        initialOpenSource = args?.getBoolean("openSource") ?: false,
+                        initialChannel = args?.getString("channel").orEmpty(),
+                        onOpenHome = { nav.navigate("apps-home") { launchSingleTop = true } },
+                        onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onOpenAcquisitions = { nav.navigate("apps-acquisitions") { launchSingleTop = true } },
+                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenPublish = { nav.navigate("apps-publish") },
+                        onBackToMain = { returnFromAppsWithTransition() },
+                        onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                    )
+                }
+                composable(
+                    route = "apps-detail/{slug}",
+                    arguments = listOf(navArgument("slug") { type = NavType.StringType }),
+                ) { entry ->
+                    val slug = entry.arguments?.getString("slug").orEmpty()
+                    AppDetailScreen(
+                        slug = slug,
+                        onBack = { nav.popBackStack() },
+                        onOpenAppDetail = { nextSlug -> nav.navigate("apps-detail/${Uri.encode(nextSlug)}") },
+                        onOpenDeveloperProfile = { devSlug -> nav.navigate("apps-developer-profile/${Uri.encode(devSlug)}") },
+                        onOpenPost = { postKey -> nav.navigate("post/${Uri.encode(postKey)}") },
+                        onShareApp = { app -> shareNativeApp(context, app) },
+                    )
+                }
+                composable("apps-acquisitions") {
+                    AppsAcquisitionsScreen(
+                        onOpenHome = { nav.navigate("apps-home") { launchSingleTop = true } },
+                        onOpenDiscover = { nav.navigate("apps-discover?q=&category=&sort=latest&openSource=false&channel=") { launchSingleTop = true } },
+                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenPublish = { nav.navigate("apps-publish") },
+                        onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onBackToMain = { returnFromAppsWithTransition() },
+                        onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                    )
+                }
+                composable("apps-developer") {
+                    AppsDeveloperScreen(
+                        onOpenHome = { nav.navigate("apps-home") { launchSingleTop = true } },
+                        onOpenDiscover = { nav.navigate("apps-discover?q=&category=&sort=latest&openSource=false&channel=") { launchSingleTop = true } },
+                        onOpenAcquisitions = { nav.navigate("apps-acquisitions") { launchSingleTop = true } },
+                        onOpenPublish = { appId ->
+                            val suffix = appId?.takeIf { it.isNotBlank() }?.let { "?appId=${Uri.encode(it)}" } ?: ""
+                            nav.navigate("apps-publish$suffix")
+                        },
+                        onOpenDeveloperProfile = { devSlug -> nav.navigate("apps-developer-profile/${Uri.encode(devSlug)}") },
+                        onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onBackToMain = { returnFromAppsWithTransition() },
+                        onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                    )
+                }
+                composable(
+                    route = "apps-publish?appId={appId}",
+                    arguments = listOf(navArgument("appId") { type = NavType.StringType; defaultValue = "" }),
+                ) { entry ->
+                    val appId = entry.arguments?.getString("appId")?.takeIf { it.isNotBlank() }
+                    AppsPublishScreen(
+                        editAppId = appId,
+                        onBack = { nav.popBackStack() },
+                        onSaved = {
+                            nav.popBackStack()
+                            nav.navigate("apps-developer") { launchSingleTop = true }
+                        },
+                    )
+                }
+                composable(
+                    route = "apps-developer-profile/{slug}",
+                    arguments = listOf(navArgument("slug") { type = NavType.StringType }),
+                ) { entry ->
+                    val slug = entry.arguments?.getString("slug").orEmpty()
+                    AppsDeveloperProfileScreen(
+                        slug = slug,
+                        onBack = { nav.popBackStack() },
+                        onOpenAppDetail = { appSlug -> nav.navigate("apps-detail/${Uri.encode(appSlug)}") },
                     )
                 }
                 composable(
@@ -493,6 +615,7 @@ fun HeikaNativeApp(
                             com.heika.nativeapp.feature.search.SearchIntent.send(name)
                             nav.navigate("search")
                         },
+                        onOpenAppLink = { link -> openSharedContent(link) },
                     )
                 }
                 composable(
@@ -596,6 +719,7 @@ fun HeikaNativeApp(
                             if (isPost) openDestination(id.toIntOrNull()?.let(HeikaDestination::CommunityPost) ?: HeikaDestination.CommunityPost(0, id))
                             else openDestination(HeikaDestination.UserProfile(id))
                         },
+                        onOpenAppPath = { p -> nav.navigate("apps?path=${Uri.encode(p)}") },
                     )
                 }
                 composable("settings") {
@@ -996,7 +1120,9 @@ fun HeikaNativeApp(
                 modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                 hazeState = hazeState,
                 onOpen = { item ->
+                    val action = item.actionUrl.orEmpty()
                     when {
+                        action.startsWith("/apps") -> nav.navigate("apps?path=${Uri.encode(action)}")
                         item.postId != null -> item.postId.toIntOrNull()?.let { openDestination(HeikaDestination.CommunityPost(it)) }
                             ?: openDestination(HeikaDestination.CommunityPost(0, item.postId))
                         item.actorId != null -> openDestination(HeikaDestination.UserProfile(item.actorId))
@@ -1065,6 +1191,104 @@ private val sharedCardSourceRoutes = setOf("home", "discovery", "profile", "user
 private fun HeikaPost.destination(): HeikaDestination =
     if (channel == "ai") HeikaDestination.AiResource(id, cloudId)
     else HeikaDestination.CommunityPost(id, cloudId)
+
+private fun shareNativeApp(context: android.content.Context, app: HeikaAppItem) {
+    val url = "https://moonclean.shop/apps/${Uri.encode(app.slug)}"
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, app.name)
+        val summary = app.tagline.ifBlank { app.description }.take(180)
+        putExtra(
+            Intent.EXTRA_TEXT,
+            listOf(app.name, summary, app.developer?.name?.takeIf { it.isNotBlank() }?.let { "开发者：$it" }.orEmpty(), url).filter(String::isNotBlank).joinToString("\n"),
+        )
+    }
+    runCatching { context.startActivity(Intent.createChooser(send, "分享应用")) }
+}
+
+@Composable
+private fun AppsNativePathHost(
+    rawPath: String,
+    onOpenHome: () -> Unit,
+    onOpenDiscover: (String, String, String, Boolean, String) -> Unit,
+    onOpenAppDetail: (String) -> Unit,
+    onOpenAcquisitions: () -> Unit,
+    onOpenDeveloper: () -> Unit,
+    onOpenPublish: (String?) -> Unit,
+    onOpenDeveloperProfile: (String) -> Unit,
+    onOpenPost: (String) -> Unit,
+    onShareApp: (HeikaAppItem) -> Unit,
+    onBackToMain: () -> Unit,
+    onOpenMall: () -> Unit,
+) {
+    val parsed = remember(rawPath) { runCatching { Uri.parse(rawPath) }.getOrNull() }
+    val segs = remember(parsed) { parsed?.pathSegments.orEmpty().filter { it.isNotBlank() } }
+    val sub = remember(segs) {
+        if (segs.firstOrNull()?.equals("apps", ignoreCase = true) == true) segs.drop(1) else segs
+    }
+    when {
+        sub.isEmpty() -> AppsHomeScreen(
+            onOpenDiscover = onOpenDiscover,
+            onOpenAppDetail = onOpenAppDetail,
+            onOpenAcquisitions = onOpenAcquisitions,
+            onOpenDeveloper = onOpenDeveloper,
+            onOpenPublish = { onOpenPublish(null) },
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+        )
+        sub[0] == "discover" -> AppsDiscoverScreen(
+            initialQuery = parsed?.getQueryParameter("q").orEmpty(),
+            initialCategory = parsed?.getQueryParameter("category").orEmpty(),
+            initialSort = parsed?.getQueryParameter("sort").orEmpty().ifBlank { "latest" },
+            initialOpenSource = parsed?.getQueryParameter("openSource") == "1" || parsed?.getQueryParameter("openSource") == "true",
+            initialChannel = parsed?.getQueryParameter("channel").orEmpty(),
+            onOpenHome = onOpenHome,
+            onOpenAppDetail = onOpenAppDetail,
+            onOpenAcquisitions = onOpenAcquisitions,
+            onOpenDeveloper = onOpenDeveloper,
+            onOpenPublish = { onOpenPublish(null) },
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+        )
+        sub[0] == "acquisitions" -> AppsAcquisitionsScreen(
+            onOpenHome = onOpenHome,
+            onOpenDiscover = { onOpenDiscover("", "", "latest", false, "") },
+            onOpenDeveloper = onOpenDeveloper,
+            onOpenPublish = { onOpenPublish(null) },
+            onOpenAppDetail = onOpenAppDetail,
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+        )
+        sub[0] == "developer" && sub.getOrNull(1) == "publish" -> AppsPublishScreen(
+            editAppId = parsed?.getQueryParameter("edit") ?: parsed?.getQueryParameter("appId"),
+            onBack = onBackToMain,
+            onSaved = onOpenDeveloper,
+        )
+        sub[0] == "developer" -> AppsDeveloperScreen(
+            onOpenHome = onOpenHome,
+            onOpenDiscover = { onOpenDiscover("", "", "latest", false, "") },
+            onOpenAcquisitions = onOpenAcquisitions,
+            onOpenPublish = onOpenPublish,
+            onOpenDeveloperProfile = onOpenDeveloperProfile,
+            onOpenAppDetail = onOpenAppDetail,
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+        )
+        sub[0] == "developers" && sub.size >= 2 -> AppsDeveloperProfileScreen(
+            slug = sub[1],
+            onBack = onBackToMain,
+            onOpenAppDetail = onOpenAppDetail,
+        )
+        else -> AppDetailScreen(
+            slug = sub[0],
+            onBack = onBackToMain,
+            onOpenAppDetail = onOpenAppDetail,
+            onOpenDeveloperProfile = onOpenDeveloperProfile,
+            onOpenPost = onOpenPost,
+            onShareApp = onShareApp,
+        )
+    }
+}
 
 private fun shareNativePost(context: android.content.Context, post: HeikaPost) {
     val url = if (post.channel == "ai") {
@@ -1202,7 +1426,11 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
             "p", "post", "posts" -> return postTarget(id)
             "series" -> return seriesTarget(id)
             "store" -> return productTarget(id)
-            "apps", "app" -> return appTarget(id)
+            "apps", "app" -> {
+                val tail = segments.drop(1).joinToString("/") { Uri.encode(it) }
+                val q = uri.encodedQuery?.takeIf { it.isNotBlank() }?.let { "?$it" } ?: "?app=1"
+                return SharedContentTarget.Apps("/apps/$tail$q")
+            }
             "u", "user", "users", "profile" -> return profileTarget(id)
         }
         return null

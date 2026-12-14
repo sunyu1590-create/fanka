@@ -1,0 +1,446 @@
+package com.heika.nativeapp.feature.apps
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+
+@Composable
+fun AppsAcquisitionsScreen(
+    onOpenHome: () -> Unit,
+    onOpenDiscover: () -> Unit,
+    onOpenDeveloper: () -> Unit,
+    onOpenPublish: () -> Unit,
+    onOpenAppDetail: (String) -> Unit,
+    onBackToMain: () -> Unit,
+    onOpenMall: () -> Unit,
+    viewModel: AppsAcquisitionsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val p = rememberAppsPalette()
+    val hazeState = remember { HazeState() }
+    val clipboard = LocalClipboardManager.current
+
+    LaunchedEffect(Unit) { viewModel.load() }
+
+    val acqList = state.data?.acquisitions.orEmpty()
+    val favList = state.data?.favorites.orEmpty()
+    val hostedCount = acqList.count { it.channelType == "heika_hosted" }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.bg),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(hazeState),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 82.dp, bottom = 104.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // 1. 标题与快捷操作（1:1 对标截图 5）
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("已获取与权益", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = p.surface,
+                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                modifier = Modifier.clickable(onClick = onOpenDiscover),
+                            ) {
+                                Text("去发现应用", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = p.surface,
+                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                modifier = Modifier.clickable { viewModel.load() },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(HeikaIcons.Retry, contentDescription = null, tint = p.ink, modifier = Modifier.size(13.dp))
+                                    Text("刷新", color = p.ink, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. 4 栏数字概览
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AcqStatCell((state.data?.entitlementsCount ?: 0).toString(), "已购权益", Modifier.weight(1f))
+                        AcqStatCell(favList.size.toString(), "应用收藏", Modifier.weight(1f))
+                        AcqStatCell(hostedCount.toString(), "托管下载", Modifier.weight(1f))
+                        AcqStatCell(state.laterApps.size.toString(), "稍后安装", Modifier.weight(1f))
+                    }
+                }
+
+                // 3. 月度黑卡生态足迹与激励卡片（1:1 对标截图 5）
+                state.report?.let { report ->
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            color = p.surface,
+                            border = BorderStroke(0.7.dp, p.lineStrong),
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
+                                    Text("${report.monthLabel} · 黑卡生态足迹与激励", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = p.surface2,
+                                    border = BorderStroke(0.6.dp, p.lineStrong),
+                                    modifier = Modifier.clickable {
+                                        val summary = "【${report.monthLabel} 黑卡应用生态足迹】本月获取 ${report.monthlyAcquisitions} 款应用，撰写 ${report.monthlyReviews} 篇结构化评测，已解锁 +${report.earnedPotentialCoins} 黑卡币奖励。"
+                                        clipboard.setText(AnnotatedString(summary))
+                                        HeikaNoticeBus.show("已复制生态足迹卡片")
+                                    },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(HeikaIcons.Copy, contentDescription = null, tint = p.ink2, modifier = Modifier.size(13.dp))
+                                        Text("复制数据卡片", color = p.ink, fontSize = 12.sp)
+                                    }
+                                }
+                                HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    ReportCell(report.monthlyAcquisitions.toString(), "本月获取", p.ink, Modifier.weight(1f))
+                                    ReportCell(report.monthlyReviews.toString(), "结构化评测", p.ink, Modifier.weight(1f))
+                                    ReportCell("+${report.earnedPotentialCoins}", "已获黑卡币", p.gold, Modifier.weight(1f))
+                                    ReportCell(report.totalRewardCoins.toString(), "本月可领上限", p.ink, Modifier.weight(1f))
+                                }
+                                report.tasks.forEach { task ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = p.surface2,
+                                        border = BorderStroke(0.6.dp, if (task.completed) p.jade.copy(alpha = 0.45f) else p.line),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(task.title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
+                                                    AppTier3Badge("+${task.rewardCoins} 黑卡币", accent = p.gold)
+                                                }
+                                                Text("进度 ${task.progress} / ${task.target}", color = p.ink3, fontSize = 11.sp)
+                                            }
+                                            Spacer(Modifier.size(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (task.completed) p.jade.copy(alpha = 0.14f) else p.surface3,
+                                                border = BorderStroke(0.6.dp, if (task.completed) p.jade.copy(alpha = 0.5f) else p.lineStrong),
+                                                modifier = Modifier.clickable(enabled = !task.completed) {
+                                                    when {
+                                                        task.href.contains("discover") -> onOpenDiscover()
+                                                        task.href.contains("developer") -> onOpenDeveloper()
+                                                        else -> onOpenHome()
+                                                    }
+                                                },
+                                            ) {
+                                                Text(
+                                                    text = if (task.completed) "✓ 已达成" else "去完成",
+                                                    color = if (task.completed) p.jade else p.ink,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. 分栏切换
+                item {
+                    val tabs = listOf(
+                        "all" to "全部",
+                        "hosted" to "托管下载",
+                        "external" to "外链访问",
+                        "favorites" to "收藏",
+                        "later" to "稍后安装",
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(tabs, key = { it.first }) { (key, label) ->
+                            AppFilterPill(label, state.filterTab == key) { viewModel.selectTab(key) }
+                        }
+                    }
+                }
+
+                // 5. 列表内容
+                if (state.loading) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = p.gold, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                        }
+                    }
+                } else {
+                    when (state.filterTab) {
+                        "favorites" -> {
+                            if (favList.isEmpty()) {
+                                item { AppsEmptyBlock("暂无收藏应用", "在应用详情点击收藏后将同步展示在这里", "去发现应用", onOpenDiscover) }
+                            } else {
+                                item {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = p.surface,
+                                        border = BorderStroke(0.7.dp, p.lineStrong),
+                                    ) {
+                                        Column {
+                                            favList.forEachIndexed { idx, fav ->
+                                                if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { onOpenAppDetail(fav.appSlug) }
+                                                        .padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    AppSquircleIcon(fav.appIconUrl, fav.appName, size = 44.dp)
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(fav.appName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text(fav.tagline, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                    Text(
+                                                        text = "取消收藏",
+                                                        color = p.ink3,
+                                                        fontSize = 11.sp,
+                                                        modifier = Modifier.clickable { viewModel.removeFavorite(fav.appSlug) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        "later" -> {
+                            if (state.laterApps.isEmpty()) {
+                                item { AppsEmptyBlock("稍后安装清单为空", "可在应用详情页右上角菜单加入稍后安装", "去发现应用", onOpenDiscover) }
+                            } else {
+                                item {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = p.surface,
+                                        border = BorderStroke(0.7.dp, p.lineStrong),
+                                    ) {
+                                        Column {
+                                            state.laterApps.forEachIndexed { idx, item ->
+                                                if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { onOpenAppDetail(item.slug) }
+                                                        .padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    AppSquircleIcon(item.iconUrl, item.name, size = 44.dp)
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(item.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text(item.tagline, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                    Text(
+                                                        text = "移除",
+                                                        color = p.ink3,
+                                                        fontSize = 11.sp,
+                                                        modifier = Modifier.clickable { viewModel.removeInstallLater(item) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            val filtered = when (state.filterTab) {
+                                "hosted" -> acqList.filter { it.channelType == "heika_hosted" }
+                                "external" -> acqList.filter { it.channelType != "heika_hosted" }
+                                else -> acqList
+                            }
+                            if (filtered.isEmpty()) {
+                                item { AppsEmptyBlock("暂无获取记录", "体验任意应用后，安装与打开记录将自动保存于此", "去发现应用", onOpenDiscover) }
+                            } else {
+                                item {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = p.surface,
+                                        border = BorderStroke(0.7.dp, p.lineStrong),
+                                    ) {
+                                        Column {
+                                            filtered.forEachIndexed { idx, rec ->
+                                                if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { onOpenAppDetail(rec.appSlug) }
+                                                        .padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    AppSquircleIcon(rec.appIconUrl, rec.appName, size = 44.dp)
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(rec.appName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text(rec.createdAt.take(10), color = p.ink3, fontSize = 11.sp)
+                                                    }
+                                                    AppTier3Badge(if (rec.channelType == "heika_hosted") "托管下载" else "外链访问")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AppsShellHeader(
+            hazeState = hazeState,
+            showSearchButton = true,
+            onSearch = onOpenDiscover,
+            onPublish = onOpenPublish,
+            onOpenCollections = { viewModel.openCollections() },
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        AppsGlassBottomBar(
+            selectedTab = "acquisitions",
+            hazeState = hazeState,
+            onSelect = { tab ->
+                when (tab) {
+                    "home" -> onOpenHome()
+                    "discover" -> onOpenDiscover()
+                    "developer" -> onOpenDeveloper()
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 10.dp),
+        )
+
+        if (state.collectionsOpen) {
+            AppsCollectionsDialog(
+                hazeState = hazeState,
+                collections = state.collections,
+                busy = state.collectionsBusy,
+                onDismiss = { viewModel.closeCollections() },
+                onCreate = { viewModel.createCollection(it) },
+                onToggleApp = { cid, s -> viewModel.toggleCollectionApp(cid, s) },
+                onDelete = { viewModel.deleteCollection(it) },
+                onOpenDiscover = onOpenDiscover,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AcqStatCell(value: String, label: String, modifier: Modifier = Modifier) {
+    val p = rememberAppsPalette()
+    Column(
+        modifier = modifier.padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(value, color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = p.ink3, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun ReportCell(value: String, label: String, valueColor: Color, modifier: Modifier = Modifier) {
+    val p = rememberAppsPalette()
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(value, color = valueColor, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = p.ink3, fontSize = 11.sp)
+    }
+}

@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(134, "2026.12.14", listOf(
+        "重做 HEIKA APPS 原生应用中心（100% Jetpack Compose 实现，彻底移除网页套壳），UI 1:1 对齐网页端 4-Tab 体系（首页 / 发现 / 已获取 / 开发者）并注入 3 级液态玻璃与 Q 弹流体底栏交互。",
+        "补齐应用详情页、应用发布/编辑页、开发者公开主页、我的已获取与生态激励报告、开发者工作台（7天/30天趋势图、版本与包体上传、所有权转让与团队管理）。",
+        "打通全站应用中心链路：私信支持直接分享应用卡片与渲染应用转让卡片（app_transfer）、识别 /apps/ 内链跳转、全局搜索集成应用中心 Tab、通知与站内链接原生直达。",
+    )),
     NativeRelease(133, "2026.12.14", listOf(
         "放宽发现页分类栏右侧搜索与筛选圆钮间距，新增筛选生效状态圆点提示与一键「重置筛选」，并在分类/筛选栏底部加入 0.5dp 细分割线。",
         "AI 专区与合集频道各内容板块之间、最近更新列表行之间补充 0.5dp 细横线分割，同步优化「继续阅读」进度条清晰度。",

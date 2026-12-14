@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.input.KeyboardType
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -1173,8 +1174,32 @@ private fun MessageBubble(
                             Text("查看$label ›", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, modifier = Modifier.clickable { onOpenContent(link) })
                         }
                     }
+                } else if (message.messageType == "app_transfer" || message.metadata?.optJSONObject("app_transfer") != null) {
+                    val tr = message.metadata?.optJSONObject("app_transfer") ?: JSONObject()
+                    val appName = tr.optString("appName").ifBlank { tr.optString("title").ifBlank { "应用所有权转让" } }
+                    val statusText = tr.optString("status").ifBlank { "待处理" }
+                    Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Icon(HeikaIcons.Blocks, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(appName, color = MaterialTheme.colorScheme.onSurface, fontSize = (13.5f * scale).sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text("应用转让 · $statusText", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("前往工作台处理 ›", color = MaterialTheme.colorScheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { onOpenContent("/apps/developer") })
+                    }
                 } else {
-                    Text(message.body, bubbleModifier, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
+                    val appSlugMatch = remember(message.body) { Regex("(?:https?://[^\\s/]+)?/apps/([A-Za-z0-9._-]+)").find(message.body) }
+                    Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(message.body, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
+                        appSlugMatch?.groupValues?.getOrNull(1)?.let { slug ->
+                            Text(
+                                text = "打开应用 /apps/$slug ›",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable { onOpenContent("/apps/$slug") },
+                            )
+                        }
+                    }
                 }
                 // 风险提醒只提示、不拦截：L1 同事件只出现一次，L2/L3 始终展示并给处置入口。
                 if (!message.recalled) {
@@ -1382,6 +1407,7 @@ private fun ComposerToolsPanel(
         Triple("点赞", HeikaIcons.LikeOutline, { onOpenPicker("likes") }),
         Triple("合集", HeikaIcons.List, { onOpenPicker("series") }),
         Triple("AI 资源", HeikaIcons.Sparkles, { onOpenPicker("ai") }),
+        Triple("应用", HeikaIcons.Blocks, { onOpenPicker("apps") }),
     )
     // 分离式玻璃八宫格：与输入胶囊同宽、独立悬浮，四列两行维持原来的 8 个入口。
     Surface(
@@ -1427,7 +1453,7 @@ private fun ComposerToolsPanel(
                     Text("文件发送会进行基础格式与大小校验，未进行恶意内容扫描。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
                 }
             } else {
-                val categories = listOf("works" to "我的作品", "bookmarks" to "收藏", "likes" to "点赞", "history" to "历史", "series" to "合集", "ai" to "AI 资源")
+                val categories = listOf("works" to "我的作品", "bookmarks" to "收藏", "likes" to "点赞", "history" to "历史", "series" to "合集", "ai" to "AI 资源", "apps" to "应用")
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     categories.forEach { (id, label) ->
                         Column(Modifier.clip(RoundedCornerShape(5.dp)).clickable { onOpenPicker(id) }.padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {

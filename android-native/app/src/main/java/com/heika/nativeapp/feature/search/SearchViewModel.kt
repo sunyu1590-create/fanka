@@ -3,6 +3,8 @@ package com.heika.nativeapp.feature.search
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.heika.nativeapp.data.AppsRepository
+import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.data.jsonObjects
@@ -53,6 +55,7 @@ data class SearchState(
     val aiPosts: List<HeikaPost> = emptyList(),
     val series: List<SearchSeriesHit> = emptyList(),
     val people: List<SearchPerson> = emptyList(),
+    val apps: List<HeikaAppItem> = emptyList(),
     val topics: List<SearchTopic> = emptyList(),
     val hotTopics: List<SearchTopic> = emptyList(),
     val recentSearches: List<String> = emptyList(),
@@ -70,6 +73,7 @@ data class SearchState(
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val repository: HeikaRepository,
+    private val appsRepository: AppsRepository,
     private val preferences: NativePreferences,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SearchState())
@@ -192,9 +196,18 @@ class SearchViewModel @Inject constructor(
         searchJob = viewModelScope.launch(HeikaCoroutineGuard) {
             try {
                 preferences.addRecentSearch(query)
-                val payload = repository.searchUnified(query, tab, sort, 1, 12)
-                if (ticket != generation) return@launch
-                apply(payload, append = false)
+                if (current.kind == "apps") {
+                    val appRes = appsRepository.searchUnified(query)
+                    if (ticket != generation) return@launch
+                    mutableState.update { it.copy(apps = appRes.apps, loading = false, hasMore = false) }
+                } else {
+                    val payload = repository.searchUnified(query, tab, sort, 1, 12)
+                    if (ticket != generation) return@launch
+                    apply(payload, append = false)
+                    runCatching { appsRepository.searchUnified(query) }.onSuccess { appRes ->
+                        if (ticket == generation) mutableState.update { it.copy(apps = appRes.apps) }
+                    }
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -309,7 +322,7 @@ class SearchViewModel @Inject constructor(
     }
 
     private companion object {
-        val SEARCH_KINDS = setOf("all", "content", "ai", "series", "people", "topics")
+        val SEARCH_KINDS = setOf("all", "content", "ai", "series", "apps", "people", "topics")
         val SORTS = setOf("relevance", "hot", "latest", "bookmarks", "likes")
     }
 }

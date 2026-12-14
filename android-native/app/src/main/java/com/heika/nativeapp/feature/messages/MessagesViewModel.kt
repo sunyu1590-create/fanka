@@ -4,6 +4,7 @@ import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.auth.AuthRepository
+import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.feature.profile.NativeBadge
 import com.heika.nativeapp.data.jsonObjects
@@ -237,6 +238,7 @@ data class MessagesState(
 @HiltViewModel
 class MessagesViewModel @Inject constructor(
     private val repository: HeikaRepository,
+    private val appsRepository: AppsRepository,
     private val auth: AuthRepository,
     private val preferences: NativePreferences,
 ) : ViewModel() {
@@ -610,6 +612,29 @@ class MessagesViewModel @Inject constructor(
         val category = current.pickerCategory ?: return
         viewModelScope.launch(HeikaCoroutineGuard) {
             mutableState.update { it.copy(pickerLoading = true, pickerError = null) }
+            if (category == "apps") {
+                runCatching { appsRepository.list(view = "discover", query = mutableState.value.pickerQuery, page = page) }
+                    .onSuccess { res ->
+                        val items = res.items.map { app ->
+                            ChatPickerItem(
+                                id = app.id,
+                                type = "app",
+                                title = app.name,
+                                subtitle = app.tagline.ifBlank { app.category?.name ?: "HEIKA APPS" },
+                                cover = app.iconUrl,
+                            )
+                        }
+                        mutableState.update {
+                            if (it.pickerCategory != category) it else it.copy(
+                                pickerItems = if (append) (it.pickerItems + items).distinctBy(ChatPickerItem::key) else items,
+                                pickerLoading = false, pickerPage = page,
+                                pickerHasMore = res.items.size >= 24,
+                            )
+                        }
+                    }
+                    .onFailure { error -> mutableState.update { it.copy(pickerLoading = false, pickerError = error.message ?: "应用加载失败") } }
+                return@launch
+            }
             runCatching { repository.pickerResources(category, page, mutableState.value.pickerQuery) }
                 .onSuccess { data ->
                     val items = data.optJSONArray("items")?.let { array ->

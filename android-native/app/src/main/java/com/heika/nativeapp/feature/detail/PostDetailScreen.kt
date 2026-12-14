@@ -160,6 +160,7 @@ fun PostDetailScreen(
     onOpenChapter: (String) -> Unit = {},
     onOpenPostById: (String) -> Unit = {},
     onOpenTopic: (String) -> Unit = {},
+    onOpenAppLink: (String) -> Unit = {},
     hazeState: HazeState? = null,
     viewModel: PostDetailViewModel = hiltViewModel(),
 ) {
@@ -514,7 +515,13 @@ fun PostDetailScreen(
                                 baseSize = bodyFont,
                                 lineHeightScale = readingLineSpacingScale,
                                 palette = reading,
-                                onLinkClick = { linkWarning = it },
+                                onLinkClick = { url ->
+                                    if (url.startsWith("/apps/") || url.contains("/apps/", ignoreCase = true)) {
+                                        onOpenAppLink(url)
+                                    } else {
+                                        linkWarning = url
+                                    }
+                                },
                                 onHeadingPositioned = { ordinal, y -> headingOffsets[ordinal] = y },
                             )
                         }

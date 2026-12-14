@@ -66,6 +66,7 @@ fun NotificationsScreen(
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onContent: (String, Boolean) -> Unit,
+    onOpenAppPath: (String) -> Unit = {},
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -161,8 +162,17 @@ fun NotificationsScreen(
                     Column {
                         NotificationRow(item, onClick = {
                             if (item.readAt == null) viewModel.markRead(item.id)
-                            if (item.type == "system_announcement") selectedNotice = item
-                            else item.postId?.let { onContent(it, true) } ?: item.actorId?.let { onContent(it, false) }
+                            val actionTarget = item.actionUrl
+                            when {
+                                !actionTarget.isNullOrBlank() && actionTarget.contains("/apps") -> {
+                                    onOpenAppPath(actionTarget.substring(actionTarget.indexOf("/apps")))
+                                }
+                                item.type == "moderation" && (item.title.contains("应用") || item.title.contains("转让") || item.title.contains("认领")) -> {
+                                    onOpenAppPath("/apps/developer")
+                                }
+                                item.type == "system_announcement" -> selectedNotice = item
+                                else -> item.postId?.let { onContent(it, true) } ?: item.actorId?.let { onContent(it, false) }
+                            }
                         })
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 72.dp, end = 18.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = .28f), thickness = .5.dp)
                     }
@@ -195,7 +205,13 @@ fun NotificationsScreen(
             confirmButton = {
                 if (hasAction) {
                     TextButton(onClick = {
-                        runCatching { uriHandler.openUri(target!!.toWebUrl()) }
+                        val rawTarget = target!!
+                        val appIdx = rawTarget.indexOf("/apps")
+                        if (appIdx >= 0) {
+                            onOpenAppPath(rawTarget.substring(appIdx))
+                        } else {
+                            runCatching { uriHandler.openUri(rawTarget.toWebUrl()) }
+                        }
                         selectedNotice = null
                     }) { Text(notice.actionLabel ?: "查看详情") }
                 } else TextButton(onClick = { selectedNotice = null }) { Text("关闭") }

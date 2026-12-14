@@ -1,0 +1,169 @@
+package com.heika.nativeapp.feature.apps
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.heika.nativeapp.data.AppCollectionItem
+import com.heika.nativeapp.data.AppsRepository
+import com.heika.nativeapp.data.DeveloperWorkspaceData
+import com.heika.nativeapp.ui.HeikaCoroutineGuard
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+data class AppsDeveloperState(
+    val loading: Boolean = true,
+    val workspace: DeveloperWorkspaceData? = null,
+    val trendRange: Int = 7,
+    val busy: Boolean = false,
+    val editProfileOpen: Boolean = false,
+    val transferAppId: String? = null,
+    val transferUserQuery: String = "",
+    val transferSearchResults: List<Pair<String, String>> = emptyList(),
+    val collectionsOpen: Boolean = false,
+    val collections: List<AppCollectionItem> = emptyList(),
+    val collectionsBusy: Boolean = false,
+    val error: String? = null,
+)
+
+@HiltViewModel
+class AppsDeveloperViewModel @Inject constructor(
+    private val repo: AppsRepository,
+) : ViewModel() {
+    private val _state = MutableStateFlow(AppsDeveloperState())
+    val state: StateFlow<AppsDeveloperState> = _state.asStateFlow()
+
+    init {
+        load()
+    }
+
+    fun setTrendRange(days: Int) = _state.update { it.copy(trendRange = days) }
+    fun setEditProfileOpen(open: Boolean) = _state.update { it.copy(editProfileOpen = open) }
+    fun setTransferAppId(appId: String?) = _state.update { it.copy(transferAppId = appId, transferUserQuery = "", transferSearchResults = emptyList()) }
+
+    fun load() {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(loading = true, error = null) }
+            runCatching { repo.workspaceData() }
+                .onSuccess { ws -> _state.update { it.copy(loading = false, workspace = ws) } }
+                .onFailure { err -> _state.update { it.copy(loading = false, error = err.message ?: "工作台加载失败") } }
+        }
+    }
+
+    fun registerDeveloper(displayName: String, bio: String, websiteUrl: String, contactEmail: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(busy = true) }
+            runCatching { repo.registerDeveloper(displayName, bio, websiteUrl, contactEmail) }
+                .onSuccess {
+                    _state.update { it.copy(busy = false, editProfileOpen = false) }
+                    HeikaNoticeBus.show("开发者资料已保存")
+                    load()
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(busy = false) }
+                    HeikaNoticeBus.show(err.message ?: "保存失败")
+                }
+        }
+    }
+
+    fun toggleAppStatus(appId: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.developerAction(JSONObject().put("action", "toggle_app_status").put("appId", appId)) }
+                .onSuccess {
+                    HeikaNoticeBus.show("应用状态已更新")
+                    load()
+                }
+                .onFailure { HeikaNoticeBus.show(it.message ?: "操作失败") }
+        }
+    }
+
+    fun deleteApp(appId: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.developerAction(JSONObject().put("action", "delete_app").put("appId", appId)) }
+                .onSuccess {
+                    HeikaNoticeBus.show("应用已移除")
+                    load()
+                }
+                .onFailure { HeikaNoticeBus.show(it.message ?: "删除失败") }
+        }
+    }
+
+    fun respondTransfer(transferId: String, decision: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.respondTransfer(transferId, decision) }
+                .onSuccess {
+                    HeikaNoticeBus.show("已处理应用转让")
+                    load()
+                }
+                .onFailure { HeikaNoticeBus.show(it.message ?: "处理失败") }
+        }
+    }
+
+    fun searchTransferUsers(query: String) {
+        _state.update { it.copy(transferUserQuery = query) }
+        if (query.trim().isEmpty()) {
+            _state.update { it.copy(transferSearchResults = emptyList()) }
+            return
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.searchUsers(query.trim()) }.onSuccess { list ->
+                _state.update { it.copy(transferSearchResults = list) }
+            }
+        }
+    }
+
+    fun initiateTransfer(appId: String, targetUserId: String, reason: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.initiateTransfer(appId, targetUserId, reason) }
+                .onSuccess {
+                    _state.update { it.copy(transferAppId = null) }
+                    HeikaNoticeBus.show("转让邀请已发送")
+                    load()
+                }
+                .onFailure { HeikaNoticeBus.show(it.message ?: "发起失败") }
+        }
+    }
+
+    fun openCollections() {
+        _state.update { it.copy(collectionsOpen = true) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.collections() }.onSuccess { list ->
+                _state.update { it.copy(collections = list) }
+            }
+        }
+    }
+
+    fun closeCollections() = _state.update { it.copy(collectionsOpen = false) }
+
+    fun createCollection(title: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(collectionsBusy = true) }
+            runCatching { repo.createCollection(title) }
+                .onSuccess { list -> _state.update { it.copy(collections = list, collectionsBusy = false) } }
+                .onFailure { _state.update { it.copy(collectionsBusy = false) } }
+        }
+    }
+
+    fun deleteCollection(id: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(collectionsBusy = true) }
+            runCatching { repo.deleteCollection(id) }
+                .onSuccess { list -> _state.update { it.copy(collections = list, collectionsBusy = false) } }
+                .onFailure { _state.update { it.copy(collectionsBusy = false) } }
+        }
+    }
+
+    fun toggleCollectionApp(collectionId: String, slug: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(collectionsBusy = true) }
+            runCatching { repo.toggleCollectionApp(collectionId, slug) }
+                .onSuccess { list -> _state.update { it.copy(collections = list, collectionsBusy = false) } }
+                .onFailure { _state.update { it.copy(collectionsBusy = false) } }
+        }
+    }
+}

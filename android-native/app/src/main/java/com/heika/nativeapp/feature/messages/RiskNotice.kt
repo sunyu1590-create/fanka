@@ -206,6 +206,8 @@ private val SHARE_TYPE_LABEL = mapOf(
     "collection" to "合集",
     "ai_resource" to "AI 资源",
     "profile" to "用户主页",
+    "app" to "应用",
+    "developer" to "开发者",
 )
 
 private fun plainShareSummary(value: String): String = value

@@ -286,7 +286,7 @@ private fun buildInline(
             else -> {
                 val label = token.substringAfter('[').substringBefore(']')
                 val href = token.substringAfter('(').substringBeforeLast(')').trim()
-                if (href.startsWith("http://") || href.startsWith("https://")) {
+                if (href.startsWith("http://") || href.startsWith("https://") || href.startsWith("/apps/")) {
                     withLink(
                         LinkAnnotation.Clickable(
                             tag = href,
