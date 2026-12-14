@@ -41,6 +41,13 @@ object LiteRuntimeState {
         preference = prefs.performanceMode
         autoDegrade = prefs.autoDegrade
         themePreference = prefs.themeMode
+        val nightMask = context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        darkActive = when (themePreference) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> nightMask == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
         recommended = DeviceProfile.recommendedMode(context)
         effectiveMode = resolveEffective()
     }

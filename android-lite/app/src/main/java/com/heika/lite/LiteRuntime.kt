@@ -69,6 +69,14 @@ class LitePrefs(context: Context) {
         get() = sp.getString(K_ROUTE, null)
         set(value) = sp.edit().putString(K_ROUTE, value).apply()
 
+    var lastUpdateCheckMs: Long
+        get() = sp.getLong(K_UPDATE_CHECK_MS, 0L)
+        set(value) = sp.edit().putLong(K_UPDATE_CHECK_MS, value).apply()
+
+    var dismissedUpdateCode: Int
+        get() = sp.getInt(K_DISMISSED_UPDATE_CODE, 0)
+        set(value) = sp.edit().putInt(K_DISMISSED_UPDATE_CODE, value).apply()
+
     private companion object {
         const val PREFS = "heika_lite_prefs"
         const val K_PERF = "performance_mode"
@@ -77,6 +85,8 @@ class LitePrefs(context: Context) {
         const val K_CACHE_MB = "cache_budget_mb"
         const val K_ACCOUNT = "last_account"
         const val K_ROUTE = "last_route"
+        const val K_UPDATE_CHECK_MS = "last_update_check_ms"
+        const val K_DISMISSED_UPDATE_CODE = "dismissed_update_code"
     }
 }
 

@@ -20,7 +20,7 @@ object LiteWebViewFactory {
         view.isVerticalScrollBarEnabled = false
         view.isHorizontalScrollBarEnabled = false
         view.overScrollMode = WebView.OVER_SCROLL_NEVER
-        view.setBackgroundColor(0xFF0D1012.toInt())
+        view.setBackgroundColor(if (LiteRuntimeState.darkActive) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
 
         val settings: WebSettings = view.settings
         settings.javaScriptEnabled = true
