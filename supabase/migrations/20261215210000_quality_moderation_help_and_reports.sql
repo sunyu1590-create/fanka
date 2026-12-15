@@ -80,7 +80,7 @@ begin
   alter table public.app_notifications drop constraint if exists app_notifications_notification_type_check;
   alter table public.app_notifications add constraint app_notifications_notification_type_check
     check (notification_type in (
-      'creator_post', 'topic_post', 'series_post', 'comment', 'reply', 'mention',
+      'creator_post', 'topic_post', 'series_post', 'comment', 'reply', 'mention', 'like', 'bookmark',
       'moderation', 'help_resolved', 'help_expiring_24h', 'help_expiring_2h', 'help_expired',
       'post_rejected', 'appeal_result', 'app_linked'
     ));
