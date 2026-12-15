@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pause, Play, RotateCcw, Square, Sparkles } from "lucide-react";
+import { FilePlus2, Layers, Pause, Play, RotateCcw, ShieldCheck, Sparkles, Square, Tags } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { Collapse, Empty, fmtNum, fmtTime, Group, Segmented } from "./AdminUIKit";
 
@@ -11,13 +11,30 @@ type Batch = {
   current_post_title: string | null; last_error?: string | null; created_at: string;
   task_usage: { totalTokens: number; requests: number; costs: Record<string, number> | null } | null;
 };
-type ClassificationItem = { id: string; status: string; result: { applied?: boolean; reason?: string; categoryName?: string | null } | null; error_message: string | null; updated_at: string; post: { id: string; title: string; channel: string } | null };
+type ClassificationItem = {
+  id: string; status: string;
+  result: {
+    applied?: boolean; reason?: string; applyReason?: string; categoryName?: string | null; tagNames?: string[];
+    route?: { fromChannel?: string; toChannel?: string; contentType?: string; categoryName?: string; reason?: string } | null;
+  } | null;
+  error_message: string | null; updated_at: string; post: { id: string; title: string; channel: string } | null;
+};
+type Preview = { reviewPending?: number; summaryTotal?: number; summaryPending?: number; classificationTotal?: number; classificationPending?: number };
+type TaskKey = "review_pending" | "classification" | "summary_incremental" | "summary_all";
 
-const TASK_LABEL: Record<string, string> = { summary_all: "全量生成 AI 总结", summary_incremental: "增量生成 AI 总结", review_pending: "一键 AI 审核", classification: "自动分类与标签" };
+const TASK_LABEL: Record<string, string> = { summary_all: "全量 AI 总结", summary_incremental: "增量 AI 总结", review_pending: "一键 AI 审核", classification: "自动分类与标签" };
+const TASKS: Array<{ key: TaskKey; label: string; desc: string; icon: typeof ShieldCheck; tone: string }> = [
+  { key: "classification", label: "自动分类与标签", desc: "按最新规则判定频道（AI 专区 / 精选）、分类与标签", icon: Tags, tone: "violet" },
+  { key: "review_pending", label: "一键 AI 审核", desc: "审核待审核队列，低风险自动通过，存疑转人工复审", icon: ShieldCheck, tone: "blue" },
+  { key: "summary_incremental", label: "增量总结", desc: "只为缺失或正文已更新的作品补生成 AI 摘要", icon: FilePlus2, tone: "emerald" },
+  { key: "summary_all", label: "全量总结", desc: "重新生成已发布作品的 AI 摘要，可控制是否包含已处理内容", icon: Layers, tone: "amber" },
+];
 const STATUS_LABEL: Record<string, string> = { queued: "等待启动", running: "处理中", paused: "已暂停", completed: "已完成", cancelled: "已中止", failed: "失败" };
 
 export function AdminBatchTasks({ refreshKey = 0 }: { refreshKey?: number }) {
   const [batches, setBatches] = useState<Batch[]>([]);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [selected, setSelected] = useState<TaskKey>("classification");
   const [includeExisting, setIncludeExisting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -27,17 +44,56 @@ export function AdminBatchTasks({ refreshKey = 0 }: { refreshKey?: number }) {
 
   const load = useCallback(async () => {
     try {
-      const result = await cloudRequest("/api/v1/admin/ai-tasks") as { batches: Batch[] };
+      const result = await cloudRequest("/api/v1/admin/ai-tasks") as { batches: Batch[]; preview?: Preview | null } | null;
+      if (!result) return;
       setBatches(result.batches || []);
+      setPreview(result.preview || null);
     } catch (e) { setError(e instanceof Error ? e.message : "任务读取失败"); }
   }, []);
   useEffect(() => { void load(); }, [load, refreshKey]);
 
-  const create = async (taskType: string) => {
+  const active = batches.filter((batch) => ["queued", "running", "paused"].includes(batch.status));
+  const finished = batches.filter((batch) => !["queued", "running", "paused"].includes(batch.status));
+
+  // 有任务在跑时自动轮询，避免「服务器已完成、界面还停在 0%」的假死感。
+  useEffect(() => {
+    if (!active.length) return;
+    const timer = window.setInterval(() => { void load(); }, 2500);
+    return () => window.clearInterval(timer);
+  }, [active.length, load]);
+
+  const scopeApplies = selected === "classification" || selected === "summary_all";
+  const previewCount = selected === "review_pending"
+    ? preview?.reviewPending
+    : selected === "classification"
+      ? (includeExisting ? preview?.classificationTotal : preview?.classificationPending)
+      : selected === "summary_incremental"
+        ? preview?.summaryPending
+        : (includeExisting ? preview?.summaryTotal : preview?.summaryPending);
+  const activeForType = active.some((batch) => (
+    selected === "review_pending" ? batch.task_type === "review_pending"
+      : selected === "classification" ? batch.task_type === "classification"
+        : batch.task_type === "summary_all" || batch.task_type === "summary_incremental"
+  ));
+  const selectedMeta = TASKS.find((task) => task.key === selected) || TASKS[0];
+
+  const pickTask = (key: TaskKey) => {
+    if (busy) return;
+    setSelected(key);
+    setError(""); setNotice("");
+    // 全量总结默认重算全部；自动分类默认只补缺，规则更新后由管理员显式开启全量重跑。
+    setIncludeExisting(key === "summary_all");
+  };
+
+  const create = async () => {
     setBusy(true); setError(""); setNotice("");
     try {
-      await cloudRequest("/api/v1/admin/ai-tasks", { taskType, includeExisting }, "POST");
-      setNotice(`${TASK_LABEL[taskType]}任务已创建。`);
+      const result = await cloudRequest("/api/v1/admin/ai-tasks", {
+        taskType: selected,
+        includeExisting: scopeApplies ? includeExisting : false,
+      }, "POST") as { totalCount?: number } | null;
+      const total = Number(result?.totalCount ?? 0);
+      setNotice(total > 0 ? `${selectedMeta.label}任务已创建，共 ${total} 篇，正在后台逐篇处理。` : `${selectedMeta.label}没有符合条件的作品，任务未入队。`);
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "任务创建失败"); }
     finally { setBusy(false); }
@@ -52,36 +108,62 @@ export function AdminBatchTasks({ refreshKey = 0 }: { refreshKey?: number }) {
     finally { setBusy(false); }
   };
 
-  const active = batches.filter((batch) => ["queued", "running", "paused"].includes(batch.status));
-  const finished = batches.filter((batch) => !["queued", "running", "paused"].includes(batch.status));
-
   return (
     <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 14 }}>
-      <div className="ab-card" style={{ gap: 12 }}>
-        <div className="ab-card__head"><span className="ab-card__title">新建任务</span><span className="ab-card__badge">真实逐篇处理</span></div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", gap: 8 }}>
-          {[
-            ["review_pending", "一键 AI 审核"],
-            ["classification", "自动分类"],
-            ["summary_incremental", "增量总结"],
-            ["summary_all", "全量总结"],
-          ].map(([key, label]) => (
-            <button key={key} type="button" disabled={busy} onClick={() => void create(key)} style={{ border: "1px solid var(--ab-line)", borderRadius: 13, background: "var(--ab-surface)", color: "var(--ab-ink)", padding: "12px 10px", fontSize: 12.5, fontWeight: 550 }}>
-              {label}
-            </button>
-          ))}
+      <div className="ab-card ab-task-builder">
+        <div className="ab-card__head"><span className="ab-card__title">新建任务</span><span className="ab-card__badge">真实逐篇处理 · 可随时暂停</span></div>
+        <div className="ab-task-types" role="radiogroup" aria-label="AI 任务类型">
+          {TASKS.map((task) => {
+            const Icon = task.icon;
+            const activeState = selected === task.key;
+            return (
+              <button key={task.key} type="button" role="radio" aria-checked={activeState} disabled={busy}
+                className={`ab-task-type tone-${task.tone}${activeState ? " is-active" : ""}`} onClick={() => pickTask(task.key)}>
+                <span className="ab-task-type__icon"><Icon size={15} /></span>
+                <strong>{task.label}</strong>
+                <small>{task.desc}</small>
+              </button>
+            );
+          })}
         </div>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--ab-ink-2)" }}>
-          <input type="checkbox" checked={includeExisting} onChange={(event) => setIncludeExisting(event.target.checked)} />
-          包含已处理内容（会重新消耗模型额度）
-        </label>
-        <p className="ab-label" style={{ margin: 0 }}>任务逐篇处理，可暂停、恢复和重试失败项；全量重算默认关闭。</p>
-        {error ? <p className="ab-sub" style={{ color: "var(--ab-coral)" }}>{error}</p> : null}
-        {notice ? <p className="ab-sub" style={{ color: "var(--ab-emerald)" }}>{notice}</p> : null}
+
+        {scopeApplies ? (
+          <div className="ab-task-scope">
+            <button type="button" role="switch" aria-checked={includeExisting} aria-label="包含已处理内容"
+              className={`ab-switch${includeExisting ? " is-on" : ""}`} disabled={busy}
+              onClick={() => setIncludeExisting((value) => !value)}><i /></button>
+            <div>
+              <strong>{selected === "classification" ? "包含已处理内容（全量重跑）" : "包含已处理内容"}</strong>
+              <p>{selected === "classification"
+                ? (includeExisting
+                  ? "将按最新分类规则重新分类全部已发布作品（不含求助帖与隐藏内容），会重新消耗模型额度。"
+                  : "仅处理尚未分类或正文已变更的作品；修改分类规则后需要全量重跑，请打开此开关。")
+                : (includeExisting
+                  ? "将重新生成全部已发布作品的 AI 摘要，会重新消耗模型额度。"
+                  : "仅补生成缺失或正文已更新的摘要，已有摘要保持不变。")}</p>
+            </div>
+          </div>
+        ) : (
+          <p className="ab-task-scope-note">{selected === "review_pending" ? "仅处理当前处于「待审核」状态的作品；已发布内容不会被重复审核。" : "仅处理缺失或正文已更新的 AI 摘要，不重复消耗已有摘要额度。"}</p>
+        )}
+
+        <div className="ab-task-preview">
+          <span>当前条件预计处理</span>
+          <b>{typeof previewCount === "number" ? `${previewCount} 篇` : "统计中…"}</b>
+        </div>
+
+        {activeForType ? <p className="ab-task-warn">同类任务正在进行中，请先等待完成或中止下方任务后再创建。</p> : null}
+        {error ? <p className="ab-task-alert is-error" role="alert">{error}</p> : null}
+        {notice ? <p className="ab-task-alert is-ok" role="status">{notice}</p> : null}
+
+        <button type="button" className="ab-primary-btn ab-task-submit" disabled={busy || activeForType || previewCount === 0} onClick={() => void create()}>
+          {busy ? "正在创建任务…" : `创建并开始「${selectedMeta.label}」`}
+        </button>
+        <p className="ab-task-tip">任务逐篇处理，可在下方暂停、继续、中止，结束后可重试失败项。全量任务请先确认预计处理数量再开始。</p>
       </div>
 
       <div>
-        <div className="ab-section__head"><h2 className="ab-section__title">进行中</h2><span className="ab-section__meta">{active.length} 个</span></div>
+        <div className="ab-section__head"><h2 className="ab-section__title">进行中</h2><span className="ab-section__meta">{active.length} 个{active.length ? " · 每 2.5 秒自动刷新" : ""}</span></div>
         <Group>
           {active.length ? active.map((batch) => <BatchRow key={batch.id} batch={batch} busy={busy} onAction={action} />) : <Empty title="没有进行中的任务" />}
         </Group>
@@ -172,17 +254,25 @@ export function AdminClassifyRecords({ refreshKey = 0 }: { refreshKey?: number }
       />
       {error ? <p className="ab-sub" style={{ color: "var(--ab-coral)" }}>{error}</p> : null}
       <Group>
-        {loading ? <div className="ab-skel" style={{ height: 160, margin: 12 }} /> : filtered.length ? filtered.map((item) => (
-          <div key={item.id} className="ab-row">
-            <span className="ab-row__body">
-              <span className="ab-row__title">{item.post?.title || "作品不可用"}</span>
-              <span className="ab-row__meta">
-                {item.result?.categoryName ? `建议分类：${item.result.categoryName}` : "无分类建议"} · {item.result?.reason || item.error_message || "无说明"} · {fmtTime(item.updated_at)}
+        {loading ? <div className="ab-skel" style={{ height: 160, margin: 12 }} /> : filtered.length ? filtered.map((item) => {
+          const route = item.result?.route;
+          const moved = Boolean(route?.toChannel && route.toChannel !== route.fromChannel);
+          const channelNote = moved
+            ? `已改道：${route?.fromChannel === "ai" ? "AI 专区" : "社区精选"} → ${route?.toChannel === "ai" ? "AI 专区" : "社区精选"} · 新分类：${route?.categoryName || item.result?.categoryName || "未记录"}`
+            : item.result?.categoryName ? `分类：${item.result.categoryName}` : "无分类建议";
+          return (
+            <div key={item.id} className="ab-row">
+              <span className="ab-row__body">
+                <span className="ab-row__title">{item.post?.title || "作品不可用"}</span>
+                <span className="ab-row__meta">
+                  {channelNote} · {item.result?.reason || item.error_message || "无说明"} · {fmtTime(item.updated_at)}
+                </span>
               </span>
-            </span>
-            {item.error_message ? <span className="ab-chip bad">异常</span> : item.result?.applied ? <span className="ab-chip ok">已应用</span> : <span className="ab-chip">未应用</span>}
-          </div>
-        )) : <Empty icon={<Sparkles size={20} />} title="暂无分类记录" hint="批量分类任务完成后会在此留存建议与应用结果。" />}
+              <span className={`ab-chip ${item.post?.channel === "ai" ? "info" : ""}`}>{item.post?.channel === "ai" ? "AI 专区" : "社区精选"}</span>
+              {item.error_message ? <span className="ab-chip bad">异常</span> : item.result?.applied ? <span className="ab-chip ok">已应用</span> : <span className="ab-chip">未应用</span>}
+            </div>
+          );
+        }) : <Empty icon={<Sparkles size={20} />} title="暂无分类记录" hint="批量分类任务完成后会在此留存建议与应用结果。" />}
       </Group>
     </div>
   );

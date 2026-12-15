@@ -756,7 +756,7 @@ class HeikaRepository @Inject constructor(
     }
 
     suspend fun createAdminAiTask(taskType: String, includeExisting: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
-        require(taskType in setOf("summary_all", "summary_incremental", "review_pending")) { "AI 任务类型无效" }
+        require(taskType in setOf("summary_all", "summary_incremental", "review_pending", "classification")) { "AI 任务类型无效" }
         val payload = JSONObject().put("taskType", taskType).put("includeExisting", includeExisting)
         request("/api/v1/admin/ai-tasks", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }

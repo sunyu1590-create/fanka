@@ -9,12 +9,15 @@ export async function GET(req: NextRequest) {
   return respond(async () => {
     await requireAdmin(req);
     const admin = adminClient();
-    const [batches, reviewItems, metrics] = await Promise.all([
+    const [batches, reviewItems, metrics, preview] = await Promise.all([
       admin.from("ai_task_batches").select("*").order("created_at", { ascending: false }).limit(30),
       admin.from("ai_task_items").select("id,batch_id,post_id,status,result,result_history,error_message,content_state,updated_at,created_at").eq("status", "review").is("archived_at", null).order("updated_at", { ascending: false }).limit(100),
       admin.rpc("get_ai_resource_summary"),
+      admin.rpc("get_ai_batch_preview"),
     ]);
     if (batches.error || reviewItems.error || metrics.error) throw new ApiError(503, "AI 任务数据暂不可用，请确认数据库迁移已由部署人员应用");
+    // 预览计数缺失时不阻塞任务列表加载：前端会把未知数量降级为「按当前条件处理」。
+    if (preview.error) console.warn("[ai-tasks] batch preview unavailable", preview.error.message);
     const batchIds = (batches.data || []).map((batch) => batch.id);
     const classificationBatchIds = (batches.data || []).filter((batch) => batch.task_type === "classification").map((batch) => batch.id);
     const failedBatchIds = (batches.data || []).filter((batch) => Number(batch.failed_count) > 0).map((batch) => batch.id);
@@ -64,7 +67,7 @@ export async function GET(req: NextRequest) {
     for (const item of failedItems.data || []) {
       if (!lastErrorByBatch.has(item.batch_id) && item.error_message) lastErrorByBatch.set(item.batch_id, item.error_message);
     }
-    return { batches: (batches.data || []).map((batch) => ({ ...batch, current_post_title: batch.current_post_id ? titleByPostId.get(batch.current_post_id) || null : null, task_usage: usageByBatch[batch.id] || null, last_error: lastErrorByBatch.get(batch.id) || null })), reviewItems: items, classificationItems, metrics: metrics.data || {} };
+    return { batches: (batches.data || []).map((batch) => ({ ...batch, current_post_title: batch.current_post_id ? titleByPostId.get(batch.current_post_id) || null : null, task_usage: usageByBatch[batch.id] || null, last_error: lastErrorByBatch.get(batch.id) || null })), reviewItems: items, classificationItems, metrics: metrics.data || {}, preview: preview.data || null };
   });
 }
 
@@ -72,10 +75,11 @@ export async function POST(req: NextRequest) {
   return respond(async () => {
     const { user } = await requireAdmin(req);
     const body = await jsonBody(req);
-    const taskType = body.taskType;
-    if (!["summary_all", "summary_incremental", "review_pending"].includes(String(taskType))) throw new ApiError(400, "AI 任务类型无效");
+    const taskType = String(body.taskType || "");
+    if (!["summary_all", "summary_incremental", "review_pending", "classification"].includes(taskType)) throw new ApiError(400, "AI 任务类型无效");
+    const includeExisting = body.includeExisting === true;
     const admin = adminClient();
-    const purpose = taskType === "review_pending" ? "review" : "summary";
+    const purpose = taskType === "review_pending" ? "review" : taskType === "classification" ? "classification" : "summary";
     const config = await admin.from("ai_model_configs").select("model").eq("purpose", purpose).single();
     if (config.error || !config.data?.model) throw new ApiError(503, "AI 模型配置暂不可用，请确认管理配置和数据库迁移");
     const inserted = await admin.from("ai_task_batches").insert({
@@ -90,12 +94,15 @@ export async function POST(req: NextRequest) {
     }
     const queued = taskType === "review_pending"
       ? await admin.rpc("enqueue_ai_review_items", { p_batch_id: inserted.data.id })
-      // 全量任务默认重新生成已有摘要；只有管理员显式勾掉“重新生成已有总结”才退化为补缺。
-      // 之前默认 false，全部文章都有摘要时全量任务会 0 条入队，看起来像按钮失效。
-      : await admin.rpc("enqueue_ai_summary_items", { p_batch_id: inserted.data.id, p_include_existing: taskType === "summary_all" && body.includeExisting !== false });
+      : taskType === "classification"
+        // 自动分类默认只补未分类/正文已变更的作品；管理员勾选「包含已处理内容」后按最新规则全量重跑。
+        ? await admin.rpc("enqueue_ai_classification_items", { p_batch_id: inserted.data.id, p_include_existing: includeExisting })
+        // 全量任务默认重新生成已有摘要；只有管理员显式勾掉“重新生成已有总结”才退化为补缺。
+        // 之前默认 false，全部文章都有摘要时全量任务会 0 条入队，看起来像按钮失效。
+        : await admin.rpc("enqueue_ai_summary_items", { p_batch_id: inserted.data.id, p_include_existing: taskType === "summary_all" && body.includeExisting !== false });
     if (queued.error) {
       await admin.from("ai_task_batches").update({ status: "failed", completed_at: new Date().toISOString() }).eq("id", inserted.data.id);
-      throw new ApiError(503, "任务已记录，但无法建立处理队列；请检查数据库迁移");
+      throw new ApiError(503, taskType === "classification" ? "任务已记录，但无法建立分类队列；请确认数据库迁移已应用" : "任务已记录，但无法建立处理队列；请检查数据库迁移");
     }
     // 建好队列直接开跑：工作进程只认 running 批次，停在 queued 会像「点了没反应」。
     const totalCount = Number(queued.data || 0);

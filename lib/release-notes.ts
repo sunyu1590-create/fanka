@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.40",
+    date: "2026.12.15",
+    notes: [
+      { category: "问题修复", text: "修复后台「批量任务」中自动分类提示“AI 任务类型无效”的问题：补齐批量分类入队能力，规则更新后可一键对全部已发布作品重新分类。" },
+      { category: "问题修复", text: "修复全量总结默认只补缺失摘要、点击后几乎无内容可处理的问题，并修正任务完成后列表停留在 0% 不刷新的状态同步问题。" },
+      { category: "体验优化", text: "重构批量任务新建面板：任务类型卡片化并说明用途，新增范围开关与「当前条件预计处理 N 篇」预览，运行中自动实时刷新进度。" },
+    ],
+  },
+  {
     version: "2.78.39",
     date: "2026.12.12",
     notes: [

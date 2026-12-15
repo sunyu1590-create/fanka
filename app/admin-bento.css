@@ -1416,3 +1416,89 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
 @media (min-width: 1600px) {
   .ab-layout { grid-template-columns: 236px minmax(0, 1fr); }
 }
+
+/* ---------- AI 批量任务：任务类型选择、范围开关与预计数量 ---------- */
+.ab-task-builder { gap: 12px; }
+.ab-task-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ab-task-type {
+  --task-tone: var(--ab-blue);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-height: 94px;
+  padding: 11px 12px;
+  border: 1px solid var(--ab-line);
+  border-radius: 14px;
+  background: var(--ab-surface);
+  color: var(--ab-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.ab-task-type.tone-violet { --task-tone: var(--ab-violet); }
+.ab-task-type.tone-blue { --task-tone: var(--ab-blue); }
+.ab-task-type.tone-emerald { --task-tone: var(--ab-emerald); }
+.ab-task-type.tone-amber { --task-tone: var(--ab-amber); }
+.ab-task-type:active { transform: scale(.985); }
+.ab-task-type[disabled] { opacity: .55; cursor: default; }
+.ab-task-type.is-active {
+  border-color: color-mix(in srgb, var(--task-tone) 50%, transparent);
+  background: color-mix(in srgb, var(--task-tone) 8%, var(--ab-surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--task-tone) 16%, transparent);
+}
+.ab-task-type__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 9px;
+  background: var(--ab-fill);
+  color: var(--ab-ink-2);
+  transition: background .18s ease, color .18s ease;
+}
+.ab-task-type.is-active .ab-task-type__icon {
+  background: color-mix(in srgb, var(--task-tone) 18%, transparent);
+  color: color-mix(in srgb, var(--task-tone) 78%, var(--ab-ink));
+}
+.ab-task-type strong { font-size: 12.5px; font-weight: 600; line-height: 1.25; }
+.ab-task-type small { font-size: 10.5px; line-height: 1.45; color: var(--ab-ink-3); }
+
+.ab-task-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ab-fill);
+}
+.ab-task-scope > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ab-task-scope strong { font-size: 12px; font-weight: 600; color: var(--ab-ink); }
+.ab-task-scope p { margin: 0; font-size: 10.8px; line-height: 1.5; color: var(--ab-ink-3); }
+.ab-task-scope-note { margin: 0; padding: 9px 12px; border-radius: 12px; background: var(--ab-fill); font-size: 10.8px; line-height: 1.5; color: var(--ab-ink-3); }
+
+.ab-task-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px dashed var(--ab-line-strong);
+  border-radius: 12px;
+  font-size: 11.5px;
+  color: var(--ab-ink-2);
+}
+.ab-task-preview b { font-size: 17px; font-weight: 650; color: var(--ab-ink); font-variant-numeric: tabular-nums; }
+
+.ab-task-warn { margin: 0; font-size: 11px; line-height: 1.5; color: var(--ab-amber); }
+.ab-task-alert { margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 11.5px; line-height: 1.45; }
+.ab-task-alert.is-error { background: color-mix(in srgb, var(--ab-coral) 12%, transparent); color: var(--ab-coral); }
+.ab-task-alert.is-ok { background: color-mix(in srgb, var(--ab-emerald) 12%, transparent); color: var(--ab-emerald); }
+.ab-task-submit { width: 100%; height: 38px; border-radius: 11px; }
+.ab-task-tip { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--ab-ink-3); }
+
+@media (max-width: 360px) {
+  .ab-task-type { min-height: 88px; padding: 10px; }
+  .ab-task-type small { font-size: 10px; }
+}
