@@ -19,10 +19,11 @@ test("native notification settings reflect Android permission state", async () =
 
 test("native sharing and media selection use Android system interfaces", async () => {
   const app = await read(`${native}/ui/HeikaNativeApp.kt`);
+  const share = await read(`${native}/ui/NativeShareSheet.kt`);
   const publisher = await read(`${native}/feature/publish/PublishScreen.kt`);
 
-  assert.match(app, /Intent\.ACTION_SEND/);
-  assert.match(app, /Intent\.createChooser\(send, "分享内容"\)/);
+  assert.match(share, /Intent\.ACTION_SEND/);
+  assert.match(share, /Intent\.createChooser\(intent, "分享到"\)/);
   assert.match(app, /\?aiPost=\$\{post\.id\}&cloudId=/);
   assert.match(publisher, /PickMultipleVisualMedia\(\(9 - state\.images\.size\)\.coerceAtLeast\(1\)\)/);
   assert.match(publisher, /ActivityResultContracts\.PickVisualMedia\.ImageOnly/);

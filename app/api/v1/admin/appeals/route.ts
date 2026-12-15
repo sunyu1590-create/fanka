@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
 import { recordModerationAudit } from "@/lib/server/moderation-audit";
+import { adminClient } from "@/lib/server/admin-client";
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
@@ -15,7 +16,18 @@ export async function GET(req: NextRequest) {
     if (status !== "all") query = query.eq("status", status);
     const result = await query.range((page - 1) * limit, page * limit - 1);
     dbError(result.error);
-    return { items: result.data || [], total: result.count || 0, page, limit };
+    const rows = result.data || [];
+    const contentIds = rows.filter((item) => item.target_type === "content").map((item) => item.target_id);
+    const rejections = contentIds.length
+      ? await adminClient().from("post_rejections").select("post_id,reason,revision_sample,issues,quality_score,created_at").in("post_id", contentIds)
+      : { data: [], error: null };
+    const rejectionByPost = new Map(((rejections.data || []) as { post_id: string; reason: string; revision_sample: string; issues: unknown; quality_score: number | null; created_at: string }[]).map((row) => [row.post_id, {
+      reason: row.reason, revisionSample: row.revision_sample, issues: Array.isArray(row.issues) ? row.issues : [], qualityScore: row.quality_score ?? null, createdAt: row.created_at,
+    }]));
+    return {
+      items: rows.map((item) => ({ ...item, ...(rejectionByPost.has(item.target_id) ? { rejection: rejectionByPost.get(item.target_id) } : {}) })),
+      total: result.count || 0, page, limit,
+    };
   });
 }
 
@@ -30,6 +42,21 @@ export async function PATCH(req: NextRequest) {
     dbError(result.error);
     const data = result.data as { id: string; status: string; target_type: string; target_id: string };
     await recordModerationAudit(db, { actorId: user.id, action: body.status === "accepted" ? "moderation_appeal_accepted" : "moderation_appeal_rejected", targetType: data.target_type, targetId: data.target_id, reason: reviewNote });
+    try {
+      const appeal = await db.from("moderation_appeals").select("appellant_id,target_title").eq("id", id).maybeSingle();
+      if (appeal.data) {
+        const isContentPost = data.target_type === "content" && /^[0-9a-f-]{36}$/i.test(data.target_id);
+        await adminClient().from("app_notifications").insert({
+          recipient_id: appeal.data.appellant_id,
+          notification_type: "appeal_result",
+          entity_id: data.id,
+          post_id: isContentPost ? data.target_id : null,
+          title: `申诉${body.status === "accepted" ? "已通过" : "未通过"}：${String(appeal.data.target_title || "").slice(0, 80)} · ${reviewNote}`.slice(0, 180),
+        });
+      }
+    } catch (notifyError) {
+      console.warn("[appeals] result notification skipped", notifyError instanceof Error ? notifyError.message : notifyError);
+    }
     return data;
   });
 }

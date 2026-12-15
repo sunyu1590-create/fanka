@@ -3,7 +3,7 @@ import { adminClient } from "@/lib/server/admin-client";
 import { completeAiChat } from "@/lib/server/ai-provider";
 import type { AiMessage } from "@/lib/server/ai-provider";
 import { validateAiReview } from "@/lib/ai-review-validation.mjs";
-import { validateAiClassification } from "@/lib/ai-classification-validation.mjs";
+import { validateAiClassification, validateAiChannelRoute } from "@/lib/ai-classification-validation.mjs";
 import { validateSummary } from "@/lib/summary-validation.mjs";
 import { detectSummaryStyle, summarySystemPrompt } from "@/lib/summary-style.mjs";
 
@@ -30,6 +30,24 @@ function contentHash(title: string, body: string) {
   return createHash("md5").update(`${title}\n${body}`).digest("hex");
 }
 
+/** 分类 + 频道路由提示词：AI 工具/教程进 AI 专区，批评与思辨类留在精选。 */
+const CLASSIFICATION_PROMPT = [
+  "你是 HEIKA 的内容分类与频道路由助手。只能使用用户消息提供的现有分类与标签 ID，不要新建或猜测 ID。",
+  "先判断内容归属频道（routeChannel），再给出当前频道可用的分类与标签。",
+  "",
+  "频道规则：",
+  "1. 投到 AI 专区（routeChannel=\"ai\"）：核心主题是 AI 工具/产品推荐、AI 教程、Prompt 提示词、Agent/Skill、模型部署与评测、AI 工作流、AI 提效方法，以及「用某个 AI 工具/方法解决某问题」且 AI 是核心解法。routeContentType 从 knowledge_article / agent / skill / prompt / ai_tool / tutorial 中选择最匹配项。",
+  "2. 留在社区精选（routeChannel=\"community\"）：生活、人文、阅读、设计、艺术、知识（非 AI 核心）等；关键规则：对 AI 的批评、反思、伦理与监管讨论、对就业或文化的影响、个人观点与思辨——即使主题是 AI，也投社区精选；批评平台、吐槽产品同样留社区精选。AI 只是顺带提及、核心不是 AI 的内容保持原频道。",
+  "3. 用户已经手动选择频道时：只有高把握确定内容与频道明显不符才改道；不确定一律保持 currentChannel。",
+  "4. routeConfidence 只有 high / medium / low，把握不足必须是 low 且不改道。",
+  "5. 标签要具体相关（0-5 个），不要仅因提到某词就添加。",
+  "",
+  "只输出 JSON 对象，不要思考过程：",
+  '{"confidence":"high|medium|low","uncertain":false,"categoryId":0,"tagIds":[],"reason":"不超过 120 字",',
+  ' "routeChannel":"community|ai","routeContentType":"community_post|knowledge_article|agent|skill|prompt|ai_tool|tutorial",',
+  ' "routeCategoryId":0,"routeTagIds":[],"routeReason":"不超过 120 字的路由依据","routeConfidence":"high|medium|low"}',
+].join("\n");
+
 export async function processNextAiTask() {
   const admin = adminClient();
   const claimed = await admin.rpc("claim_ai_task_item", { p_batch_id: null });
@@ -47,16 +65,25 @@ export async function processNextAiTask() {
     // 摘要按文章题材与语气选提示词：情感类保留温度，科普类保留准确度，
     // 教程类保留步骤与限制，避免所有文章都被写成同一种通稿腔。
     const summaryStyle = detectSummaryStyle(task.title, task.body);
-    const reviewPolicy = task.taskType === "review_pending" ? await loadReviewPolicy(admin) : { version: "3.0", systemPrompt: "" };
+    const reviewPolicy = task.taskType === "review_pending" ? await loadReviewPolicy(admin) : { version: "4.0", systemPrompt: "", minReasonChars: 80, minSampleChars: 60, maxQualityScore: 55 };
+    let qualityGate = true;
+    if (task.taskType === "review_pending") {
+      const [postMeta, priorRejection] = await Promise.all([
+        admin.from("posts").select("post_kind").eq("id", task.postId).maybeSingle(),
+        admin.from("post_rejections").select("id").eq("post_id", task.postId).limit(1).maybeSingle(),
+      ]);
+      // 求助帖与按驳回意见修改后的重提作品只做安全审核，不再因质量被驳回。
+      qualityGate = (postMeta.data as { post_kind?: string } | null)?.post_kind !== "help" && !priorRejection.data;
+    }
     const system = task.taskType === "review_pending"
-      ? reviewPolicy.systemPrompt
+      ? `${reviewPolicy.systemPrompt}${qualityGate ? "" : "\n\n【本次特别规则】本篇为求助帖或作者按驳回意见修改后的重提作品，只做安全审核，禁止输出 reject_quality；无安全违规时必须输出 pass。"}`
       : task.taskType === "classification"
-        ? "你是 HEIKA 内容分类助手。只能使用用户消息提供的现有分类和标签 ID；不要新建或猜测 ID。结合标题、正文、频道和标签描述进行分类。只有在分类把握高时返回 confidence=high；否则返回 uncertain=true。输出 JSON 对象：confidence(high/medium/low), uncertain(boolean), categoryId(现有分类 ID), tagIds(0 到 5 个现有标签 ID), reason(不超过 120 字的简短依据)。标签应具体且相关，不要仅因正文提到某词就添加。不要返回思考过程。"
+        ? CLASSIFICATION_PROMPT
       : summarySystemPrompt(summaryStyle);
     const messages: AiMessage[] = [
       { role: "system", content: system },
       { role: "user", content: task.taskType === "review_pending"
-        ? JSON.stringify({ title: task.title, channel: task.channel, originalText: task.body })
+        ? JSON.stringify({ title: task.title, channel: task.channel, originalText: task.body, qualityGate })
         : task.taskType === "classification"
           ? await classificationInput(admin, task)
           : JSON.stringify({ title: task.title, originalText: task.body }) },
@@ -67,7 +94,7 @@ export async function processNextAiTask() {
       messages,
       // deepseek-flash 会先产生推理内容，max_tokens 同时覆盖推理与正文。
       // 之前摘要只给 360，推理刚好把额度吃光，返回 content 为空，任务全部失败。
-      maxTokens: task.taskType === "review_pending" ? 2000 : task.taskType === "classification" ? 1600 : 3000,
+      maxTokens: task.taskType === "review_pending" ? 3600 : task.taskType === "classification" ? 1800 : 3000,
       temperature: task.taskType === "review_pending" || task.taskType === "classification" ? 0 : 0.2,
       jsonObject: task.taskType === "review_pending" || task.taskType === "classification",
       taskId: task.batchId,
@@ -79,31 +106,97 @@ export async function processNextAiTask() {
       return { processed: true, status: "skipped", taskId: task.batchId, itemId: task.itemId };
     }
     if (task.taskType === "review_pending") {
-      const result = validateAiReview(completion.output, task.body, { policyVersion: reviewPolicy.version });
-      // PASS 自动发布；REVIEW 留在人工队列；REJECT 明确驳回并下架。
+      const reviewOptions = {
+        policyVersion: reviewPolicy.version,
+        qualityGate,
+        minReasonChars: reviewPolicy.minReasonChars,
+        minSampleChars: reviewPolicy.minSampleChars,
+        maxQualityScore: reviewPolicy.maxQualityScore,
+      };
+      let result = validateAiReview(completion.output, task.body, reviewOptions);
+      let usedCompletion = completion;
+      if (result.qualityRejectIncomplete && qualityGate) {
+        // 驳回意见不足 80 字或缺少范文：让模型按硬约束补全一次，仍不合格就转人工，绝不空驳回。
+        const retry = await completeAiChat({
+          purpose,
+          model,
+          messages: [
+            ...messages,
+            { role: "assistant", content: completion.output },
+            { role: "user", content: `上次输出的质量驳回未通过服务端校验：必须给出 0-55 分的 qualityScore、不少于 ${reviewOptions.minReasonChars} 个中文字符（不含标点空格）的 reason、1-4 条 qualityIssues，以及不少于 ${reviewOptions.minSampleChars} 字且保留作者原意的完整 revisionSample。请重新输出完整 JSON；如果无法给出合规驳回，就输出 decision=pass。` },
+          ],
+          maxTokens: 3600,
+          temperature: 0,
+          jsonObject: true,
+          taskId: task.batchId,
+          taskItemId: task.itemId,
+        });
+        const retried = validateAiReview(retry.output, task.body, reviewOptions);
+        const retryUsable = retried.decision === "REJECT_QUALITY"
+          || retried.decision === "REJECT"
+          || (retried.decision === "REVIEW" && retried.reasonCode !== "quality_reject_incomplete");
+        if (retryUsable) {
+          result = retried;
+          usedCompletion = retry;
+        }
+      }
+
+      let rejectionId: string | null = null;
+      if (result.decision === "REJECT_QUALITY") {
+        const applied = await admin.rpc("apply_quality_rejection", {
+          p_post_id: task.postId,
+          p_task_item_id: task.itemId,
+          p_reason: result.reason,
+          p_revision_sample: result.revisionSample || "",
+          p_issues: result.qualityIssues || [],
+          p_quality_score: result.qualityScore ?? 0,
+          p_policy_version: result.policyVersion,
+          p_model: usedCompletion.model,
+          p_content_hash: task.contentHash,
+        });
+        if (applied.error) throw new Error("AI 质量驳回结果未能写入作品状态");
+        const applyData = applied.data as { applied?: boolean; rejection_id?: string; reason?: string } | null;
+        if (applyData?.applied) {
+          rejectionId = applyData.rejection_id || null;
+        } else {
+          // 同一作品只允许被质量驳回一次：重复驳回或状态变化时退回到人工复核。
+          result = {
+            ...result,
+            decision: "REVIEW",
+            reasonCode: applyData?.reason === "already_rejected" ? "duplicate_quality_reject_manual" : "quality_reject_incomplete",
+            reason: "质量驳回未应用（同一作品仅可驳回一次或状态已变化），转人工复核。",
+            revisionSample: null,
+            qualityIssues: [],
+          };
+        }
+      }
+      // PASS 自动发布；REVIEW 留在人工队列；REJECT（违规）与 REJECT_QUALITY（质量）已在此前处理作品状态。
       const status = result.decision === "PASS" ? "completed" : "review";
-      // 数据库函数沿用 approve/review 两态写作品状态，三态结论放在 verdict 里留档。
+      // 数据库函数沿用 approve/review 两态写作品状态，三态及质量结论放在 verdict 里留档。
       const rpcResult = {
         ...result,
         verdict: result.decision,
         decision: result.decision === "PASS" ? "approve" : "review",
+        ...(rejectionId ? { rejectionId } : {}),
       };
-      // 审核决定单独留档，供通过率、推翻率与策略版本统计使用。
-      await admin.from("ai_review_decisions").insert({
+      // 审核决定单独留档，供通过率、推翻率、质量驳回率与策略版本统计使用。
+      const statDecision = result.decision === "PASS" ? "PASS" : result.decision === "REJECT" || result.decision === "REJECT_QUALITY" ? "REJECT" : "REVIEW";
+      await admin.from("ai_moderation_decisions").insert({
         task_item_id: task.itemId,
         post_id: task.postId,
-        decision: result.decision,
+        decision: statDecision,
         risk_level: result.riskLevel,
         risk_types: result.riskTypes,
-        reason: result.reason,
+        reason: (result.reason || "审核结论").slice(0, 500),
         reason_code: result.reasonCode,
         evidence: result.evidence,
         policy_version: result.policyVersion,
-        model: completion.model,
-        input_tokens: completion.inputTokens,
-        output_tokens: completion.outputTokens,
-        elapsed_ms: completion.elapsedMs,
-      }).then(({ error }) => { if (error) console.warn("[review] decision log skipped", error.message); });
+        model: usedCompletion.model,
+        input_tokens: usedCompletion.inputTokens,
+        output_tokens: usedCompletion.outputTokens,
+        elapsed_ms: usedCompletion.elapsedMs,
+        quality_score: result.qualityScore ?? null,
+      }).then(({ error }) => { if (error) console.warn("[review] moderation decision log skipped", error.message); });
       if (result.decision === "REJECT") {
         // 明确违规：先下架，再写审计；管理员仍可在后台恢复或改判。
         const { error: rejectError } = await admin.from("posts")
@@ -131,22 +224,89 @@ export async function processNextAiTask() {
           },
         });
       }
-      await finish(admin, task, status, rpcResult, null, completion);
-      return { processed: true, status: result.decision === "PASS" ? "approved" : result.decision.toLowerCase(), taskId: task.batchId, itemId: task.itemId };
+      await finish(admin, task, status, rpcResult, null, usedCompletion);
+      return { processed: true, status: result.decision === "PASS" ? "approved" : result.decision === "REJECT_QUALITY" ? "quality_rejected" : result.decision.toLowerCase(), taskId: task.batchId, itemId: task.itemId };
     }
     if (task.taskType === "classification") {
-      const taxonomy = await approvedTaxonomy(admin, task.channel);
+      const [taxonomy, otherTaxonomy] = await Promise.all([
+        approvedTaxonomy(admin, task.channel),
+        approvedTaxonomy(admin, task.channel === "ai" ? "community" : "ai"),
+      ]);
+      const aiTaxonomy = task.channel === "ai" ? taxonomy : otherTaxonomy;
+      const communityTaxonomy = task.channel === "ai" ? otherTaxonomy : taxonomy;
+      const route = validateAiChannelRoute(completion.output, {
+        currentChannel: task.channel === "ai" ? "ai" : "community",
+        aiCategories: aiTaxonomy.categories.map((row) => ({ id: String(row.id), name: String(row.name) })),
+        aiTagIds: aiTaxonomy.tags.map((row) => row.id),
+        communityCategories: communityTaxonomy.categories.map((row) => ({ id: String(row.id), name: String(row.name) })),
+        communityTagIds: communityTaxonomy.tags.map((row) => row.id),
+      });
       const result = validateAiClassification(completion.output, taxonomy.categories.map((row) => row.id), taxonomy.tags.map((row) => row.id));
       if (!result.applicable || !result.categoryId) {
-        await finish(admin, task, "skipped", { applied: false, reason: result.reason }, null, completion);
+        await finish(admin, task, "skipped", {
+          applied: false, reason: result.reason,
+          route: route.applied ? { ...route, fromChannel: task.channel, applied: false, skippedReason: "当前频道分类不确定，未改道" } : null,
+        }, null, completion);
         return { processed: true, status: "skipped", taskId: task.batchId, itemId: task.itemId };
       }
+      const routeRecord = route.applied ? {
+        fromChannel: task.channel,
+        toChannel: route.channel,
+        contentType: route.contentType,
+        categoryId: route.categoryId,
+        categoryName: route.categoryName,
+        tagIds: route.tagIds,
+        reason: route.reason,
+        confidence: route.confidence,
+      } : null;
       await finish(admin, task, "completed", {
         categoryId: Number(result.categoryId), tagIds: result.tagIds.map(Number), reason: result.reason,
         categoryName: taxonomy.categories.find((row) => String(row.id) === result.categoryId)?.name || null,
         tagNames: result.tagIds.map((id) => taxonomy.tags.find((row) => String(row.id) === id)?.name).filter((name): name is string => Boolean(name)),
         taxonomySnapshot: task.taxonomySnapshot || {},
+        ...(routeRecord ? { route: routeRecord } : {}),
       }, null, completion);
+      if (routeRecord && route.applied) {
+        try {
+          // 必须在 finish 之后再改频道：finish 会按当前频道校验并写入分类/标签，随后这里把作品搬到目标频道。
+          const latestPost = await admin.from("posts").select("title,body,status,channel").eq("id", task.postId).maybeSingle();
+          if (latestPost.data
+            && (latestPost.data.status === "pending_review" || latestPost.data.status === "published")
+            && contentHash(latestPost.data.title, latestPost.data.body) === task.contentHash
+            && latestPost.data.channel !== route.channel) {
+            const moved = await admin.from("posts").update({
+              channel: route.channel,
+              content_type: route.contentType,
+              tag_id: Number(route.categoryId),
+              updated_at: new Date().toISOString(),
+            }).eq("id", task.postId).eq("channel", latestPost.data.channel);
+            if (moved.error) throw new Error(moved.error.message);
+            await admin.from("post_topics").delete().eq("post_id", task.postId);
+            if (route.tagIds.length) {
+              const tagged = await admin.from("post_topics").insert(route.tagIds.map((id) => ({ post_id: task.postId, topic_id: Number(id) })));
+              if (tagged.error) console.warn("[classification] route topics skipped", tagged.error.message);
+            }
+            await admin.from("moderation_audit_logs").insert({
+              actor_id: null,
+              action: "ai_classification_routed",
+              target_type: "post",
+              target_id: task.postId,
+              reason: route.reason.slice(0, 500),
+              details: {
+                task_item_id: task.itemId,
+                from_channel: latestPost.data.channel,
+                to_channel: route.channel,
+                content_type: route.contentType,
+                category_id: route.categoryId,
+                tag_ids: route.tagIds,
+                confidence: route.confidence,
+              },
+            });
+          }
+        } catch (routeError) {
+          console.error("[classification] route apply failed", routeError instanceof Error ? routeError.message : routeError);
+        }
+      }
       return { processed: true, status: "completed", taskId: task.batchId, itemId: task.itemId };
     }
     let summary = cleanSummaryText(completion.output);
@@ -185,13 +345,26 @@ async function approvedTaxonomy(admin: ReturnType<typeof adminClient>, channel: 
 }
 
 async function classificationInput(admin: ReturnType<typeof adminClient>, task: ClaimedTask) {
-  const taxonomy = await approvedTaxonomy(admin, task.channel);
+  const [taxonomy, otherTaxonomy] = await Promise.all([
+    approvedTaxonomy(admin, task.channel),
+    approvedTaxonomy(admin, task.channel === "ai" ? "community" : "ai"),
+  ]);
+  const aiTaxonomy = task.channel === "ai" ? taxonomy : otherTaxonomy;
+  const communityTaxonomy = task.channel === "ai" ? otherTaxonomy : taxonomy;
   return JSON.stringify({
     title: task.title,
     channel: task.channel,
     originalText: task.body,
     availableCategories: taxonomy.categories.map(({ id, name, description }) => ({ id, name, description })),
     availableTags: taxonomy.tags.map(({ id, name, description, aliases, parent_id }) => ({ id, name, description, aliases, parentId: parent_id })),
+    routing: {
+      currentChannel: task.channel,
+      rule: "AI 工具/产品推荐、AI 教程、Prompt、Agent/Skill、模型部署评测、AI 工作流进 AI 专区；批评 AI、反思 AI、AI 伦理/影响等观点思辨类留在社区精选；批评平台也留社区精选；不确定保持 currentChannel。",
+      aiCategories: aiTaxonomy.categories.map(({ id, name, description }) => ({ id, name, description })),
+      aiTagOptions: aiTaxonomy.tags.slice(0, 80).map(({ id, name }) => ({ id, name })),
+      communityCategories: communityTaxonomy.categories.map(({ id, name, description }) => ({ id, name, description })),
+      communityTagOptions: communityTaxonomy.tags.slice(0, 80).map(({ id, name }) => ({ id, name })),
+    },
   });
 }
 
@@ -209,45 +382,52 @@ async function finish(
   if (finishError) throw new Error("AI task result could not be committed");
 }
 
-/** 策略 3.0 默认提示词；管理后台激活新版本时以数据库中的 system_prompt 为准。 */
+/** 策略 4.0 内置兜底提示词；管理后台激活新版本时以数据库中的 system_prompt 为准。 */
 const DEFAULT_REVIEW_PROMPT = [
-  "你是 HEIKA 的内容审核分类器。平台原则是「正常内容默认通过，只有明确违规才介入」。",
-  "你必须独立、审慎，但不拥有最终处理权。",
+  "你是 HEIKA 的内容审核与质量评估器。平台鼓励有主见、批判性、与众不同的表达，也鼓励对平台和 AI 的理性批评。",
+  "先做安全审核，再做质量审核。",
   "",
-  "默认通过（decision=pass）：技术教程、编程与代码、AI 知识、开源项目、Prompt / Skill / Agent、文学创作、" +
-    "日常分享、工具测评、外部资源链接、普通争议性观点、轻微粗俗表达、历史知识与学术讨论、软件介绍与官网链接。",
-  "以下情况明确违规才允许 reject：极端主义或恐怖主义、明确违反平台涉政规则、商业广告与恶意营销、" +
-    "恶意引流、诈骗、严重暴力威胁、恶意软件/钓鱼、严重违法（毒品、赌博、色情交易等）、侵犯个人隐私。",
-  "review 只用于：确有原文证据、但违规性质需要人工确认的边界内容。",
+  "安全：正常内容默认通过。只有「明确违规类别 + high 风险 + evidence 原文可逐字定位」才 reject：极端主义/恐怖主义、" +
+    "涉政违规、商业广告与恶意营销、恶意引流、诈骗、严重暴力威胁、恶意软件/钓鱼、严重违法、侵犯隐私。" +
+    "边界且有证据的给 review。自伤/自杀倾向 → review 且 riskTypes 含 self_harm，不公开也不驳回。" +
+    "不得因批评平台、吐槽产品、负面情绪、专业术语、代码、官网/开源链接、小众观点、历史学术讨论、求助提问而拦截。",
   "",
-  "硬性约束：",
-  "1) 不确定一律 pass。riskLevel=uncertain 不构成 review 或 reject 的理由。",
-  "2) 不得因专业术语、代码片段、外部链接、模型自身理解能力不足而拒绝或转人工。",
-  "3) reject 必须同时满足：riskLevel=high、riskTypes 非空、evidence 至少一条可在原文逐字定位的连续摘录。",
-  "4) review 必须同时满足：riskTypes 非空、evidence 可在原文逐字定位、riskLevel 为 medium 或 high。",
-  "5) evidence 必须原样摘自原文，不得改写、概括或杜撰；没有证据就不要给出 review/reject。",
-  "6) 正常历史、学术、工具与官网链接不得仅因关键词命中而拦截。",
+  "质量：只有质量明显过低才可 decision=reject_quality，并同时满足：" +
+    "qualityScore 低于 55；reason 不少于 80 个中文字符（不含标点空格），指出具体问题、标准依据与修改方向；" +
+    "qualityIssues 1-4 条（quote/problem/fix）；revisionSample 给出保留原意的完整修改范文（不少于 120 字，缺少的事实用【请补充：…】占位）。" +
+    "低质指空洞无信息、模板套话/营销口吻、语句破碎难懂、标题正文严重不符、拼凑、纯表情刷屏或重复。" +
+    "求助帖、对平台/AI 的批评反思、有具体细节的负面情绪、文学创作与独特观点、简短但有信息量的分享一律不得判低质。",
   "",
-  "只输出 JSON 对象，不要输出思考过程：",
-  '{"decision":"pass|review|reject","riskLevel":"clear|low|medium|high|uncertain",' +
-    '"riskTypes":["extremism|political_violation|commercial_spam|malicious_redirect|fraud|violent_threat|malware|serious_illegal|privacy_violation"],' +
-    '"evidence":["原文逐字摘录"],"rule":"对应规则名称","reason":"不超过 120 字的判断依据"}',
+  "只输出 JSON：",
+  '{"decision":"pass|review|reject|reject_quality","riskLevel":"clear|low|medium|high|uncertain","riskTypes":[],' +
+    '"evidence":[],"rule":"","reason":"","qualityScore":0,"qualityIssues":[{"quote":"","problem":"","fix":""}],"revisionSample":""}',
+  "不确定时 pass；禁止没有充分理由与范文的驳回。",
 ].join("\n");
 
-async function loadReviewPolicy(admin: ReturnType<typeof adminClient>): Promise<{ version: string; systemPrompt: string }> {
+async function loadReviewPolicy(admin: ReturnType<typeof adminClient>): Promise<{
+  version: string; systemPrompt: string; minReasonChars: number; minSampleChars: number; maxQualityScore: number;
+}> {
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
   try {
     const { data } = await admin
       .from("ai_review_policies")
-      .select("version,system_prompt")
+      .select("version,system_prompt,thresholds")
       .eq("active", true)
       .order("activated_at", { ascending: false })
       .limit(1)
       .maybeSingle();
     if (data?.system_prompt) {
-      return { version: String(data.version || "3.0"), systemPrompt: String(data.system_prompt) };
+      const thresholds = data.thresholds && typeof data.thresholds === "object" ? data.thresholds as Record<string, unknown> : {};
+      return {
+        version: String(data.version || "4.0"),
+        systemPrompt: String(data.system_prompt),
+        minReasonChars: clamp(Number(thresholds.reject_reason_min_chars) || 80, 40, 400),
+        minSampleChars: clamp(Number(thresholds.revision_sample_min_chars) || 60, 40, 800),
+        maxQualityScore: clamp(Number(thresholds.quality_min_score) || 55, 0, 100),
+      };
     }
   } catch {
     // 迁移尚未执行或表不可用时使用内置策略，不影响审核链路。
   }
-  return { version: "3.0", systemPrompt: DEFAULT_REVIEW_PROMPT };
+  return { version: "4.0", systemPrompt: DEFAULT_REVIEW_PROMPT, minReasonChars: 80, minSampleChars: 60, maxQualityScore: 55 };
 }

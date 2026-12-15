@@ -383,6 +383,14 @@ export async function POST(req: NextRequest) {
         : [];
       const privacySummary = typeof body.privacySummary === "string" ? body.privacySummary.trim().slice(0, 1000) : "";
       const permissionsSummary = Array.isArray(body.permissionsSummary) ? body.permissionsSummary.filter((p): p is string => typeof p === "string").map((p) => p.trim()).filter(Boolean).slice(0, 12) : [];
+      // 从工具帖跳转发布应用时携带来源帖子，只允许关联自己发布的作品。
+      let sourcePostId: string | null = null;
+      if (typeof body.sourcePostId === "string" && body.sourcePostId.trim()) {
+        sourcePostId = uuid(body.sourcePostId.trim(), "来源作品");
+        const sourcePost = await admin.from("posts").select("id,author_id").eq("id", sourcePostId).maybeSingle();
+        dbError(sourcePost.error);
+        if (!sourcePost.data || sourcePost.data.author_id !== user!.id) throw new ApiError(400, "只能关联自己发布的作品");
+      }
 
       let appId = body.appId ? uuid(body.appId, "应用 ID") : null;
       let existingApp: Record<string, unknown> | null = null;
@@ -403,6 +411,7 @@ export async function POST(req: NextRequest) {
             is_open_source: isOpenSource,
             license,
             pricing_type: pricingType,
+            ...(sourcePostId ? { source_post_id: sourcePostId } : {}),
           })
           .select("*")
           .single();
@@ -419,6 +428,7 @@ export async function POST(req: NextRequest) {
             is_open_source: isOpenSource,
             license,
             pricing_type: pricingType,
+            ...(sourcePostId && !existingApp.source_post_id ? { source_post_id: sourcePostId } : {}),
             ...(submitForReview && existingApp.status === "draft" ? { status: "pending_review" } : {}),
             updated_at: new Date().toISOString(),
           })
@@ -554,7 +564,16 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      return { appId, revision };
+      const linkPostId = sourcePostId || (typeof existingApp?.source_post_id === "string" ? existingApp.source_post_id : null);
+      if (linkPostId && submitForReview) {
+        const linked = await admin.from("post_app_links").upsert(
+          { post_id: linkPostId, app_id: appId },
+          { onConflict: "post_id,app_id", ignoreDuplicates: true },
+        );
+        if (linked.error) console.warn("[apps] source post link skipped", linked.error.message);
+      }
+
+      return { appId, revision, sourcePostId: linkPostId };
     }
 
     if (action === "add_version") {

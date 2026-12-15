@@ -37,7 +37,11 @@ export type LibraryRow = {
   post_series?: { title: string } | null;
   created_at: string;
   is_demo: boolean;
-  status?: "draft" | "pending_review" | "published" | "hidden";
+  status?: "draft" | "pending_review" | "published" | "hidden" | "expired";
+  post_kind?: "normal" | "help";
+  help_resolved_at?: string | null;
+  help_delete_at?: string | null;
+  help_expired_at?: string | null;
   interest_tags: { name: string } | null;
   profiles: { nickname: string; avatar_url?: string | null; bio?: string | null } | null;
   post_media?: PostMediaRow[];
@@ -46,9 +50,9 @@ export type LibraryRow = {
 };
 
 export const libraryFields =
-  "id,client_id,title,body,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
+  "id,client_id,title,body,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
 export const libraryFeedFields =
-  "id,client_id,title,body_excerpt,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
+  "id,client_id,title,body_excerpt,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
 
 export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partial = false) {
   const media = (row.post_media || []).slice().sort((a, b) => a.sort_order - b.sort_order);
@@ -127,6 +131,10 @@ export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partia
     date: row.created_at.slice(0, 10),
     isDemo: row.is_demo,
     status: row.status || "published",
+    postKind: row.post_kind === "help" ? "help" : "normal",
+    helpResolvedAt: row.help_resolved_at || null,
+    helpDeleteAt: row.help_delete_at || null,
+    helpExpiredAt: row.help_expired_at || null,
   };
 }
 

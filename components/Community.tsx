@@ -90,6 +90,12 @@ function revisionStateText(post: Post) {
   return "状态待确认";
 }
 
+/** 判断内容是否属于工具/教程类帖子，用于提醒作者也可上架应用中心。 */
+function looksLikeToolPost(channel: "community" | "ai", contentType: string, title: string, body: string) {
+  if (channel === "ai" && ["ai_tool", "prompt", "agent", "skill", "tutorial"].includes(contentType)) return true;
+  return /(工具|软件|应用|插件|脚本|网站|模板|提示词|prompt|工作流|skill|agent|api|app|客户端|扩展)/i.test(`${title} ${body}`);
+}
+
 function revisionStateTone(post: Post): "published" | "pending" | "error" | "draft" {
   if (post.pendingRevision?.status === "rejected" || post.pendingRevision?.review?.status === "error" || post.status === "hidden") return "error";
   if (post.pendingRevision?.status === "pending" || post.pendingRevision?.review?.status === "queued" || post.pendingRevision?.review?.status === "running" || post.status === "pending_review") return "pending";
@@ -833,6 +839,7 @@ export default function Community({
       | "reading"
       | "browsing"
       | "report"
+      | "rejection"
       | null
     >(null),
     [pendingRecoveryCodes, setPendingRecoveryCodes] = useState<string[]>([]),
@@ -847,6 +854,7 @@ export default function Community({
     [body, setBody] = useState(""),
     [pollQuestion, setPollQuestion] = useState(""),
     [pollOptions, setPollOptions] = useState(["", ""]),
+    [helpPost, setHelpPost] = useState(false),
     [aiWorkbenchOpen, setAiWorkbenchOpen] = useState(false),
     [aiWorkbenchMode, setAiWorkbenchMode] = useState<"title" | "outline" | "polish" | "continue" | "markdown" | "topics">("outline"),
     [aiWorkbenchPrompt, setAiWorkbenchPrompt] = useState(""),
@@ -910,7 +918,8 @@ export default function Community({
     [decorKind, setDecorKind] = useState<"all" | "bottom" | "card">("all"),
     [isPublishing, setIsPublishing] = useState(false),
     /** 发布结果：留在创作页展示，不再强制跳走。 */
-    [composerOutcome, setComposerOutcome] = useState<{ kind: "published" | "pending_review"; title: string; cover: string | null; imageCount: number; clientId: number | null; cloudId: string | null; at: number } | null>(null),
+    [composerOutcome, setComposerOutcome] = useState<{ kind: "published" | "pending_review"; title: string; cover: string | null; imageCount: number; clientId: number | null; cloudId: string | null; at: number; toolPost?: boolean; helpPost?: boolean } | null>(null),
+    [rejectionDialog, setRejectionDialog] = useState<{ postId: number; cloudId: string; title: string; loading: boolean; rejection: Post["rejection"] | null } | null>(null),
     /** 从失败的全屏发布会话恢复编辑时绑定任务，用于安全重试。 */
     [resumeTaskKey, setResumeTaskKey] = useState<string | null>(null),
     [composerError, setComposerError] = useState(""),
@@ -3433,6 +3442,7 @@ export default function Community({
     setBody("");
     setPollQuestion("");
     setPollOptions(["", ""]);
+    setHelpPost(false);
     setImageUploadProgress(null);
     setCoverIndex(0);
     setEditing(null);
@@ -3520,6 +3530,8 @@ export default function Community({
       setComposerCheckPhase("idle");
     }
     const pollDraft = channel === "community" ? { question: pollQuestion.trim(), options: pollOptions.map((option) => option.trim()).filter(Boolean) } : { question:"", options:[] as string[] };
+    const postKind = channel === "community" && helpPost ? "help" : "normal";
+    const toolPost = looksLikeToolPost(channel, contentType, title, body);
     if ((pollDraft.question || pollDraft.options.length) && (!pollDraft.question || pollDraft.options.length < 2 || pollDraft.options.length > 4)) return failPreflight("投票需要填写问题，并设置 2–4 个选项");
     if (composerMediaLoadFailed) return failPreflight("附件列表尚未恢复，请先重试读取附件");
     if (!tag.trim()) return failPreflight("请选择内容分类");
@@ -3592,7 +3604,7 @@ export default function Community({
       }
       const draft = composerEditingPublished && old?.cloudId ? old : channel === "ai"
         ? await cloudRequest("/api/v1/ai-space", { action: "draft", id: old?.cloudId, title, body, category: tag, contentType: contentType, resourceData, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, coverUrl: composerImages[coverIndex]?.external ? composerImages[coverIndex].url : null }) as Post | null
-        : await cloudRequest("/api/v1/library-state", { action: "draft", id: old?.cloudId ? old.id : undefined, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, poll: pollDraft.question ? pollDraft : null, coverUrl: composerImages[coverIndex]?.external ? composerImages[coverIndex].url : null }) as Post | null;
+        : await cloudRequest("/api/v1/library-state", { action: "draft", id: old?.cloudId ? old.id : undefined, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, poll: pollDraft.question ? pollDraft : null, postKind, coverUrl: composerImages[coverIndex]?.external ? composerImages[coverIndex].url : null }) as Post | null;
       if (!draft?.cloudId) throw new Error("草稿保存失败，请重试");
       const cover = composerImages[coverIndex];
       const storageImages = composerImages.filter((image) => !image.external);
@@ -3623,7 +3635,7 @@ export default function Community({
       if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "submitting_content", step: "正在提交内容" });
       const item = channel === "ai"
         ? await cloudRequest("/api/v1/ai-space", { action: "submit", id: draft.cloudId, title, body, category: tag, topics: topics, contentType: contentType, resourceData, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi })
-        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi });
+        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, postKind, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi });
       if (!item) {
         if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "failed", error: "发布未获得服务端确认，请重试", step: "提交失败" });
         return;
@@ -3656,6 +3668,8 @@ export default function Community({
         clientId: item.id ?? null,
         cloudId: item.cloudId ?? null,
         at: Date.now(),
+        toolPost,
+        helpPost: postKind === "help",
       });
       setResumeTaskKey(null);
       setComposerError("");
@@ -3852,6 +3866,7 @@ export default function Community({
     setBody(revisionPayload?.body || initialPost?.body || "");
     setPollQuestion("");
     setPollOptions(["", ""]);
+    setHelpPost(initialPost?.postKind === "help" || localDraft?.postKind === "help");
     setWriteTag(revisionPayload?.tag || initialPost?.tag || (channel === "ai" ? aiCategories[0]?.name || "AI 知识" : communityCategories[0] || tags[0]));
     setWriteTopics(channel === "ai"
       ? revisionPayload?.topics || initialPost?.topics || []
@@ -3950,6 +3965,7 @@ export default function Community({
         id,
         owner: accountId || "guest",
         channel: writeChannel,
+        postKind: writeChannel === "community" && helpPost ? "help" : "normal",
         title,
         body,
         tag: writeTag,
@@ -4001,7 +4017,7 @@ export default function Community({
     return () => { window.clearTimeout(timer); window.removeEventListener("pagehide", save); if (draftSaveTimer.current === timer) draftSaveTimer.current = null; };
   // 面板开关等纯 UI 状态不参与依赖，避免打开面板就重启自动保存。
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modal, editing, accountId, title, body, writeTag, writeTopics, writeSeriesId, pollQuestion, pollOptions, coverIndex, composerImages, composerAttachments, composerEditingPublished, writeChannel, writeContentType, aiResourceFields]);
+  }, [modal, editing, accountId, title, body, writeTag, writeTopics, writeSeriesId, pollQuestion, pollOptions, helpPost, coverIndex, composerImages, composerAttachments, composerEditingPublished, writeChannel, writeContentType, aiResourceFields]);
   const reloadComposerMedia = async () => {
     const old=composerDraftRef.current || state.own.find(item=>item.id===editing);
     if(!old?.cloudId)return;
@@ -4864,6 +4880,18 @@ export default function Community({
       author: target.author,
     };
   };
+  const openRejectionDialog = async (target: Post) => {
+    if (!target.cloudId) { toast("作品信息缺失，请刷新后重试"); return; }
+    setRejectionDialog({ postId: target.id, cloudId: target.cloudId, title: target.title, loading: true, rejection: target.rejection ?? null });
+    setModal("rejection");
+    try {
+      const detail = await cloudRequest(`/api/v1/posts/${encodeURIComponent(target.cloudId)}`) as { rejection?: Post["rejection"] | null } | null;
+      setRejectionDialog((current) => current && current.cloudId === target.cloudId ? { ...current, loading: false, rejection: detail?.rejection ?? null } : current);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "驳回详情读取失败");
+      setRejectionDialog((current) => current && current.cloudId === target.cloudId ? { ...current, loading: false } : current);
+    }
+  };
   const openSharePanel = async () => {
     if (!post || post.status !== "published") { toast("仅公开发布的作品可以分享"); return; }
     let summary = "";
@@ -4905,6 +4933,25 @@ export default function Community({
     }).catch(() => {});
     return () => controller.abort();
   }, [detail, post?.cloudId, post?.isPartial, detailPostOverride?.id, detailPostOverride?.isPartial]);
+  // 求助帖与未公开作品补充读取：有效回复数、到期时间与 AI 驳回意见。
+  useEffect(() => {
+    if (detail === null || !post?.cloudId) return;
+    if (post.status === "published" && post.postKind !== "help") return;
+    const controller = new AbortController();
+    fetch(`/api/v1/posts/${encodeURIComponent(post.cloudId)}`, { cache: "no-store", signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((result) => {
+        const extra = result?.data as Partial<Post> | undefined;
+        if (!extra || controller.signal.aborted) return;
+        setDetailPostOverride((current) => {
+          const base = current ?? post;
+          if (!base || base.id !== detail) return current;
+          return { ...base, status: extra.status ?? base.status, postKind: extra.postKind ?? base.postKind, helpResolvedAt: extra.helpResolvedAt ?? base.helpResolvedAt, helpDeleteAt: extra.helpDeleteAt ?? base.helpDeleteAt, helpExpiredAt: extra.helpExpiredAt ?? base.helpExpiredAt, helpEffectiveComments: extra.helpEffectiveComments ?? base.helpEffectiveComments, rejection: extra.rejection ?? base.rejection };
+        });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [detail, post?.cloudId, post?.status, post?.postKind]);
   const detailImages = useMemo(() => post
     ? (post.images?.filter(Boolean).length ? post.images.filter(Boolean) : post.image ? [post.image] : [])
     : [], [post]);
@@ -6468,7 +6515,7 @@ export default function Community({
                 {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
                 {visibleOwnWorks.length ? <MasonryFeed items={visibleOwnWorks} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} responsive columns={2} ariaLabel="我的作品" className="mine-works-masonry" render={(post) => <article className="mine-work-card" key={post.id}>
                   {postCard(post, "discover", true, false, false, true)}
-                  <div className="mine-work-actions"><span className={`mine-work-status is-${revisionStateTone(post)}`}>{revisionStateText(post)}</span><button type="button" aria-label={`编辑${post.title || "未命名内容"}`} onClick={() => void openComposer(post)}><PenLine size={14}/><span>{post.pendingRevision?.status === "rejected" ? "重新修改" : post.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑"}</span></button><button type="button" aria-label={`删除${post.title || "未命名内容"}`} onClick={() => void deleteOwn(post)}><Trash2 size={14}/><span>删除</span></button></div>
+                  <div className="mine-work-actions"><span className={`mine-work-status is-${revisionStateTone(post)}`}>{revisionStateText(post)}</span>{post.status === "hidden" && <button type="button" aria-label={`查看驳回意见：${post.title || "未命名内容"}`} onClick={() => void openRejectionDialog(post)}><Flag size={14}/><span>驳回意见</span></button>}<button type="button" aria-label={`编辑${post.title || "未命名内容"}`} onClick={() => void openComposer(post)}><PenLine size={14}/><span>{post.pendingRevision?.status === "rejected" ? "重新修改" : post.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑"}</span></button><button type="button" aria-label={`删除${post.title || "未命名内容"}`} onClick={() => void deleteOwn(post)}><Trash2 size={14}/><span>删除</span></button></div>
                   {post.pendingRevision && (post.pendingRevision.status === "rejected" || post.pendingRevision.review?.status === "error") ? <p className="mine-work-reason" role="status">
                     {post.pendingRevision.status === "rejected"
                       ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，可直接重新编辑提交。</>
@@ -7062,6 +7109,19 @@ export default function Community({
                       <h1>{post.title}</h1>
                     </section> : <h1>{post.title}</h1>}
                     {post.cloudId && post.status === "published" && <PostAISummary postId={post.cloudId}/>}
+                    {post.postKind === "help" && <section className={`detail-help-banner${post.helpResolvedAt ? " is-resolved" : ""}`} role="status">
+                      <strong>{post.helpResolvedAt ? "求助已成功" : post.helpExpiredAt ? "求助已到期" : "求助中"}</strong>
+                      <span>{post.helpResolvedAt
+                        ? `已有 ${post.helpEffectiveComments ?? "2"} 条以上有效回复，${post.helpDeleteAt ? `将于 ${new Date(post.helpDeleteAt).toLocaleString("zh-CN")} 自动删除` : "将在 24 小时后自动删除"}。`
+                        : `${typeof post.helpEffectiveComments === "number" ? `已有 ${post.helpEffectiveComments} 条有效回复。` : ""}需 2 条以上来自不同用户、超过 6 个字的有效评论即求助成功（成功后 24 小时删除，否则 72 小时删除）${post.helpDeleteAt ? `；本帖到期时间 ${new Date(post.helpDeleteAt).toLocaleString("zh-CN")}` : ""}。`}</span>
+                    </section>}
+                    {post.status === "hidden" && (post.rejection ? <section className="detail-rejection-banner" role="note">
+                      <strong>AI 质量审核未通过{typeof post.rejection.qualityScore === "number" ? ` · 质量分 ${post.rejection.qualityScore}` : ""}</strong>
+                      <p>{post.rejection.reason}</p>
+                      <button type="button" className="soft-button" onClick={() => { if (!post.cloudId) return; setRejectionDialog({ postId: post.id, cloudId: post.cloudId, title: post.title, loading: false, rejection: post.rejection || null }); setModal("rejection"); }}>查看修改范文并申诉 / 重提</button>
+                    </section> : <section className="detail-rejection-banner" role="note">
+                      <strong>作品未公开</strong><p>该作品已被质量审核驳回或下架，可在「设置 → 隐私与安全 → 申诉中心」查看驳回意见、申诉或修改后重提。</p>
+                    </section>)}
                     <div className="reader-author">
                       <button
                         type="button"
@@ -7332,7 +7392,23 @@ export default function Community({
             >
               <X size={20} />
             </button>}
-            {modal === "report" ? (
+            {modal === "rejection" ? (
+              <div className="report-dialog rejection-dialog">
+                <div className="eyebrow">AI 质量审核</div>
+                <h2>驳回意见与修改范文</h2>
+                {rejectionDialog?.loading ? <p>正在读取驳回详情…</p> : rejectionDialog?.rejection ? <>
+                  <p className="rejection-dialog-title">{rejectionDialog.title}{typeof rejectionDialog.rejection.qualityScore === "number" ? ` · 质量分 ${rejectionDialog.rejection.qualityScore}` : ""}</p>
+                  <section><h3>AI 驳回意见</h3><p>{rejectionDialog.rejection.reason}</p></section>
+                  {rejectionDialog.rejection.issues?.length ? <section><h3>具体问题</h3><ul>{rejectionDialog.rejection.issues.map((issue, index) => <li key={index}>{issue.quote ? <q>{issue.quote}</q> : null}{issue.problem ? <span>{issue.problem}</span> : null}{issue.fix ? <em>建议：{issue.fix}</em> : null}</li>)}</ul></section> : null}
+                  <section><h3>修改范文</h3><pre>{rejectionDialog.rejection.revisionSample}</pre></section>
+                  <button type="button" className="primary-button full" onClick={() => { setModal(null); if (detail !== null) closeDetail(); openSettingsDetail("security", "mine"); }}>去申诉中心 · 申诉或修改重提</button>
+                  <p className="fineprint">同一作品仅会被质量驳回一次；修改重提后只做安全审核，通过即自动恢复公开。</p>
+                </> : <>
+                  <p>没有读到这篇作品的驳回记录，可能已经恢复公开或由人工处理。</p>
+                  <button type="button" className="soft-button full" onClick={() => { setModal(null); if (detail !== null) closeDetail(); openSettingsDetail("security", "mine"); }}>前往申诉中心</button>
+                </>}
+              </div>
+            ) : modal === "report" ? (
               <div className="report-dialog">
                 <div className="eyebrow">社区举报</div>
                 <h2>举报内容</h2>
@@ -7562,6 +7638,11 @@ export default function Community({
                     </div>
                   </div>
                 </section>}
+                {!composerEditingPublished && looksLikeToolPost(writeChannel, writeContentType, title, body) && <section className="composer-tool-hint" role="note">
+                  <Sparkles size={16} aria-hidden="true"/>
+                  <div><strong>这是工具 / 教程类内容</strong><small>除了发帖，也可以上架到应用中心；审核通过后会自动关联回这篇帖子，读者可从帖子直接打开应用。</small></div>
+                  <Link href="/apps/developer/publish" className="soft-button">去应用中心发布</Link>
+                </section>}
                 <ComposerTextEditor title={title} body={body} error={composerValidation} onTitle={changeComposerTitle} onBody={changeComposerBody} onPasteFiles={(files) => void chooseComposerImages(files)}/>
                 <section className={`ai-workbench-demo${aiWorkbenchOpen ? " is-open" : ""}`} aria-label="AI 创作工作台">
                   <button type="button" className="ai-workbench-trigger" aria-expanded={aiWorkbenchOpen} onClick={() => setAiWorkbenchOpen((open) => !open)}><span><Sparkles size={17}/><strong>AI 创作工作台</strong></span><small>{aiWorkbenchOpen ? "收起工作台" : "润色、扩写、标题与话题建议"}</small><ChevronDown size={17}/></button>
@@ -7649,7 +7730,7 @@ export default function Community({
                       <ChevronRight size={16}/>
                     </button>
                   )}
-                  <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}><span>更多发布设置</span><small>{writeTag}{writeSeriesId ? " · 已选合集" : ""}{pollQuestion.trim() ? " · 已加投票" : ""}</small><ChevronRight size={16}/></button>
+                  <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}><span>更多发布设置</span><small>{writeTag}{writeSeriesId ? " · 已选合集" : ""}{helpPost && writeChannel === "community" ? " · 求助帖" : ""}{pollQuestion.trim() ? " · 已加投票" : ""}</small><ChevronRight size={16}/></button>
                 </div>
                 {!composerEditingPublished && (composerImages.length > 0 || title || body || state.own.some((item) => item.id === editing && item.status === "draft")) && <button type="button" className="composer-discard" onClick={() => void discardComposerDraft()}>删除草稿</button>}
                 <p className="fineprint">
@@ -7686,6 +7767,11 @@ export default function Community({
                 {accountId && <PostAppLinker selected={writeLinkedApps} onChange={setWriteLinkedApps} />}
                 <div className="composer-advanced">
                   <div className="composer-advanced-content">
+                {writeChannel === "community" && <section className="composer-help-editor" aria-label="求助帖设置">
+                  <div className="composer-section-heading"><span><strong>求助帖</strong><small>2 条以上超过 6 个字、来自不同用户的有效评论即求助成功；成功后 24 小时删除，否则 72 小时删除</small></span><span>{helpPost ? "已开启" : "可选"}</span></div>
+                  <label className="composer-help-toggle"><input type="checkbox" checked={helpPost} onChange={(event) => setHelpPost(event.target.checked)}/><span>设为求助帖，让社区成员在限时内回答</span></label>
+                  {helpPost && <p className="composer-help-note">自动删除前会通过站内通知提醒；到期作品归档保留 30 天。求助帖不接受无意义回复，请尽量写清问题和已有尝试。</p>}
+                </section>}
                 {writeChannel === "community" && <section className="composer-poll-editor" aria-label="添加投票">
                   <div className="composer-section-heading"><span><strong>互动投票</strong><small>给帖子增加一个单选问题，读者可查看实时结果</small></span><span>{pollQuestion.trim() ? "已添加" : "可选"}</span></div>
                   <input className="composer-poll-question" value={pollQuestion} maxLength={180} onChange={(event) => setPollQuestion(event.target.value)} placeholder="输入投票问题" aria-label="投票问题" />
@@ -7722,6 +7808,11 @@ export default function Community({
                     <small>{composerOutcome.imageCount ? `${composerOutcome.imageCount} 张图片 · ` : ""}{new Date(composerOutcome.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 提交</small>
                   </div>
                 </div>
+                {composerOutcome.toolPost && <div className="composer-outcome-tool">
+                  {composerOutcome.cloudId ? <Link href={`/apps/developer/publish?from_post=${encodeURIComponent(composerOutcome.cloudId)}`} className="soft-button" onClick={finishComposerOutcome}>同时上架应用中心</Link> : null}
+                  <small>应用通过审核后会自动链接到这篇帖子，并发送站内通知。</small>
+                </div>}
+                {composerOutcome.helpPost && <p className="composer-outcome-hint">求助帖已开启限时：达成 2 条有效评论后 24 小时自动删除，否则 72 小时自动删除，删除前会通知你。</p>}
                 <div className="composer-outcome-actions">
                   {composerOutcome.clientId ? <button type="button" className="primary-button" onClick={() => { const id = composerOutcome.clientId; finishComposerOutcome(); if (id) openPost(id, "discover"); }}>查看作品</button> : null}
                   <button type="button" className={composerOutcome.clientId ? "soft-button" : "primary-button"} onClick={startAnotherPost}>再写一篇</button>

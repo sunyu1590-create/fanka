@@ -74,6 +74,8 @@ data class PublishState(
     // 发布页唯一新增的轻量选项：是否加入自己的某个合集（非必填）。
     val seriesId: String = "",
     val seriesOptions: List<Pair<String, String>> = emptyList(),
+    /** 求助帖开关（仅社区频道）：2 条有效评论即成功，成功 24h 删除，否则 72h 删除。 */
+    val helpPost: Boolean = false,
 )
 
 data class PublishOutcome(
@@ -193,6 +195,12 @@ class PublishViewModel @Inject constructor(
         needsServerSync = true
         mutableState.update { it.copy(seriesId = seriesId, error = null) }
         scheduleSave()
+    }
+
+    fun setHelpPost(enabled: Boolean) {
+        needsServerSync = true
+        mutableState.update { it.copy(helpPost = enabled, error = null) }
+        scheduleSave(); scheduleSnapshot()
     }
 
     /** 热门话题：只做候选提示，用户也可以直接输入自己的话题。 */
@@ -366,6 +374,7 @@ class PublishViewModel @Inject constructor(
                 usageScenarios = source.stringList("usageScenarios").ifEmpty { source.stringList("usage_scenarios") },
                 category = source.optString("tag").ifBlank { current.category },
                 seriesId = (source.optString("seriesId").takeIf(String::isNotBlank) ?: source.optString("series_id").takeIf(String::isNotBlank)).orEmpty(),
+                helpPost = post.optString("postKind") == "help" || source.optString("postKind") == "help",
                 topicText = source.optJSONArray("topics")?.let { arr -> buildList { for (i in 0 until arr.length()) add(arr.optString(i)) }.joinToString(" ") } ?: "",
                 mediaPaths = paths,
                 images = paths.mapIndexed { index, path -> PendingImage(
@@ -420,6 +429,7 @@ class PublishViewModel @Inject constructor(
             usageScenarios = snapshot.stringList("usageScenarios").filter { it in AiResourceRules.usageScenarios.map { option -> option.first } },
             category = snapshot.optString("category").ifBlank { current.category },
             seriesId = snapshot.optString("seriesId"),
+            helpPost = snapshot.optBoolean("helpPost"),
             submissionKey = snapshot.optString("submissionKey").takeIf(String::isNotBlank),
             submissionFingerprint = snapshot.optString("submissionFingerprint").takeIf(String::isNotBlank),
             submissionStarted = snapshot.optBoolean("submissionStarted"),
@@ -483,6 +493,7 @@ class PublishViewModel @Inject constructor(
             .put("draftId", current.draftId).put("draftCloudId", current.draftCloudId)
             .put("revisionMode", current.revisionMode).put("serverStatus", current.serverStatus).put("title", current.title).put("body", current.body)
             .put("topicText", current.topicText).put("category", current.category).put("channel", current.channel).put("seriesId", current.seriesId)
+            .put("helpPost", current.helpPost)
             .put("contentType", current.contentType).put("resourceData", JSONObject(current.resourceData))
             .put("attachments", JSONArray().apply { current.attachments.forEach { put(it.toJson()) } })
             .put("usageScenarios", JSONArray(current.usageScenarios)).put("images", images)
@@ -744,7 +755,7 @@ class PublishViewModel @Inject constructor(
                 submissionKey = submissionKey.takeIf { current.draftCloudId.isNullOrBlank() },
             )
         } else {
-            repository.publishDraft(current.draftId, current.title, current.body, current.category, topics, current.mediaPaths, current.attachments.map { it.toJson() }, current.seriesId.takeIf(String::isNotBlank), routeConfirmed = current.routeSource == "ai", submissionKey = submissionKey.takeIf { current.draftId == null })
+            repository.publishDraft(current.draftId, current.title, current.body, current.category, topics, current.mediaPaths, current.attachments.map { it.toJson() }, current.seriesId.takeIf(String::isNotBlank), routeConfirmed = current.routeSource == "ai", submissionKey = submissionKey.takeIf { current.draftId == null }, postKind = if (current.helpPost) "help" else "normal")
         }
     }
 
@@ -1114,7 +1125,7 @@ class PublishViewModel @Inject constructor(
         val attachments = JSONArray().apply { state.attachments.forEach { put(JSONArray().put(it.name).put(it.size).put(it.mime)) } }
         val canonical = JSONArray()
             .put(state.channel).put(state.title).put(state.body).put(state.category)
-            .put(JSONArray(parseTopics(state.topicText))).put(state.seriesId)
+            .put(JSONArray(parseTopics(state.topicText))).put(state.seriesId).put(state.helpPost)
             .put(state.contentType).put(JSONObject(state.resourceData.toSortedMap()))
             .put(JSONArray(state.usageScenarios)).put(images).put(attachments)
         return MessageDigest.getInstance("SHA-256").digest(canonical.toString().toByteArray())

@@ -67,7 +67,8 @@ test('v18 #5: DiscoveryScreen cover cards include restrained bottom gradient scr
 
 test('v18 #6, #7 & #8: Seamless global ambient backdrop across screens, scroll-aware Profile header, zero unused imports', () => {
   const ps = readKt('feature/profile/ProfileScreen.kt');
-  assert.match(ps, /profile-header-bg/);
+  assert.match(ps, /ProfileBrandHeader\(/);
+  assert.match(ps, /profileHaze/);
   assert.doesNotMatch(ps, /import com\.heika\.nativeapp\.ui\.heikaAmbientBackground/);
 
   for (const rel of [

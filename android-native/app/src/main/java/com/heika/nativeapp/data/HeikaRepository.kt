@@ -329,6 +329,30 @@ class HeikaRepository @Inject constructor(
         ) as? JSONObject ?: JSONObject()
     }
 
+    /** 作者对 AI 质量驳回提交人工申诉。 */
+    suspend fun submitContentAppeal(postId: String, reason: String): JSONObject = withContext(Dispatchers.IO) {
+        require(isUuid(postId)) { "作品编号无效" }
+        require(reason.trim().length in 3..1000) { "申诉说明至少 3 个字" }
+        request(
+            "/api/v1/appeals",
+            method = "POST",
+            body = JSONObject().put("target_type", "content").put("target_id", postId).put("reason", reason.trim()).toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
+    /** 质量驳回后修改重提：只做安全审核，通过即自动恢复公开。 */
+    suspend fun resubmitPost(postId: String, title: String, body: String): JSONObject = withContext(Dispatchers.IO) {
+        require(isUuid(postId)) { "作品编号无效" }
+        require(title.trim().isNotEmpty() && body.trim().isNotEmpty()) { "请补充标题与正文后再重提" }
+        request(
+            "/api/v1/posts/${encode(postId)}/resubmit",
+            method = "POST",
+            body = JSONObject().put("title", title.trim()).put("body", body.trim()).toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
     suspend fun muteRecommendationAuthor(authorId: String): JSONObject = withContext(Dispatchers.IO) {
         require(isUuid(authorId)) { "作者编号无效" }
         request("/api/v1/recommendation-feedback", method = "POST", body = JSONObject().put("action", "mute_author").put("authorId", authorId).toString(), authenticated = true) as? JSONObject ?: JSONObject()
@@ -1296,8 +1320,9 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/library-state", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
 
-    suspend fun publishDraft(id: Int? = null, title: String, body: String, tag: String, topics: List<String>, mediaPaths: List<String>, attachments: List<JSONObject> = emptyList(), seriesId: String? = null, routeConfirmed: Boolean = false, submissionKey: String? = null): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun publishDraft(id: Int? = null, title: String, body: String, tag: String, topics: List<String>, mediaPaths: List<String>, attachments: List<JSONObject> = emptyList(), seriesId: String? = null, routeConfirmed: Boolean = false, submissionKey: String? = null, postKind: String = "normal"): JSONObject = withContext(Dispatchers.IO) {
         val payload = JSONObject().put("action", "publish").put("title", title).put("body", body).put("tag", tag).put("topics", JSONArray(topics)).put("mediaPaths", JSONArray(mediaPaths)).put("attachments", JSONArray(attachments)).put("routeConfirmed", routeConfirmed)
+        if (postKind == "help") payload.put("postKind", "help")
         id?.let { payload.put("id", it) }
         submissionKey?.takeIf(String::isNotBlank)?.let { require(isUuid(it)) { "提交编号无效" }; payload.put("submissionKey", it) }
         seriesId?.takeIf(String::isNotBlank)?.let { payload.put("seriesId", it) }

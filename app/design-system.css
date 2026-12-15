@@ -10198,3 +10198,74 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   position: relative;
   z-index: 1;
 }
+
+/* 申诉中心：AI 质量驳回意见 / 修改范文 / 修改重提 / 我的举报 */
+.appeal-rejected-list { display: grid; gap: 12px; }
+.appeal-rejection-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); background: var(--surface); }
+.appeal-rejection-card > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.appeal-rejection-card > header strong { color: var(--ink); font-size: 13px; }
+.appeal-score { padding: 3px 8px; border: 1px solid var(--line); color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.appeal-rejection-block { display: grid; gap: 6px; }
+.appeal-rejection-block h4 { margin: 0; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .04em; }
+.appeal-rejection-block p { margin: 0; color: var(--ink); font-size: 12px; line-height: 1.75; white-space: pre-wrap; }
+.appeal-rejection-block ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.appeal-rejection-block li { display: grid; gap: 4px; padding: 9px 11px; border: 1px solid var(--line); background: var(--bg); font-size: 11px; line-height: 1.6; }
+.appeal-rejection-block li q { color: var(--muted); font-style: normal; }
+.appeal-rejection-block li q::before, .appeal-rejection-block li q::after { content: "「"; }
+.appeal-rejection-block li q::after { content: "」"; }
+.appeal-rejection-block li span { color: var(--ink); }
+.appeal-rejection-block li em { color: var(--action); font-style: normal; }
+.appeal-rejection-block pre { margin: 0; padding: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+.appeal-rejection-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.appeal-rejection-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 12px; font-size: 11px; }
+.appeal-resubmit-editor { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); background: var(--bg); }
+.appeal-resubmit-editor p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.appeal-resubmit-editor label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
+.appeal-resubmit-editor input, .appeal-resubmit-editor textarea { width: 100%; padding: 9px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; line-height: 1.7; }
+.appeal-resubmit-editor textarea { resize: vertical; min-height: 180px; }
+.appeal-resubmit-editor .primary-button { justify-self: start; min-height: 36px; padding: 0 13px; }
+
+/* 求助帖、质量驳回详情与工具帖引导 */
+.composer-help-editor, .composer-tool-hint { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface); }
+.composer-tool-hint { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; margin: 10px 0; border-color: color-mix(in srgb, var(--action) 32%, var(--line)); background: color-mix(in srgb, var(--action) 6%, var(--surface)); }
+.composer-tool-hint > div { display: grid; gap: 2px; }
+.composer-tool-hint strong { color: var(--ink); font-size: 12px; }
+.composer-tool-hint small { color: var(--muted); font-size: 10px; line-height: 1.55; }
+.composer-tool-hint .soft-button { display: inline-flex; align-items: center; min-height: 32px; padding: 0 11px; font-size: 11px; text-decoration: none; }
+.composer-help-toggle { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 12px; cursor: pointer; }
+.composer-help-toggle input { width: 16px; height: 16px; accent-color: var(--action); }
+.composer-help-note { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.65; }
+.composer-outcome-tool { display: grid; gap: 5px; justify-items: center; padding-top: 4px; }
+.composer-outcome-tool .soft-button { display: inline-flex; align-items: center; min-height: 34px; padding: 0 13px; font-size: 11px; text-decoration: none; }
+.composer-outcome-tool small { color: var(--muted); font-size: 10px; }
+.detail-help-banner, .detail-rejection-banner { display: grid; gap: 5px; margin: 14px 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--action) 34%, var(--line)); border-radius: 14px; background: color-mix(in srgb, var(--action) 7%, var(--surface)); }
+.detail-help-banner.is-resolved { border-color: color-mix(in srgb, #2f9e6f 38%, var(--line)); background: color-mix(in srgb, #2f9e6f 7%, var(--surface)); }
+.detail-help-banner strong, .detail-rejection-banner strong { color: var(--ink); font-size: 12.5px; }
+.detail-help-banner span, .detail-rejection-banner p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.75; }
+.detail-rejection-banner { border-color: color-mix(in srgb, #c94f4f 34%, var(--line)); background: color-mix(in srgb, #c94f4f 6%, var(--surface)); }
+.detail-rejection-banner .soft-button { justify-self: start; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; font-size: 11px; }
+.rejection-dialog { display: grid; gap: 12px; max-height: 78vh; overflow-y: auto; }
+.rejection-dialog-title { margin: 0; color: var(--muted); font-size: 11px; }
+.rejection-dialog section { display: grid; gap: 6px; }
+.rejection-dialog h3 { margin: 0; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .04em; }
+.rejection-dialog p { margin: 0; color: var(--ink); font-size: 12px; line-height: 1.75; white-space: pre-wrap; }
+.rejection-dialog ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.rejection-dialog li { display: grid; gap: 4px; padding: 9px 11px; border: 1px solid var(--line); background: var(--bg); font-size: 11px; line-height: 1.6; }
+.rejection-dialog li q { color: var(--muted); font-style: normal; }
+.rejection-dialog li span { color: var(--ink); }
+.rejection-dialog li em { color: var(--action); font-style: normal; }
+.rejection-dialog pre { margin: 0; padding: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+.report-overview { display: grid; gap: 10px; margin: 12px 0 16px; padding: 12px; border: 1px solid var(--line); background: var(--surface); }
+.report-overview-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.report-overview-counts > div { display: grid; gap: 2px; padding: 10px 11px; border: 1px solid var(--line); background: var(--bg); }
+.report-overview-counts > div.has-open { border-color: color-mix(in srgb, #c94f4f 36%, var(--line)); }
+.report-overview-counts span { color: var(--muted); font-size: 10px; }
+.report-overview-counts strong { color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
+.report-overview-counts small { color: var(--muted); font-size: 10px; }
+.report-overview-recent summary { cursor: pointer; color: var(--muted); font-size: 11px; }
+.report-overview-list { display: grid; gap: 6px; margin-top: 8px; max-height: 260px; overflow-y: auto; }
+.report-overview-list > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 8px; padding: 8px 10px; border: 1px solid var(--line); background: var(--bg); font-size: 11px; }
+.report-overview-list em { color: var(--action); font-style: normal; }
+.report-overview-list span { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report-overview-list small { grid-column: 2; color: var(--muted); }
+.report-overview-list time { color: var(--muted); font-size: 10px; white-space: nowrap; }

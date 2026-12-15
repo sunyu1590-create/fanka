@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
@@ -12,8 +13,37 @@ export async function GET(req: NextRequest) {
       db.from("community_restrictions").select("user_id,reason,restricted_until").eq("user_id", user!.id).eq("active", true).maybeSingle(),
     ]);
     dbError(appeals.error); dbError(posts.error); dbError(comments.error); dbError(reports.error); dbError(restriction.error);
+    const admin = adminClient();
+    const hiddenPostIds = (posts.data || []).map((item) => item.id);
+    const rejectionResult = hiddenPostIds.length
+      ? await admin.from("post_rejections").select("post_id,reason,revision_sample,issues,quality_score,created_at,resubmitted_at").in("post_id", hiddenPostIds)
+      : { data: [], error: null };
+    dbError(rejectionResult.error);
+    const rejectionByPost = new Map((rejectionResult.data || []).map((row) => [row.post_id, row]));
+    const openContentAppeals = new Set((appeals.data || [])
+      .filter((item) => item.target_type === "content" && item.status === "open")
+      .map((item) => item.target_id));
     const targets = [
-      ...(posts.data || []).map((item) => ({ type: "content", id: item.id, title: `作品：${item.title}`, reason: item.moderation_review_note || "作品被下架或驳回", channel: item.channel })),
+      ...(posts.data || []).map((item) => {
+        const rejection = rejectionByPost.get(item.id);
+        return {
+          type: "content",
+          id: item.id,
+          title: `作品：${item.title}`,
+          reason: rejection?.reason || item.moderation_review_note || "作品被下架或驳回",
+          channel: item.channel,
+          canResubmit: Boolean(rejection) && !openContentAppeals.has(item.id),
+          ...(rejection ? {
+            rejection: {
+              reason: rejection.reason,
+              revisionSample: rejection.revision_sample,
+              issues: Array.isArray(rejection.issues) ? rejection.issues : [],
+              qualityScore: rejection.quality_score ?? null,
+              createdAt: rejection.created_at,
+            },
+          } : {}),
+        };
+      }),
       ...(comments.data || []).map((item) => ({ type: "comment", id: item.id, title: `评论：${String(item.body).slice(0, 48)}`, reason: "评论被隐藏" })),
       ...(reports.data || []).map((item) => ({ type: "report", id: item.id, title: "举报处理结果", reason: `${item.status === "resolved" ? "已处理" : "已驳回"} · ${item.reason}` })),
       ...(restriction.data ? [{ type: "account", id: user!.id, title: "账号发言限制", reason: `${restriction.data.reason}${restriction.data.restricted_until ? ` · 限制至 ${new Date(restriction.data.restricted_until).toLocaleString("zh-CN")}` : " · 永久限制"}` }] : []),

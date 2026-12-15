@@ -89,7 +89,7 @@ test("v16 #14/#15: 4-in-1 typography & reading panel, HeikaMarkdown lineHeightSc
   const vm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/PostDetailViewModel.kt");
   const md = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaMarkdown.kt");
   assert.match(detail, /排版与阅读设置/);
-  assert.match(detail, /断网可读/);
+  assert.match(detail, /离线已载|离线可用/);
   assert.match(vm, /loadedFromOfflineCache/);
   assert.match(md, /lineHeightScale:\s*Float\s*=\s*1f/);
 });

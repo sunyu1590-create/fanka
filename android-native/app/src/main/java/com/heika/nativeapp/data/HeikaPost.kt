@@ -37,6 +37,14 @@ data class HeikaPost(
     val seriesOrder: Int? = null,
     /** 首图真实宽高比（宽/高），供列表首帧预留比例。 */
     val imageRatio: Float? = null,
+    /** 求助帖：2 条以上超过 6 个字的不同用户评论即求助成功，成功 24h 删除，否则 72h 删除。 */
+    val postKind: String = "normal",
+    val helpResolvedAt: String? = null,
+    val helpDeleteAt: String? = null,
+    val helpExpiredAt: String? = null,
+    val helpEffectiveComments: Int? = null,
+    /** AI 质量驳回意见与修改范文（仅作者/管理员读取未公开作品时返回）。 */
+    val rejection: HeikaRejection? = null,
 ) {
     val thumbnail: String? get() = thumbnails.firstOrNull() ?: images.firstOrNull()
     val hasRating: Boolean get() = ratingCount > 0 && ratingAverage != null
@@ -53,6 +61,7 @@ data class HeikaPost(
             val imageHeight = firstImageSize?.optDouble("height", 0.0) ?: 0.0
             val imageRatio = if (imageWidth > 0.0 && imageHeight > 0.0) (imageWidth / imageHeight).toFloat() else null
             val clientId = PostIdMapping.clientId(json.opt("clientId"), json.opt("client_id"), json.opt("id"))
+            val rejectionJson = json.optJSONObject("rejection")
             return HeikaPost(
                 // Detail API responses include both the UUID `id` and numeric `client_id`.
                 // The presentation mapper uses numeric `id`, but the raw detail row is spread
@@ -94,12 +103,42 @@ data class HeikaPost(
                 seriesTitle = json.optString("seriesTitle").takeIf(String::isNotBlank),
                 seriesOrder = json.optInt("seriesOrder").takeIf { it > 0 } ?: json.optInt("series_order").takeIf { it > 0 },
                 imageRatio = imageRatio,
+                postKind = if (json.optString("postKind") == "help") "help" else "normal",
+                helpResolvedAt = json.optString("helpResolvedAt").takeIf(String::isNotBlank),
+                helpDeleteAt = json.optString("helpDeleteAt").takeIf(String::isNotBlank),
+                helpExpiredAt = json.optString("helpExpiredAt").takeIf(String::isNotBlank),
+                helpEffectiveComments = json.optInt("helpEffectiveComments", -1).takeIf { it >= 0 },
+                rejection = rejectionJson?.let { r ->
+                    HeikaRejection(
+                        reason = r.optString("reason"),
+                        revisionSample = r.optString("revisionSample"),
+                        issues = r.optJSONArray("issues").jsonObjects().map { issue ->
+                            HeikaRejectionIssue(
+                                quote = issue.optString("quote"),
+                                problem = issue.optString("problem"),
+                                fix = issue.optString("fix"),
+                            )
+                        },
+                        qualityScore = if (r.has("qualityScore") && !r.isNull("qualityScore")) r.optInt("qualityScore") else null,
+                        createdAt = r.optString("createdAt").takeIf(String::isNotBlank),
+                    )
+                },
             )
         }
     }
 }
 
 data class HeikaPostBadge(val id: String, val label: String, val description: String, val color: String)
+
+data class HeikaRejection(
+    val reason: String,
+    val revisionSample: String,
+    val issues: List<HeikaRejectionIssue> = emptyList(),
+    val qualityScore: Int? = null,
+    val createdAt: String? = null,
+)
+
+data class HeikaRejectionIssue(val quote: String, val problem: String, val fix: String)
 
 data class HeikaCategory(val id: Int, val name: String, val parentId: Int? = null)
 

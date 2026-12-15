@@ -366,7 +366,7 @@ export async function POST(req: NextRequest) {
       dbError(existingError);
       if (clientId !== null && !existing) throw new ApiError(404, "草稿不存在或已不能编辑");
       const attachments = await postAttachments(b.attachments, user!.id, existing?.resource_data);
-      const values: Record<string, unknown> = { author_id: user!.id, tag_id: tag!.id, title, body, series_id: seriesId, resource_data: withPostAttachments(existing?.resource_data, attachments), status: existing?.status || "draft", updated_at: new Date().toISOString() };
+      const values: Record<string, unknown> = { author_id: user!.id, tag_id: tag!.id, title, body, series_id: seriesId, resource_data: withPostAttachments(existing?.resource_data, attachments), status: existing?.status || "draft", ...(b.postKind === "help" ? { post_kind: "help" } : b.postKind === "normal" ? { post_kind: "normal" } : {}), updated_at: new Date().toISOString() };
       if (typeof b.coverUrl === "string") {
         try { const url = new URL(b.coverUrl); values.image_url = ["https:", "http:"].includes(url.protocol) ? url.toString() : null; }
         catch { throw new ApiError(400, "封面图片地址无效"); }
@@ -515,6 +515,7 @@ export async function POST(req: NextRequest) {
         body,
         series_id: seriesId,
         status: existingPost?.data?.status === "draft" ? "draft" : "pending_review",
+        post_kind: b.postKind === "help" ? "help" : "normal",
         image_url: typeof b.coverUrl === "string" ? (() => { try { const url = new URL(b.coverUrl); return ["https:", "http:"].includes(url.protocol) ? url.toString() : null; } catch { return null; } })() : null,
         resource_data: resourceData,
         ...(submissionKey ? { submission_key: submissionKey, submission_hash: submissionHash } : {}),

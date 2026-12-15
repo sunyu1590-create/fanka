@@ -492,6 +492,28 @@ fun PublishScreen(
                         if (state.pendingDeletePaths.isNotEmpty()) TextButton(onClick = viewModel::retryRemovedImageCleanup) { Text("重试清理已移除图片（${state.pendingDeletePaths.size}）", color = MaterialTheme.colorScheme.error, fontSize = 10.sp) }
                     }
                 }
+                if (state.channel != "ai") {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                .background(MaterialTheme.colorScheme.surface).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("求助帖", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.weight(1f))
+                                FilterChip(if (state.helpPost) "已开启" else "设为求助帖", state.helpPost, {
+                                    viewModel.setHelpPost(!state.helpPost)
+                                    HeikaNoticeBus.showSelection(if (!state.helpPost) "已设为求助帖" else "已取消求助帖")
+                                })
+                            }
+                            Text(
+                                "有 2 条以上超过 6 个字、来自不同用户的有效评论即求助成功：成功后 24 小时自动删除，否则 72 小时后自动删除；删除前会通过站内通知提醒。",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp,
+                            )
+                        }
+                    }
+                }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("分类", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

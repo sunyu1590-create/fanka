@@ -59,7 +59,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       moderation_reviewed_by: user!.id,
       updated_at: new Date().toISOString(),
     }).eq("id", postId);
-    update = body.status === "published" ? update.eq("status", "pending_review") : update.in("status", ["pending_review", "published"]);
+    update = body.status === "published" ? update.in("status", ["pending_review", "hidden"]) : update.in("status", ["pending_review", "published"]);
     const { data, error } = await update.select("id,status,moderation_reviewed_at").maybeSingle();
     dbError(error);
     const result = data || await (async () => {

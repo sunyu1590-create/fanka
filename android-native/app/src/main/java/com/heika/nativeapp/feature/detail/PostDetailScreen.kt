@@ -206,6 +206,11 @@ fun PostDetailScreen(
     var commentReport by remember { mutableStateOf<NativeComment?>(null) }
     var commentDeleteConfirm by remember { mutableStateOf<NativeComment?>(null) }
     var postDeleteConfirm by remember { mutableStateOf(false) }
+    var appealOpen by remember(post?.cloudId, postKey) { mutableStateOf(false) }
+    var appealReason by remember { mutableStateOf("") }
+    var resubmitOpen by remember(post?.cloudId, postKey) { mutableStateOf(false) }
+    var resubmitTitle by remember(post?.cloudId, postKey) { mutableStateOf("") }
+    var resubmitBody by remember(post?.cloudId, postKey) { mutableStateOf("") }
     var expandedReplyThreads by remember { mutableStateOf(setOf<String>()) }
     // 阅读系统 2.0：评论/目录改为独立面板，正文里不再常驻评论列表。
     val reading = heikaReadingPalette(readingBg)
@@ -485,6 +490,63 @@ fun PostDetailScreen(
                                         fontSize = 12.5.sp,
                                         lineHeight = 19.sp,
                                     )
+                                }
+                            }
+                        }
+                        if (item.postKind == "help") {
+                            val expiryLabel = item.helpDeleteAt?.replace("T", " ")?.take(16)?.takeIf(String::isNotBlank)
+                            Column(
+                                Modifier.fillMaxWidth().detailContentReveal(enabled = true, delayMillis = 62)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(reading.accent.copy(alpha = 0.08f))
+                                    .border(0.6.dp, reading.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    if (item.helpResolvedAt != null) "求助已成功" else if (item.helpExpiredAt != null) "求助已到期" else "求助中",
+                                    color = reading.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    if (item.helpResolvedAt != null) {
+                                        "已有 ${item.helpEffectiveComments ?: 2} 条以上有效回复" + (expiryLabel?.let { "，将于 $it 自动删除" } ?: "，将在 24 小时后自动删除") + "。"
+                                    } else {
+                                        (item.helpEffectiveComments?.let { "已有 $it 条有效回复。" } ?: "") +
+                                            "需 2 条以上来自不同用户、超过 6 个字的有效评论即求助成功（成功后 24 小时删除，否则 72 小时删除）" +
+                                            (expiryLabel?.let { "；本帖到期时间 $it" } ?: "") + "。"
+                                    },
+                                    color = reading.secondary, fontSize = 11.sp, lineHeight = 17.sp,
+                                )
+                            }
+                        }
+                        if (item.status == "hidden") {
+                            val rejection = item.rejection
+                            Column(
+                                Modifier.fillMaxWidth().detailContentReveal(enabled = true, delayMillis = 66)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.07f))
+                                    .border(0.6.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.32f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    if (rejection != null) "AI 质量审核未通过" + (rejection.qualityScore?.let { " · 质量分 $it" } ?: "") else "作品未公开",
+                                    color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                )
+                                if (rejection != null) {
+                                    Text(rejection.reason, color = reading.secondary, fontSize = 11.5.sp, lineHeight = 18.sp)
+                                    rejection.issues.forEach { issue ->
+                                        Text(
+                                            "· " + issue.problem.ifBlank { issue.quote } + (issue.fix.takeIf { it.isNotBlank() }?.let { "（建议：$it）" } ?: ""),
+                                            color = reading.secondary, fontSize = 11.sp, lineHeight = 17.sp,
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = { appealReason = ""; appealOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("对驳回意见申诉", fontSize = 11.5.sp) }
+                                        TextButton(onClick = { resubmitTitle = item.title; resubmitBody = item.body; resubmitOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("查看修改范文 / 重提", fontSize = 11.5.sp) }
+                                    }
+                                } else {
+                                    Text("该作品已被质量审核驳回或下架，可查看驳回意见并申诉或修改后重提。", color = reading.secondary, fontSize = 11.sp, lineHeight = 17.sp)
                                 }
                             }
                         }
@@ -917,6 +979,48 @@ fun PostDetailScreen(
             onResetShare = { viewModel.resetShare() },
         )
     }
+    }
+    if (appealOpen) {
+        HeikaAlertDialog(
+            onDismissRequest = { if (!state.operationSending) appealOpen = false },
+            title = { Text("对驳回意见申诉") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("提交后由人工复核，处理结果会通过站内通知告知。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+                    OutlinedTextField(value = appealReason, onValueChange = { appealReason = it.take(1000) }, label = { Text("申诉说明（至少 3 个字）") }, maxLines = 4)
+                }
+            },
+            confirmButton = { TextButton(enabled = !state.operationSending && appealReason.trim().length >= 3, onClick = {
+                viewModel.submitContentAppeal(appealReason)
+                appealOpen = false
+            }) { Text(if (state.operationSending) "提交中…" else "提交申诉") } },
+            dismissButton = { TextButton(enabled = !state.operationSending, onClick = { appealOpen = false }) { Text("取消") } },
+        )
+    }
+    if (resubmitOpen) {
+        val currentPost = state.post ?: post
+        HeikaAlertDialog(
+            onDismissRequest = { if (!state.operationSending) resubmitOpen = false },
+            title = { Text("修改后重提") },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("同一作品仅可被质量驳回一次；修改重提后只做安全审核，通过即自动恢复公开。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+                    currentPost?.rejection?.let { rejection ->
+                        Text("AI 驳回意见", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(rejection.reason, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, lineHeight = 17.sp)
+                        Text("修改范文（保留原意，可参考后重写）", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(rejection.revisionSample, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, lineHeight = 17.sp)
+                    }
+                    OutlinedTextField(value = resubmitTitle, onValueChange = { resubmitTitle = it.take(80) }, label = { Text("标题") }, singleLine = true)
+                    OutlinedTextField(value = resubmitBody, onValueChange = { resubmitBody = it.take(5000) }, label = { Text("正文") }, minLines = 4, maxLines = 10)
+                }
+            },
+            confirmButton = { TextButton(enabled = !state.operationSending && resubmitTitle.trim().isNotEmpty() && resubmitBody.trim().isNotEmpty(), onClick = {
+                viewModel.resubmitPost(resubmitTitle, resubmitBody)
+                resubmitOpen = false
+            }) { Text(if (state.operationSending) "提交中…" else "提交重提") } },
+            dismissButton = { TextButton(enabled = !state.operationSending, onClick = { resubmitOpen = false }) { Text("取消") } },
+        )
     }
     if (reportOpen) {
         val reasons = listOf("垃圾营销或重复内容", "骚扰、仇恨或攻击", "虚假或误导信息", "侵权或未经授权转载", "不适宜或危险内容", "其他")

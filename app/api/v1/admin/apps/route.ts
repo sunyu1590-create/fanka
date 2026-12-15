@@ -144,7 +144,7 @@ export async function PATCH(req: NextRequest) {
       });
       const { data: revInfo } = await admin.from("app_revisions").select("app_id,name,revision_number").eq("id", revisionId).maybeSingle();
       if (revInfo?.app_id) {
-        const { data: appInfo } = await admin.from("apps").select("id,slug,owner_user_id").eq("id", revInfo.app_id).maybeSingle();
+        const { data: appInfo } = await admin.from("apps").select("id,slug,owner_user_id,source_post_id").eq("id", revInfo.app_id).maybeSingle();
         if (appInfo?.slug) {
           void notifyAppSubscribers(admin, {
             appId: String(appInfo.id),
@@ -154,6 +154,21 @@ export async function PATCH(req: NextRequest) {
             excludeUserId: appInfo.owner_user_id,
             customNote: Number(revInfo.revision_number || 1) > 1 ? `修订 #${revInfo.revision_number} 已上架` : null,
           });
+        }
+        const sourcePostId = (appInfo as { source_post_id?: string | null } | null)?.source_post_id;
+        if (appInfo?.owner_user_id && sourcePostId) {
+          try {
+            const { data: linkedPost } = await admin.from("posts").select("title").eq("id", sourcePostId).maybeSingle();
+            await admin.from("app_notifications").insert({
+              recipient_id: appInfo.owner_user_id,
+              notification_type: "app_linked",
+              entity_id: revisionId,
+              post_id: sourcePostId,
+              title: `你的应用《${String(revInfo.name || appInfo.slug).slice(0, 40)}》已上架，并已自动关联到帖子《${String(linkedPost?.title || "原帖").slice(0, 40)}》`,
+            }).then(({ error: notifyError }) => { if (notifyError) console.warn("[apps] link notification skipped", notifyError.message); });
+          } catch (linkNotifyError) {
+            console.warn("[apps] link notification failed", linkNotifyError instanceof Error ? linkNotifyError.message : linkNotifyError);
+          }
         }
       }
       return data;

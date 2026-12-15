@@ -24,6 +24,7 @@ export type LocalDraft = {
   id: string;
   owner: string;
   channel: "community" | "ai";
+  postKind?: "normal" | "help";
   title: string;
   body: string;
   tag: string;

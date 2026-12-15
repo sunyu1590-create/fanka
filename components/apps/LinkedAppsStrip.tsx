@@ -18,6 +18,7 @@ export type LinkedAppSelection = {
 type LinkedApp = {
   appId: string;
   available: boolean;
+  status?: "published" | "pending" | "unavailable";
   slug: string | null;
   name: string;
   tagline: string;
@@ -57,6 +58,7 @@ export function LinkedAppsStrip({
       ? previewItems.map((p) => ({
           appId: p.id,
           available: true,
+          status: "published",
           slug: p.slug || null,
           name: p.name,
           tagline: p.tagline || "黑卡应用中心关联作品",
@@ -176,6 +178,18 @@ export function LinkedAppsStrip({
           return (
             <div key={item.appId} style={cardStyle}>
               {cardInner}
+            </div>
+          );
+        }
+        if (item.status === "pending") {
+          return (
+            <div key={item.appId} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 15, border: "1px dashed color-mix(in srgb, var(--action, #C5A665) 48%, var(--line, rgba(0,0,0,0.1)))", background: "color-mix(in srgb, var(--action, #C5A665) 5%, var(--surface, transparent))", color: "inherit" }}>
+              <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 46, height: 46, objectFit: "cover", borderRadius: 12 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong style={{ display: "block", fontSize: 14, fontWeight: 630, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                <small style={{ color: "var(--muted, #777A84)", fontSize: 12, display: "block", marginTop: 2 }}>{item.tagline || "应用正在审核，通过后将自动在此展示"}</small>
+              </div>
+              <span style={{ fontSize: 12, fontWeight: 630, padding: "5px 12px", borderRadius: 999, color: "var(--action, #8A6D2F)", background: "color-mix(in srgb, var(--action, #C5A665) 14%, var(--surface, transparent))", border: "1px solid color-mix(in srgb, var(--action, #C5A665) 30%, var(--line, rgba(0,0,0,0.1)))", flexShrink: 0 }}>审核中</span>
             </div>
           );
         }

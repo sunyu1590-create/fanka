@@ -97,6 +97,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
   const contentSection: AdminSection = ({ "comm-messages": "messages", "comm-policy": "super-policy", "comm-review": "ai-review", "comm-appeals": "appeals", "comm-audit": "super-audit", "monitor-process": "process", "monitor-traffic": "traffic", "monitor-media-service": "media-service", "monitor-alerts": "alerts", "monitor-alert-rules": "alert-rules", "network-traffic": "traffic", "network-media-service": "media-service", "server-process": "process", "logs-alerts": "alerts", "logs-alert-rules": "alert-rules" } as Partial<Record<AdminSection, AdminSection>>)[section] || section;
   const [status, setStatus] = useState<(typeof filters)[number][0]>("open");
   const [reports, setReports] = useState<Report[]>([]);
+  const [reportOverview, setReportOverview] = useState<{ counts: Record<string, { total: number; open: number }>; recent: { source: string; id: string; status: string; reason: string; created_at: string; target: string }[] } | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [pendingReportTotal, setPendingReportTotal] = useState(0);
   const [submissionTotal, setSubmissionTotal] = useState(0);
@@ -256,6 +257,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
       setSubmissionTotal(contentData.total || 0);
       setUserTotal(accountSummary.total || 0);
       setMessageReports(dmReportData || []);
+      cloudRequest("/api/v1/admin/reports/overview").then((result) => setReportOverview(result as { counts: Record<string, { total: number; open: number }>; recent: { source: string; id: string; status: string; reason: string; created_at: string; target: string }[] })).catch(() => {});
       cloudRequest("/api/v1/admin/ai-tasks").then((result) => setReviewCount(((result as { reviewItems?: unknown[] }).reviewItems || []).length)).catch(() => {});
       cloudRequest("/api/v1/admin/apps").then((result) => setPendingAppsCount(((result as { pendingRevisions?: unknown[] }).pendingRevisions || []).length)).catch(() => {});
     } catch (e) {
@@ -447,6 +449,19 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
           {error ? <p className="moderation-feedback error animated-notice" role="alert">{userMessage(error, "管理操作失败，请稍后重试")}</p> : null}
           {notice ? <p className="moderation-feedback animated-notice" role="status">{userMessage(notice)}</p> : null}
           {section === "reports" ? <>
+            {reportOverview && <section className="report-overview" aria-label="举报总览">
+              <div className="report-overview-counts">
+                {([["content", "内容/评论举报"], ["dm", "私信举报"], ["app", "应用举报"], ["store", "商品举报"]] as const).map(([key, label]) => <div key={key} className={reportOverview.counts[key]?.open ? "has-open" : ""}>
+                  <span>{label}</span><strong>{reportOverview.counts[key]?.open ?? 0} 待处理</strong><small>累计 {reportOverview.counts[key]?.total ?? 0}</small>
+                </div>)}
+              </div>
+              {reportOverview.recent.length > 0 && <details className="report-overview-recent"><summary>最近 30 条全渠道举报</summary>
+                <div className="report-overview-list">{reportOverview.recent.map((item) => <div key={`${item.source}-${item.id}`}>
+                  <em>{item.source === "content" ? "内容" : item.source === "dm" ? "私信" : item.source === "app" ? "应用" : "商品"}</em>
+                  <span>{item.target}</span><small>{item.reason}</small><time>{new Date(item.created_at).toLocaleString("zh-CN")} · {item.status}</time>
+                </div>)}</div>
+              </details>}
+            </section>}
             <div className="moderation-filters" role="group" aria-label="举报状态">
               {filters.map(([value, label]) => <button key={value} className={status === value ? "selected" : ""} onClick={() => setStatus(value)}>{label}</button>)}
             </div>

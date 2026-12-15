@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.39",
+    date: "2026.12.12",
+    notes: [
+      { category: "新功能", text: "AI 内容审核全面升级：低质内容自动驳回并给出不少于 80 字的驳回意见与修改范文，支持人工申诉与修改后重提（每件作品仅可质量驳回一次，重提只做安全审核）。" },
+      { category: "新功能", text: "求助帖限时机制上线：2 条以上来自不同用户且超过 6 个字的有效评论即求助成功，成功后 24 小时自动删除，否则 72 小时删除，到期前通过站内通知提醒，归档保留 30 天。" },
+      { category: "体验优化", text: "分类路由完善：AI 工具、教程、Prompt、Agent、Skill 自动归入 AI 专区，批评 AI 与独立思考内容进入精选；工具帖发布时引导同时上架应用中心，审核通过后自动关联回帖子。" },
+      { category: "问题修复", text: "修复举报提交成功但后台未收到的问题：举报统一由服务端落库并写入审计，管理端新增全渠道举报总览，申诉中心可查看「我的举报」处理进度。" },
+    ],
+  },
+  {
     version: "2.78.37",
     date: "2026.12.15",
     notes: [

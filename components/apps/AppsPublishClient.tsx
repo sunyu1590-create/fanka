@@ -205,6 +205,7 @@ export default function AppsPublishClient() {
   const searchParams = useSearchParams();
   const suffix = searchParams?.get("app") === "1" ? "?app=1" : "";
   const queryAppId = searchParams?.get("appId") || "";
+  const queryFromPost = searchParams?.get("from_post") || "";
 
   const [loading, setLoading] = useState(true);
   const [devData, setDevData] = useState<DeveloperInit | null>(null);
@@ -221,6 +222,8 @@ export default function AppsPublishClient() {
   const [savedDraftMeta, setSavedDraftMeta] = useState<{ name: string; updatedAt: string } | null>(null);
 
   const [editingAppId, setEditingAppId] = useState<string | null>(queryAppId || null);
+  const [sourcePost, setSourcePost] = useState<{ id: string; title: string } | null>(null);
+  const sourceAppliedRef = useRef(false);
   const [baseVersion, setBaseVersion] = useState<string | null>(null);
   const [appName, setAppName] = useState("");
   const [appTagline, setAppTagline] = useState("");
@@ -390,6 +393,29 @@ export default function AppsPublishClient() {
     })();
     return () => { active = false; };
   }, [queryAppId, readLocalDraft]);
+
+  // 从工具帖跳转而来：读取帖子内容预填应用信息，提交后自动关联回原帖。
+  useEffect(() => {
+    if (!queryFromPost || queryAppId || sourceAppliedRef.current) return;
+    let active = true;
+    (async () => {
+      try {
+        const post = await cloudRequest(`/api/v1/posts/${encodeURIComponent(queryFromPost)}`) as { cloudId?: string; title?: string; body?: string; image?: string | null } | null;
+        if (!active || !post) return;
+        const cloudId = post.cloudId || queryFromPost;
+        const title = (post.title || "未命名作品").trim();
+        setSourcePost({ id: cloudId, title });
+        sourceAppliedRef.current = true;
+        setAppName((current) => current || title.slice(0, 40));
+        const plain = (post.body || "").replace(/[#>*`_~\-]/g, " ").replace(/\s+/g, " ").trim();
+        setAppTagline((current) => current || plain.slice(0, 60));
+        setAppDesc((current) => current || (post.body || "").trim());
+        if (post.image) setAppCoverUrl((current) => current || post.image || "");
+        setPhase("editor");
+      } catch { /* 帖子不可读时保持普通发布流程 */ }
+    })();
+    return () => { active = false; };
+  }, [queryFromPost, queryAppId]);
 
   useEffect(() => {
     if (phase !== "editor") return;
@@ -793,6 +819,7 @@ export default function AppsPublishClient() {
         privacySummary: privacySummary.trim(),
         permissionsSummary: [],
         submitForReview,
+        sourcePostId: sourcePost?.id || undefined,
         channels,
       })) as { appId?: string } | null;
 
@@ -1256,6 +1283,8 @@ export default function AppsPublishClient() {
 
             {renderCardPreview()}
 
+            {sourcePost && <div className="apps-notice-bar" role="status">审核通过后会自动链接到你发布的帖子《{sourcePost.title}》。</div>}
+
             <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
               <Link href={`/apps/developer${suffix}`} className="apps-btn-primary">查看审核状态</Link>
               <button type="button" className="apps-btn-ghost" onClick={() => { setPhase("editor"); setStep(0); }}>继续完善</button>
@@ -1287,6 +1316,7 @@ export default function AppsPublishClient() {
               ))}
             </nav>
 
+            {sourcePost && <div className="apps-notice-bar" role="status">已从帖子《{sourcePost.title}》同步内容；应用审核通过并上架后会自动链接到这篇帖子，并发送站内通知。</div>}
             {rejectionNote && <div className="apps-notice-bar error" role="alert">上次驳回原因：{rejectionNote}</div>}
             {errorMsg && <div className="apps-notice-bar error" role="alert">{errorMsg}</div>}
             {feedback && <div className="apps-notice-bar" role="status">{feedback}</div>}

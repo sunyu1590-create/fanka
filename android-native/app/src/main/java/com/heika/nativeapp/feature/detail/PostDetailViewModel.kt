@@ -679,6 +679,31 @@ class PostDetailViewModel @Inject constructor(
             .onFailure { if (version == requestVersion) mutableState.update { it.copy(sending = false, error = "评论发送失败，请重试") } }
     }
 
+    /** 作者对 AI 质量驳回提交人工复核。 */
+    fun submitContentAppeal(reason: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val post = mutableState.value.post ?: return@launch
+        if (!isUuid(post.cloudId)) { mutableState.update { it.copy(notice = "该作品暂不支持申诉") }; return@launch }
+        if (reason.trim().length < 3) { mutableState.update { it.copy(notice = "申诉说明至少 3 个字") }; return@launch }
+        mutableState.update { it.copy(operationSending = true) }
+        runCatching { repository.submitContentAppeal(post.cloudId, reason) }
+            .onSuccess { mutableState.update { it.copy(operationSending = false, notice = "申诉已提交，人工复核结果会通过站内通知告知") } }
+            .onFailure { error -> mutableState.update { it.copy(operationSending = false, notice = error.message ?: "申诉提交失败，请重试") } }
+    }
+
+    /** 质量驳回后修改重提：仅做安全审核，通过后自动恢复公开。 */
+    fun resubmitPost(title: String, body: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val post = mutableState.value.post ?: return@launch
+        if (!isUuid(post.cloudId)) { mutableState.update { it.copy(notice = "该作品暂不支持重提") }; return@launch }
+        if (title.trim().isEmpty() || body.trim().isEmpty()) { mutableState.update { it.copy(notice = "请补充标题与正文后再重提") }; return@launch }
+        mutableState.update { it.copy(operationSending = true) }
+        runCatching { repository.resubmitPost(post.cloudId, title, body) }
+            .onSuccess {
+                mutableState.update { it.copy(operationSending = false, notice = "已修改并提交重提，本次仅做安全审核，通过后自动恢复公开") }
+                load(post, force = true)
+            }
+            .onFailure { error -> mutableState.update { it.copy(operationSending = false, notice = error.message ?: "修改重提失败，请重试") } }
+    }
+
     fun report(reason: String, note: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val post = mutableState.value.post ?: return@launch
         val version = requestVersion
