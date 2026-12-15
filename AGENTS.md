@@ -25,7 +25,7 @@
 
 ## 部署
 - 只有用户明确说「部署 / 上线」才操作服务器。
-- 服务器 `ubuntu@43.160.239.234:/home/ubuntu/fanka`，2 vCPU / 1.9GB 内存。
+- 服务器 `ubuntu@154.40.44.120:/home/ubuntu/fanka`，4 vCPU / 4GB 内存。
 - 构建前必须停数据栈，构建后恢复并等待 healthy；否则会 OOM。
 - 使用 `bash scripts/deploy-server.sh <version>`；它负责回滚点、DB 备份、停库、构建、恢复、force-recreate、健康检查与自动回滚。
 - 默认不构建 APK。

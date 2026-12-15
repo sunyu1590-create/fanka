@@ -15,7 +15,7 @@ if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-HOST="${DEPLOY_HOST:-ubuntu@43.160.239.234}"
+HOST="${DEPLOY_HOST:-ubuntu@154.40.44.120}"
 REMOTE_REPO="${DEPLOY_PATH:-/home/ubuntu/fanka}"
 
 if [ -n "$(git status --porcelain)" ]; then

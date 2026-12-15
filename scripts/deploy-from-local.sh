@@ -19,7 +19,7 @@ if [ -z "$VERSION" ] || ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-HOST="${DEPLOY_HOST:-ubuntu@43.160.239.234}"
+HOST="${DEPLOY_HOST:-ubuntu@154.40.44.120}"
 REMOTE_REPO="${DEPLOY_PATH:-/home/ubuntu/fanka}"
 SSH_KEY="${HEIKA_SSH_KEY:-$HOME/.ssh/heika_deploy_ed25519}"
 SSH_OPTS=(-o ConnectTimeout=15 -o ServerAliveInterval=30 -o BatchMode=yes)
