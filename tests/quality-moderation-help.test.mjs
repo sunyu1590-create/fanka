@@ -127,3 +127,18 @@ test("安卓端同步支持求助帖、驳回申诉与重提", () => {
   assert.match(gradle, /versionCode = 139/);
   assert.match(gradle, /versionName = "2\.40\.4"/);
 });
+
+test("存量精选 AI 内容清洗只迁移教程科普并保留反思观点类", () => {
+  const sql = read("supabase/migrations/20261215230000_reclassify_featured_ai_posts.sql");
+  assert.match(sql, /channel = 'community'/);
+  assert.match(sql, /p\.title = v_target\.title/);
+  assert.match(sql, /01-欢迎来到 AI 时代/);
+  assert.match(sql, /别再只会问 AI 问题了/);
+  assert.match(sql, /167 年数学难题/);
+  assert.match(sql, /'ai_channel_backfill'/);
+  assert.match(sql, /delete from public\.post_topics/);
+  assert.match(sql, /cardinality\(v_tag_ids\) <> cardinality\(v_target\.tag_names\)/);
+  assert.match(sql, /保留在社区精选/);
+  assert.doesNotMatch(sql, /'15-春天来了/);
+  assert.doesNotMatch(sql, /'当 AI 可以替你编程/);
+});
