@@ -167,7 +167,7 @@ begin
   if v_count >= 2 then
     update public.posts
        set help_resolved_at = v_now,
-           help_delete_at = least(coalesce(v_post.created_at, v_now) + interval '72 hours', v_now + interval '24 hours'),
+           help_delete_at = v_now + interval '24 hours',
            updated_at = now()
      where id = p_post_id;
     perform public.notify_user(
@@ -211,7 +211,7 @@ as $$
 begin
   if new.post_kind = 'help' and new.status = 'published' and new.help_delete_at is null then
     update public.posts
-       set help_delete_at = coalesce(new.created_at, now()) + interval '72 hours'
+       set help_delete_at = now() + interval '72 hours'
      where id = new.id;
   end if;
   return new;

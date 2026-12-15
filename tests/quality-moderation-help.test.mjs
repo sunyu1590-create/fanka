@@ -87,6 +87,8 @@ test("数据库迁移包含求助帖、一次驳回、通知表与 4.0 策略", 
   assert.match(sql, /process_help_post_lifecycle/);
   assert.match(sql, /apply_quality_rejection/);
   assert.match(sql, /help_reminded_24h_at/);
+  assert.match(sql, /help_delete_at = v_now \+ interval '24 hours'/);
+  assert.doesNotMatch(sql, /least\(coalesce\(v_post\.created_at/);
   assert.match(sql, /'4\.0'/);
   assert.match(sql, /source_post_id/);
 });
