@@ -6,12 +6,17 @@ const read = (p) => readFileSync(p, "utf8");
 
 test("应用中心样式 v3：去描边、圆角阶梯与贴底通栏底栏", () => {
   const css = read("app/apps-v3.css");
-  assert.match(css, /--apps-bg:\s*#000000/);
-  assert.match(css, /--apps-surface:\s*#141416/);
-  assert.match(css, /--apps-gold:\s*#D4AF37/);
-  assert.match(css, /--apps-r-ctrl:\s*8px/);
-  assert.match(css, /--apps-r-card:\s*12px/);
-  assert.match(css, /--apps-r-pill:\s*4px/);
+  const appsCss = read("components/apps/apps.css");
+  // 2.78.61 起应用中心 token 统一收口到 apps.css（含浅色主题），apps-v3 不再自己声明颜色变量。
+  assert.match(appsCss, /--apps-bg:\s*var\(--color-bg/);
+  assert.match(appsCss, /--apps-surface:\s*var\(--color-surface/);
+  assert.match(appsCss, /--apps-gold:\s*var\(--color-gold/);
+  assert.match(appsCss, /:root\[data-theme="light"\] \.heika-apps-shell/);
+  assert.match(appsCss, /--apps-r-ctrl:\s*6px/);
+  assert.match(appsCss, /--apps-r-card:\s*8px/);
+  assert.match(appsCss, /--apps-r-pill:\s*999px/);
+  assert.doesNotMatch(css, /#D4AF37/, "apps-v3 不应再残留硬编码金色");
+  assert.match(css, /var\(--apps-gold\)/);
   assert.match(css, /\.apc-bottom-nav[\s\S]*height:\s*54px/);
   assert.match(css, /\.apc-cat-tab\.active::after/);
   assert.match(css, /\.apc-spot-card[\s\S]*88%/);
@@ -19,10 +24,10 @@ test("应用中心样式 v3：去描边、圆角阶梯与贴底通栏底栏", ()
   assert.match(css, /\.apc-flat-row[\s\S]*64px/);
   assert.match(css, /\.apc-metrics-bar[\s\S]*56px/);
   assert.match(css, /\.apc-discover-sticky/);
-  assert.match(css, /\.chat-session-risk[\s\S]*rgba\(212,\s*175,\s*55,\s*0\.08\)/);
+  assert.match(css, /\.chat-session-risk[\s\S]*color-mix\(in srgb, var\(--apps-gold\) 8%, transparent\)/);
   assert.match(css, /\.chat-session-risk-row[\s\S]*38px/);
   assert.match(css, /\.chat-compose-field/);
-  assert.match(css, /\.chat-send\.is-ready[\s\S]*#D4AF37/);
+  assert.match(css, /\.chat-send\.is-ready[\s\S]*var\(--apps-gold\)/);
   const layout = read("app/layout.tsx");
   assert.match(layout, /import '\.\/apps-v3\.css';/);
 });
@@ -95,8 +100,8 @@ test("Android 端应用中心与聊天页同步重构", () => {
   assert.match(gradle, /versionCode = 154/);
   assert.match(gradle, /versionName = "2\.40\.19"/);
   const notes = read("lib/release-notes.ts");
-  assert.match(notes, /version: "2\.78\.60"/);
-  assert.match(read("package.json"), /"version": "2\.78\.60"/);
+  assert.match(notes, /version: "2\.78\.61"/);
+  assert.match(read("package.json"), /"version": "2\.78\.61"/);
 });
 
 test("v3.1 液态玻璃回归、多模板精选与横幅修复", () => {

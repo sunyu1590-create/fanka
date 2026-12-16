@@ -1,5 +1,7 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
+import { clientIp } from "./client-ip";
+import { getCachedOrFetch } from "./ttl-cache";
 
 export type ApiErrorMeta = {
   code?: string;
@@ -35,6 +37,71 @@ export function client(token?: string): SupabaseClient {
   });
 }
 
+/**
+ * 鉴权结果短缓存：同一 token 30 秒内复用 GoTrue 的 getUser 结果。
+ * 高并发时每个带登录态的请求都会打一次 /auth/v1/user，这里把压力压掉 95%，
+ * 代价是封禁/改密最多延迟 30 秒生效（账号级能力限制仍走 60 秒的独立缓存）。
+ */
+type AuthEntry = { user: User; at: number };
+const authHolder = globalThis as unknown as { __heikaAuthCache?: Map<string, AuthEntry> };
+if (!authHolder.__heikaAuthCache) authHolder.__heikaAuthCache = new Map();
+const AUTH_CACHE_TTL = 30_000;
+
+async function resolveUser(db: SupabaseClient, token: string): Promise<User> {
+  const cache = authHolder.__heikaAuthCache!;
+  const now = Date.now();
+  const hit = cache.get(token);
+  if (hit && now - hit.at < AUTH_CACHE_TTL) return hit.user;
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data.user) throw new ApiError(401, "登录状态已失效");
+  cache.set(token, { user: data.user, at: now });
+  if (cache.size > 2000) {
+    for (const [key, entry] of cache) if (now - entry.at >= AUTH_CACHE_TTL) cache.delete(key);
+    if (cache.size > 2000) cache.clear();
+  }
+  return data.user;
+}
+
+/**
+ * 兜底限流：按客户端 IP 做每分钟滑动窗口，防止异常流量把单进程打满。
+ * 规则表（access_rules）里的精细规则仍由 access-control 先行执行；
+ * 这里只保留宽松的保底阈值，正常页面加载远低于阈值。
+ */
+type RateEntry = { at: number; count: number };
+const rateHolder = globalThis as unknown as { __heikaRateGuard?: Map<string, RateEntry> };
+if (!rateHolder.__heikaRateGuard) rateHolder.__heikaRateGuard = new Map();
+
+function guardRate(req: NextRequest) {
+  const pathname = req.nextUrl.pathname;
+  if (pathname.startsWith("/api/v1/admin") || pathname.startsWith("/api/v1/internal")) return;
+  const ip = clientIp(req);
+  if (!ip) return;
+  const limit = pathname.startsWith("/api/v1/search")
+    ? 240
+    : pathname === "/api/v1/posts" || pathname.startsWith("/api/v1/apps")
+      ? 480
+      : 1200;
+  const bucket = rateHolder.__heikaRateGuard!;
+  const now = Date.now();
+  let entry = bucket.get(ip);
+  if (!entry || now - entry.at >= 60_000) {
+    entry = { at: now, count: 0 };
+    bucket.set(ip, entry);
+    if (bucket.size > 20_000) {
+      for (const [key, item] of bucket) if (now - item.at >= 60_000) bucket.delete(key);
+      if (bucket.size > 20_000) bucket.clear();
+    }
+  }
+  entry.count += 1;
+  if (entry.count > limit) {
+    throw new ApiError(429, "请求过于频繁，请稍后再试", {
+      code: "rate_limit_exceeded",
+      details: { limitType: "ip_minute", retryAfterSeconds: 30 },
+      headers: { "Retry-After": "30" },
+    });
+  }
+}
+
 export async function context(req: NextRequest, required = true) {
   // 应用层访问控制在所有业务接口入口生效；管理接口内部会跳过，避免管理员自锁。
   try {
@@ -50,23 +117,23 @@ export async function context(req: NextRequest, required = true) {
     }
     throw error;
   }
+  guardRate(req);
   const match = /^Bearer (.+)$/i.exec(req.headers.get("authorization") || "");
   const token = match?.[1];
   if (required && !token) throw new ApiError(401, "请先登录");
   const db = client(token);
   if (!token) return { db, user: null };
-  const { data, error } = await db.auth.getUser(token);
-  if (error || !data.user) throw new ApiError(401, "登录状态已失效");
+  const user = await resolveUser(db, token);
   // 账号级能力限制：管理端不受影响，避免管理员被内容限制锁在外面。
   if (!req.nextUrl.pathname.startsWith("/api/v1/admin")) {
     const { requireAbility } = await import("./account-limits");
-    await requireAbility(data.user.id, "login");
-    if (req.method === "GET") await requireAbility(data.user.id, "browse");
+    await requireAbility(user.id, "login");
+    if (req.method === "GET") await requireAbility(user.id, "browse");
   }
   // 在线状态：鉴权通过后异步记录，60 秒节流，失败不影响业务。
   const { touchPresence } = await import("./presence");
-  touchPresence(data.user.id);
-  return { db, user: data.user };
+  touchPresence(user.id);
+  return { db, user };
 }
 
 export async function jsonBody(req: NextRequest) {
@@ -165,17 +232,43 @@ function rewriteStorage(value: unknown): unknown {
   return value;
 }
 
+function errorResponse(error: unknown) {
+  if (!(error instanceof ApiError)) console.error("[api]", error);
+  if (error instanceof ApiError) {
+    const body: Record<string, unknown> = { error: error.message };
+    if (error.code) body.code = error.code;
+    if (error.details) body.details = error.details;
+    return NextResponse.json(body, { status: error.status, headers: error.headers });
+  }
+  return NextResponse.json({ error: "服务器内部错误" }, { status: 500 });
+}
+
 export function respond(fn: () => Promise<unknown>) {
   return fn()
     .then((data) => NextResponse.json({ data: rewriteStorage(data) }))
-    .catch((error) => {
-      if (!(error instanceof ApiError)) console.error("[api]", error);
-      if (error instanceof ApiError) {
-        const body: Record<string, unknown> = { error: error.message };
-        if (error.code) body.code = error.code;
-        if (error.details) body.details = error.details;
-        return NextResponse.json(body, { status: error.status, headers: error.headers });
-      }
-      return NextResponse.json({ error: "服务器内部错误" }, { status: 500 });
-    });
+    .catch(errorResponse);
+}
+
+/**
+ * 公开读接口缓存：匿名请求走进程内 SWR 缓存并带 s-maxage，登录态请求保持实时直出。
+ * 缓存的是业务数据而不是 Response，避免响应体被复用后无法重复读取。
+ */
+export async function respondCached(
+  req: NextRequest,
+  fn: () => Promise<unknown>,
+  options: { key: string; ttlMs?: number; staleMs?: number; swr?: number },
+) {
+  if (req.headers.get("authorization")) return respond(fn);
+  const ttlMs = options.ttlMs ?? 15_000;
+  const staleMs = options.staleMs ?? 60_000;
+  const swr = options.swr ?? Math.round(staleMs / 1000);
+  try {
+    const data = await getCachedOrFetch(options.key, fn, { ttlMs, staleMs });
+    return NextResponse.json(
+      { data: rewriteStorage(data) },
+      { headers: { "Cache-Control": `public, max-age=0, s-maxage=${Math.max(1, Math.round(ttlMs / 1000))}, stale-while-revalidate=${swr}` } },
+    );
+  } catch (error) {
+    return errorResponse(error);
+  }
 }

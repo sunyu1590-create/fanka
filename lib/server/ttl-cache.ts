@@ -10,7 +10,7 @@ type CacheEntry<T> = {
   createdAt: number;
 };
 
-const MAX_ENTRIES = 180;
+const MAX_ENTRIES = 400;
 const store = new Map<string, CacheEntry<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
 

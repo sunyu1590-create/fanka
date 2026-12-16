@@ -7,6 +7,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.61",
+    date: "2026.12.17",
+    notes: [
+      { category: "体验优化", text: "管理后台导航精简为「总览 + 七个模块」：运行监控、审核中心、访问控制、用户与社区、商业运营、资源与媒体、日志与审计；移除侧栏重复的 Nexus 与审核应用入口，旧的模块别名统一收敛到唯一入口。" },
+      { category: "体验优化", text: "应用中心完成深浅色全量适配：原先写死的黑金配色全部接入语义 token，浅色模式下顶栏、卡片、底栏与浮层不再出现深色块，圆角与描边层级同步统一。" },
+      { category: "体验优化", text: "应用中心电脑端适配：桌面宽度隐藏移动端悬浮底栏，改用顶栏导航，统一内容最大宽度与顶栏高度，精选大卡与列表改为多列排布。" },
+      { category: "体验优化", text: "网页端新增路由级骨架屏，设置中心、发布全屏、装扮中心、草稿箱、恢复码等重型模块改为按需加载，减少首屏脚本体积。" },
+      { category: "体验优化", text: "网页端设置搜索覆盖全部设置中心与别名关键词（深色 / 浅色 / 动效 / 玻璃 / 缓存等），结果同时标注所属中心与分组。" },
+      { category: "问题修复", text: "高并发加固：发现流、排行榜、热搜、话题、分类与应用列表等公开读接口接入 SWR 缓存与 Cache-Control，登录鉴权结果短时缓存，并加入按 IP 的兜底限流。" },
+    ],
+  },
+  {
     version: "2.78.60",
     date: "2026.12.16",
     notes: [

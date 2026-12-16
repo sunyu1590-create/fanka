@@ -1,12 +1,12 @@
 import { NextRequest } from "next/server";
-import { ApiError, context, dbError, jsonBody, respond, textField } from "@/lib/server/api";
+import { ApiError, context, dbError, jsonBody, respond, respondCached, textField } from "@/lib/server/api";
 import { topicDescriptions } from "@/lib/topics";
 
 type TopicRow = { id: number; name: string };
 type TopicStats = { topic_id: number; post_count: number | string; participant_count: number | string };
 
 export async function GET(req: NextRequest) {
-  return respond(async () => {
+  return respondCached(req, async () => {
     const { db } = await context(req, false);
     const query = (req.nextUrl.searchParams.get("q") || "").trim().toLocaleLowerCase("zh-CN");
     const [topics, stats] = await Promise.all([
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
       return results.sort((a, b) => b.postCount - a.postCount || b.participantCount - a.participantCount || a.id - b.id).slice(0, 6);
     }
     return results;
-  });
+  }, { key: `topics:${req.nextUrl.search}`, ttlMs: 30_000, staleMs: 90_000, swr: 90 });
 }
 
 export async function POST(req: NextRequest) {

@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     const payload = await loadBannerPayload(db, adminClient(), platform);
     return NextResponse.json(
       { data: { ...payload, platform } },
-      { headers: { "Cache-Control": "no-cache, must-revalidate" } },
+      { headers: { "Cache-Control": req.headers.get("authorization") ? "no-cache, must-revalidate" : "public, max-age=0, s-maxage=10, stale-while-revalidate=30" } },
     );
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 500;

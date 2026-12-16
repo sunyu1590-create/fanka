@@ -93,7 +93,7 @@ type TcpSummary = {
 };
 
 const QUICK_GROUPS: Array<{ label: string; keys: string[] }> = [
-  { label: "模块总览", keys: ["apps-center", "monitor", "network", "access", "server", "media", "ai", "business", "logs"] },
+  { label: "模块总览", keys: ["review", "monitor", "access", "business", "business-ops", "media", "logs"] },
   { label: "监控与安全", keys: ["system-monitor", "process", "tcp", "ips", "traffic", "ip-rules", "account-limits", "alerts", "alert-rules"] },
   { label: "资源与服务", keys: ["services", "deployments", "emergency", "storage", "trash", "media-service", "tasks"] },
   { label: "内容与用户", keys: ["apps-center", "ai-review", "review-stats", "review-policy", "ai-usage", "users", "reports", "messages", "access-logs", "audit"] },
@@ -103,7 +103,7 @@ const DEFAULT_LAYOUT: ConsoleLayout = {
   order: ["resource", "todo", "ops", "services", "quick", "ai", "activity"],
   hidden: [],
   width: { resource: 2, todo: 1, ops: 1, services: 2, quick: 2, ai: 1, activity: 1 },
-  quick: ["apps-center", "ai-review", "monitor", "network", "server", "media", "business", "logs"],
+  quick: ["apps-center", "ai-review", "monitor", "review", "business", "media", "logs"],
 };
 
 const CORE_MODULES: ModuleKey[] = ["resource", "todo", "services", "quick"];
@@ -145,7 +145,9 @@ const OPS_RANGES: Array<{ key: OpsRange; label: string }> = [
 ];
 
 const QUICK_LIBRARY: Record<string, { label: string; icon: typeof Activity }> = {
-  monitor: { label: "全局监控", icon: Activity },
+  review: { label: "审核中心", icon: Sparkles },
+  "business-ops": { label: "商业运营", icon: Orbit },
+  monitor: { label: "运行监控", icon: Activity },
   network: { label: "网络与连接", icon: Network },
   access: { label: "访问控制", icon: ShieldCheck },
   server: { label: "服务器管理", icon: Server },

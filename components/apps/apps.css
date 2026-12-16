@@ -29,6 +29,14 @@
   --apps-line: var(--color-line, rgba(255, 255, 255, 0.08));
   --apps-line-strong: rgba(255, 255, 255, 0.16);
   --apps-active-surface: rgba(255, 255, 255, 0.09);
+  --apps-header-bg: rgba(11, 12, 15, 0.84);
+  --apps-nav-bg: rgba(10, 11, 14, 0.88);
+  --apps-panel-bg: rgba(22, 23, 27, 0.62);
+  --apps-overlay: rgba(0, 0, 0, 0.55);
+  --apps-line-weak: rgba(255, 255, 255, 0.04);
+  --apps-line-mid: rgba(255, 255, 255, 0.12);
+  --apps-line-soft: rgba(255, 255, 255, 0.16);
+  --apps-lens-bg: rgba(255, 255, 255, 0.52);
 
   /* Strict disciplined radius tokens */
   --apps-r-ctrl: 6px;
@@ -67,6 +75,14 @@
   --apps-line: rgba(0, 0, 0, 0.08);
   --apps-line-strong: rgba(0, 0, 0, 0.16);
   --apps-active-surface: rgba(0, 0, 0, 0.06);
+  --apps-header-bg: rgba(247, 248, 250, 0.88);
+  --apps-nav-bg: rgba(255, 255, 255, 0.92);
+  --apps-panel-bg: rgba(240, 242, 245, 0.82);
+  --apps-overlay: rgba(15, 18, 24, 0.42);
+  --apps-line-weak: rgba(0, 0, 0, 0.04);
+  --apps-line-mid: rgba(0, 0, 0, 0.12);
+  --apps-line-soft: rgba(0, 0, 0, 0.16);
+  --apps-lens-bg: rgba(0, 0, 0, 0.1);
 }
 
 .heika-apps-shell.no-bottom-nav {

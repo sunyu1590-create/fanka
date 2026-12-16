@@ -1,12 +1,12 @@
 import { NextRequest } from "next/server";
-import { context, dbError, respond } from "@/lib/server/api";
+import { context, dbError, respondCached } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { getAppPlatformSettings, publicAppDTO } from "@/lib/server/apps";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  return respond(async () => {
+  return respondCached(req, async () => {
     await context(req, false);
     const settings = await getAppPlatformSettings();
     if (!settings.appsEnabled) {
@@ -179,5 +179,5 @@ export async function GET(req: NextRequest) {
       page,
       limit,
     };
-  });
+  }, { key: `apps:${req.nextUrl.search}`, ttlMs: 20_000, staleMs: 60_000, swr: 60 });
 }

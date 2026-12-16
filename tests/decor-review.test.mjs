@@ -11,7 +11,7 @@ const decorCenter = await readFile(new URL("../components/DecorCenter.tsx", impo
 
 test("装扮审核作为独立模块挂在现有管理后台内，而不是新建重复后台", () => {
   assert.match(moderation, /"decor-review"/);
-  assert.match(adminUiKit, /items: \["ai-review", "content", "decor-review"\]/);
+  assert.match(adminUiKit, /items: \["apps-center", "ai-review", "content", "decor-review"\]/);
   assert.match(adminUiKit, /"decor-review": "装扮复审"/);
   assert.match(moderation, /section === "decor-review" \?[\s\S]{0,80}<AdminDecorReview \/>/);
 });

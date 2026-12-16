@@ -41,6 +41,45 @@ type Props = {
 
 const MOTION_MODE_LABEL: Record<string,string> = { enhanced: "增强", standard: "标准", lite: "精简", reduce: "减少动态效果" };
 const MOTION_SPEED_LABEL: Record<string,string> = { fast: "快速", standard: "标准", calm: "舒缓" };
+/**
+ * 搜索别名：设置项标题往往比较克制（“主题外观”），用户更习惯搜“深色 / 浅色 / 暗色”。
+ * 把这些常用说法补进索引，搜索就能覆盖全部设置与三级入口。
+ */
+const SETTINGS_KEYWORDS: Record<string, string> = {
+  "主题外观": "主题 深色 浅色 暗色 亮色 外观 颜色 跟随系统 夜间 日间",
+  "字体设置": "字体 字形 字号 字体样式",
+  "底栏装扮": "底栏 装扮 皮肤 导航栏 主题",
+  "卡片装扮": "卡片 装扮 皮肤 卡面 主题",
+  "阅读背景": "阅读背景 背景 护眼 纸张 底色",
+  "聊天背景": "聊天背景 背景 私信 消息背景",
+  "创意工坊": "创意工坊 装扮 投稿 审核 素材",
+  "首页浏览方式": "首页 布局 瀑布流 黑卡 卡片 信息流 浏览",
+  "发现页布局": "发现页 布局 瀑布流 单列 卡片单排 双列 浏览",
+  "阅读模式": "阅读模式 夜间 专注 标准 护眼",
+  "他人主页布局": "主页 布局 瀑布流 列表 资料页",
+  "精选内容与播放偏好": "精选 播放 视频 自动播放 Blender 偏好",
+  "动效模式": "动效 动画 增强 精简 减少动态 性能",
+  "动画速度": "动画 速度 快 慢 流畅",
+  "固态玻璃": "玻璃 毛玻璃 模糊 透明 效果",
+  "详情过渡效果": "过渡 动画 展开 详情 页面切换",
+  "通知设置": "通知 提醒 推送 声音 免打扰",
+  "消息偏好": "消息 私信 通知 提醒 收件箱",
+  "个人资料": "资料 头像 昵称 简介 个人中心",
+  "隐私与安全": "隐私 安全 账号 密码 登录 设备 恢复码",
+  "兴趣与话题": "兴趣 话题 推荐 关注 分类",
+  "我的作品与草稿": "作品 草稿 创作 发布 管理",
+  "本地草稿箱": "本地 草稿 离线 编辑器 保存",
+  "创作者中心": "创作者 收益 数据 作者 发布",
+  "会员与成长": "会员 成长 等级 权益 积分",
+  "兑换认证码": "认证 兑换 兑换码 会员 激活",
+  "缓存与存储": "缓存 存储 清理 空间 数据 下载",
+  "网络访问检测": "网络 检测 连接 延迟 诊断 访问",
+  "意见反馈": "反馈 意见 建议 问题 客服",
+  "关于黑卡": "关于 版本 更新 信息 黑卡",
+  "管理后台": "管理后台 控制中心 管理员 审核",
+  "公告管理": "公告 通知 官方 发布 管理系统通知",
+  "反馈管理": "反馈 管理 用户反馈 工单",
+};
 type CenterId = "appearance" | "notify" | "account" | "support" | "admin";
 type Center = { id: CenterId; title: string; icon: typeof Moon; groups: Group[] };
 
@@ -209,7 +248,12 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
   const results = useMemo(() => {
     const term = query.trim().toLowerCase();
     if (!term) return [];
-    return centers.flatMap((item) => item.groups.flatMap((group) => group.rows.filter((row) => row.label.toLowerCase().includes(term)).map((row) => ({ ...row, center: item.title }))));
+    return centers.flatMap((item) => item.groups.flatMap((group) => group.rows
+      .filter((row) => {
+        const haystack = `${row.label} ${row.value || ""} ${item.title} ${group.title || ""} ${SETTINGS_KEYWORDS[row.label] || ""}`.toLowerCase();
+        return term.split(/\s+/).every((part) => haystack.includes(part));
+      })
+      .map((row) => ({ ...row, center: item.title, group: group.title || "" }))));
   }, [centers, query]);
 
   const active = centers.find((item) => item.id === center) || null;
@@ -226,7 +270,7 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
       {query.trim() ? <div className="settings-list settings-search-results">
         {results.length ? results.map((row) => {
           const Icon = row.icon;
-          return <button type="button" key={`${row.center}-${row.label}`} onClick={() => { row.action(); setQuery(""); }}><span className="settings-row-icon" aria-hidden="true"><Icon size={16}/></span><span>{row.label}</span><small>{row.center}</small><ChevronRight size={16} aria-hidden="true"/></button>;
+          return <button type="button" key={`${row.center}-${row.label}`} onClick={() => { row.action(); setQuery(""); }}><span className="settings-row-icon" aria-hidden="true"><Icon size={16}/></span><span>{row.label}</span><small>{row.group ? `${row.center} · ${row.group}` : row.center}</small><ChevronRight size={16} aria-hidden="true"/></button>;
         }) : <p className="settings-search-empty">没有匹配的设置项</p>}
       </div> : <div className="settings-center-list">
         {centers.map((item) => {

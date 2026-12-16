@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, MoreHorizontal, Network, Orbit, RefreshCw, ScrollText, Server, Settings2, ShieldAlert, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, MoreHorizontal, Orbit, RefreshCw, ScrollText, Settings2, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
 import { tabOfSection, type AdminTab } from "@/lib/admin-navigation";
@@ -11,61 +11,41 @@ export type { AdminTab } from "@/lib/admin-navigation";
 
 export type AdminSectionMeta = { title: string; tab: AdminTab; group: string };
 
-/** 管理中心 3.0：八个并列模块 + 总览，运维/安全/资源统一入口。 */
+/** 管理中心 4.0：总览 + 七个并列模块，每个功能只有一个归属与入口。 */
 export const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: typeof LayoutGrid }> = [
   { key: "overview", label: "总览", icon: LayoutGrid },
-  { key: "monitor", label: "监控", icon: Activity },
-  { key: "network", label: "网络", icon: Network },
-  { key: "access", label: "访问", icon: ShieldCheck },
-  { key: "server", label: "服务器", icon: Server },
-  { key: "media", label: "资源", icon: HardDrive },
-  { key: "ai", label: "审核与 AI", icon: Sparkles },
-  { key: "super", label: "超级管理", icon: ShieldCheck },
-  { key: "communication", label: "通信安全", icon: ShieldAlert },
-  { key: "business-ops", label: "商业运营", icon: Orbit },
+  { key: "monitor", label: "运行监控", icon: Activity },
+  { key: "review", label: "审核中心", icon: Sparkles },
+  { key: "access", label: "访问控制", icon: ShieldCheck },
   { key: "business", label: "用户与社区", icon: Users },
-  { key: "logs", label: "日志", icon: ScrollText },
+  { key: "business-ops", label: "商业运营", icon: Orbit },
+  { key: "media", label: "资源与媒体", icon: HardDrive },
+  { key: "logs", label: "日志与审计", icon: ScrollText },
 ];
 
 export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ title: string; items: string[] }>> = {
   monitor: [
-    { title: "运行状态", items: ["system-monitor", "monitor-process", "tasks"] },
-    { title: "业务观测", items: ["monitor-traffic", "monitor-media-service"] },
-    { title: "告警", items: ["monitor-alerts", "monitor-alert-rules"] },
+    { title: "运行状态", items: ["system-monitor", "process", "tasks"] },
+    { title: "网络与流量", items: ["tcp", "ips", "traffic", "network-notice"] },
+    { title: "服务与部署", items: ["services", "deployments", "emergency"] },
+    { title: "告警", items: ["alerts", "alert-rules"] },
   ],
-  network: [
-    { title: "连接", items: ["tcp", "ips", "network-notice"] },
-    { title: "流量", items: ["network-traffic", "network-media-service"] },
+  review: [
+    { title: "应用与内容审核", items: ["apps-center", "ai-review", "content", "decor-review"] },
+    { title: "质量与策略", items: ["review-stats", "review-policy"] },
+    { title: "通信安全", items: ["comm-center", "comm-events", "comm-shares", "comm-accounts"] },
+    { title: "超级处置", items: ["super-center", "super-cases", "super-policy", "super-appeals", "super-audit"] },
+    { title: "模型与工具", items: ["ai-usage", "ai-settings", "ai-batch", "ai-classify", "ai-space", "ai-resource-center"] },
   ],
   access: [
     { title: "网络访问", items: ["ip-rules"] },
     { title: "账号能力", items: ["account-limits"] },
     { title: "内容拦截", items: ["keywords"] },
   ],
-  server: [
-    { title: "服务", items: ["services", "deployments"] },
-    { title: "应急控制", items: ["emergency"] },
-    { title: "资源占用", items: ["server-process"] },
-  ],
-  media: [
-    { title: "资源", items: ["storage", "trash"] },
-    { title: "传输", items: ["media-service"] },
-  ],
-  ai: [
-    { title: "审核", items: ["ai-review", "content", "decor-review"] },
-    { title: "质量与策略", items: ["review-stats", "review-policy"] },
-    { title: "模型", items: ["ai-usage", "ai-settings"] },
-    { title: "工具", items: ["ai-batch", "ai-classify", "ai-space", "ai-resource-center"] },
-  ],
-  super: [
-    { title: "处置", items: ["super-center"] },
-    { title: "质量与策略", items: ["super-cases", "super-policy"] },
-    { title: "复核", items: ["super-appeals", "super-audit"] },
-  ],
-  communication: [
-    { title: "总览", items: ["comm-center"] },
-    { title: "风险与传播", items: ["comm-events", "comm-shares", "comm-accounts"] },
-    { title: "处置与复核", items: ["comm-messages", "comm-policy", "comm-review", "comm-appeals", "comm-audit"] },
+  business: [
+    { title: "用户", items: ["users", "community-access"] },
+    { title: "社区治理", items: ["reports", "messages", "appeals", "comments"] },
+    { title: "版本发布", items: ["app-download"] },
   ],
   "business-ops": [
     { title: "商城 2.0", items: ["store-overview", "store-products", "store-orders"] },
@@ -73,17 +53,14 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "创作者", items: ["store-creators"] },
     { title: "广告商业化", items: ["ads", "ads-billing", "exploration-ad"] },
     { title: "会员与分发", items: ["membership", "distribution", "cost"] },
-    { title: "运营位管理", items: ["home-banners", "cover-templates", "topic-events", "official-notices"] },
+    { title: "运营位管理", items: ["home-banners", "topic-events", "official-notices"] },
   ],
-  business: [
-    { title: "应用审核", items: ["apps-center"] },
-    { title: "用户", items: ["users", "community-access"] },
-    { title: "社区治理", items: ["reports", "messages", "appeals", "comments"] },
-    { title: "版本", items: ["app-download"] },
+  media: [
+    { title: "资源", items: ["storage", "trash"] },
+    { title: "传输与封面", items: ["media-service", "cover-templates"] },
   ],
   logs: [
-    { title: "日志", items: ["access-logs", "audit"] },
-    { title: "告警", items: ["logs-alerts", "logs-alert-rules"] },
+    { title: "日志与审计", items: ["access-logs", "audit"] },
   ],
 };
 
@@ -100,28 +77,27 @@ export const ADMIN_TITLES: Record<string, string> = {
   "store-settings": "结算与运营规则",
   "store-reconcile": "资金对账",
   "store-audit": "商城资金审计",
-  monitor: "全局监控",
-  network: "网络与连接",
+  monitor: "运行监控",
+  review: "审核中心",
   access: "访问控制",
-  server: "服务器管理",
-  media: "媒体与资源",
-  ai: "AI 审核与用量",
-  super: "AI 超级作品管理中心",
+  media: "资源与媒体",
+  "business-ops": "商业运营",
+  business: "用户与社区",
+  logs: "日志与审计",
+  network: "运行监控",
+  server: "运行监控",
+  ai: "审核中心",
+  super: "审核中心",
+  communication: "审核中心",
   "super-center": "工作台",
   "super-cases": "AI 纠错案例库",
   "super-policy": "审核策略版本",
   "super-appeals": "恢复申诉",
   "super-audit": "处置审计",
-  communication: "通信安全中心",
   "comm-center": "安全总览",
   "comm-events": "风险事件",
   "comm-shares": "分享管理",
   "comm-accounts": "账号风控",
-  "comm-messages": "私信举报",
-  "comm-policy": "审核策略复核",
-  "comm-review": "AI 审核复核",
-  "comm-appeals": "通信申诉",
-  "comm-audit": "通信处置审计",
   "monitor-process": "进程监控",
   "monitor-traffic": "流量分析",
   "monitor-media-service": "媒体服务",
@@ -132,9 +108,6 @@ export const ADMIN_TITLES: Record<string, string> = {
   "server-process": "进程监控",
   "logs-alerts": "系统告警",
   "logs-alert-rules": "告警规则",
-  "business-ops": "商业运营",
-  business: "用户与社区",
-  logs: "日志与告警",
   "ai-review": "AI 审核中心",
   content: "人工复审",
   "decor-review": "装扮复审",
@@ -187,17 +160,13 @@ export const ADMIN_TITLES: Record<string, string> = {
 };
 
 export const ADMIN_HUB_DESC: Record<Exclude<AdminTab, "overview">, string> = {
-  monitor: "服务器、业务、任务与告警",
-  network: "TCP 连接、IP 访问与真实流量",
+  monitor: "服务器、网络、服务、任务与告警",
   access: "IP 规则、账号能力与内容拦截",
-  server: "服务健康、部署历史与应急控制",
-  media: "资源、回收站与传输任务",
-  ai: "审核、策略、质量与模型用量",
-  super: "定位、封禁、恢复、纠错案例与处置审计",
-  communication: "消息风险、分享传播、账号风控与复核审计",
-  "business-ops": "广告投放、会员激励与运营活动",
-  business: "用户、社区治理与版本管理",
-  logs: "访问日志、审计记录与告警",
+  review: "应用与内容审核、通信安全、超级处置与模型用量",
+  business: "用户、社区治理与版本发布",
+  "business-ops": "商城、广告、会员激励与运营活动",
+  media: "资源、回收站、媒体传输与封面模板",
+  logs: "访问日志与管理员操作审计",
 };
 
 export { tabOfSection };
@@ -276,7 +245,7 @@ export function AdminShell({
 
   const navItems: Array<{ key: string; label: string; count?: number; icon?: typeof LayoutGrid }> = [];
   for (const item of ADMIN_NAV) {
-    navItems.push({ key: item.key, label: item.label, icon: item.icon, count: item.key === "ai" ? counts?.review : item.key === "monitor" ? counts?.alerts : undefined });
+    navItems.push({ key: item.key, label: item.label, icon: item.icon, count: item.key === "review" ? counts?.review : item.key === "monitor" ? counts?.alerts : undefined });
   }
 
   return (
@@ -284,22 +253,18 @@ export function AdminShell({
       <div className="ab-layout">
         <aside className="ab-sidebar" aria-label="控制中心导航">
           <div className="ab-side-brand"><i aria-hidden="true" />控制中心</div>
-          <button type="button" className="ab-side-nexus" onClick={() => onNavigate("nexus")} aria-label="进入 HEIKA Nexus 全域数字孪生控制中心">
-            <Orbit size={16} aria-hidden="true" />
-            <span><b>HEIKA Nexus</b><small>全域数字孪生</small></span>
-          </button>
-          <button type="button" className={`ab-side-item${section === "apps-center" ? " active" : ""}`} onClick={() => onNavigate("apps-center")}>
-            <LayoutGrid size={15} aria-hidden="true" />
-            <span className="ab-side-item__label">审核应用</span>
-            {(counts?.["apps-center"] || 0) > 0 ? <span className="ab-side-item__count">{counts?.["apps-center"]}</span> : null}
-          </button>
           {ADMIN_NAV.map((item) => {
             const Icon = item.icon;
             return (
               <button key={item.key} type="button" className={`ab-side-item${tab === item.key ? " active" : ""}`} onClick={() => onNavigate(item.key)}>
                 <Icon size={15} aria-hidden="true" />
                 <span className="ab-side-item__label">{item.label}</span>
-                {item.key === "ai" ? <LiveCount of="review" fallback={counts?.review} /> : null}
+                {item.key === "review" ? (
+                  <>
+                    <LiveCount of="review" fallback={counts?.review} />
+                    {(counts?.["apps-center"] || 0) > 0 ? <span className="ab-side-item__count">{counts?.["apps-center"]}</span> : null}
+                  </>
+                ) : null}
                 {item.key === "monitor" ? <LiveCount of="alerts" fallback={counts?.alerts} /> : null}
               </button>
             );
@@ -362,7 +327,7 @@ export function AdminShell({
       </div>
 
       {showBottomNav ? (() => {
-        const primaryKeys: AdminTab[] = ["overview", "monitor", "server", "media"];
+        const primaryKeys: AdminTab[] = ["overview", "monitor", "review", "business"];
         const primaryItems = ADMIN_NAV.filter((item) => primaryKeys.includes(item.key));
         const extraItems = ADMIN_NAV.filter((item) => !primaryKeys.includes(item.key));
         const extraActive = extraItems.some((item) => item.key === tab);
@@ -371,18 +336,6 @@ export function AdminShell({
             {moreNavOpen ? (
               <div className="ab-morenav-backdrop" onClick={() => setMoreNavOpen(false)}>
                 <div className="ab-morenav-sheet" role="menu" aria-label="更多控制中心模块" onClick={(event) => event.stopPropagation()}>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`ab-morenav-item${section === "apps-center" ? " active" : ""}`}
-                    onClick={() => {
-                      setMoreNavOpen(false);
-                      onNavigate("apps-center");
-                    }}
-                  >
-                    <LayoutGrid size={17} aria-hidden="true" />
-                    <span>审核应用{(counts?.["apps-center"] || 0) > 0 ? ` (${counts?.["apps-center"]})` : ""}</span>
-                  </button>
                   {extraItems.map((item) => {
                     const Icon = item.icon;
                     return (
