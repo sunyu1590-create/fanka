@@ -141,7 +141,7 @@ async function loadCover(src: string | undefined): Promise<CoverImage | null> {
   if (!src) return null;
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 4000);
+    const timer = window.setTimeout(() => controller.abort(), 8000);
     let response: Response;
     try {
       response = await fetch(src, { mode: "cors", credentials: "omit", signal: controller.signal });
@@ -280,19 +280,18 @@ function buildShowcase(ctx: Ctx, input: SharePosterInput): PosterLayout {
   };
 }
 
-function buildCompact(ctx: Ctx, input: SharePosterInput, hasCover: boolean): PosterLayout {
+function buildCompact(ctx: Ctx, input: SharePosterInput): PosterLayout {
   const margin = 56;
   const texts: TextBlock[] = [];
-  const cover: Rect | null = hasCover ? { x: margin, y: 68, w: 132, h: 132, r: 18 } : null;
+  const cover: Rect = { x: margin, y: 68, w: 132, h: 132, r: 18 };
   const footerTop = 752;
 
-  const textX = hasCover ? margin + 132 + 28 : margin;
+  const textX = margin + 132 + 28;
   const textW = BASE_W - margin - textX;
   let cursor = 68;
 
   setFont(ctx, 700, 34);
-  const titleMax = hasCover ? 3 : 2;
-  const titleLines = clampLines(ctx, wrapLines(ctx, input.title, textW), textW, titleMax);
+  const titleLines = clampLines(ctx, wrapLines(ctx, input.title, textW), textW, 3);
   texts.push({ lines: titleLines, x: textX, y: cursor, size: 34, weight: 700, color: "#171717", lineHeight: 46 });
   cursor += Math.max(1, titleLines.length) * 46 + 12;
 
@@ -304,7 +303,7 @@ function buildCompact(ctx: Ctx, input: SharePosterInput, hasCover: boolean): Pos
     cursor += 28;
   }
 
-  cursor = Math.max(cursor, hasCover ? 68 + 132 : 0) + 36;
+  cursor = Math.max(cursor, 68 + 132) + 36;
   const blurbW = BASE_W - margin * 2;
   const blurbMax = Math.max(0, Math.min(4, Math.floor((footerTop - 28 - cursor) / 36)));
   setFont(ctx, 400, 24);
@@ -462,14 +461,21 @@ export async function renderSharePoster(
   await step(8, "准备字体");
   await ensureFonts();
 
-  await step(22, "读取封面");
+  onProgress({ percent: 22, label: "读取封面" });
+  let coverTick = 22;
+  const coverTimer = window.setInterval(() => {
+    coverTick = Math.min(36, coverTick + 1);
+    onProgress({ percent: coverTick, label: "读取封面" });
+  }, 160);
   const image = await loadCover(input.cover);
+  window.clearInterval(coverTimer);
+  await nextFrame();
 
   await step(40, "排版文字");
   const layout = template === "showcase"
     ? buildShowcase(ctx, input)
     : template === "compact"
-      ? buildCompact(ctx, input, Boolean(image))
+      ? buildCompact(ctx, input)
       : buildFusion(ctx, input);
   // 版面测量完成后再统一绘制，确保每个文字块的位置都基于真实行数。
   await step(58, "绘制版式");
