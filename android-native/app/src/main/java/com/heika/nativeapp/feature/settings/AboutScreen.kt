@@ -43,6 +43,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(147, "2026.12.16", listOf(
+        "应用中心全站重构：纯黑去描边视觉、贴底通栏四 Tab、首页横滑精选/图标宫格/无框排行、发现页两行头部与列表宫格切换、详情页六段式结构。",
+        "聊天页输入栏改为单层贴底 40px 紧凑排布，发送键输入后变为香槟金；顶部安全提醒改为单行暗琥珀折叠条并全中文展示风险类型。",
+    )),
     NativeRelease(146, "2026.12.16", listOf(
         "安全中心五项安全提醒开关生效：站外联系方式提醒、隐私信息提醒、骚扰内容过滤按类别过滤弹窗与消息提示；站外链接保护可跳过普通外链提示页；加强隐私保护升级轻提醒并隐藏分享摘要。",
     )),

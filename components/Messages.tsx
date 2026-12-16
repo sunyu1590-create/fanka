@@ -24,13 +24,12 @@ type Profile = { id: string; nickname: string; bio: string; avatar_url?: string 
 type Room = { id: string; user_a: string; user_b: string; created_at?: string };
 /** 撤回窗口（秒），与服务端 180 秒保持一致。 */
 const RECALL_SECONDS = 180;
-
 const RISK_CATEGORY_LABELS: Record<string, string> = {
-  offsite_contact: "站外联系方式",
+  offsite_contact: "站外联系方式引流",
   privacy_leak: "隐私信息",
   offsite_payment: "站外转账",
   fraud: "疑似诈骗",
-  phishing: "仿冒链接",
+  phishing: "疑似外部/仿冒链接",
   credential_request: "凭证索要",
   impersonation: "身份冒充",
   dangerous_attachment: "危险文件",
@@ -38,11 +37,11 @@ const RISK_CATEGORY_LABELS: Record<string, string> = {
   extortion: "威胁勒索",
   minor_safety: "未成年人保护",
   spam: "推广内容",
-  secret_leak: "密钥泄露",
+  secret_leak: "密码或密钥明文外泄",
   account_anomaly: "账号异常",
 };
 function riskCategoryNames(categories?: string[] | null) {
-  return (categories ?? []).map((item) => RISK_CATEGORY_LABELS[item] || item).filter(Boolean).slice(0, 3);
+  return (categories ?? []).map((item) => RISK_CATEGORY_LABELS[item] || "其他风险类型").filter(Boolean).slice(0, 3);
 }
 function riskTitle(level: number, fallback?: string | null) {
   const text = typeof fallback === "string" ? fallback.trim() : "";
@@ -1609,20 +1608,23 @@ export default function Messages({
             </button>
           </header>
           {sessionRisk && dismissedSessionRiskKey !== sessionRiskKey && (
-            <div className={`chat-session-risk level-${sessionRisk.max}`} role="status">
-              <button type="button" className="chat-session-risk-main" aria-expanded={sessionRiskOpen} onClick={() => setExpandedSessionRiskKey(sessionRiskOpen ? null : sessionRiskKey)}>
-                <Shield size={14} aria-hidden="true" />
-                <span>
-                  <strong>这段会话有 {sessionRisk.count} 条安全提醒</strong>
-                  <small>{sessionRisk.max >= 3 ? "包含高风险内容，请勿提供验证码、密码或转账。" : "对方多次涉及敏感话题，请注意保护个人信息。"}</small>
-                </span>
-                <span className="chat-session-risk-toggle">{sessionRiskOpen ? "收起" : "详情"}</span>
-              </button>
-              <button type="button" className="chat-session-risk-close" aria-label="收起本次会话提醒" onClick={() => setDismissedSessionRiskKey(sessionRiskKey)}><X size={13}/></button>
+            <div className={`chat-session-risk level-${sessionRisk.max}${sessionRiskOpen ? " is-open" : ""}`} role="status">
+              <div className="chat-session-risk-row">
+                <Shield size={14} className="chat-session-risk-icon" aria-hidden="true" />
+                <span className="chat-session-risk-text">当前会话存在 {sessionRisk.count} 处敏感信息风险，注意保护隐私</span>
+                <button type="button" className="chat-session-risk-toggle" aria-expanded={sessionRiskOpen} onClick={() => setExpandedSessionRiskKey(sessionRiskOpen ? null : sessionRiskKey)}>
+                  {sessionRiskOpen ? "收起 ⌃" : "详情 ⌄"}
+                </button>
+                <button type="button" className="chat-session-risk-close" aria-label="关闭本次会话提醒" onClick={() => setDismissedSessionRiskKey(sessionRiskKey)}><X size={14}/></button>
+              </div>
               {sessionRiskOpen && (
                 <div className="chat-session-risk-detail">
-                  <p>风险类型：{sessionRisk.categories.length ? sessionRisk.categories.join("、") : "综合风险"}</p>
-                  <p>该提示由服务端风险事件聚合，仅统计真实命中的消息；人工复核为误报后会自动消失。</p>
+                  <div className="chat-risk-tags">
+                    {(sessionRisk.categories.length ? sessionRisk.categories : ["综合风险"]).map((cat) => (
+                      <span key={cat} className="chat-risk-tag">{RISK_CATEGORY_LABELS[cat] || "综合风险"}</span>
+                    ))}
+                  </div>
+                  <p className="chat-risk-note">该提示由服务端风险事件聚合，仅统计真实命中的消息；人工复核为误报后会自动消失。</p>
                 </div>
               )}
             </div>
@@ -1879,34 +1881,36 @@ export default function Messages({
                 <button type="button" onClick={() => { setQuote(null); setEditing(null); setDraft(""); }} aria-label="取消"><X size={15} /></button>
               </div>
             )}
-            <textarea
-              ref={textareaRef}
-              aria-label="消息内容，按 Enter 发送，Shift 加 Enter 换行"
-              className="chat-compose-textarea"
-              maxLength={2000}
-              value={draft}
-              onChange={(e) => { setDraft(e.target.value); if (e.target.value && Date.now() - typingSentAt.current > 2500) { typingSentAt.current = Date.now(); /* 正在输入为轻量事件，此处不持久化 */ } }}
-              onPaste={(event) => {
-                const text = event.clipboardData.getData("text");
-                if (!/^https?:\/\//i.test(text.trim())) return;
-                const base = event.currentTarget.value;
-                window.setTimeout(() => void detectLink(`${base}${text}`), 0);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  if (draft.trim() && !busy) void send();
-                }
-              }}
-              onFocus={() => { setToolsOpen(false); setEmojiOpen(false); }}
-              rows={1}
-              placeholder={editing ? "编辑消息内容…" : "写下消息…"}
-            />
-            <button type="button" className="chat-emoji-btn" aria-label="选择表情" aria-expanded={emojiOpen}
-              onClick={() => { setEmojiOpen((value) => !value); setToolsOpen(false); }}>
-              <Smile size={19} />
-            </button>
-            <button className={`chat-send${scanning ? " is-scanning" : ""}`} disabled={busy || !draft.trim()} aria-label={editing ? "保存编辑" : scanning ? "正在安全检测" : "发送消息"} aria-busy={scanning}>
+            <div className="chat-compose-field">
+              <textarea
+                ref={textareaRef}
+                aria-label="消息内容，按 Enter 发送，Shift 加 Enter 换行"
+                className="chat-compose-textarea"
+                maxLength={2000}
+                value={draft}
+                onChange={(e) => { setDraft(e.target.value); if (e.target.value && Date.now() - typingSentAt.current > 2500) { typingSentAt.current = Date.now(); /* 正在输入为轻量事件，此处不持久化 */ } }}
+                onPaste={(event) => {
+                  const text = event.clipboardData.getData("text");
+                  if (!/^https?:\/\//i.test(text.trim())) return;
+                  const base = event.currentTarget.value;
+                  window.setTimeout(() => void detectLink(`${base}${text}`), 0);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (draft.trim() && !busy) void send();
+                  }
+                }}
+                onFocus={() => { setToolsOpen(false); setEmojiOpen(false); }}
+                rows={1}
+                placeholder={editing ? "编辑消息内容…" : "写下消息…"}
+              />
+              <button type="button" className="chat-emoji-btn" aria-label="选择表情" aria-expanded={emojiOpen}
+                onClick={() => { setEmojiOpen((value) => !value); setToolsOpen(false); }}>
+                <Smile size={18} />
+              </button>
+            </div>
+            <button className={`chat-send${draft.trim() ? " is-ready" : ""}${scanning ? " is-scanning" : ""}`} disabled={busy || !draft.trim()} aria-label={editing ? "保存编辑" : scanning ? "正在安全检测" : "发送消息"} aria-busy={scanning}>
               {scanning
                 ? <span className="chat-send-scan"><Shield size={15} strokeWidth={2}/><i aria-hidden="true"/></span>
                 : editing ? <Check size={18} strokeWidth={2.4}/> : <ArrowUp size={18} strokeWidth={2.4}/>}

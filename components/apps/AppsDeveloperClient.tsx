@@ -197,6 +197,7 @@ export default function AppsDeveloperClient() {
   const [openMenuAppId, setOpenMenuAppId] = useState<string | null>(null);
   const [transferModalApp, setTransferModalApp] = useState<{ id: string; name: string } | null>(null);
   const [transferSearch, setTransferSearch] = useState("");
+  const [favoriteCount, setFavoriteCount] = useState<number | null>(null);
   const [transferCandidates, setTransferCandidates] = useState<{ id: string; nickname: string }[]>([]);
   const [transferTargetId, setTransferTargetId] = useState("");
   const [transferReason, setTransferReason] = useState("");
@@ -281,6 +282,19 @@ export default function AppsDeveloperClient() {
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = (await cloudRequest("/api/v1/apps/developer?view=acquisitions")) as { favorites?: unknown[] } | null;
+        if (!cancelled && res) setFavoriteCount(res.favorites?.length ?? 0);
+      } catch {
+        /* 未登录或接口不可用时保持占位 */
+      }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -733,22 +747,33 @@ export default function AppsDeveloperClient() {
           }}
         />
 
-        <div className="apps-editorial-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <h1 className="apps-section-title" style={{ fontSize: 21 }}>开发者工作台</h1>
+        <div className="apc-mine-head">
+          <div className="apc-mine-profile">
+            <span className="apc-mine-avatar">{(data?.developer?.display_name || devName || "我").slice(0, 1)}</span>
+            <div>
+              <h1>我的</h1>
+              <p>{data?.developer?.display_name || (data ? "尚未入驻开发者" : "登录后同步应用与收藏")}</p>
+            </div>
             {auditMode && <span className="apps-badge-gold">审核视图</span>}
           </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="apps-btn-ghost" onClick={() => void load()} disabled={loading}>
-              <IpRefresh size={14} /> 刷新
+          <div className="apc-mine-actions">
+            <button type="button" className="apc-icon-btn" onClick={() => void load()} disabled={loading} aria-label="刷新">
+              <IpRefresh size={16} />
             </button>
             {data?.developer && data.role !== "viewer" && (
-              <Link href={`/apps/developer/publish${suffix}`} className="apps-btn-primary">
-                <IpPlus size={14} /> 发布应用
+              <Link href={`/apps/developer/publish${suffix}`} className="apc-publish-btn">
+                <IpPlus size={15} /> <span>发布</span>
               </Link>
             )}
           </div>
         </div>
+        {data && (
+          <div className="apc-mine-stats">
+            <div><strong>{data.stats.totalApps}</strong><span>已发布</span></div>
+            <div><strong>{data.stats.totalAcquisitions}</strong><span>总获取</span></div>
+            <div><strong>{favoriteCount === null ? "—" : favoriteCount}</strong><span>收藏数</span></div>
+          </div>
+        )}
 
         {error && <p className="apps-notice-bar error" role="alert">{error}</p>}
         {notice && <p className="apps-notice-bar" role="status">{notice}</p>}

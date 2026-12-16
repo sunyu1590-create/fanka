@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -106,6 +107,19 @@ fun AppsHomeScreen(
             .filter { it.items.isNotEmpty() }
     }
 
+    val iconGridItems = remember(state.sections) {
+        val seen = HashSet<String>()
+        val out = ArrayList<HeikaAppItem>()
+        for (sec in state.sections) {
+            for (item in sec.items) {
+                if (seen.add(item.id)) out.add(item)
+                if (out.size >= 10) break
+            }
+            if (out.size >= 10) break
+        }
+        out
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -125,221 +139,57 @@ fun AppsHomeScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // 1. 分类横滑胶囊条 + 右侧筛选按钮
+                // 1. 纯文字分类 Tab + 渐变遮罩 + 筛选入口
                 item {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(44.dp)
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val tabs = remember(state.categories) { listOf("all" to "推荐") + state.categories.map { it.slug to it.name } }
                         LazyRow(
                             modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
                         ) {
-                            item {
-                                AppFilterPill(
-                                    label = "推荐",
-                                    selected = state.activeCategory == "all",
-                                    onClick = { viewModel.selectCategory("all") },
-                                )
-                            }
-                            items(state.categories, key = { it.slug }) { cat ->
-                                AppFilterPill(
-                                    label = cat.name,
-                                    selected = state.activeCategory == cat.slug,
-                                    onClick = { viewModel.selectCategory(cat.slug) },
-                                )
-                            }
-                            item {
-                                AppFilterPill(
-                                    label = "全部分类",
-                                    selected = false,
-                                    onClick = {
-                                        onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "")
-                                    },
-                                )
-                            }
-                        }
-                        HeikaLiquidGlassIconButton(
-                            onClick = {
-                                onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "")
-                            },
-                            hazeState = hazeState,
-                            size = 36.dp,
-                            glassEnabled = glassEnabled,
-                        ) {
-                            Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = p.ink, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-
-                // 2. 移动端搜索胶囊
-                item {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        color = p.surface,
-                        border = BorderStroke(0.7.dp, p.lineStrong),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(16.dp))
-                            BasicTextField(
-                                value = searchText,
-                                onValueChange = { searchText = it },
-                                singleLine = true,
-                                cursorBrush = SolidColor(p.gold),
-                                textStyle = TextStyle(color = p.ink, fontSize = 13.sp),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        val q = searchText.trim()
-                                        viewModel.recordSearch(q)
-                                        onOpenDiscover(q, if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "")
-                                    },
-                                ),
-                                decorationBox = { inner ->
-                                    if (searchText.isEmpty()) {
-                                        Text("搜索应用、开源项目、开发者", color = p.ink3, fontSize = 13.sp)
-                                    }
-                                    inner()
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (searchText.isNotEmpty()) {
-                                Icon(
-                                    imageVector = HeikaIcons.Close,
-                                    contentDescription = "清空",
-                                    tint = p.ink2,
+                            items(tabs, key = { it.first }) { (slug, label) ->
+                                val active = state.activeCategory == slug
+                                Column(
                                     modifier = Modifier
-                                        .size(15.dp)
-                                        .clickable { searchText = "" },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 3. 首次进入探索横幅（仅首次展示）
-                if (state.showExploreBanner) {
-                    item {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            color = p.surface,
-                            border = BorderStroke(0.7.dp, p.goldLine),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
-                                    Text("探索黑卡应用中心", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    item {
-                                        AppFilterPill("开源精选", false) { onOpenDiscover("", "", "latest", true, "") }
-                                    }
-                                    item {
-                                        AppFilterPill("Web 在线", false) { onOpenDiscover("", "", "latest", false, "web_app") }
-                                    }
-                                    item {
-                                        AppFilterPill("托管直装", false) { onOpenDiscover("", "", "latest", false, "heika_hosted") }
-                                    }
-                                    item {
-                                        AppFilterPill("开发者入驻", false) { onOpenDeveloper() }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 4. 最近浏览与待装
-                if (state.continuityApps.isNotEmpty() && state.activeCategory == "all") {
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("最近浏览与待装", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = p.surface2,
-                                    border = BorderStroke(0.6.dp, p.lineStrong),
-                                    modifier = Modifier.clickable(onClick = onOpenAcquisitions),
+                                        .fillMaxHeight()
+                                        .clickable { viewModel.selectCategory(slug) },
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(
-                                        text = "管理记录 (${state.continuityApps.size}) →",
-                                        color = p.ink2,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        text = label,
+                                        color = if (active) p.ink else p.ink2,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                    Spacer(Modifier.height(5.dp))
+                                    Box(
+                                        Modifier
+                                            .width(16.dp)
+                                            .height(2.dp)
+                                            .clip(RoundedCornerShape(1.dp))
+                                            .background(if (active) p.gold else Color.Transparent),
                                     )
                                 }
                             }
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                items(state.continuityApps, key = { it.slug }) { item ->
-                                    Surface(
-                                        modifier = Modifier
-                                            .width(210.dp)
-                                            .clickable { onOpenAppDetail(item.slug) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = p.surface,
-                                        border = BorderStroke(0.7.dp, p.lineStrong),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            AppSquircleIcon(item.iconUrl, item.name, size = 44.dp, cornerRadius = 10.dp)
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    Text(item.categoryName, color = p.ink3, fontSize = 10.sp)
-                                                    if (item.isLater) {
-                                                        Icon(HeikaIcons.SaveFilled, contentDescription = null, tint = p.gold, modifier = Modifier.size(11.dp))
-                                                    }
-                                                }
-                                                Text(item.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(
-                                                    text = if (item.isLater) "前往安装 →" else "继续查看 →",
-                                                    color = p.gold,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(p.surface)
+                                .clickable { onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = Color(0xFFE4E4E7), modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -368,41 +218,90 @@ fun AppsHomeScreen(
                         AppsEmptyBlock("暂无已上架应用", "成为首批入驻黑卡的独立开发者，发布你的作品。", actionLabel = "发布应用", onAction = onOpenPublish)
                     }
                     else -> {
-                        // 5. 本周精选 Hero 舞台（1:1 对标截图 3）
-                        if (activeHero != null) {
+                        // 5. 本周精选：88% 宽横向滑动卡片（仅图标 + 名称 + 简介 + 单按钮）
+                        if (heroItems.isNotEmpty()) {
                             item {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Text("本周精选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                    HeroFeaturedCard(
-                                        app = activeHero,
-                                        acquired = activeHero.slug in state.acquiredSlugs,
-                                        onPrimaryClick = {
-                                            viewModel.quickAcquireHint(activeHero)
-                                            onOpenAppDetail(activeHero.slug)
-                                        },
-                                        onDetailClick = { onOpenAppDetail(activeHero.slug) },
-                                    )
-                                    if (heroItems.size > 1) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            heroItems.forEachIndexed { idx, _ ->
-                                                val active = idx == (state.heroIndex % heroItems.size)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("本周精选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(heroItems, key = { it.id }) { app ->
+                                            val acquired = app.slug in state.acquiredSlugs
+                                            val cardWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.88f).dp
+                                            Row(
+                                                modifier = Modifier
+                                                    .width(cardWidth)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(p.surface)
+                                                    .clickable { onOpenAppDetail(app.slug) }
+                                                    .padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                AppSquircleIcon(app.iconUrl, app.name, size = 48.dp, cornerRadius = 10.dp)
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(app.name, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(app.tagline.ifBlank { "黑卡编辑部精选应用" }, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
                                                 Box(
                                                     modifier = Modifier
-                                                        .padding(horizontal = 3.dp)
-                                                        .size(width = if (active) 18.dp else 6.dp, height = 6.dp)
-                                                        .clip(CircleShape)
-                                                        .background(if (active) p.gold else p.lineStrong)
-                                                        .clickable { viewModel.selectHeroIndex(idx) },
-                                                )
+                                                        .height(28.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(if (acquired) p.surface3 else p.gold)
+                                                        .clickable {
+                                                            viewModel.quickAcquireHint(app)
+                                                            onOpenAppDetail(app.slug)
+                                                        }
+                                                        .padding(horizontal = 11.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
+                                                        color = if (acquired) p.gold else p.primaryInk,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 5.1 高密度纯图标矩阵
+                        if (iconGridItems.isNotEmpty()) {
+                            item {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("常用应用", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                        Text("全部应用 →", color = p.ink3, fontSize = 12.sp, modifier = Modifier.clickable { onOpenDiscover("", "", "latest", false, "") })
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        iconGridItems.chunked(4).forEach { rowItems ->
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                rowItems.forEach { app ->
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .width(68.dp)
+                                                            .clickable { onOpenAppDetail(app.slug) },
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        AppSquircleIcon(app.iconUrl, app.name, size = 52.dp, cornerRadius = 10.dp)
+                                                        Text(app.name, color = Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                                    }
+                                                }
+                                                repeat(4 - rowItems.size) { Spacer(Modifier.width(68.dp)) }
                                             }
                                         }
                                     }
@@ -439,21 +338,19 @@ fun AppsHomeScreen(
                                             )
                                         }
                                     }
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = p.surface,
-                                        border = BorderStroke(0.7.dp, p.lineStrong),
-                                    ) {
-                                        Column {
-                                            trendingSection.items.take(5).forEachIndexed { idx, item ->
-                                                if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                                TrendingAppRow(
-                                                    rank = idx + 1,
-                                                    app = item,
-                                                    acquired = item.slug in state.acquiredSlugs,
-                                                    onClick = { onOpenAppDetail(item.slug) },
-                                                )
-                                            }
+                                    Column {
+                                        trendingSection.items.take(5).forEachIndexed { idx, item ->
+                                            if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                            TrendingAppRow(
+                                                rank = idx + 1,
+                                                app = item,
+                                                acquired = item.slug in state.acquiredSlugs,
+                                                onClick = { onOpenAppDetail(item.slug) },
+                                                onQuickClick = {
+                                                    viewModel.quickAcquireHint(item)
+                                                    onOpenAppDetail(item.slug)
+                                                },
+                                            )
                                         }
                                     }
                                 }
@@ -481,7 +378,8 @@ fun AppsHomeScreen(
         // 顶部悬浮液态玻璃壳
         AppsShellHeader(
             hazeState = hazeState,
-            showSearchButton = false,
+            showSearchButton = true,
+            onSearch = { onOpenDiscover("", "", "latest", false, "") },
             onPublish = onOpenPublish,
             onOpenCollections = { viewModel.openCollections() },
             onBackToMain = onBackToMain,
@@ -645,48 +543,42 @@ private fun TrendingAppRow(
     app: HeikaAppItem,
     acquired: Boolean,
     onClick: () -> Unit,
+    onQuickClick: () -> Unit = onClick,
 ) {
     val p = rememberAppsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .height(64.dp)
+            .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = if (rank <= 3) p.gold.copy(alpha = 0.14f) else p.surface2,
-            border = BorderStroke(0.6.dp, if (rank <= 3) p.goldLine else p.line),
-            modifier = Modifier.size(26.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = rank.toString(),
-                    color = if (rank <= 3) p.gold else p.ink2,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+        AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(app.name, color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val ratingLabel = if (app.ratingCount > 0) String.format("%.1f", app.rating) + "分" else null
+            val meta = buildList {
+                if (app.openSource) add("开源")
+                ratingLabel?.let(::add)
+                add("${app.acquisitions} 获取")
+            }.joinToString(" · ")
+            Text(meta, color = p.ink3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        AppSquircleIcon(app.iconUrl, app.name, size = 42.dp, cornerRadius = 10.dp)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(app.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val ratingLabel = if (app.ratingCount > 0) String.format("%.1f", app.rating) else "5.0"
-            Text("★ $ratingLabel · ${app.acquisitions} 获取", color = p.ink3, fontSize = 11.sp)
-        }
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = if (acquired) p.gold.copy(alpha = 0.14f) else p.surface2,
-            border = BorderStroke(0.6.dp, if (acquired) p.goldLine else p.lineStrong),
+        Box(
+            modifier = Modifier
+                .height(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (acquired) p.surface3 else p.gold)
+                .clickable(onClick = onQuickClick)
+                .padding(horizontal = 11.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = if (acquired) "已获取" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
-                color = if (acquired) p.gold else p.ink,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
+                color = if (acquired) p.gold else p.primaryInk,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
             )
         }
     }
@@ -704,59 +596,63 @@ private fun AppHomeSectionBlock(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(section.title, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
                 text = "更多 →",
-                color = p.ink2,
+                color = p.ink3,
                 fontSize = 12.sp,
                 modifier = Modifier.clickable(onClick = onOpenMore),
             )
         }
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = p.surface,
-            border = BorderStroke(0.7.dp, p.lineStrong),
-        ) {
-            Column {
-                section.items.forEachIndexed { idx, app ->
-                    if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
+        section.items.forEachIndexed { idx, app ->
+            if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clickable { onOpenApp(app.slug) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenApp(app.slug) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        AppSquircleIcon(app.iconUrl, app.name, size = 46.dp, cornerRadius = 11.dp)
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(app.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (app.openSource) AppTier3Badge("开源", accent = p.jade)
-                            }
-                            Text(app.tagline, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val ratingLabel = if (app.ratingCount > 0) String.format("%.1f", app.rating) else "5.0"
-                            Text(
-                                text = "${app.developer?.name ?: "开发者"} · ★ $ratingLabel",
-                                color = p.ink3,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        AppTier3Badge(
-                            text = if (app.slug in acquiredSlugs) "已获取" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "免费",
-                            accent = if (app.slug in acquiredSlugs) p.gold else null,
-                        )
+                        Text(app.name, color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (app.openSource) AppTier3Badge("开源")
                     }
+                    val ratingLabel = if (app.ratingCount > 0) " · " + String.format("%.1f", app.rating) + "分" else ""
+                    Text(
+                        text = "${app.category?.name ?: app.developer?.name ?: "独立应用"}$ratingLabel",
+                        color = p.ink3,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (app.slug in acquiredSlugs) p.surface3 else p.gold)
+                        .padding(horizontal = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (app.slug in acquiredSlugs) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
+                        color = if (app.slug in acquiredSlugs) p.gold else p.primaryInk,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }

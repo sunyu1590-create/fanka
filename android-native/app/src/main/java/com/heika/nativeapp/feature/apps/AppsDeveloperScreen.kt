@@ -97,7 +97,7 @@ fun AppsDeveloperScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("开发者工作台", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("我的", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -116,16 +116,17 @@ fun AppsDeveloperScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = p.gold,
+                                color = p.surface,
+                                border = BorderStroke(0.5.dp, p.gold.copy(alpha = 0.32f)),
                                 modifier = Modifier.clickable { onOpenPublish(null) },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Icon(HeikaIcons.Add, contentDescription = null, tint = Color(0xFF0B0C0F), modifier = Modifier.size(14.dp))
-                                    Text("发布应用", color = Color(0xFF0B0C0F), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Icon(HeikaIcons.Add, contentDescription = null, tint = p.gold, modifier = Modifier.size(14.dp))
+                                    Text("发布", color = p.gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

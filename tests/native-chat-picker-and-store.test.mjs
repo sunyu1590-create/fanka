@@ -33,5 +33,5 @@ test("session safety banner can be dismissed again after a new high-risk event",
   assert.match(web, /highRiskKey: \[\.\.\.new Set\(high\.map\(\(message\) => message\.risk_event_id \|\| message\.id\)\)\]/);
   assert.match(web, /dismissedSessionRiskKey !== sessionRiskKey/);
   assert.match(web, /setDismissedSessionRiskKey\(sessionRiskKey\)/);
-  assert.match(native, /remember\(state\.activeId, sessionRisk\?\.third\) \{ mutableStateOf\(false\) \}/);
+  assert.match(native, /remember\(state\.activeId, sessionRisk\?\.key\) \{ mutableStateOf\(false\) \}/);
 });

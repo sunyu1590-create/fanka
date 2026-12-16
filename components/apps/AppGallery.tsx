@@ -109,6 +109,7 @@ export function AppGallery({
   features?: string[];
 }) {
   const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
+  const [portrait, setPortrait] = useState<Record<string, boolean>>({});
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -180,7 +181,7 @@ export function AppGallery({
             <button
               key={slide.id}
               type="button"
-              className="apps-gallery-slide"
+              className={`apps-gallery-slide${portrait[slide.id] ? " is-portrait" : ""}`}
               onClick={() => setLightboxIdx(idx)}
               aria-label={`放大查看 ${slide.caption}`}
             >
@@ -190,6 +191,12 @@ export function AppGallery({
                   alt={slide.caption}
                   className="apps-gallery-img"
                   loading="lazy"
+                  onLoad={(e) => {
+                    const img = e.currentTarget;
+                    if (img.naturalHeight > img.naturalWidth) {
+                      setPortrait((prev) => (prev[slide.id] ? prev : { ...prev, [slide.id]: true }));
+                    }
+                  }}
                   onError={() => setBrokenIds((prev) => ({ ...prev, [slide.id]: true }))}
                 />
               ) : (

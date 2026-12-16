@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -65,6 +67,7 @@ fun AppsAcquisitionsScreen(
     val acqList = state.data?.acquisitions.orEmpty()
     val favList = state.data?.favorites.orEmpty()
     val hostedCount = acqList.count { it.channelType == "heika_hosted" }
+    val recentApps = remember(acqList) { acqList.distinctBy { it.appSlug }.take(8) }
 
     Box(
         modifier = Modifier
@@ -93,7 +96,7 @@ fun AppsAcquisitionsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("已获取与权益", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("已获取", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -116,6 +119,33 @@ fun AppsAcquisitionsScreen(
                                 ) {
                                     Icon(HeikaIcons.Retry, contentDescription = null, tint = p.ink, modifier = Modifier.size(13.dp))
                                     Text("刷新", color = p.ink, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 最近打开：横向纯图标快启栏
+                if (recentApps.isNotEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("最近打开", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(recentApps, key = { it.appSlug }) { rec ->
+                                    Column(
+                                        modifier = Modifier.width(68.dp).clickable { onOpenAppDetail(rec.appSlug) },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        AppSquircleIcon(rec.appIconUrl, rec.appName, size = 52.dp, cornerRadius = 10.dp)
+                                        Text(rec.appName, color = Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                    }
                                 }
                             }
                         }
@@ -278,11 +308,8 @@ fun AppsAcquisitionsScreen(
                                 item { AppsEmptyBlock("暂无收藏应用", "在应用详情点击收藏后将同步展示在这里", "去发现应用", onOpenDiscover) }
                             } else {
                                 item {
-                                    Surface(
+                                    Column(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = p.surface,
-                                        border = BorderStroke(0.7.dp, p.lineStrong),
                                     ) {
                                         Column {
                                             favList.forEachIndexed { idx, fav ->
@@ -318,11 +345,8 @@ fun AppsAcquisitionsScreen(
                                 item { AppsEmptyBlock("稍后安装清单为空", "可在应用详情页右上角菜单加入稍后安装", "去发现应用", onOpenDiscover) }
                             } else {
                                 item {
-                                    Surface(
+                                    Column(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = p.surface,
-                                        border = BorderStroke(0.7.dp, p.lineStrong),
                                     ) {
                                         Column {
                                             state.laterApps.forEachIndexed { idx, item ->
@@ -381,11 +405,8 @@ fun AppsAcquisitionsScreen(
                                 item { AppsEmptyBlock("暂无获取记录", "体验任意应用后，安装与打开记录将自动保存于此", "去发现应用", onOpenDiscover) }
                             } else {
                                 item {
-                                    Surface(
+                                    Column(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = p.surface,
-                                        border = BorderStroke(0.7.dp, p.lineStrong),
                                     ) {
                                         Column {
                                             filtered.forEachIndexed { idx, rec ->
@@ -403,7 +424,19 @@ fun AppsAcquisitionsScreen(
                                                         Text(rec.appName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                                         Text(rec.createdAt.take(10), color = p.ink3, fontSize = 11.sp)
                                                     }
-                                                    AppTier3Badge(if (rec.channelType == "heika_hosted") "托管下载" else "外链访问")
+                                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                        AppTier3Badge(if (rec.channelType == "heika_hosted") "托管下载" else "外链访问")
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .height(28.dp)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(p.surface3)
+                                                                .padding(horizontal = 11.dp),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text("打开", color = p.gold, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

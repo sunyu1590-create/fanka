@@ -161,6 +161,12 @@ const CHANNEL_LABEL: Record<string, string> = {
   external_download: "官方外链下载",
 };
 
+function formatCompact(n: number) {
+  if (n >= 10000) return `${(n / 10000).toFixed(1)}万`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
 export default function AppDetailClient({ slug }: { slug: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -169,6 +175,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [scrolledHeader, setScrolledHeader] = useState(false);
   const [notice, setNotice] = useState("");
   const [app, setApp] = useState<AppDetail | null>(null);
   const [reviews, setReviews] = useState<{ id: string; rating: number; body: string; created_at: string; profiles?: { nickname?: string } }[]>([]);
@@ -296,9 +303,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
 
   const primaryCtaLabel = useMemo(() => {
     if (hasUpdate) return `更新至 v${latestVersion}`;
-    if (isInstalled) return "打开应用";
-    if (primaryChannel?.channelType === "heika_hosted") return "立即下载";
-    return "立即获取";
+    if (isInstalled) return "打开";
+    if (primaryChannel?.channelType === "heika_hosted") return "下载";
+    return "获取";
   }, [hasUpdate, isInstalled, latestVersion, primaryChannel?.channelType]);
 
   const acquire = async (ch: Channel) => {
@@ -480,10 +487,17 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     }
   };
 
+  useEffect(() => {
+    const onScroll = () => setScrolledHeader(window.scrollY > 150);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   return (
     <AppsShell showBottomNav={false}>
       <div style={{ display: "grid", gap: 14, paddingBottom: 88 }}>
-        <div className="apps-detail-topbar">
+        <div className={`apps-detail-topbar apc-detail-topbar${scrolledHeader ? " is-scrolled" : ""}`}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
             <button
               type="button"
@@ -499,7 +513,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                 }
               }}
             >
-              <IpArrowLeft size={14} /> {fromArticle ? "返回原文章" : "返回"}
+              <IpArrowLeft size={18} /><span className="apc-back-label">{fromArticle ? "返回原文章" : "返回"}</span>
             </button>
             {app && (
               <nav aria-label="面包屑" className="apps-detail-breadcrumb" style={{ fontSize: 12, color: "var(--apps-ink-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -509,7 +523,18 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             )}
           </div>
           {app && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, position: "relative" }}>
+            <div className="apc-topbar-center">
+              <AppImage src={app.iconUrl} alt="" squircle fallbackSize={11} style={{ width: 26, height: 26, borderRadius: 7, objectFit: "cover", flexShrink: 0 }} />
+              <strong>{app.name}</strong>
+              {primaryChannel && !requiresPurchase && (
+                <button type="button" className="apc-topbar-cta" disabled={busy} onClick={() => void acquire(primaryChannel)}>
+                  {primaryCtaLabel}
+                </button>
+              )}
+            </div>
+          )}
+          {app && (
+            <div className="apc-topbar-actions" style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, position: "relative" }}>
               <button type="button" className="apps-btn-ghost apps-detail-desktop-only" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => void toggleFavorite()} aria-pressed={favorited}>
                 <IpBookmark size={14} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} /> {favorited ? "已收藏" : "收藏"}
               </button>
@@ -777,7 +802,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                     </Link>
                   ) : primaryChannel ? (
                     <button type="button" className="apps-btn-primary" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
-                      <IpDownload size={14} /> {primaryCtaLabel}
+                      {primaryCtaLabel}
                     </button>
                   ) : null}
                   {!isInstalled && !requiresPurchase && (
@@ -837,6 +862,12 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             </aside>
 
             <div className="apps-detail-main">
+            <div className="apc-metrics-bar" aria-label="应用数据指标">
+              <div className="apc-metric"><strong>{app.ratingCount > 0 ? app.ratingAverage.toFixed(1) : "—"}</strong><span>评分</span></div>
+              <div className="apc-metric"><strong>{app.acquisitionCount > 0 ? formatCompact(app.acquisitionCount) : "0"}</strong><span>获取量</span></div>
+              <div className="apc-metric"><strong>{app.channels.some((c) => c.channelType === "web_app") ? (app.channels.some((c) => c.channelType !== "web_app") ? "Web / APK" : "Web") : (app.channels.length ? "APK" : "—")}</strong><span>形态</span></div>
+              <div className="apc-metric"><strong>{(app.license || (app.isOpenSource ? "开源" : "标准")) + " / v" + latestVersion}</strong><span>协议与版本</span></div>
+            </div>
             {(Boolean(app.coverUrl) || (app.screenshots && app.screenshots.length > 0)) && (
               <AppGallery
                 appName={app.name}
@@ -1200,14 +1231,11 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                   <IpLayers size={15} color="var(--apps-ink-2)" />
                   <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>更多推荐</h2>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
+                <div className="apc-icon-row">
                   {relatedApps.map((rel) => (
-                    <Link key={rel.id} href={`/apps/${encodeURIComponent(rel.slug)}${suffix}`} className="apps-card" style={{ display: "flex", flexDirection: "row", gap: 10, alignItems: "center" }}>
-                      <AppImage src={rel.iconUrl} alt={rel.name} squircle fallbackSize={18} style={{ width: 42, height: 42, objectFit: "cover" }} />
-                      <div style={{ minWidth: 0 }}>
-                        <strong style={{ display: "block", fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rel.name}</strong>
-                        <small style={{ color: "var(--apps-ink-3)", fontSize: 11.5, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rel.tagline || "独立应用"}</small>
-                      </div>
+                    <Link key={rel.id} href={`/apps/${encodeURIComponent(rel.slug)}${suffix}`} className="apc-icon-cell">
+                      <AppImage src={rel.iconUrl} alt={rel.name} squircle fallbackSize={22} style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 10 }} />
+                      <span>{rel.name}</span>
                     </Link>
                   ))}
                 </div>

@@ -241,6 +241,21 @@ export default function AppsHomeClient() {
       .filter((sec) => sec.items.length > 0);
   }, [nonEmptySections, hasGoldenStage, activeHero, trendingSection]);
 
+  const iconGridItems = useMemo(() => {
+    const seen = new Set<string>();
+    const out: AppCardItem[] = [];
+    for (const sec of nonEmptySections) {
+      for (const item of sec.items) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        out.push(item);
+        if (out.length >= 10) break;
+      }
+      if (out.length >= 10) break;
+    }
+    return out;
+  }, [nonEmptySections]);
+
   const navigateSearch = (rawQuery: string) => {
     const q = rawQuery.trim();
     if (q) {
@@ -268,14 +283,14 @@ export default function AppsHomeClient() {
   return (
     <AppsShell>
       <div className="apps-home-flow">
-        {/* 二级分类胶囊条 + 右侧工具按钮（对齐黑卡 AI 专区与发现页） */}
-        <div className="apps-subnav-bar">
-          <div className="apps-channel-strip" role="tablist" aria-label="应用分类">
+        {/* 第二行：纯文字分类 Tab + 渐变遮罩 + 筛选入口 */}
+        <div className="apc-cat-row">
+          <div className="apc-cat-track" role="tablist" aria-label="应用分类">
             <button
               type="button"
               role="tab"
               aria-selected={activeCategory === "all"}
-              className={`apps-channel-pill${activeCategory === "all" ? " active" : ""}`}
+              className={`apc-cat-tab${activeCategory === "all" ? " active" : ""}`}
               onClick={() => setActiveCategory("all")}
             >
               推荐
@@ -286,131 +301,23 @@ export default function AppsHomeClient() {
                 type="button"
                 role="tab"
                 aria-selected={activeCategory === cat.slug}
-                className={`apps-channel-pill${activeCategory === cat.slug ? " active" : ""}`}
+                className={`apc-cat-tab${activeCategory === cat.slug ? " active" : ""}`}
                 onClick={() => setActiveCategory(cat.slug)}
               >
                 {cat.name}
               </button>
             ))}
-            <Link
-              href={`/apps/discover${activeCategory !== "all" ? `?category=${encodeURIComponent(activeCategory)}${suffix ? "&app=1" : ""}` : suffix}`}
-              className="apps-channel-pill is-all-cat"
-            >
-              <IpSparkles size={12} /> 全部分类
-            </Link>
           </div>
-
-          <div className="apps-subnav-tools">
-            {auditOverlay && <span className="apps-badge-gold">审核视图</span>}
-            <Link
-              href={`/apps/discover${suffix}`}
-              className="apps-circle-tool apps-subnav-search-desktop"
-              aria-label="搜索全部应用"
-              title="搜索全部应用"
-            >
-              <IpSearch size={15} />
-            </Link>
-            <Link
-              href={`/apps/discover${activeCategory !== "all" ? `?category=${encodeURIComponent(activeCategory)}${suffix ? "&app=1" : ""}` : suffix}`}
-              className="apps-circle-tool"
-              aria-label="多维筛选与排序"
-              title="多维筛选与排序"
-            >
-              <IpFilter size={15} />
-            </Link>
-          </div>
+          <span className="apc-cat-fade" aria-hidden="true" />
+          <Link
+            href={`/apps/discover${activeCategory !== "all" ? `?category=${encodeURIComponent(activeCategory)}${suffix ? "&app=1" : ""}` : suffix}`}
+            className="apc-filter-btn"
+            aria-label="筛选与排序"
+            title="筛选与排序"
+          >
+            <IpFilter size={17} />
+          </Link>
         </div>
-
-        {/* 移动端快捷搜索框 */}
-        <form onSubmit={handleSearchSubmit} className="apps-home-mobile-search" role="search">
-          <div className="apps-home-search-pill">
-            <IpSearch size={15} />
-            <input
-              value={quickQuery}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => window.setTimeout(() => setSearchFocused(false), 160)}
-              onChange={(e) => setQuickQuery(e.target.value)}
-              placeholder="搜索应用、开源项目、开发者"
-              aria-label="搜索应用"
-            />
-            {quickQuery && (
-              <button
-                type="button"
-                className="apps-search-clear-btn"
-                aria-label="清空输入"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setQuickQuery("")}
-              >
-                <IpClose size={13} />
-              </button>
-            )}
-          </div>
-          {searchFocused && (
-            <div className="apps-search-suggest-panel" onMouseDown={(e) => e.preventDefault()}>
-              {recentSearches.length > 0 && (
-                <div className="apps-search-suggest-group">
-                  <div className="apps-search-suggest-head">
-                    <span><IpHistory size={12} /> 最近搜索</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRecentSearches([]);
-                        try { localStorage.removeItem(RECENT_SEARCH_KEY); } catch { /* ignore */ }
-                      }}
-                    >
-                      清空
-                    </button>
-                  </div>
-                  <div className="apps-search-suggest-chips">
-                    {recentSearches.map((item) => (
-                      <span key={item} className="apps-suggest-chip">
-                        <button type="button" onClick={() => navigateSearch(item)}>{item}</button>
-                        <button
-                          type="button"
-                          aria-label={`删除 ${item}`}
-                          onClick={() => {
-                            const next = recentSearches.filter((x) => x !== item);
-                            setRecentSearches(next);
-                            try { localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next)); } catch { /* ignore */ }
-                          }}
-                        >
-                          <IpClose size={10} />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div className="apps-search-suggest-group">
-                <div className="apps-search-suggest-head">
-                  <span>热门直达</span>
-                </div>
-                <div className="apps-search-suggest-chips">
-                  {HOT_SEARCH_TAGS.map((tag) =>
-                    tag.href ? (
-                      <Link
-                        key={tag.label}
-                        href={`${tag.href}${suffix ? "&app=1" : ""}`}
-                        className="apps-suggest-chip is-hot"
-                      >
-                        {tag.label}
-                      </Link>
-                    ) : (
-                      <button
-                        key={tag.label}
-                        type="button"
-                        className="apps-suggest-chip is-hot"
-                        onClick={() => navigateSearch(tag.q || tag.label)}
-                      >
-                        {tag.label}
-                      </button>
-                    ),
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </form>
 
         {/* 首次进入应用中心时展示探索横幅，后续访问不再显示 */}
         {showExploreBanner && (
@@ -516,144 +423,107 @@ export default function AppsHomeClient() {
         ) : (
           <>
             {hasGoldenStage && activeHero && (
-              <section className={`apps-home-stage${trendingSection ? "" : " single"}`} aria-label="本周精选与近期热门">
-                <div className="apps-stage-col">
-                  <div className="apps-editorial-head">
-                    <h1 className="apps-section-title">本周精选</h1>
-                    {heroItems.length > 1 && (
-                      <div className="apps-spotlight-dots" role="tablist" aria-label="切换精选">
-                        {heroItems.slice(0, 5).map((h, i) => (
-                          <button
-                            key={h.id}
-                            type="button"
-                            aria-label={`切换到 ${h.name}`}
-                            aria-selected={i === heroIdx % heroItems.length}
-                            className={`apps-spotlight-dot${i === heroIdx % heroItems.length ? " active" : ""}`}
-                            onClick={() => setHeroIdx(i)}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {(() => {
-                    const heroCover = resolveCuratedCover(activeHero.coverUrl || activeHero.screenshots?.[0], prefs);
-                    const hasHeroCover = Boolean(heroCover.visible && heroCover.imageUrl);
-                    const isHeroAcquired = Boolean(acquiredMap[activeHero.slug]);
-                    return (
-                      <div className={`apps-spotlight-banner mode-${hasHeroCover ? heroCover.mode : "none"}`}>
-                        {hasHeroCover && (
-                          <Link
-                            href={`/apps/${encodeURIComponent(activeHero.slug)}${suffix}`}
-                            className={`apps-spotlight-visual mode-${heroCover.mode} preset-${heroCover.preset}`}
-                            tabIndex={-1}
-                            aria-hidden="true"
-                          >
-                            <img
-                              src={heroCover.imageUrl!}
-                              alt={activeHero.name}
-                              className="apps-spotlight-img"
-                            />
-                          </Link>
-                        )}
-
-                        <div className="apps-spotlight-content">
-                          <div className="apps-spotlight-kicker-row">
-                            <span className="apps-spotlight-kicker">
-                              <IpSparkles size={12} /> 精选应用
-                              {activeHero.category ? ` · ${activeHero.category.name}` : ""}
-                            </span>
-                            {activeHero.isOpenSource && <span className="apps-badge-jade">开源</span>}
-                            {activeHero.channels.some((c) => c.channelType === "web_app") && (
-                              <span className="apps-tag-pill">Web 即用</span>
-                            )}
-                          </div>
-
-                          <div className="apps-spotlight-meta">
-                            <AppImage
-                              src={activeHero.iconUrl}
-                              alt={activeHero.name}
-                              squircle
-                              fallbackSize={24}
-                              style={{ width: 52, height: 52, objectFit: "cover" }}
-                            />
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div className="apps-spotlight-title-row">
-                                <h2>
-                                  <Link href={`/apps/${encodeURIComponent(activeHero.slug)}${suffix}`}>
-                                    {activeHero.name}
-                                  </Link>
-                                </h2>
-                                {activeHero.developer?.verified && <IpCertified size={16} color="var(--apps-gold)" />}
-                              </div>
-                              <span className="apps-spotlight-author">
-                                {activeHero.developer?.displayName || "独立开发者"}
-                                {activeHero.ratingCount > 0 ? ` · ★ ${activeHero.ratingAverage}` : ""}
-                                {` · ${formatCount(activeHero.acquisitionCount)}`}
-                              </span>
-                            </div>
-                          </div>
-
-                          <p className="apps-spotlight-tagline">
-                            {activeHero.tagline || "经过黑卡编辑部安全校验与体验评测的独立精品应用。"}
-                          </p>
-
-                          <div className="apps-spotlight-actions">
-                            <button
-                              type="button"
-                              className="apps-btn-primary apps-spotlight-cta"
-                              onClick={() => setQuickAcquireApp(activeHero)}
-                            >
-                              <IpDownload size={14} /> {isHeroAcquired ? "打开应用" : priceText(activeHero)}
-                            </button>
-                            <Link href={`/apps/${encodeURIComponent(activeHero.slug)}${suffix}`} className="apps-btn-ghost apps-spotlight-cta">
-                              查看详情
-                            </Link>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
+              <section className="apc-spotlight-section" aria-label="本周精选">
+                <div className="apc-section-head">
+                  <h1>本周精选</h1>
+                  <span className="apc-section-count">{heroItems.length} 款</span>
                 </div>
+                <div className="apc-spotlight-track">
+                  {heroItems.map((item) => {
+                    const isAcquired = Boolean(acquiredMap[item.slug]);
+                    return (
+                      <article
+                        key={item.id}
+                        className="apc-spot-card"
+                        role="link"
+                        tabIndex={0}
+                        onClick={() => router.push(`/apps/${encodeURIComponent(item.slug)}${suffix}`)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            router.push(`/apps/${encodeURIComponent(item.slug)}${suffix}`);
+                          }
+                        }}
+                      >
+                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={22} style={{ width: 48, height: 48, objectFit: "cover", flexShrink: 0 }} />
+                        <div className="apc-spot-copy">
+                          <strong>{item.name}</strong>
+                          <span>{item.tagline || "黑卡编辑部精选的独立精品应用"}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className={`apc-cta-btn${isAcquired ? " is-open" : ""}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQuickAcquireApp(item);
+                          }}
+                        >
+                          {isAcquired ? "打开" : priceText(item)}
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
-                {trendingSection && (
-                  <aside className="apps-stage-col" aria-label={trendingSection.title}>
-                    <div className="apps-editorial-head">
-                      <h2 className="apps-section-title">{trendingSection.title}</h2>
-                      <Link href={`/apps/discover?sort=popular${suffix ? "&app=1" : ""}`} className="apps-more-link">
-                        完整榜单 <IpArrowRight size={13} />
+            {iconGridItems.length > 0 && (
+              <section className="apc-icon-section" aria-label="常用应用">
+                <div className="apc-section-head">
+                  <h2>常用应用</h2>
+                  <Link href={`/apps/discover${suffix}`} className="apc-section-link">
+                    全部应用 <IpArrowRight size={12} />
+                  </Link>
+                </div>
+                <div className="apc-icon-grid">
+                  {iconGridItems.map((item) => (
+                    <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apc-icon-cell">
+                      <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={22} style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 10 }} />
+                      <span>{item.name}</span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {trendingSection && (
+              <section className="apc-rank-section" aria-label={trendingSection.title}>
+                <div className="apc-section-head">
+                  <h2>{trendingSection.title || "热门排行"}</h2>
+                  <Link href={`/apps/discover?sort=popular${suffix ? "&app=1" : ""}`} className="apc-section-link">
+                    完整榜单 <IpArrowRight size={12} />
+                  </Link>
+                </div>
+                <div className="apc-flat-list">
+                  {trendingSection.items.slice(0, 5).map((item) => {
+                    const isAcquired = Boolean(acquiredMap[item.slug]);
+                    const meta = [
+                      item.isOpenSource ? "开源" : null,
+                      item.ratingCount > 0 ? `${item.ratingAverage.toFixed(1)}分` : null,
+                      formatCount(item.acquisitionCount),
+                    ].filter(Boolean).join(" · ");
+                    return (
+                      <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apc-flat-row">
+                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={19} style={{ width: 44, height: 44, objectFit: "cover", flexShrink: 0 }} />
+                        <div className="apc-row-main">
+                          <strong>{item.name}{item.developer?.verified && <IpCertified size={13} color="#D4AF37" />}</strong>
+                          <span>{meta}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className={`apc-cta-btn${isAcquired ? " is-open" : ""}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setQuickAcquireApp(item);
+                          }}
+                        >
+                          {isAcquired ? "打开" : priceText(item)}
+                        </button>
                       </Link>
-                    </div>
-                    <div className="apps-rank-board">
-                      <div className="apps-rank-board-list">
-                        {trendingSection.items.slice(0, 5).map((item, idx) => (
-                          <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-rank-row">
-                            <span className={`apps-rank-badge${idx < 3 ? ` top-${idx + 1}` : ""}`}>{idx + 1}</span>
-                            <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 40, height: 40, objectFit: "cover" }} />
-                            <div className="apps-rank-info">
-                              <strong>{item.name}</strong>
-                              <span>
-                                {item.ratingCount > 0 ? `★ ${item.ratingAverage} · ` : ""}
-                                {formatCount(item.acquisitionCount)}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              className={`apps-get-pill${acquiredMap[item.slug] ? " is-acquired" : ""}`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setQuickAcquireApp(item);
-                              }}
-                            >
-                              {acquiredMap[item.slug] ? "已获取" : priceText(item)}
-                            </button>
-                          </Link>
-                        ))}
-                      </div>
-                    </div>
-                  </aside>
-                )}
+                    );
+                  })}
+                </div>
               </section>
             )}
 
@@ -699,7 +569,7 @@ export default function AppsHomeClient() {
                                 setQuickAcquireApp(item);
                               }}
                             >
-                              {acquiredMap[item.slug] ? "已获取" : priceText(item)}
+                              {acquiredMap[item.slug] ? "打开" : priceText(item)}
                             </button>
                           </div>
                         </Link>
@@ -776,7 +646,7 @@ export default function AppsHomeClient() {
                                     setQuickAcquireApp(item);
                                   }}
                                 >
-                                  {acquiredMap[item.slug] ? "已获取" : priceText(item)}
+                                  {acquiredMap[item.slug] ? "打开" : priceText(item)}
                                 </button>
                               </div>
                             </div>

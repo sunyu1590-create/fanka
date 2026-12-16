@@ -4,7 +4,6 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  IpArrowLeft,
   IpBookmark,
   IpClose,
   IpCompass,
@@ -14,7 +13,7 @@ import {
   IpSearch,
   IpUser,
 } from "./IconParkIcons";
-import { PlatformBrandDropdown, usePlatformSwipe } from "../PlatformSwitcher";
+import { PlatformBrandDropdown } from "../PlatformSwitcher";
 import { applyStoredMotionSettings } from "@/lib/motion";
 import { pullPrefsFromCloud } from "@/lib/user-prefs-sync";
 import CommandPalette from "./CommandPalette";
@@ -37,7 +36,6 @@ export default function AppsShell({
   const suffix = isEmbed ? "?app=1" : "";
   const isDiscoverPage = pathname.startsWith("/apps/discover");
   const isHomePage = pathname === "/apps";
-  const swipe = usePlatformSwipe({ current: "heika_apps" });
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [topQuery, setTopQuery] = useState("");
@@ -77,7 +75,7 @@ export default function AppsShell({
     { href: `/apps${suffix}`, match: "/apps", label: "首页", icon: IpHome, exact: true },
     { href: `/apps/discover${suffix}`, match: "/apps/discover", label: "发现", icon: IpCompass, exact: false },
     { href: `/apps/acquisitions${suffix}`, match: "/apps/acquisitions", label: "已获取", icon: IpDownload, exact: false },
-    { href: `/apps/developer${suffix}`, match: "/apps/developer", label: "开发者", icon: IpUser, exact: false },
+    { href: `/apps/developer${suffix}`, match: "/apps/developer", label: "我的", icon: IpUser, exact: false },
   ];
 
   const handleTopSearch = (e: FormEvent) => {
@@ -95,9 +93,9 @@ export default function AppsShell({
 
   return (
     <div className={`heika-apps-shell${showBottomNav ? "" : " no-bottom-nav"}`}>
-      <header className="apps-header">
-        <div className="apps-header-inner">
-          <div className="apps-header-left">
+      <header className="apc-header">
+        <div className="apc-header-row">
+          <div className="apc-header-left">
             <PlatformBrandDropdown current="heika_apps" />
             <nav className="apps-desktop-nav" aria-label="应用中心导航">
               {navItems.map((item) => {
@@ -118,7 +116,7 @@ export default function AppsShell({
             </nav>
           </div>
 
-          <form className="apps-topbar-search" role="search" onSubmit={handleTopSearch}>
+          <form className="apc-header-search" role="search" onSubmit={handleTopSearch}>
             <IpSearch size={15} />
             <input
               value={topQuery}
@@ -127,65 +125,44 @@ export default function AppsShell({
               maxLength={60}
               aria-label="搜索应用、开源项目或开发者"
             />
-            {topQuery.trim() ? (
-              <button type="submit" className="apps-topbar-search-go">
-                搜索
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="apps-topbar-cmdk-kbd"
-                onClick={() => setCmdkOpen(true)}
-                aria-label="打开快捷搜索面板"
-                title="快捷搜索 (⌘K)"
-              >
-                ⌘K
-              </button>
-            )}
+            {topQuery.trim() && <button type="submit" className="apc-header-search-go">搜索</button>}
           </form>
 
-          <div className="apps-topbar-actions">
-            {!isDiscoverPage && !isHomePage && (
-              <button
-                type="button"
-                onClick={() => setCmdkOpen(true)}
-                aria-label="打开快捷搜索面板"
-                title="快捷搜索 (⌘K)"
-                className="apps-header-search-pill apps-mobile-only-btn"
-              >
-                <IpSearch size={15} />
-                <span className="apps-header-search-label">搜索</span>
-              </button>
-            )}
-
+          <div className="apc-header-actions">
+            <button
+              type="button"
+              className="apc-icon-btn apc-mobile-only"
+              onClick={() => setCmdkOpen(true)}
+              aria-label="搜索应用"
+              title="搜索应用"
+            >
+              <IpSearch size={18} />
+            </button>
             <Link
               href={`/apps/developer/publish${suffix}`}
-              className="apps-topbar-publish"
+              className="apc-publish-btn"
               aria-label="发布应用"
             >
               <IpPlus size={15} />
-              <span>发布应用</span>
+              <span>发布</span>
             </Link>
-
             <button
               type="button"
-              className="apps-topbar-icon-btn"
+              className="apc-icon-btn apc-mobile-only"
+              onClick={() => setCollectionsOpen(true)}
+              aria-label="装机清单与收藏夹"
+            >
+              <IpBookmark size={17} />
+            </button>
+            <button
+              type="button"
+              className="apc-icon-btn apc-desktop-only"
               onClick={() => setCollectionsOpen(true)}
               aria-label="装机清单与收藏夹"
               title="装机清单与收藏夹"
             >
-              <IpBookmark size={16} />
+              <IpBookmark size={17} />
             </button>
-
-            <Link
-              href={`/${suffix}`}
-              className="apps-topbar-return-main"
-              title="返回黑卡主站"
-              aria-label="返回黑卡主站"
-            >
-              <IpArrowLeft size={14} />
-              <span>主站</span>
-            </Link>
           </div>
         </div>
       </header>
@@ -230,40 +207,27 @@ export default function AppsShell({
       )}
 
       {showBottomNav && (
-        <>
-          <div className="apps-bottom-fade" aria-hidden="true" />
-          <div
-            className="apps-bottom-bar-wrap"
-            onTouchStart={swipe.onTouchStart}
-            onTouchEnd={swipe.onTouchEnd}
-          >
-            <nav className="apps-bottom-bar" aria-label="底部导航">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = item.exact
-                  ? pathname === item.match
-                  : pathname === item.match || pathname.startsWith(`${item.match}/`);
-                return (
-                  <Link
-                    key={item.match}
-                    href={item.href}
-                    title={item.label}
-                    aria-label={item.label}
-                    className={`apps-bottom-item${active ? " active" : ""}`}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    <Icon size={19} />
-                    <span className="apps-bottom-label">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-            <span className="apps-swipe-dots" aria-hidden="true">
-              <i />
-              <i className="active" />
-            </span>
-          </div>
-        </>
+        <nav className="apc-bottom-nav" aria-label="底部导航">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = item.exact
+              ? pathname === item.match
+              : pathname === item.match || pathname.startsWith(`${item.match}/`);
+            return (
+              <Link
+                key={item.match}
+                href={item.href}
+                title={item.label}
+                aria-label={item.label}
+                className={`apc-bottom-item${active ? " active" : ""}`}
+                aria-current={active ? "page" : undefined}
+              >
+                <Icon size={20} />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
       )}
     </div>
   );

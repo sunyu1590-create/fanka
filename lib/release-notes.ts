@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.53",
+    date: "2026.12.16",
+    notes: [
+      { category: "新功能", text: "应用中心全站视觉重构：纯黑底与 #141416 表面去描边，统一 12/8/4px 圆角阶梯与香槟金单一强调色；底栏改为贴底通栏四 Tab（首页、发现、已获取、我的）。" },
+      { category: "体验优化", text: "首页压缩为两行头部与纯文字分类 Tab，新增 88% 宽横滑本周精选、52px 纯图标宫格与 64px 无框热门排行；发现页压缩为两行吸顶搜索与排序，支持列表/宫格切换、骨架屏与空状态重置。" },
+      { category: "体验优化", text: "应用详情改为六段式：吸顶栏滚动浮现图标名称主按钮、68px 图标头区、四栏指标条、横滑截图画廊、细线平铺内容区与 28%/72% 底部操作栏；已获取页新增最近打开快启栏与统一打开按钮。" },
+      { category: "体验优化", text: "聊天页输入区去除双层描边改为贴底单层 40px 基线排布，发送键输入后渐变为香槟金；会话安全提醒改为 38px 单行暗琥珀折叠条，风险类型全部中文化并支持详情展开收起。" },
+    ],
+  },
+  {
     version: "2.78.52",
     date: "2026.12.16",
     notes: [

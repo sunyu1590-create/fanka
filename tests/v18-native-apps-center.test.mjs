@@ -33,7 +33,7 @@ test("v21 #2: Native App Center shell & 4-tab Liquid Glass bottom bar match Web 
     assert.match(shell, /"首页"/);
     assert.match(shell, /"发现"/);
     assert.match(shell, /"已获取"/);
-    assert.match(shell, /"开发者"/);
+    assert.match(shell, /"我的"/);
     assert.match(shell, /awaitEachGesture/);
     assert.match(shell, /rememberHeikaLiquidGlassEnabled/);
     assert.match(shell, /fun AppTier3Badge/);
