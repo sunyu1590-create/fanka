@@ -114,10 +114,11 @@ test("HEIKA APPS full feature wiring: post_app_links, DM share, developer team/r
   assert.match(shareRoute, /"developer"/);
 
   const sharePanel = fs.readFileSync(path.join(root, "components/SharePanel.tsx"), "utf8");
-  // 分享面板收敛为单一预览卡 + 渠道，不再有模板拼盘与二维码画布
-  assert.doesNotMatch(sharePanel, /产品展示型/);
-  assert.doesNotMatch(sharePanel, /buildQrMatrix/);
-  assert.match(sharePanel, /share-preview-card/);
+  // 分享面板恢复三套海报模板、二维码与导出进度
+  assert.match(sharePanel, /产品展示型/);
+  assert.match(sharePanel, /buildQrMatrix/);
+  assert.match(sharePanel, /renderSharePoster/);
+  assert.match(sharePanel, /share-poster-progress/);
 
   const appDetail = fs.readFileSync(path.join(root, "components/apps/AppDetailClient.tsx"), "utf8");
   assert.match(appDetail, /MarkdownContent/);

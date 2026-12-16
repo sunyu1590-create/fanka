@@ -97,7 +97,7 @@ export default function DiscoveryPostCard({
         coverClassName="discovery-unified-cover"
         borderRadius={9}
       >
-        {/* 标题与摘要：玩家一眼知道这篇内容讲什么 */}
+        {/* 标题：玩家一眼知道这篇内容讲什么（只要标题，不显示正文摘要） */}
         <div className="discovery-post-body">
           {detailHref ? (
             <a
@@ -112,7 +112,6 @@ export default function DiscoveryPostCard({
           ) : (
             <button type="button" className="discovery-post-title" onClick={(event) => onOpen(event.currentTarget)}>{post.title}</button>
           )}
-          {textExcerpt && <p className="discovery-post-excerpt">{textExcerpt}</p>}
         </div>
         {/* 封面下方元信息与互动区域 */}
         <div className="discovery-post-meta">

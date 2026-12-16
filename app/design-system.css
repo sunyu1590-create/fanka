@@ -10326,11 +10326,10 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .phone-bind-row .soft-button { flex: none; white-space: nowrap; }
 
 /* =========================================================================
-   2026-12-16 界面收敛：发现卡片标题 / 分享预览卡 / 详情底栏 / 底部导航
+   2026-12-16 发现卡片标题（仅标题）/ 分享海报模板与导出进度
    ========================================================================= */
 .heika-discovery-card .discovery-post-body {
   display: grid;
-  gap: 4px;
   padding: 10px 10px 0;
   min-width: 0;
 }
@@ -10351,105 +10350,106 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.heika-discovery-card .discovery-post-excerpt {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.55;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
 .heika-discovery-card .discovery-post-meta { padding-top: 4px; }
 
-/* 分享面板：一张真正的预览卡，渠道区不再堆模板与二维码 */
-.share-sheet .share-preview-card {
+/* 分享面板：海报模板、二维码与实时导出进度 */
+.share-poster {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
-  box-shadow: none;
 }
-.share-sheet .share-preview-card .share-preview-thumb {
-  width: 64px;
-  height: 64px;
-  border-radius: 10px;
-  object-fit: cover;
+.share-poster-templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.share-sheet .share-preview-card .share-preview-copy strong {
+.share-poster-template {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
+  white-space: nowrap;
+}
+.share-poster-template.is-active {
+  border-color: color-mix(in srgb, var(--ink) 60%, var(--line));
+  background: color-mix(in srgb, var(--ink) 92%, transparent);
+  color: var(--bg);
+}
+.share-poster-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.share-poster-summary-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+.share-poster-summary-copy strong {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 14px;
-  line-height: 1.45;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.share-sheet .share-preview-card .share-preview-copy span {
-  display: -webkit-box;
+.share-poster-summary-copy small { color: var(--muted); font-size: 11px; }
+.share-poster-qr { flex: none; border-radius: 6px; }
+.share-poster-export {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.share-poster-export:disabled { opacity: .62; }
+.share-poster-progress { display: grid; gap: 6px; }
+.share-poster-progress-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.share-poster-progress-track {
+  height: 4px;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line) 80%, transparent);
 }
-.share-sheet .share-preview-card .share-preview-copy small { color: var(--muted); }
-
-/* 详情底栏：评论输入 + 点赞 + 收藏 合成一条更矮的悬浮栏 */
-.detail-dock { align-items: center; gap: 6px; bottom: calc(10px + env(safe-area-inset-bottom)); }
-.detail-dock-comment,
-.detail-dock-actions {
-  height: 48px;
-  min-height: 48px;
-  padding: 4px;
-  border-radius: 24px;
+.share-poster-progress-track > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--action);
+  transition: width 180ms ease;
 }
-.detail-dock-actions { padding: 4px 6px; gap: 0; }
-.detail-dock-comment .detail-comment-input { height: 40px; min-height: 40px; border-radius: 20px; }
-.detail-dock-comment .comment-compose-avatar { width: 24px; height: 24px; }
-.detail-dock-actions .bar-icon { width: 40px; height: 40px; }
-.detail-dock-actions .bar-icon svg { width: 20px; height: 20px; }
-.detail-dock-actions .bar-icon.like-action { height: 40px; min-width: 44px; padding-inline: 6px; font-size: 10.5px; }
-.detail-body { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
-
-/* 移动端底部导航压薄，图标与文字更紧凑，选中态不加胶囊底色 */
-@media (max-width: 767px) {
-  .bottom-nav-shell {
-    display: block;
-    width: min(430px, calc(100vw - 32px));
-    height: 54px;
-    bottom: calc(8px + env(safe-area-inset-bottom));
-  }
-  .bottom-nav-shell > .bottom-nav {
-    width: 100%;
-    height: 54px;
-    padding: 2px 4px;
-    grid-template-columns: minmax(40px, 1fr) minmax(40px, 1fr) 48px minmax(40px, 1fr) minmax(40px, 1fr);
-    border-radius: 27px;
-  }
-  .bottom-nav > button {
-    height: 46px;
-    min-height: 44px;
-    gap: 2px;
-    font-size: 10px;
-  }
-  .bottom-nav > button .bottom-nav-icon { width: 22px; height: 20px; }
-  .bottom-nav > button svg { width: 20px; height: 20px; }
-  .bottom-nav-shell > .compose {
-    position: absolute;
-    z-index: 220;
-    top: 50%;
-    right: auto;
-    bottom: auto;
-    left: 50%;
-    width: 42px;
-    height: 42px;
-    min-height: 42px;
-    margin: 0;
-    transform: translate(-50%, -50%);
-    box-shadow: none;
-  }
-  .bottom-nav-shell > .compose .bottom-nav-icon { width: 22px; height: 22px; }
-  .bottom-nav-shell > .compose .bottom-nav-icon svg { width: 20px; height: 20px; }
-  .bottom-nav-shell > .compose:active { transform: translate(-50%, -50%) scale(.96); }
-  .discover-page .editorial-home,
-  .page.editorial-home.discover-page { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+.share-poster-preview { display: grid; gap: 6px; justify-items: center; padding-top: 2px; }
+.share-poster-preview img {
+  width: 100%;
+  max-width: 220px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
+.share-poster-preview small { color: var(--muted); font-size: 11px; }

@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.47",
+    date: "2026.12.16",
+    notes: [
+      { category: "问题修复", text: "底部导航与详情操作栏恢复上一版样式，详情底栏重新放回分享按钮。" },
+      { category: "新功能", text: "分享面板恢复三套海报模板、二维码与高清海报下载；预览卡只保留标题、作者与来源。" },
+      { category: "体验优化", text: "海报绘制重做：字体就绪后再按宽度实测换行、标题与摘要分区排版、2 倍高清导出，并实时显示导出阶段与百分比进度。" },
+      { category: "体验优化", text: "发现页内容卡片去掉正文摘要，只保留标题、作者与互动信息。" },
+    ],
+  },
+  {
     version: "2.78.46",
     date: "2026.12.16",
     notes: [

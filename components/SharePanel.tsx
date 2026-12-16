@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { Check, Link2, Share2, X } from "lucide-react";
+import { Check, Download, Link2, Share2, X } from "lucide-react";
+import { buildQrMatrix } from "@/lib/qr";
+import { renderSharePoster } from "@/lib/share-poster";
+import type { SharePosterProgress, SharePosterTemplate } from "@/lib/share-poster";
 import { cloudFetch } from "@/lib/cloud";
 
 type SharePlatform = "system" | "copy" | "wechat" | "moments" | "x" | "telegram" | "facebook" | "qq";
@@ -38,6 +41,11 @@ type Props = {
 export default function SharePanel({ open, payload, clientId, surface = "web", target, onClose, onNotice }: Props) {
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<"site" | "external">("site");
+  const [template, setTemplate] = useState<SharePosterTemplate>("showcase");
+  const [posterPreviewUrl, setPosterPreviewUrl] = useState<string | null>(null);
+  const [posterBusy, setPosterBusy] = useState(false);
+  const [posterProgress, setPosterProgress] = useState<SharePosterProgress | null>(null);
+  const posterPreviewUrlRef = useRef<string | null>(null);
   const [contacts, setContacts] = useState<ShareContact[]>([]);
   const [contactQuery, setContactQuery] = useState("");
   const [loadingContacts, setLoadingContacts] = useState(false);
@@ -51,6 +59,9 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
   // 避免分享面板因父级 toast、选中态等无关更新而重置发送结果。
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  useEffect(() => () => {
+    if (posterPreviewUrlRef.current) URL.revokeObjectURL(posterPreviewUrlRef.current);
+  }, []);
   const targetType = target?.type ?? "";
   const targetId = target?.id ?? "";
 
@@ -64,6 +75,13 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
     setNote("");
     setResults(null);
     setSending(false);
+    setPosterBusy(false);
+    setPosterProgress(null);
+    if (posterPreviewUrlRef.current) {
+      URL.revokeObjectURL(posterPreviewUrlRef.current);
+      posterPreviewUrlRef.current = null;
+    }
+    setPosterPreviewUrl(null);
     idempotencyRef.current = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`;
     const timer = window.setTimeout(() => closeRef.current?.focus({ preventScroll: true }), 60);
     const onKey = (event: KeyboardEvent) => {
@@ -184,6 +202,46 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
     }
   };
 
+  const clearPosterPreview = () => {
+    if (posterPreviewUrlRef.current) {
+      URL.revokeObjectURL(posterPreviewUrlRef.current);
+      posterPreviewUrlRef.current = null;
+    }
+    setPosterPreviewUrl(null);
+  };
+
+  const exportPoster = async () => {
+    if (posterBusy) return;
+    setPosterBusy(true);
+    setPosterProgress({ percent: 4, label: "准备导出" });
+    try {
+      const result = await renderSharePoster({
+        title: payload.title,
+        blurb: payload.blurb,
+        url: payload.url,
+        author: payload.author,
+        source: payload.source,
+        cover: payload.cover,
+      }, template, (progress) => setPosterProgress(progress));
+      clearPosterPreview();
+      posterPreviewUrlRef.current = result.url;
+      setPosterPreviewUrl(result.url);
+      const link = document.createElement("a");
+      link.href = result.url;
+      link.download = `heika-share-${template}.png`;
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      onNotice("已导出高清分享海报，移动端也可长按下方图片保存");
+    } catch {
+      onNotice("海报导出失败，请尝试复制链接");
+    } finally {
+      setPosterBusy(false);
+      setPosterProgress(null);
+    }
+  };
+
   const quote = encodeURIComponent(`《${payload.title}》 ${payload.blurb}`);
   const encodedUrl = encodeURIComponent(payload.url);
   const items: Array<{ id: SharePlatform; label: string; tint: string; icon: ReactNode; onClick: () => void }> = [
@@ -234,7 +292,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
         <header className="share-sheet-head">
           <div>
             <h2 id="share-sheet-title">{target?.type === "product" ? "分享商品" : target?.type === "app" ? "分享应用" : target?.type === "developer" ? "分享开发者" : "分享作品"}</h2>
-            <p>{tab === "site" ? "发给黑卡里的朋友，保留原页面与阅读位置。" : "对方会看到下面这张卡片，选一个去处发送。"}</p>
+            <p>{tab === "site" ? "直接发给黑卡里的朋友，保留原页面与阅读位置。" : "选择一个去处，文案与链接会一起带过去。"}</p>
           </div>
           <button ref={closeRef} type="button" className="share-sheet-close" aria-label="关闭分享面板" onClick={onClose}><X size={18} /></button>
         </header>
@@ -246,14 +304,14 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
           </div>
         )}
 
-        <div className="share-preview-row share-preview-card">
+        <div className="share-preview-row">
           {payload.cover
             ? <img className="share-preview-thumb" src={payload.cover} alt="" loading="lazy" />
             : <span className="share-preview-thumb share-preview-thumb-empty" aria-hidden="true">黑</span>}
           <span className="share-preview-copy">
             <strong>{payload.title}</strong>
-            <span>{payload.author ? `${payload.author} · ` : ""}{payload.blurb}</span>
-            <small>{payload.source || "黑卡 HEIKA"}</small>
+            {payload.author && <span>{payload.author}</span>}
+            <small>{payload.source || "黑卡 HEIKA · 内容社区"}</small>
           </span>
         </div>
 
@@ -332,6 +390,78 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
           </div>
         ) : (
           <>
+            {payload && (
+              <div className="share-poster">
+                <div className="share-poster-templates" role="tablist" aria-label="海报模板">
+                  {(["showcase", "compact", "fusion"] as const).map((tpl) => (
+                    <button
+                      key={tpl}
+                      type="button"
+                      role="tab"
+                      aria-selected={template === tpl}
+                      className={`share-poster-template${template === tpl ? " is-active" : ""}`}
+                      onClick={() => { setTemplate(tpl); clearPosterPreview(); }}
+                    >
+                      {tpl === "showcase" ? "产品展示型" : tpl === "compact" ? "紧凑交互型" : "内容融合型"}
+                    </button>
+                  ))}
+                </div>
+                <div className="share-poster-summary">
+                  <div className="share-poster-summary-copy">
+                    <strong>{payload.title}</strong>
+                    <small>
+                      {template === "showcase" ? (payload.source || "黑卡 HEIKA") : template === "compact" ? "紧凑卡片 · 扫码直达" : "精选内容 + 应用联动"}
+                    </small>
+                  </div>
+                  {(() => {
+                    const qr = buildQrMatrix(payload.url);
+                    const n = qr.length;
+                    return (
+                      <svg className="share-poster-qr" width="68" height="68" viewBox={`-4 -4 ${n + 8} ${n + 8}`} aria-label="分享二维码">
+                        <rect x={-4} y={-4} width={n + 8} height={n + 8} fill="#fff" />
+                        {qr.flatMap((row, y) =>
+                          row.map((on, x) => (on ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="#111" /> : null)),
+                        )}
+                      </svg>
+                    );
+                  })()}
+                </div>
+                <button
+                  type="button"
+                  className="share-poster-export"
+                  disabled={posterBusy}
+                  aria-busy={posterBusy}
+                  onClick={() => void exportPoster()}
+                >
+                  <Download size={14} /> {posterBusy ? `正在生成 ${posterProgress?.percent ?? 0}%` : "保存高清海报"}
+                </button>
+                {posterBusy && posterProgress && (
+                  <div className="share-poster-progress" role="status" aria-live="polite">
+                    <div className="share-poster-progress-head">
+                      <span>{posterProgress.label}</span>
+                      <span>{posterProgress.percent}%</span>
+                    </div>
+                    <div
+                      className="share-poster-progress-track"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={posterProgress.percent}
+                      aria-label="海报导出进度"
+                    >
+                      <i style={{ width: `${posterProgress.percent}%` }} />
+                    </div>
+                  </div>
+                )}
+                {posterPreviewUrl && (
+                  <div className="share-poster-preview">
+                    <img src={posterPreviewUrl} alt="分享海报预览" />
+                    <small>微信 / APP 内可长按图片保存到相册</small>
+                  </div>
+                )}
+              </div>
+            )}
+
                 <div className="share-sheet-grid" role="group" aria-label="分享平台">
               {items.map((item) => (
                 <button key={item.id} type="button" className="share-sheet-item" onClick={item.onClick} aria-label={`分享到${item.label}`}>

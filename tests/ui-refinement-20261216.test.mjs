@@ -6,30 +6,48 @@ import path from "node:path";
 const root = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
-test("网页端：发现卡片补回标题与摘要，分享文案精简", () => {
+test("网页端：发现卡片只保留标题，分享文案精简", () => {
   const card = read("components/DiscoveryPostCard.tsx");
   assert.match(card, /discovery-post-title/);
-  assert.match(card, /discovery-post-excerpt/);
+  assert.doesNotMatch(card, /discovery-post-excerpt/);
   const css = read("app/design-system.css");
   assert.match(css, /\.heika-discovery-card \.discovery-post-title/);
   assert.match(css, /-webkit-line-clamp: 2/);
+  assert.doesNotMatch(css, /discovery-post-excerpt/);
   const community = read("components/Community.tsx");
   assert.doesNotMatch(community, /这是黑卡的链接，打开后可以进入黑卡探索更多内容/);
   const collection = read("components/CollectionView.tsx");
   assert.doesNotMatch(collection, /这是黑卡的链接，打开后可以进入黑卡探索更多内容/);
 });
 
-test("网页端：详情底栏去掉分享按钮并压缩，底部导航减薄", () => {
+test("网页端：详情底栏恢复分享按钮，底栏样式回到上一版", () => {
   const community = read("components/Community.tsx");
   const dockStart = community.indexOf('className="detail-dock"');
   const dockEnd = community.indexOf("</div>", community.indexOf('className="detail-dock-actions'));
   const dock = community.slice(dockStart, dockEnd);
   assert.ok(dockStart > 0 && dockEnd > dockStart);
-  assert.doesNotMatch(dock, /aria-label="分享内容"/);
-  assert.match(community, /aria-label="分享内容"/);
+  assert.match(dock, /aria-label="分享内容"/);
   const css = read("app/design-system.css");
-  assert.match(css, /\.detail-dock-comment,\s*\n\.detail-dock-actions \{\s*\n\s*height: 48px/);
-  assert.match(css, /\.bottom-nav-shell > \.bottom-nav \{\s*\n\s*width: 100%;\s*\n\s*height: 54px/);
+  assert.doesNotMatch(css, /\.bottom-nav-shell > \.bottom-nav/);
+  assert.doesNotMatch(css, /\.detail-dock-actions \{ padding: 4px 6px/);
+  assert.match(css, /\.share-poster-progress-track/);
+});
+
+test("网页端：海报三模板、实测换行与分阶段导出进度", () => {
+  const poster = read("lib/share-poster.ts");
+  assert.match(poster, /wrapLines/);
+  assert.match(poster, /clampLines/);
+  assert.match(poster, /ensureFonts/);
+  assert.match(poster, /await nextFrame\(\)/);
+  assert.match(poster, /SharePosterTemplate/);
+  const panel = read("components/SharePanel.tsx");
+  assert.match(panel, /产品展示型/);
+  assert.match(panel, /紧凑交互型/);
+  assert.match(panel, /内容融合型/);
+  assert.match(panel, /role="progressbar"/);
+  assert.match(panel, /share-preview-copy[\s\S]{0,400}payload\.author[\s\S]{0,200}payload\.source/);
+  const previewRow = panel.slice(panel.indexOf("share-preview-row"), panel.indexOf("share-preview-row") + 600);
+  assert.doesNotMatch(previewRow, /payload\.blurb/);
 });
 
 test("网页端：聊天链接为微信式整卡并支持 Markdown 链接", () => {
@@ -44,7 +62,7 @@ test("网页端：聊天链接为微信式整卡并支持 Markdown 链接", () =
   assert.match(css, /\.chat-link-card-thumb/);
 });
 
-test("安卓端：整页登录、微信式链接卡、紧凑底栏与分享面板", () => {
+test("安卓端：整页登录、微信式链接卡、底栏恢复与海报导出", () => {
   const account = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   assert.match(account, /AuthTab\("登录"/);
   assert.match(account, /AuthTab\("注册"/);
@@ -54,11 +72,20 @@ test("安卓端：整页登录、微信式链接卡、紧凑底栏与分享面�
   assert.match(messages, /parseMarkdownChatLinks/);
   assert.doesNotMatch(messages, /TelegramStyleLinkPreview/);
   const chrome = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/ReadingChrome.kt");
-  assert.match(chrome, /\.height\(44\.dp\)/);
-  assert.doesNotMatch(chrome, /DockAction\(HeikaIcons\.Share/);
+  assert.match(chrome, /\.height\(50\.dp\)/);
+  assert.match(chrome, /DockAction\(HeikaIcons\.Share/);
+  const detail = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
+  assert.match(detail, /onShare = \{/);
   const share = read("android-native/app/src/main/java/com/heika/nativeapp/ui/NativeShareSheet.kt");
   assert.match(share, /val text = "\$cleanTitle\\n\$blurb\\n\$url"/);
   assert.match(share, /HeikaLiquidGlassBox/);
+  assert.match(share, /SharePosterBlock/);
+  assert.match(share, /SharePosterRenderer\.render/);
   const components = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaComponents.kt");
-  assert.match(components, /val barHeight = 48\.dp/);
+  assert.match(components, /val barHeight = 56\.dp/);
+  const poster = read("android-native/app/src/main/java/com/heika/nativeapp/ui/SharePoster.kt");
+  assert.match(poster, /StaticLayout/);
+  assert.match(poster, /QRCodeWriter/);
+  const manifest = read("android-native/app/src/main/AndroidManifest.xml");
+  assert.match(manifest, /FileProvider/);
 });

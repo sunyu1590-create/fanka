@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,8 @@ import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.feature.detail.ShareTargetResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.chrisbanes.haze.HazeState
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +73,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 /**
@@ -198,7 +203,7 @@ fun NativeShareSheet(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("分享作品", color = palette.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (tab == 1) "对方会看到下面这张卡片，选一个去处发送。" else "发给黑卡里的朋友，保留原页面与阅读位置。", color = palette.muted, fontSize = 11.sp)
+                    Text("选择一个去处，文案与链接会一起带过去。", color = palette.muted, fontSize = 11.sp)
                 }
                 Box(
                     Modifier.size(32.dp).clip(RoundedCornerShape(50))
@@ -239,12 +244,24 @@ fun NativeShareSheet(
                     )
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(post.title, color = palette.title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
-                    Text(blurb, color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (post.author.isNotBlank()) "${post.author} · 黑卡" else "黑卡", color = palette.accent, fontSize = 10.sp)
+                    Text(post.title, color = palette.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+                    Text(post.author.ifBlank { "黑卡创作者" }, color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("黑卡 HEIKA · 内容社区", color = palette.accent, fontSize = 10.sp)
                 }
             }
             if (tab == 1) {
+            SharePosterBlock(
+                input = SharePosterInput(
+                    title = cleanTitle,
+                    blurb = blurb,
+                    url = url,
+                    author = post.author,
+                    source = "黑卡 HEIKA",
+                    coverUrl = post.thumbnail ?: post.images.firstOrNull(),
+                ),
+                palette = palette,
+                onRecord = onRecord,
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 items.forEach { item ->
                     Column(
@@ -380,6 +397,132 @@ private data class ShareItem(
     val icon: Int,
     val onClick: () -> Unit,
 )
+
+@Composable
+private fun SharePosterBlock(
+    input: SharePosterInput,
+    palette: HeikaReadingPalette,
+    onRecord: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var template by remember { mutableStateOf(SharePosterTemplate.Showcase) }
+    var exporting by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<SharePosterProgress?>(null) }
+    var posterFile by remember { mutableStateOf<File?>(null) }
+
+    fun sharePoster(file: File) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "分享海报"))
+            onRecord("poster")
+        }.onFailure {
+            HeikaNoticeBus.show("海报已生成，但系统分享不可用")
+        }
+    }
+
+    fun export() {
+        if (exporting) return
+        exporting = true
+        progress = SharePosterProgress(4, "准备导出")
+        scope.launch {
+            try {
+                val file = SharePosterRenderer.render(context, input, template, onProgress = { next ->
+                    withContext(Dispatchers.Main) { progress = next }
+                })
+                posterFile = file
+                sharePoster(file)
+            } catch (_: Exception) {
+                HeikaNoticeBus.show("海报导出失败，请尝试复制链接")
+            } finally {
+                exporting = false
+                progress = null
+            }
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.field)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(SharePosterTemplate.Showcase, SharePosterTemplate.Compact, SharePosterTemplate.Fusion).forEach { item ->
+                val active = template == item
+                Box(
+                    Modifier.height(30.dp).clip(RoundedCornerShape(999.dp))
+                        .background(if (active) palette.title else palette.line.copy(alpha = .32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = !exporting,
+                        ) {
+                            template = item
+                            posterFile = null
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        item.label,
+                        color = if (active) palette.panel else palette.secondary,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(11.dp))
+                .background(palette.panel)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = !exporting,
+                ) { export() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (exporting) "正在生成 ${progress?.percent ?: 0}%" else "保存高清海报",
+                color = palette.title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        if (exporting && progress != null) {
+            val percent = progress?.percent ?: 0
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(progress?.label.orEmpty(), color = palette.muted, fontSize = 10.sp)
+                    Text("$percent%", color = palette.muted, fontSize = 10.sp)
+                }
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)).background(palette.line)) {
+                    Box(
+                        Modifier.fillMaxWidth(percent / 100f).height(4.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.accent),
+                    )
+                }
+            }
+        }
+        if (posterFile != null) {
+            AsyncImage(
+                model = posterFile,
+                contentDescription = "分享海报预览",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).clip(RoundedCornerShape(10.dp)),
+            )
+            Text("已生成，可再次点击保存或分享到其他应用", color = palette.muted, fontSize = 10.sp)
+        }
+    }
+}
 
 @Composable
 private fun ShareSecondaryButton(
@@ -638,6 +781,18 @@ fun NativeEntityShareSheet(
                 }
             }
             if (tab == 1) {
+                SharePosterBlock(
+                    input = SharePosterInput(
+                        title = payload.title,
+                        blurb = payload.subtitle,
+                        url = payload.shareUrl,
+                        author = "",
+                        source = payload.badge.ifBlank { payload.sheetTitle },
+                        coverUrl = payload.thumbUrl,
+                    ),
+                    palette = palette,
+                    onRecord = { },
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     items.forEach { item ->
                         Column(

@@ -43,6 +43,12 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(142, "2026.12.16", listOf(
+        "底部导航与详情操作栏恢复上一版尺寸与布局，详情页重新提供分享按钮。",
+        "分享面板恢复「标题 + 作者 + 来源」预览结构，并新增三套海报模板、二维码与高清海报导出。",
+        "海报导出全程显示进度与百分比，生成后可直接调起系统分享保存图片。",
+        "发现页卡片只保留标题，不再展示正文摘要。",
+    )),
     NativeRelease(141, "2026.12.16", listOf(
         "登录与注册页改为整页扁平样式，去掉英文与浮层卡片；登录仅保留账号与密码（或邮箱验证码），昵称与入驻邀请码只在注册页底部出现。",
         "分享面板接入液态玻璃底板并精简为「预览卡 + 渠道」，复制文案只保留标题、摘要与链接。",

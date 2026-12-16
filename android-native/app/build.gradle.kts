@@ -27,8 +27,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // 每次发布同时递增 versionName 与 versionCode，保证覆盖安装与版本可追溯。
-        versionCode = 141
-        versionName = "2.40.6"
+        versionCode = 142
+        versionName = "2.40.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"https://moonclean.shop\"")
         buildConfigField("String", "GITHUB_URL", "\"https://github.com/sunyu1590-create/fanka\"")
@@ -96,6 +96,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
     implementation("dev.chrisbanes.haze:haze:1.6.10")
+    implementation("com.google.zxing:core:3.5.3")
 
     implementation("com.google.dagger:hilt-android:2.56.2")
     ksp("com.google.dagger:hilt-compiler:2.56.2")

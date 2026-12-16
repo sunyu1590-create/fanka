@@ -779,6 +779,7 @@ fun PostDetailScreen(
     } // closes hazeSource(dockHaze) Box — background + scrolling article ONLY (no self-sampling!)
     // 底部操作栏常驻：一级液态玻璃，采样背景与滚动正文，绝不自采样。
     if (visiblePost != null) {
+        val dockItem = visiblePost
         ReadingDock(
             commentCount = if (commentTotal > 0) commentTotal else state.comments.size,
             liked = state.liked,
@@ -790,6 +791,7 @@ fun PostDetailScreen(
             onInput = { commentFocusOnOpen = true; commentsOpen = true },
             onLike = viewModel::toggleLike,
             onSave = viewModel::toggleSaved,
+            onShare = { if (dockItem.status == "published") { viewModel.resetShare(); shareOpen = true } },
             modifier = Modifier.align(Alignment.BottomCenter),
             customPalette = reading,
             hazeState = dockHaze,
