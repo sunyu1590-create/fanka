@@ -10413,11 +10413,13 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 /* 移动端底部导航压薄，图标与文字更紧凑，选中态不加胶囊底色 */
 @media (max-width: 767px) {
   .bottom-nav-shell {
+    display: block;
     width: min(430px, calc(100vw - 32px));
     height: 54px;
     bottom: calc(8px + env(safe-area-inset-bottom));
   }
-  .bottom-nav {
+  .bottom-nav-shell > .bottom-nav {
+    width: 100%;
     height: 54px;
     padding: 2px 4px;
     grid-template-columns: minmax(40px, 1fr) minmax(40px, 1fr) 48px minmax(40px, 1fr) minmax(40px, 1fr);
@@ -10432,10 +10434,15 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   .bottom-nav > button .bottom-nav-icon { width: 22px; height: 20px; }
   .bottom-nav > button svg { width: 20px; height: 20px; }
   .bottom-nav-shell > .compose {
+    position: absolute;
     top: 50%;
+    right: auto;
+    bottom: auto;
+    left: 50%;
     width: 42px;
     height: 42px;
     min-height: 42px;
+    margin: 0;
     transform: translate(-50%, -50%);
     box-shadow: none;
   }
