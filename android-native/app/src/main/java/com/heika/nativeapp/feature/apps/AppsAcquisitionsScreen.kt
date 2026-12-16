@@ -67,7 +67,6 @@ fun AppsAcquisitionsScreen(
     val acqList = state.data?.acquisitions.orEmpty()
     val favList = state.data?.favorites.orEmpty()
     val hostedCount = acqList.count { it.channelType == "heika_hosted" }
-    val recentApps = remember(acqList) { acqList.distinctBy { it.appSlug }.take(8) }
 
     Box(
         modifier = Modifier
@@ -119,33 +118,6 @@ fun AppsAcquisitionsScreen(
                                 ) {
                                     Icon(HeikaIcons.Retry, contentDescription = null, tint = p.ink, modifier = Modifier.size(13.dp))
                                     Text("刷新", color = p.ink, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 最近打开：横向纯图标快启栏
-                if (recentApps.isNotEmpty()) {
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text("最近打开", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                items(recentApps, key = { it.appSlug }) { rec ->
-                                    Column(
-                                        modifier = Modifier.width(68.dp).clickable { onOpenAppDetail(rec.appSlug) },
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        AppSquircleIcon(rec.appIconUrl, rec.appName, size = 52.dp, cornerRadius = 10.dp)
-                                        Text(rec.appName, color = Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                    }
                                 }
                             }
                         }

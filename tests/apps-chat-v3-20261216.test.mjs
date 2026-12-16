@@ -48,7 +48,8 @@ test("应用中心页面结构：首页/发现/详情/已获取/我的", () => {
   assert.match(detail, /apc-metrics-bar/);
   assert.match(detail, /apc-icon-row/);
   const acq = read("components/apps/AppsAcquisitionsClient.tsx");
-  assert.match(acq, /最近打开/);
+  assert.doesNotMatch(acq, /最近打开/);
+  assert.match(acq, /apps-stat-strip/);
   assert.match(acq, /apc-cta-btn is-open/);
   const dev = read("components/apps/AppsDeveloperClient.tsx");
   assert.match(dev, /apc-mine-stats/);
@@ -89,13 +90,13 @@ test("Android 端应用中心与聊天页同步重构", () => {
   assert.match(msg, /密码或密钥明文外泄/);
   assert.match(msg, /站外联系方式引流/);
   const about = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
-  assert.match(about, /NativeRelease\(149/);
+  assert.match(about, /NativeRelease\(150/);
   const gradle = read("android-native/app/build.gradle.kts");
-  assert.match(gradle, /versionCode = 149/);
-  assert.match(gradle, /versionName = "2\.40\.14"/);
+  assert.match(gradle, /versionCode = 150/);
+  assert.match(gradle, /versionName = "2\.40\.15"/);
   const notes = read("lib/release-notes.ts");
-  assert.match(notes, /version: "2\.78\.55"/);
-  assert.match(read("package.json"), /"version": "2\.78\.55"/);
+  assert.match(notes, /version: "2\.78\.56"/);
+  assert.match(read("package.json"), /"version": "2\.78\.56"/);
 });
 
 test("v3.1 液态玻璃回归、多模板精选与横幅修复", () => {
@@ -170,5 +171,43 @@ test("v3.2 图标底栏玻璃指示器、黑卡互跳、悬浮聊天输入与收
   const detailKt = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppDetailScreen.kt");
   assert.match(detailKt, /AppsPressable/);
   const about = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
-  assert.match(about, /NativeRelease\(149, "2026\.12\.16"/);
+  assert.match(about, /NativeRelease\(150, "2026\.12\.16"/);
+});
+
+
+test("v3.3 去最近打开/顶栏去重、昵称玻璃化、聊天图片与发布页重构", () => {
+  const acqWeb = read("components/apps/AppsAcquisitionsClient.tsx");
+  assert.doesNotMatch(acqWeb, /最近打开/);
+  const css = read("app/apps-v3.css");
+  assert.doesNotMatch(css, /apc-quick-row/);
+  const acqKt = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppsAcquisitionsScreen.kt");
+  assert.doesNotMatch(acqKt, /最近打开|recentApps/);
+  const detailWeb = read("components/apps/AppDetailClient.tsx");
+  assert.doesNotMatch(detailWeb, /apc-topbar-cta/);
+  const detailKt = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppDetailScreen.kt");
+  assert.doesNotMatch(detailKt, /setAcquireSheetOpen\(true\)\)\.padding\(horizontal = 10\.dp\)/);
+  const msgKt = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
+  assert.match(msgKt, /HeikaLiquidGlassBox\([\s\S]*?padding\(horizontal = 92\.dp\)/);
+  assert.match(msgKt, /prepareChatImage/);
+  assert.match(msgKt, /ActivityResultContracts\.PickVisualMedia\(\)/);
+  assert.match(msgKt, /ActivityResultContracts\.TakePicture\(\)/);
+  const migration = read("supabase/migrations/20261216210000_chat_image_message_type.sql");
+  assert.match(migration, /case when image_path is not null then 'image' else 'text' end/);
+  assert.match(migration, /set message_type='image'/);
+  const route = read("app/api/v1/messages/route.ts");
+  assert.match(route, /message_type: "image"/);
+  assert.match(route, /media_url: signed\.get/);
+  const msgWeb = read("components/Messages.tsx");
+  assert.match(msgWeb, /m\.body !== "\[拍摄\]"/);
+  const publish = read("android-native/app/src/main/java/com/heika/nativeapp/feature/publish/PublishScreen.kt");
+  assert.match(publish, /互动投票/);
+  assert.match(publish, /关联应用/);
+  assert.match(publish, /Markdown 优化/);
+  assert.match(publish, /PublishPreviewContent/);
+  const vm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/publish/PublishViewModel.kt");
+  assert.match(vm, /val pollQuestion: String = ""/);
+  assert.match(vm, /val linkedApps: List<PublishLinkedApp> = emptyList\(\)/);
+  assert.match(vm, /appIds = current\.linkedApps\.map \{ it\.id \}/);
+  assert.match(vm, /poll = poll/);
+  assert.match(read("android-native/app/src/main/java/com/heika/nativeapp/data/HeikaRepository.kt"), /poll: JSONObject\? = null, appIds: List<String> = emptyList\(\)/);
 });

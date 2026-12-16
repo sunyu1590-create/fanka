@@ -1095,11 +1095,6 @@
   gap: 14px;
 }
 .apc-page-title { margin: 0; font-size: 20px; font-weight: 700; color: #FFFFFF; letter-spacing: -0.01em; }
-.apc-quick-section .apc-section-head { margin: 2px 0 10px; }
-.apc-quick-section .apc-section-head h2 { font-size: 14px; }
-.apc-quick-row { display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
-.apc-quick-row::-webkit-scrollbar { display: none; }
-.apc-quick-row .apc-icon-cell { flex: 0 0 68px; }
 .heika-apps-shell .apps-stat-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1604,7 +1599,7 @@
   backdrop-filter: blur(22px) saturate(1.4);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
-.apc-topbar-center strong { max-width: 120px; }
+.apc-topbar-center strong { max-width: 160px; }
 
 .heika-apps-shell .apps-detail-sticky-bar {
   left: 50%;
@@ -1804,7 +1799,7 @@
   overflow: visible;
 }
 .heika-apps-shell .apc-fav-round { width: 38px; height: 38px; padding: 0 !important; }
-.heika-apps-shell .apc-topbar-center { max-width: min(260px, calc(100% - 210px)); }
+.heika-apps-shell .apc-topbar-center { max-width: min(300px, calc(100% - 150px)); }
 .heika-apps-shell .apps-detail-sticky-tools { flex: 0 0 auto; gap: 0; }
 .heika-apps-shell .apps-sticky-tool-btn.is-fav {
   width: 48px;

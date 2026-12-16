@@ -3,8 +3,11 @@ package com.heika.nativeapp.feature.messages
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.text.input.KeyboardType
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,6 +40,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,12 +70,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +90,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -110,6 +118,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import com.heika.nativeapp.ui.heikaReadingPalette
 import androidx.compose.ui.zIndex
 import com.heika.nativeapp.ui.HeikaAlertDialog
+import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaSpacing
 import com.heika.nativeapp.ui.HeikaType
 import com.heika.nativeapp.ui.HeikaAvatar
@@ -209,7 +218,26 @@ fun MessagesScreen(
             else -> onBack()
         }
     }
+    var chatImagePreview by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
+        chatImagePreview?.let { previewUrl ->
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { chatImagePreview = null },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black).clickable { chatImagePreview = null },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = previewUrl,
+                        contentDescription = "聊天图片预览",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
         if (overlay != null) {
             when (overlay) {
                 ChatOverlay.Settings -> ChatSettingsScreen(
@@ -572,6 +600,7 @@ fun MessagesScreen(
                                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                                 }
                             },
+                            onPreviewImage = { chatImagePreview = it },
                         )
                     }
                 }
@@ -618,19 +647,24 @@ fun MessagesScreen(
                     Button(onClick = { viewModel.submitEdit(editText) }, enabled = editText.isNotBlank()) { Text("保存") }
                 }
             }
-            val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-                if (uri != null) {
-                    readUri(context, uri, 4 * 1024 * 1024)?.let { (bytes, mime, name) ->
-                        viewModel.sendImageBytes(bytes, mime, name, camera = false)
-                    }
+            val imageScope = rememberCoroutineScope()
+            val sendPickedImage: (Uri, Boolean) -> Unit = { uri, camera ->
+                imageScope.launch(HeikaCoroutineGuard) {
+                    runCatching { prepareChatImage(context, uri) }
+                        .onSuccess { (name, mime, bytes) ->
+                            viewModel.sendImageBytes(bytes, mime, name, camera = camera)
+                        }
+                        .onFailure { viewModel.reportError(it.message ?: "图片读取失败，请重新选择") }
                 }
             }
-            val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-                if (bitmap != null) {
-                    val out = ByteArrayOutputStream()
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
-                    viewModel.sendImageBytes(out.toByteArray(), "image/jpeg", "camera-${System.currentTimeMillis()}.jpg", camera = true)
-                }
+            var cameraUri by remember { mutableStateOf<Uri?>(null) }
+            val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                if (uri != null) sendPickedImage(uri, false)
+            }
+            val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+                val uri = cameraUri
+                cameraUri = null
+                if (captured && uri != null) sendPickedImage(uri, true)
             }
             val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                 if (uri != null) {
@@ -645,8 +679,16 @@ fun MessagesScreen(
                     state = state,
                     onClose = { viewModel.closeTools() },
                     onBack = { viewModel.backFromPicker() },
-                    onPickImage = { imagePicker.launch("image/*") },
-                    onCamera = { runCatching { cameraLauncher.launch(null) } },
+                    onPickImage = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onCamera = {
+                        runCatching {
+                            val dir = File(context.cacheDir, "chat-camera").apply { mkdirs() }
+                            val file = File(dir, "camera-${System.currentTimeMillis()}.jpg")
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            cameraUri = uri
+                            cameraLauncher.launch(uri)
+                        }.onFailure { viewModel.reportError("无法打开相机：${it.message ?: "请稍后重试"}") }
+                    },
                     onPickFile = { filePicker.launch("*/*") },
                     onOpenPicker = { viewModel.openPicker(it) },
                     onToggle = { viewModel.togglePickerItem(it) },
@@ -847,25 +889,37 @@ fun MessagesScreen(
                             Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onBackground)
                         }
                     }
-                    Row(
-                        Modifier
+                    HeikaLiquidGlassBox(
+                        hazeState = chatHaze,
+                        modifier = Modifier
                             .align(Alignment.Center)
                             .padding(horizontal = 92.dp)
-                            .clickable(enabled = peer != null) { peer?.let { onProfile(it.id) } },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                            .height(38.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        tier = LiquidGlassTier.Navigation,
+                        shadowElevation = 6.dp,
+                        rimWidth = 0.7.dp,
                     ) {
-                        Text(
-                            peer?.name ?: "私信",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        BadgeMarks(peer?.badges.orEmpty())
-                        if (state.activeSettings?.muted == true) Icon(HeikaIcons.VolumeOff, "免打扰", Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            Modifier
+                                .fillMaxHeight()
+                                .clickable(enabled = peer != null) { peer?.let { onProfile(it.id) } }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                peer?.name ?: "私信",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            BadgeMarks(peer?.badges.orEmpty())
+                            if (state.activeSettings?.muted == true) Icon(HeikaIcons.VolumeOff, "免打扰", Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     Row(
                         Modifier.align(Alignment.CenterEnd),
@@ -1317,6 +1371,7 @@ private fun MessageBubble(
     onReportRisk: (() -> Unit)? = null,
     onBlockPeer: (() -> Unit)? = null,
     onDownloadFile: ((String, String) -> Unit)? = null,
+    onPreviewImage: (String) -> Unit = {},
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMaxWidth = maxWidth * .76f
@@ -1353,7 +1408,39 @@ private fun MessageBubble(
                     .background(background)
                     .padding(horizontal = 13.dp, vertical = 10.dp)
                 val shareCard = message.metadata?.optJSONObject("share")
-                if (shareCard != null) {
+                val isImageMessage = message.messageType == "image" || (message.mediaPath != null && message.mediaUrl != null)
+                if (isImageMessage) {
+                    val imageUrl = message.mediaUrl
+                    var imageFailed by remember(imageUrl) { mutableStateOf(false) }
+                    val previewInteraction = remember { MutableInteractionSource() }
+                    val imagePressed by previewInteraction.collectIsPressedAsState()
+                    val imageScale by animateFloatAsState(if (imagePressed) .975f else 1f, tween(chatMotionMs(HeikaMotion.quick)), label = "image-bubble-press")
+                    val imageModifier = Modifier.graphicsLayer { scaleX = imageScale; scaleY = imageScale }
+                        .clip(RoundedCornerShape(14.dp))
+                        .combinedClickable(
+                            interactionSource = previewInteraction,
+                            indication = LocalIndication.current,
+                            onClick = { imageUrl?.let(onPreviewImage) },
+                            onLongClick = onLongClick,
+                        )
+                        .background(background)
+                    if (imageUrl.isNullOrBlank() || imageFailed) {
+                        Box(imageModifier.padding(horizontal = 16.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(HeikaIcons.Image, null, Modifier.size(22.dp), tint = metaTint)
+                                Text(if (imageFailed) "图片加载失败" else "图片链接已过期", color = metaTint, fontSize = 11.sp)
+                            }
+                        }
+                    } else {
+                        AsyncImage(
+                            model = imageUrl,
+                            contentDescription = "聊天图片",
+                            contentScale = ContentScale.Crop,
+                            onError = { imageFailed = true },
+                            modifier = imageModifier.widthIn(min = 120.dp, max = 210.dp).heightIn(min = 96.dp, max = 260.dp),
+                        )
+                    }
+                } else if (shareCard != null) {
                     // 结构化分享：服务端快照优先，正文只作为附言展示。
                     Column(Modifier.widthIn(max = bubbleMaxWidth), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         DmShareCardView(share = shareCard, onOpen = { onOpenContent(it) })
@@ -1383,7 +1470,7 @@ private fun MessageBubble(
                         }
                         Text("下载文件", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, modifier = Modifier.clickable(enabled = path.isNotBlank()) { onDownloadFile?.invoke(path, name) })
                     }
-                } else if (message.messageType in setOf("work", "collection", "image", "video", "file", "ai_resource", "profile", "profile_share", "collection_share")) {
+                } else if (message.messageType in setOf("work", "collection", "video", "file", "ai_resource", "profile", "profile_share", "collection_share")) {
                     val title = message.metadata?.optString("title")?.takeIf(String::isNotBlank) ?: message.body
                     val label = when (message.messageType) {
                         "work" -> "黑卡作品"; "collection" -> "作品合集"; "ai_resource" -> "AI 资源"
@@ -1636,6 +1723,32 @@ private fun PeerAvatar(peer: NativePeer) {
 }
 
 /** 读取 content:// 文件：带真实大小上限，避免把超大文件读进内存。 */
+/** 聊天图片统一压缩为 ≤4MB 的 JPEG：相册与全分辨率拍照都走这里，避免大图被静默丢弃。 */
+private fun prepareChatImage(context: Context, uri: Uri): Triple<String, String, ByteArray> {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "无法解码所选图片" }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2200) sample *= 2
+    val bitmap = resolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: error("图片解码失败")
+    var result = ByteArray(0)
+    try {
+        for (quality in listOf(90, 84, 78, 72, 64, 56, 48)) {
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            result = out.toByteArray()
+            if (result.size <= 4 * 1024 * 1024) break
+        }
+    } finally {
+        bitmap.recycle()
+    }
+    require(result.size <= 4 * 1024 * 1024) { "图片压缩后仍超过 4 MB，请选择较小的图片" }
+    return Triple("chat-${System.currentTimeMillis()}.jpg", "image/jpeg", result)
+}
+
 private fun readUri(context: Context, uri: Uri, limit: Long): Triple<ByteArray, String, String>? {
     val resolver = context.contentResolver
     var name = "文件"

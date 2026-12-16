@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(150, "2026.12.16", listOf(
+        "应用中心已获取页移除最近打开；详情顶栏去掉重复获取按钮，仅保留图标与名称。",
+        "私聊修复图片消息：服务端补图片类型与签名地址，APP 新增图片气泡与全屏预览，相册/拍照统一压缩；顶栏昵称改为液态玻璃胶囊。",
+        "发布页深度重构：无边框编辑与图片管理，补齐互动投票、关联应用、话题搜索、整篇预览与 Markdown 优化独立面板。",
+    )),
     NativeRelease(149, "2026.12.16", listOf(
         "应用中心底栏改为纯图标与 Q 弹液态玻璃滑动指示器，随液态玻璃设置联动；黑卡品牌标识改为液态玻璃胶囊，主站与应用中心一键互跳。",
         "应用详情收藏移至顶栏返回键旁、底部收藏仅图标；统一弹性按压反馈与触感并收紧顶部间距；最近浏览与待装移入已获取页。",

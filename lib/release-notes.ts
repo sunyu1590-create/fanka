@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.56",
+    date: "2026.12.16",
+    notes: [
+      { category: "体验优化", text: "应用中心「已获取」页彻底移除顶部「最近打开」入口，统计与已获取列表更聚焦。" },
+      { category: "体验优化", text: "应用详情顶栏去掉重复的「获取」按钮，仅保留图标与名称，名称可展示更多字符；底部获取键继续作为唯一主操作。" },
+      { category: "问题修复", text: "修复私聊图片消息在 APP 端只显示「[图片]」的问题：服务端补写图片消息类型与签名地址，安卓端新增图片气泡与全屏预览，相册/拍照统一压缩，网页端隐藏旧数据里的「[拍摄]」占位文本。" },
+      { category: "体验优化", text: "安卓端私聊顶栏昵称升级为液态玻璃胶囊，与返回、搜索、设置按钮统一玻璃质感。" },
+      { category: "体验优化", text: "安卓端发布页深度重构：无边框标题与正文、紧凑媒体条与图片管理面板、单行发布设置列表；补齐互动投票、关联黑卡应用、话题搜索与创建、整篇预览、Markdown 优化独立面板与工具帖提示。" },
+    ],
+  },
+  {
     version: "2.78.55",
     date: "2026.12.16",
     notes: [

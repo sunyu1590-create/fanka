@@ -538,11 +538,6 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             <div className="apc-topbar-center">
               <AppImage src={app.iconUrl} alt="" squircle fallbackSize={11} style={{ width: 26, height: 26, borderRadius: 7, objectFit: "cover", flexShrink: 0 }} />
               <strong>{app.name}</strong>
-              {primaryChannel && !requiresPurchase && (
-                <button type="button" className="apc-topbar-cta" disabled={busy} onClick={() => void acquire(primaryChannel)}>
-                  {primaryCtaLabel}
-                </button>
-              )}
             </div>
           )}
           {app && (

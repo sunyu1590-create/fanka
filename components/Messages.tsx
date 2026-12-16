@@ -1769,7 +1769,7 @@ export default function Messages({
                             </div>
                           );
                         })()}
-                        {m.body !== "[图片]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && (
+                        {m.body !== "[图片]" && m.body !== "[拍摄]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && (
                           <RichMessageBody body={m.body} onOpenResource={onOpenResource} />
                         )}
                         {media[m.id] && (

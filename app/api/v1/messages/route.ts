@@ -265,7 +265,22 @@ export async function GET(req: NextRequest) {
         if (!metadata?.share) return filtered;
         return { ...filtered, metadata: await hydrateShare(metadata, me, prefs.enhanced_privacy) };
       }));
-      return { items: items.reverse(), has_more: all.length > 50 };
+      const ordered = items.reverse() as Array<Record<string, unknown>>;
+      const mediaRows = ordered.filter((row) => typeof row.media_path === "string" && row.media_path && !row.recalled);
+      if (mediaRows.length) {
+        const signed = new Map<string, string>();
+        await Promise.all(mediaRows.map(async (row) => {
+          const { data: signature } = await db.storage
+            .from("heika-chat")
+            .createSignedUrl(String(row.media_path), 3600);
+          if (signature?.signedUrl) signed.set(String(row.id), signature.signedUrl);
+        }));
+        return {
+          items: ordered.map((row) => row.media_path ? { ...row, media_url: signed.get(String(row.id)) ?? null } : row),
+          has_more: all.length > 50,
+        };
+      }
+      return { items: ordered, has_more: all.length > 50 };
     }
 
     // ---- 收件箱：会话列表 + 个人设置 + 摘要 ----
@@ -613,7 +628,12 @@ export async function POST(req: NextRequest) {
         image_path: path,
       });
       if (error) throw new ApiError(400, error.message || "图片发送失败");
-      return row;
+      const { data: signed } = await db.storage.from("heika-chat").createSignedUrl(path, 3600);
+      return {
+        ...((row ?? {}) as Record<string, unknown>),
+        message_type: "image",
+        media_url: signed?.signedUrl ?? null,
+      };
     }
 
     // ---- 编辑 ----

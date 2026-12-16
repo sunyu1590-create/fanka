@@ -52,6 +52,7 @@ data class NativeMessage(
     val createdAt: String,
     val messageType: String = "text",
     val mediaPath: String? = null,
+    val mediaUrl: String? = null,
     val replyTo: String? = null,
     val editedAt: String? = null,
     val editCount: Int = 0,
@@ -487,6 +488,8 @@ class MessagesViewModel @Inject constructor(
             }.onFailure { error -> if (mutableState.value.query.trim() == requested) mutableState.update { it.copy(searchingPeople = false, error = error.message ?: "用户搜索失败") } }
         }
     }
+
+    fun reportError(message: String) = mutableState.update { it.copy(error = message) }
 
     fun setQuery(query: String) = mutableState.update { it.copy(query = query.take(60), people = emptyList(), searchingPeople = false, error = null) }
 
@@ -1296,6 +1299,7 @@ class MessagesViewModel @Inject constructor(
             createdAt = row.optString("created_at"),
             messageType = row.optString("message_type").ifBlank { "text" },
             mediaPath = row.optString("media_path").takeIf(String::isNotBlank),
+            mediaUrl = row.optString("media_url").takeIf(String::isNotBlank),
             replyTo = row.optString("reply_to").takeIf(String::isNotBlank),
             editedAt = row.optString("edited_at").takeIf(String::isNotBlank),
             editCount = row.optInt("edit_count"),

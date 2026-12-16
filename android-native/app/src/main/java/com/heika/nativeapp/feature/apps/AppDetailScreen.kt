@@ -616,30 +616,19 @@ fun AppDetailScreen(
                         val dApp = state.detail!!.app
                         HeikaLiquidGlassBox(
                             hazeState = hazeState,
-                            modifier = Modifier.height(38.dp).widthIn(max = 190.dp),
+                            modifier = Modifier.height(38.dp).widthIn(max = 220.dp),
                             shape = RoundedCornerShape(999.dp),
                             tier = LiquidGlassTier.Navigation,
                             shadowElevation = 6.dp,
                             rimWidth = 0.7.dp,
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxHeight().padding(start = 4.dp, end = 4.dp),
+                                modifier = Modifier.fillMaxHeight().padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 AppSquircleIcon(dApp.iconUrl, dApp.name, size = 28.dp, cornerRadius = 8.dp)
                                 Text(dApp.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                Box(
-                                    modifier = Modifier
-                                        .height(26.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(p.gold)
-                                        .clickable { viewModel.setAcquireSheetOpen(true) }
-                                        .padding(horizontal = 10.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(if (dApp.priceCoins > 0) "${dApp.priceCoins} 币" else "获取", color = p.primaryInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
                             }
                         }
                     }

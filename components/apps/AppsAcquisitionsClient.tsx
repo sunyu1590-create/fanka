@@ -289,32 +289,6 @@ export default function AppsAcquisitionsClient() {
           </div>
         ) : (
           <>
-            {(() => {
-              const seen = new Set<string>();
-              const recent = (data.acquisitions || []).filter((a) => {
-                const slug = a.apps?.slug?.trim();
-                if (!slug || seen.has(slug)) return false;
-                seen.add(slug);
-                return true;
-              }).slice(0, 8);
-              if (!recent.length) return null;
-              return (
-                <section className="apc-quick-section" aria-label="最近打开">
-                  <div className="apc-section-head"><h2>最近打开</h2></div>
-                  <div className="apc-quick-row">
-                    {recent.map((a) => {
-                      const slug = a.apps?.slug?.trim() || "";
-                      return (
-                        <Link key={a.app_id} href={`/apps/${encodeURIComponent(slug)}${suffix}`} className="apc-icon-cell">
-                          <AppImage src={a.appIconUrl} alt={a.appName || "应用"} squircle fallbackSize={22} style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 10 }} />
-                          <span>{a.appName || slug}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })()}
             <div className="apps-stat-strip">
               <div className="apps-stat-item">
                 <strong style={{ fontVariantNumeric: "tabular-nums" }}>{data.entitlements.length}</strong>
