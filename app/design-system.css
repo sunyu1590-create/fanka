@@ -10435,6 +10435,7 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   .bottom-nav > button svg { width: 20px; height: 20px; }
   .bottom-nav-shell > .compose {
     position: absolute;
+    z-index: 220;
     top: 50%;
     right: auto;
     bottom: auto;
