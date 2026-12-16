@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.54",
+    date: "2026.12.16",
+    notes: [
+      { category: "体验优化", text: "应用中心与网页/APP 统一液态玻璃风格：底栏恢复悬浮液态玻璃胶囊，详情页顶栏与底部操作栏恢复毛玻璃悬浮，获取/打开与左侧辅助按钮统一为胶囊。" },
+      { category: "新功能", text: "首页“本周精选”升级为 App Store 式多模板大卡片：编辑精选大图卡、专题合集卡与本周榜单卡，横向滑动并可进入详情。" },
+      { category: "问题修复", text: "聊天页顶部安全提醒修复文字截断，改为自适应两行排版；网页与 APP 聊天顶栏去掉头像，仅居中显示昵称。" },
+      { category: "体验优化", text: "APP 端会话级安全提醒固定悬浮在顶部并接入统一液态玻璃组件库；应用详情缺失时显示占位页；开源等徽标统一为低饱和方角微标。" },
+    ],
+  },
+  {
     version: "2.78.53",
     date: "2026.12.16",
     notes: [

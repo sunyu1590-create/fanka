@@ -302,7 +302,7 @@ private fun PlatformSwitchRow(label: String, selected: Boolean, onClick: () -> U
     }
 }
 
-/** 贴底通栏底栏：54dp + 底部安全区，顶部 0.5dp 极细分隔线，四个 Tab 线性图标 + 11sp 标签。 */
+/** 悬浮液态玻璃底栏：统一使用 HeikaLiquidGlassBox，随全局液态玻璃设置联动。 */
 @Composable
 fun AppsGlassBottomBar(
     selectedTab: String,
@@ -314,16 +314,19 @@ fun AppsGlassBottomBar(
     val tabKeys = remember { listOf("home", "discover", "acquisitions", "developer") }
     val tabLabels = remember { listOf("首页", "发现", "已获取", "我的") }
     val tabIcons = listOf(HeikaIcons.Home, HeikaIcons.Discovery, HeikaIcons.Download, HeikaIcons.Profile)
-    val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Column(
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
         modifier = modifier
+            .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .background(Color(0xFF0A0A0A))
-            .padding(bottom = safeBottom),
+            .height(62.dp),
+        tier = LiquidGlassTier.Navigation,
+        shape = RoundedCornerShape(31.dp),
+        shadowElevation = 10.dp,
+        rimWidth = 0.85.dp,
     ) {
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x14FFFFFF)))
         Row(
-            modifier = Modifier.fillMaxWidth().height(54.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabKeys.forEachIndexed { index, key ->
@@ -332,6 +335,8 @@ fun AppsGlassBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (active) p.gold.copy(alpha = 0.12f) else Color.Transparent)
                         .clickable { onSelect(key) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -342,7 +347,7 @@ fun AppsGlassBottomBar(
                         tint = if (active) p.gold else p.ink3,
                         modifier = Modifier.size(20.dp),
                     )
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = tabLabels[index],
                         color = if (active) p.gold else p.ink3,
@@ -399,13 +404,12 @@ fun AppTier3Badge(
     modifier: Modifier = Modifier,
 ) {
     val p = rememberAppsPalette()
-    val fg = accent ?: p.ink2
-    val bg = (accent ?: p.surface3).copy(alpha = if (accent != null) 0.14f else 0.90f)
+    val fg = accent ?: Color(0xFF8B8B94)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(4.dp),
-        color = if (accent != null) accent.copy(alpha = 0.10f) else p.surface3,
-        border = BorderStroke(0.5.dp, (accent ?: p.gold).copy(alpha = 0.20f)),
+        color = if (accent != null) accent.copy(alpha = 0.12f) else Color(0x14FFFFFF),
+        border = null,
     ) {
         Text(
             text = text,

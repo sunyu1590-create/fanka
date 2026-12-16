@@ -506,18 +506,6 @@ fun MessagesScreen(
                 contentPadding = PaddingValues(start = 14.dp, top = 68.dp, end = 14.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (sessionRisk != null && !sessionRiskDismissed) {
-                    item(key = "session-risk") {
-                        SessionRiskBanner(
-                            level = sessionRisk.level,
-                            count = sessionRisk.count,
-                            categories = sessionRisk.categories,
-                            expanded = sessionRiskOpen,
-                            onToggle = { sessionRiskOpen = !sessionRiskOpen },
-                            onDismiss = { sessionRiskDismissed = true },
-                        )
-                    }
-                }
                 if (state.sending) {
                     item(key = "scan-capsule") {
                         Row(
@@ -772,32 +760,61 @@ fun MessagesScreen(
             }
             } // closes floating bottom overlay Column
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-                Row(
+                Box(
                     Modifier
                         .fillMaxWidth()
                         .height(58.dp)
                         .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    HeikaLiquidGlassIconButton(onClick = { viewModel.closeConversation() }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
-                        Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onBackground)
+                    Box(Modifier.align(Alignment.CenterStart)) {
+                        HeikaLiquidGlassIconButton(onClick = { viewModel.closeConversation() }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
+                            Icon(HeikaIcons.Back, "返回会话列表", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onBackground)
+                        }
                     }
-                    if (peer != null) HeikaAvatar(peer.avatar, peer.name, 36.dp)
                     Row(
-                        Modifier.weight(1f).clickable(enabled = peer != null) { peer?.let { onProfile(it.id) } },
+                        Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 92.dp)
+                            .clickable(enabled = peer != null) { peer?.let { onProfile(it.id) } },
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        Text(peer?.name ?: "私信", Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            peer?.name ?: "私信",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                         BadgeMarks(peer?.badges.orEmpty())
                         if (state.activeSettings?.muted == true) Icon(HeikaIcons.VolumeOff, "免打扰", Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
-                        Icon(HeikaIcons.Search, "搜索聊天记录", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                    Row(
+                        Modifier.align(Alignment.CenterEnd),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
+                            Icon(HeikaIcons.Search, "搜索聊天记录", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                        }
+                        HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
+                            Icon(HeikaIcons.More, "会话设置", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                        }
                     }
-                    HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
-                        Icon(HeikaIcons.More, "会话设置", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
+                }
+                if (sessionRisk != null && !sessionRiskDismissed) {
+                    Box(Modifier.padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
+                        SessionRiskBanner(
+                            hazeState = chatHaze,
+                            level = sessionRisk.level,
+                            count = sessionRisk.count,
+                            categories = sessionRisk.categories,
+                            expanded = sessionRiskOpen,
+                            onToggle = { sessionRiskOpen = !sessionRiskOpen },
+                            onDismiss = { sessionRiskDismissed = true },
+                        )
                     }
                 }
                 state.error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
@@ -1098,6 +1115,7 @@ private fun ForwardPicker(state: MessagesState, onBack: () -> Unit, onPick: (Str
  */
 @Composable
 private fun SessionRiskBanner(
+    hazeState: HazeState,
     level: Int,
     count: Int,
     categories: List<String>,
@@ -1106,63 +1124,73 @@ private fun SessionRiskBanner(
     onDismiss: () -> Unit,
 ) {
     val gold = Color(0xFFD4AF37)
-    Column(
-        Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp))
-            .background(gold.copy(alpha = .08f))
-            .border(.5.dp, gold.copy(alpha = .22f), RoundedCornerShape(8.dp)),
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = Modifier.fillMaxWidth(),
+        tier = LiquidGlassTier.Navigation,
+        shape = RoundedCornerShape(12.dp),
+        glassColor = Color(0xFF2A2210),
+        tintAlpha = 0.58f,
+        borderColor = gold.copy(alpha = 0.22f),
+        rimWidth = 0.6.dp,
+        shadowElevation = 4.dp,
     ) {
-        Row(
-            Modifier.fillMaxWidth().height(38.dp).padding(start = 10.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Icon(HeikaIcons.Shield, null, Modifier.size(14.dp), tint = gold)
-            Text(
-                "当前会话存在 $count 处敏感信息风险，注意保护隐私",
-                Modifier.weight(1f),
-                color = Color(0xFFE8D9A8),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                if (expanded) "收起 ⌃" else "详情 ⌄",
-                color = gold,
-                fontSize = 11.sp,
-                modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onToggle).padding(horizontal = 5.dp, vertical = 5.dp),
-            )
-            Icon(
-                HeikaIcons.Close,
-                "关闭提醒",
-                Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable(onClick = onDismiss).padding(4.dp),
-                tint = Color(0xFFA1A1AA),
-            )
-        }
-        if (expanded) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (categories.ifEmpty { listOf("综合风险") }).forEach { category ->
-                        Text(
-                            riskCategoryLabel(category),
-                            color = gold,
-                            fontSize = 11.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp))
-                                .background(gold.copy(alpha = .10f))
-                                .border(.5.dp, gold.copy(alpha = .22f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                        )
-                    }
-                }
+                Icon(HeikaIcons.Shield, null, Modifier.size(14.dp), tint = gold)
                 Text(
-                    "该提示由服务端风险事件聚合，仅统计真实命中的消息；人工复核为误报后会自动消失。",
-                    color = Color(0xFF71717A),
-                    fontSize = 11.sp,
+                    "当前会话存在 $count 处敏感信息风险，注意保护隐私",
+                    Modifier.weight(1f),
+                    color = Color(0xFFE8D9A8),
+                    fontSize = 11.5.sp,
                     lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Visible,
                 )
+                Text(
+                    if (expanded) "收起 ⌃" else "详情 ⌄",
+                    color = gold,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onToggle).padding(horizontal = 5.dp, vertical = 6.dp),
+                )
+                Icon(
+                    HeikaIcons.Close,
+                    "关闭提醒",
+                    Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable(onClick = onDismiss).padding(4.dp),
+                    tint = Color(0xFFA1A1AA),
+                )
+            }
+            if (expanded) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (categories.ifEmpty { listOf("综合风险") }).forEach { category ->
+                            Text(
+                                riskCategoryLabel(category),
+                                color = gold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                                    .background(gold.copy(alpha = .10f))
+                                    .border(.5.dp, gold.copy(alpha = .22f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        "该提示由服务端风险事件聚合，仅统计真实命中的消息；人工复核为误报后会自动消失。",
+                        color = Color(0xFF71717A),
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
             }
         }
     }

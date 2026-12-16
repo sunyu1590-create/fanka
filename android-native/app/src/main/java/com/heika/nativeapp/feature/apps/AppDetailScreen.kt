@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +56,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +94,7 @@ fun AppDetailScreen(
     val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(slug) { viewModel.load(slug) }
+    val detailListState = rememberLazyListState()
 
     Box(
         modifier = Modifier
@@ -103,18 +108,45 @@ fun AppDetailScreen(
         ) {
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = p.gold, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(p.surface2),
+                            contentAlignment = Alignment.Center,
+                        ) { CircularProgressIndicator(color = p.gold, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp) }
+                        Text("正在加载应用详情", color = p.ink2, fontSize = 13.sp)
+                    }
                 }
                 state.error != null || state.detail == null -> Box(
-                    Modifier.fillMaxSize().padding(top = 100.dp),
-                    contentAlignment = Alignment.TopCenter,
+                    Modifier.fillMaxSize().padding(horizontal = 28.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    AppsEmptyBlock(state.error ?: "应用不存在", "返回应用中心或重试", actionLabel = "重试") { viewModel.load(slug) }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(p.surface2),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.ink3, modifier = Modifier.size(30.dp)) }
+                        Text("该应用暂无详情页", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text("应用可能已下架、正在审核，或链接已失效。\n你可以返回应用中心查看其他应用。", color = p.ink3, fontSize = 12.5.sp, textAlign = TextAlign.Center, lineHeight = 19.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.height(40.dp).clip(RoundedCornerShape(999.dp)).background(p.gold).clickable(onClick = onBack).padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("返回应用中心", color = p.primaryInk, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                            Box(
+                                Modifier.height(40.dp).clip(RoundedCornerShape(999.dp)).background(p.surface2).clickable { viewModel.load(slug) }.padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("重试", color = p.ink, fontSize = 13.sp) }
+                        }
+                    }
                 }
                 else -> {
                     val detail = state.detail!!
                     val app = detail.app
                     LazyColumn(
+                        state = detailListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             top = rememberAppsTopContentPadding(58.dp),
@@ -545,70 +577,89 @@ fun AppDetailScreen(
             }
         }
 
-        // 顶部吸顶栏：48dp，左返回，右收藏 + 分享 + 更多
-        Column(
+        // 顶部悬浮液态玻璃操作栏（统一组件库，随液态玻璃设置联动）
+        Box(
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(Color(0xE6000000))
-                .align(Alignment.TopCenter),
+                .statusBarsPadding()
+                .padding(top = 6.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(48.dp)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Box(
-                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(p.surface).clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(18.dp))
+            Box(Modifier.padding(start = 10.dp), contentAlignment = Alignment.CenterStart) {
+                HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
+                    Icon(HeikaIcons.Back, contentDescription = "返回", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.detail?.app?.let { app ->
-                        Box(
-                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(p.surface).clickable { viewModel.toggleFavorite() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(if (state.detail?.favorited == true) HeikaIcons.StarFilled else HeikaIcons.StarOutline, contentDescription = "收藏", tint = if (state.detail?.favorited == true) p.gold else p.ink, modifier = Modifier.size(17.dp))
-                        }
-                        Box(
-                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(p.surface).clickable { onShareApp(app) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(HeikaIcons.Share, contentDescription = "分享应用", tint = p.ink, modifier = Modifier.size(17.dp))
-                        }
-                    }
-                    Box(
-                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(p.surface).clickable { viewModel.setMoreMenuOpen(!state.moreMenuOpen) },
-                        contentAlignment = Alignment.Center,
+            }
+            val scrolled = detailListState.firstVisibleItemIndex > 0 || detailListState.firstVisibleItemScrollOffset > 160
+            if (scrolled && state.detail != null) {
+                val dApp = state.detail!!.app
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
+                    modifier = Modifier.align(Alignment.Center).height(38.dp).widthIn(max = 190.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    tier = LiquidGlassTier.Navigation,
+                    shadowElevation = 6.dp,
+                    rimWidth = 0.7.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxHeight().padding(start = 4.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(HeikaIcons.More, contentDescription = "更多", tint = p.ink, modifier = Modifier.size(17.dp))
+                        AppSquircleIcon(dApp.iconUrl, dApp.name, size = 28.dp, cornerRadius = 8.dp)
+                        Text(dApp.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Box(
+                            modifier = Modifier
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(p.gold)
+                                .clickable { viewModel.setAcquireSheetOpen(true) }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(if (dApp.priceCoins > 0) "${dApp.priceCoins} 币" else "获取", color = p.primaryInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.line))
+            Row(
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                state.detail?.app?.let { app ->
+                    HeikaLiquidGlassIconButton(onClick = { viewModel.toggleFavorite() }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
+                        Icon(if (state.detail?.favorited == true) HeikaIcons.StarFilled else HeikaIcons.StarOutline, contentDescription = "收藏", tint = if (state.detail?.favorited == true) p.gold else Color.White, modifier = Modifier.size(17.dp))
+                    }
+                    HeikaLiquidGlassIconButton(onClick = { onShareApp(app) }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
+                        Icon(HeikaIcons.Share, contentDescription = "分享应用", tint = Color.White, modifier = Modifier.size(17.dp))
+                    }
+                }
+                HeikaLiquidGlassIconButton(onClick = { viewModel.setMoreMenuOpen(!state.moreMenuOpen) }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
+                    Icon(HeikaIcons.More, contentDescription = "更多", tint = Color.White, modifier = Modifier.size(17.dp))
+                }
+            }
         }
 
-        // 底部固定操作栏：56dp + 安全区，左 28% 辅操作 + 右 72% 香槟金主操作
+        // 底部悬浮液态玻璃操作栏：左 28% 胶囊辅操作 + 右 72% 香槟金胶囊主操作
         state.detail?.let { detail ->
             val app = detail.app
-            Column(
+            HeikaLiquidGlassBox(
+                hazeState = hazeState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp)
                     .fillMaxWidth()
-                    .background(Color(0xE60A0A0A)),
+                    .height(60.dp),
+                shape = RoundedCornerShape(30.dp),
+                tier = LiquidGlassTier.Navigation,
+                shadowElevation = 10.dp,
+                rimWidth = 0.85.dp,
             ) {
-                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x14FFFFFF)))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .height(56.dp)
-                        .padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -616,22 +667,22 @@ fun AppDetailScreen(
                         Row(
                             modifier = Modifier
                                 .weight(0.28f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.surface3)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(p.surface3.copy(alpha = 0.72f))
                                 .clickable { viewModel.toggleFavorite() },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
                             Icon(if (detail.favorited) HeikaIcons.StarFilled else HeikaIcons.StarOutline, contentDescription = null, tint = if (detail.favorited) p.gold else Color(0xFFE4E4E7), modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (detail.favorited) "已收藏" else "收藏", color = if (detail.favorited) p.gold else Color(0xFFE4E4E7), fontSize = 12.sp)
+                            Text(if (detail.favorited) "已收藏" else "收藏", color = if (detail.favorited) p.gold else Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1)
                         }
                         Box(
                             modifier = Modifier
                                 .weight(0.72f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
                                 .background(p.gold)
                                 .clickable { viewModel.setAcquireSheetOpen(true) },
                             contentAlignment = Alignment.Center,
@@ -647,8 +698,8 @@ fun AppDetailScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
                                 .background(p.gold),
                             contentAlignment = Alignment.Center,
                         ) {

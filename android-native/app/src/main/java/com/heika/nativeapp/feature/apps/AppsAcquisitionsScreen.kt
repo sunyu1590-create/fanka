@@ -429,7 +429,7 @@ fun AppsAcquisitionsScreen(
                                                         Box(
                                                             modifier = Modifier
                                                                 .height(28.dp)
-                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .clip(RoundedCornerShape(999.dp))
                                                                 .background(p.surface3)
                                                                 .padding(horizontal = 11.dp),
                                                             contentAlignment = Alignment.Center,

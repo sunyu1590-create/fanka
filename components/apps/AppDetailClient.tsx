@@ -501,8 +501,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
           <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
             <button
               type="button"
-              className="apps-btn-ghost"
+              className="apps-btn-ghost apc-glass-round"
               style={{ padding: "6px 10px", fontSize: 12.5, flexShrink: 0 }}
+              aria-label="返回"
               onClick={() => {
                 triggerNativeHaptic("light");
                 if (suffix && isAtAppEmbedEntry() && closeNativeWebView()) return;
@@ -535,8 +536,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
           )}
           {app && (
             <div className="apc-topbar-actions" style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, position: "relative" }}>
-              <button type="button" className="apps-btn-ghost apps-detail-desktop-only" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => void toggleFavorite()} aria-pressed={favorited}>
-                <IpBookmark size={14} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} /> {favorited ? "已收藏" : "收藏"}
+              <button type="button" className="apps-btn-ghost apc-glass-round" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => void toggleFavorite()} aria-pressed={favorited}>
+                <IpBookmark size={15} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} /> <span className="apc-glass-label">{favorited ? "已收藏" : "收藏"}</span>
               </button>
               <button
                 type="button"
@@ -547,13 +548,13 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               >
                 <IpPlus size={13} /> 加入清单
               </button>
-              <button type="button" className="apps-btn-ghost" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => setShareOpen(true)}>
-                <IpShare size={14} /> <span>分享</span>
+              <button type="button" className="apps-btn-ghost apc-glass-round" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => setShareOpen(true)} aria-label="分享">
+                <IpShare size={15} /> <span className="apc-glass-label">分享</span>
               </button>
               <div style={{ position: "relative" }}>
                 <button
                   type="button"
-                  className="apps-icon-btn"
+                  className="apps-icon-btn apc-glass-round"
                   aria-label="更多操作"
                   aria-expanded={moreMenuOpen}
                   onClick={() => setMoreMenuOpen((v) => !v)}
@@ -726,11 +727,16 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         )}
 
         {loading ? (
-          <div className="apps-panel" style={{ padding: 24, textAlign: "center", color: "var(--apps-ink-3)", fontSize: 13 }}>加载中…</div>
+          <div className="apc-detail-placeholder" role="status" aria-label="正在加载应用详情">
+            <div className="apc-ph-icon"><IpSparkles size={28} /></div>
+            <h2>正在加载应用详情</h2>
+            <p>正在获取应用信息、截图与版本记录…</p>
+          </div>
         ) : !app ? (
-          <div className="apps-empty-compact">
-            <div className="apps-empty-icon"><IpSparkles size={20} /></div>
-            <h3>未找到该应用</h3>
+          <div className="apc-detail-placeholder" role="status">
+            <div className="apc-ph-icon"><IpSparkles size={28} /></div>
+            <h2>该应用暂无详情页</h2>
+            <p>应用可能已下架、正在审核，或链接已失效。你可以返回应用中心查看其他应用。</p>
             <Link href={`/apps${suffix}`} className="apps-btn-primary">返回应用中心</Link>
           </div>
         ) : (

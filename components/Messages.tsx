@@ -1598,10 +1598,7 @@ export default function Messages({
               aria-label={`打开${names[peer]?.nickname || "探索者"}的个人主页`}
               onClick={() => showPublicProfile(names[peer] || { id: peer, nickname: "探索者", bio: "" })}
             >
-              <span className="chat-peer-avatar">
-                {names[peer]?.avatar_url ? <img src={names[peer].avatar_url!} alt="" /> : (names[peer]?.nickname || "探").slice(0, 1)}
-              </span>
-              <span className="chat-peer-copy"><strong>{names[peer]?.nickname || "探索者"}<ProfileBadgeMarks badges={names[peer]?.badges || []} compact/></strong><small>个人主页</small></span>
+              <span className="chat-peer-copy"><strong>{names[peer]?.nickname || "探索者"}<ProfileBadgeMarks badges={names[peer]?.badges || []} compact/></strong></span>
             </button>
             <button className="chat-more" aria-label="聊天设置" onClick={() => setPanel("settings")}>
               <MoreHorizontal size={21} />

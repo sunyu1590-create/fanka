@@ -44,12 +44,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -107,6 +109,19 @@ fun AppsHomeScreen(
             .filter { it.items.isNotEmpty() }
     }
 
+    val cardWidth = (LocalConfiguration.current.screenWidthDp * 0.86f).dp
+    val featurePool = remember(state.sections) {
+        val seen = HashSet<String>()
+        val out = ArrayList<HeikaAppItem>()
+        for (sec in state.sections) {
+            for (item in sec.items) {
+                if (seen.add(item.slug)) out.add(item)
+                if (out.size >= 6) break
+            }
+            if (out.size >= 6) break
+        }
+        out
+    }
     val iconGridItems = remember(state.sections) {
         val seen = HashSet<String>()
         val out = ArrayList<HeikaAppItem>()
@@ -218,53 +233,42 @@ fun AppsHomeScreen(
                         AppsEmptyBlock("暂无已上架应用", "成为首批入驻黑卡的独立开发者，发布你的作品。", actionLabel = "发布应用", onAction = onOpenPublish)
                     }
                     else -> {
-                        // 5. 本周精选：88% 宽横向滑动卡片（仅图标 + 名称 + 简介 + 单按钮）
+                        // 5. 本周精选：App Store 式大卡片（编辑精选 / 专题合集 / 本周榜单 多模板）
                         if (heroItems.isNotEmpty()) {
                             item {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("本周精选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        items(heroItems, key = { it.id }) { app ->
-                                            val acquired = app.slug in state.acquiredSlugs
-                                            val cardWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.88f).dp
-                                            Row(
-                                                modifier = Modifier
-                                                    .width(cardWidth)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(p.surface)
-                                                    .clickable { onOpenAppDetail(app.slug) }
-                                                    .padding(14.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            ) {
-                                                AppSquircleIcon(app.iconUrl, app.name, size = 48.dp, cornerRadius = 10.dp)
-                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Text(app.name, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text(app.tagline.ifBlank { "黑卡编辑部精选应用" }, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .height(28.dp)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(if (acquired) p.surface3 else p.gold)
-                                                        .clickable {
-                                                            viewModel.quickAcquireHint(app)
-                                                            onOpenAppDetail(app.slug)
-                                                        }
-                                                        .padding(horizontal = 11.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Text(
-                                                        text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
-                                                        color = if (acquired) p.gold else p.primaryInk,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                    )
-                                                }
-                                            }
+                                        val primary = featurePool.firstOrNull() ?: heroItems.first()
+                                        val collection = featurePool.take(3).ifEmpty { listOf(primary) }
+                                        val ranking = (trendingSection?.items ?: featurePool).take(3).ifEmpty { listOf(primary) }
+                                        item {
+                                            FeatureEditorialCard(
+                                                app = primary,
+                                                acquired = primary.slug in state.acquiredSlugs,
+                                                width = cardWidth,
+                                                onOpen = { onOpenAppDetail(primary.slug) },
+                                                onCta = { viewModel.quickAcquireHint(primary); onOpenAppDetail(primary.slug) },
+                                            )
+                                        }
+                                        item {
+                                            FeatureCollectionCard(
+                                                apps = collection,
+                                                width = cardWidth,
+                                                onOpen = { onOpenAppDetail(collection.first().slug) },
+                                                onBrowse = { onOpenDiscover("", "", "featured", false, "") },
+                                            )
+                                        }
+                                        item {
+                                            FeatureRankingCard(
+                                                apps = ranking,
+                                                width = cardWidth,
+                                                onOpen = { onOpenAppDetail(ranking.first().slug) },
+                                                onAll = { onOpenDiscover("", "", "popular", false, "") },
+                                            )
                                         }
                                     }
                                 }
@@ -398,6 +402,172 @@ fun AppsHomeScreen(
                 onDelete = { viewModel.deleteCollection(it) },
                 onOpenDiscover = { onOpenDiscover("", "", "latest", false, "") },
             )
+        }
+    }
+}
+
+
+@Composable
+private fun FeatureEditorialCard(
+    app: HeikaAppItem,
+    acquired: Boolean,
+    width: androidx.compose.ui.unit.Dp,
+    onOpen: () -> Unit,
+    onCta: () -> Unit,
+) {
+    val p = rememberAppsPalette()
+    Column(
+        modifier = Modifier
+            .width(width)
+            .height(252.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF2A2313), Color(0xFF141416), Color(0xFF0C0C0E))))
+            .clickable(onClick = onOpen)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x55000000)).padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(HeikaIcons.Discovery, null, Modifier.size(11.dp), tint = Color(0xFFE8D9A8))
+                Text("编辑精选", color = Color(0xFFE8D9A8), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text("01", color = Color(0x66FFFFFF), fontSize = 11.sp)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(app.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(app.tagline.ifBlank { "黑卡编辑部本周精选的独立精品应用。" }, color = Color(0xB3FFFFFF), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppSquircleIcon(app.iconUrl, app.name, size = 40.dp, cornerRadius = 10.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(app.developer?.name ?: "独立开发者", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(app.tagline.ifBlank { "本周精选" }, color = Color(0x85FFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(p.gold)
+                    .clickable(onClick = onCta)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取", color = p.primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeatureCollectionCard(
+    apps: List<HeikaAppItem>,
+    width: androidx.compose.ui.unit.Dp,
+    onOpen: () -> Unit,
+    onBrowse: () -> Unit,
+) {
+    val p = rememberAppsPalette()
+    Column(
+        modifier = Modifier
+            .width(width)
+            .height(252.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF1C1D24), Color(0xFF131418), Color(0xFF0B0B0D))))
+            .clickable(onClick = onOpen)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x55000000)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Text("专题合集 · ${apps.size} 款", color = Color(0xFFE4E4E7), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("效率与创作\n黑卡精选组合", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+            Text(apps.joinToString(" · ") { it.name }, color = Color(0xB3FFFFFF), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row {
+                    apps.take(3).forEachIndexed { idx, a ->
+                        Box(Modifier.padding(start = if (idx == 0) 0.dp else 0.dp)) {
+                            AppSquircleIcon(a.iconUrl, a.name, size = 32.dp, cornerRadius = 9.dp)
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("查看专题", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("共 ${apps.size} 款应用", color = Color(0x85FFFFFF), fontSize = 11.sp)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White)
+                    .clickable(onClick = onBrowse)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("浏览专题", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeatureRankingCard(
+    apps: List<HeikaAppItem>,
+    width: androidx.compose.ui.unit.Dp,
+    onOpen: () -> Unit,
+    onAll: () -> Unit,
+) {
+    val p = rememberAppsPalette()
+    Column(
+        modifier = Modifier
+            .width(width)
+            .height(252.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF17181C), Color(0xFF101113), Color(0xFF09090B))))
+            .clickable(onClick = onOpen)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("本周榜单", color = Color(0xFFE4E4E7), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("TOP ${apps.size}", color = p.ink3, fontSize = 11.sp)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("黑卡人气榜", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                apps.forEachIndexed { idx, a ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${idx + 1}", color = p.gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(14.dp))
+                        AppSquircleIcon(a.iconUrl, a.name, size = 24.dp, cornerRadius = 7.dp)
+                        Text(a.name, color = Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("完整榜单", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("按获取量与评分实时更新", color = Color(0x85FFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(p.gold)
+                    .clickable(onClick = onAll)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("查看榜单", color = p.primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -568,7 +738,7 @@ private fun TrendingAppRow(
         Box(
             modifier = Modifier
                 .height(28.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(999.dp))
                 .background(if (acquired) p.surface3 else p.gold)
                 .clickable(onClick = onQuickClick)
                 .padding(horizontal = 11.dp),
@@ -642,7 +812,7 @@ private fun AppHomeSectionBlock(
                 Box(
                     modifier = Modifier
                         .height(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(999.dp))
                         .background(if (app.slug in acquiredSlugs) p.surface3 else p.gold)
                         .padding(horizontal = 11.dp),
                     contentAlignment = Alignment.Center,

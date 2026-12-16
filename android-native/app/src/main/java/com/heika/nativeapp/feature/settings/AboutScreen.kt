@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(148, "2026.12.16", listOf(
+        "统一液态玻璃风格：应用中心底栏恢复悬浮玻璃胶囊，详情页顶栏与底栏恢复毛玻璃悬浮并接入液态玻璃设置，获取/收藏按钮胶囊化。",
+        "首页本周精选升级为编辑精选、专题合集、本周榜单多模板大卡片；应用详情缺失时提供占位页。",
+        "聊天页会话安全提醒固定悬浮在顶部并接入统一玻璃组件，文字不再截断；聊天顶栏去除头像仅居中显示昵称。",
+    )),
     NativeRelease(147, "2026.12.16", listOf(
         "应用中心全站重构：纯黑去描边视觉、贴底通栏四 Tab、首页横滑精选/图标宫格/无框排行、发现页两行头部与列表宫格切换、详情页六段式结构。",
         "聊天页输入栏改为单层贴底 40px 紧凑排布，发送键输入后变为香槟金；顶部安全提醒改为单行暗琥珀折叠条并全中文展示风险类型。",

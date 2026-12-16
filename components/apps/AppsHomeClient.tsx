@@ -422,50 +422,123 @@ export default function AppsHomeClient() {
           </div>
         ) : (
           <>
-            {hasGoldenStage && activeHero && (
-              <section className="apc-spotlight-section" aria-label="本周精选">
-                <div className="apc-section-head">
-                  <h1>本周精选</h1>
-                  <span className="apc-section-count">{heroItems.length} 款</span>
-                </div>
-                <div className="apc-spotlight-track">
-                  {heroItems.map((item) => {
-                    const isAcquired = Boolean(acquiredMap[item.slug]);
-                    return (
-                      <article
-                        key={item.id}
-                        className="apc-spot-card"
-                        role="link"
-                        tabIndex={0}
-                        onClick={() => router.push(`/apps/${encodeURIComponent(item.slug)}${suffix}`)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            router.push(`/apps/${encodeURIComponent(item.slug)}${suffix}`);
-                          }
-                        }}
-                      >
-                        <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={22} style={{ width: 48, height: 48, objectFit: "cover", flexShrink: 0 }} />
-                        <div className="apc-spot-copy">
-                          <strong>{item.name}</strong>
-                          <span>{item.tagline || "黑卡编辑部精选的独立精品应用"}</span>
+            {hasGoldenStage && activeHero && (() => {
+              const pool: AppCardItem[] = [];
+              const seen = new Set<string>();
+              [...heroItems, ...iconGridItems, ...(trendingSection?.items || [])].forEach((item) => {
+                if (!seen.has(item.slug)) { seen.add(item.slug); pool.push(item); }
+              });
+              const primary = pool[0] || activeHero;
+              const collectionApps = pool.slice(0, 3);
+              const rankApps = (trendingSection?.items || pool).slice(0, 3);
+              const openDetail = (slug: string) => router.push(`/apps/${encodeURIComponent(slug)}${suffix}`);
+              return (
+                <section className="apc-spotlight-section" aria-label="本周精选">
+                  <div className="apc-section-head">
+                    <h1>本周精选</h1>
+                    <span className="apc-section-count">编辑推荐</span>
+                  </div>
+                  <div className="apc-feature-track">
+                    {/* 模板一：编辑精选大图卡 */}
+                    <article
+                      className="apc-feature-card editorial"
+                      role="link"
+                      tabIndex={0}
+                      onClick={() => openDetail(primary.slug)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(primary.slug); } }}
+                    >
+                      <AppImage src={primary.iconUrl} alt="" className="apc-feature-watermark" fallbackSize={44} />
+                      <div className="apc-feature-top">
+                        <span className="apc-feature-kicker"><IpSparkles size={11} /> 编辑精选</span>
+                      </div>
+                      <div className="apc-feature-big">
+                        <h3 className="apc-feature-title">{primary.name}</h3>
+                        <p className="apc-feature-sub">{primary.tagline || "黑卡编辑部本周精选的独立精品应用。"}</p>
+                      </div>
+                      <div className="apc-feature-foot">
+                        <div className="apc-feature-app">
+                          <AppImage src={primary.iconUrl} alt={primary.name} squircle fallbackSize={18} style={{ width: 40, height: 40, borderRadius: 10, objectFit: "cover", flexShrink: 0 }} />
+                          <div style={{ minWidth: 0 }}>
+                            <strong>{primary.name}</strong>
+                            <span>{primary.developer?.displayName || "独立开发者"}</span>
+                          </div>
                         </div>
                         <button
                           type="button"
-                          className={`apc-cta-btn${isAcquired ? " is-open" : ""}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setQuickAcquireApp(item);
-                          }}
+                          className={`apc-cta-btn${acquiredMap[primary.slug] ? " is-open" : ""}`}
+                          onClick={(e) => { e.stopPropagation(); setQuickAcquireApp(primary); }}
                         >
-                          {isAcquired ? "打开" : priceText(item)}
+                          {acquiredMap[primary.slug] ? "打开" : priceText(primary)}
                         </button>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
+                      </div>
+                    </article>
+
+                    {/* 模板二：专题合集卡 */}
+                    <article
+                      className="apc-feature-card collection"
+                      role="link"
+                      tabIndex={0}
+                      onClick={() => openDetail(collectionApps[0]?.slug || primary.slug)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(collectionApps[0]?.slug || primary.slug); } }}
+                    >
+                      {collectionApps[0] && <AppImage src={collectionApps[0].iconUrl} alt="" className="apc-feature-watermark" fallbackSize={44} />}
+                      <div className="apc-feature-top">
+                        <span className="apc-feature-kicker">专题合集 · {collectionApps.length} 款</span>
+                      </div>
+                      <div className="apc-feature-big">
+                        <h3 className="apc-feature-title">效率与创作的<br />黑卡精选组合</h3>
+                        <p className="apc-feature-sub">{collectionApps.map((a) => a.name).join(" · ") || "独立开发者的桌面与移动作品。"}</p>
+                      </div>
+                      <div className="apc-feature-foot">
+                        <div className="apc-feature-app">
+                          <div className="apc-feature-app-icons">
+                            {collectionApps.map((a) => (
+                              <AppImage key={a.id} src={a.iconUrl} alt={a.name} squircle fallbackSize={13} style={{ width: 32, height: 32, borderRadius: 9, objectFit: "cover", border: "2px solid #131418" }} />
+                            ))}
+                          </div>
+                          <div style={{ minWidth: 0 }}><strong>查看专题</strong><span>共 {collectionApps.length} 款应用</span></div>
+                        </div>
+                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=featured${suffix ? "&app=1" : ""}`); }}>
+                          浏览专题
+                        </button>
+                      </div>
+                    </article>
+
+                    {/* 模板三：本周榜单卡 */}
+                    <article
+                      className="apc-feature-card ranking"
+                      role="link"
+                      tabIndex={0}
+                      onClick={() => openDetail(rankApps[0]?.slug || primary.slug)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(rankApps[0]?.slug || primary.slug); } }}
+                    >
+                      <div className="apc-feature-top">
+                        <span className="apc-feature-kicker">本周榜单</span>
+                        <span className="apc-section-count">TOP {rankApps.length}</span>
+                      </div>
+                      <div className="apc-feature-big">
+                        <h3 className="apc-feature-title">黑卡人气榜</h3>
+                        <div className="apc-feature-mini-list">
+                          {rankApps.map((a, idx) => (
+                            <div key={a.id} className="apc-feature-mini-row">
+                              <span style={{ width: 14, color: "#D4AF37", fontWeight: 700, fontSize: 11 }}>{idx + 1}</span>
+                              <AppImage src={a.iconUrl} alt={a.name} squircle fallbackSize={10} style={{ width: 24, height: 24, borderRadius: 7, objectFit: "cover", flexShrink: 0 }} />
+                              <span>{a.name}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="apc-feature-foot">
+                        <div className="apc-feature-app"><div style={{ minWidth: 0 }}><strong>完整榜单</strong><span>按获取量与评分实时更新</span></div></div>
+                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=popular${suffix ? "&app=1" : ""}`); }}>
+                          查看榜单
+                        </button>
+                      </div>
+                    </article>
+                  </div>
+                </section>
+              );
+            })()}
 
             {iconGridItems.length > 0 && (
               <section className="apc-icon-section" aria-label="常用应用">

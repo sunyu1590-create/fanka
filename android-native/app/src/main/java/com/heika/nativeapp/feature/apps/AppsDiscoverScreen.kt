@@ -564,7 +564,7 @@ private fun DiscoverListRow(
         Box(
             modifier = Modifier
                 .height(28.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(999.dp))
                 .background(if (acquired) p.surface3 else p.gold)
                 .clickable(onClick = onBookmark)
                 .padding(horizontal = 11.dp),
