@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.41",
+    date: "2026.12.16",
+    notes: [
+      { category: "新功能", text: "接入阿里云邮件推送，邮箱验证码真正可用：注册需绑定手机号并通过 6 位邮箱验证码确认，登录支持「手机号 + 密码」「邮箱 + 密码」以及「邮箱验证码登录」。" },
+      { category: "新功能", text: "邮箱验证码登录支持自动建号：未注册邮箱验证通过后自动创建账号（可填昵称、邀请码），并立即展示账号恢复码；老用户可在设置中补绑手机号。" },
+      { category: "问题修复", text: "修复邮箱验证码找回密码之前发不出邮件的问题，现在可用邮箱验证码重置密码，账号恢复码继续作为备用找回方式。" },
+    ],
+  },
+  {
     version: "2.78.40",
     date: "2026.12.15",
     notes: [

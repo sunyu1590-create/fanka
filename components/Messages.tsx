@@ -46,7 +46,7 @@ type Message = {
   /** 乐观发送中的本地气泡，服务端确认后由真实消息替换。 */
   pending?: boolean;
 };
-type AuthView = "login" | "signup" | "forgot" | "verify-otp" | "recover-code" | "confirm" | "reset" | "codes" | "invite-welcome";
+type AuthView = "login" | "signup" | "forgot" | "verify-otp" | "recover-code" | "confirm" | "reset" | "codes" | "invite-welcome" | "otp-login";
 export default function Messages({
   initialPeer,
   onPeerOpened,
@@ -82,6 +82,9 @@ export default function Messages({
     [password, setPassword] = useState(""),
     [confirmPassword, setConfirmPassword] = useState(""),
     [otp, setOtp] = useState(""),
+    [phone, setPhone] = useState(""),
+    [otpSent, setOtpSent] = useState(false),
+    [codeSeconds, setCodeSeconds] = useState(0),
     [recoveryCode, setRecoveryCode] = useState(""),
     [error, setError] = useState(""),
     [newRecoveryCodes, setNewRecoveryCodes] = useState<string[]>([]),
@@ -190,6 +193,11 @@ export default function Messages({
     const timer = window.setInterval(updateCooldown, 1000);
     return () => window.clearInterval(timer);
   }, [email, authView]);
+  useEffect(() => {
+    if (codeSeconds <= 0) return;
+    const timer = window.setTimeout(() => setCodeSeconds((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [codeSeconds]);
   useEffect(() => {
     if (!db) return;
     const missing = messages.filter((message) => message.media_path && !(message.id in media) && !mediaRequests.current.has(message.id));
@@ -489,12 +497,13 @@ export default function Messages({
         setAuthPurpose("signup");
         if (password !== confirmPassword) throw new Error("两次输入的密码不一致。");
         if (nickname.trim().length < 2 || nickname.trim().length > 24) throw new Error("昵称请填写 2–24 个字。");
-        // 统一走服务端注册入口：这里会按 IP 抢占注册名额（每 IP 每小时 2 个），
-        // 并直接把邮箱标记为已确认，网页端不再依赖确认邮件。
+        if (!/^1[3-9]\d{9}$/.test(phone.replace(/[\s-]/g, ""))) throw new Error("请填写正确的 11 位手机号。");
+        if (!/^\d{6}$/.test(otp.trim())) throw new Error("请先获取并填写 6 位邮箱验证码。");
+        // 统一走服务端注册入口：校验邮箱验证码、按 IP 抢占注册名额、绑定手机号并落库。
         const response = await fetch("/api/v1/auth/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: email.trim(), password, nickname: nickname.trim(), ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}) }),
+          body: JSON.stringify({ email: email.trim(), password, nickname: nickname.trim(), phone: phone.trim(), code: otp.trim(), ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}) }),
         });
         const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { invitation?: InvitationWelcome | null } };
         if (!response.ok) throw new Error(result.error || "注册失败，请稍后重试");
@@ -546,16 +555,20 @@ export default function Messages({
         }
       } else if (authView === "forgot") {
         if (resendSeconds > 0) throw new Error(`请等待 ${resendSeconds} 秒后再发送验证码。`);
-        const { error } = await db.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false, emailRedirectTo: authRedirectUrl("/?auth=reset") } });
-        if (error) throw error;
+        const response = await fetch("/api/v1/auth/otp/request", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), purpose: "reset" }),
+        });
+        const result = (await response.json().catch(() => ({}))) as { error?: string };
+        if (!response.ok) throw new Error(result.error || "验证码发送失败，请稍后重试");
         localStorage.setItem(`heika-password-reset:${email.trim().toLowerCase()}`, String(Date.now() + 60000));
         setResendSeconds(60);
         setAuthPurpose("recovery");
-        setAuthView("verify-otp"); setAuthMessage("邮件可能包含验证码或一次性登录链接。输入验证码，或点开链接返回黑卡设置新密码。");
+        setAuthView("verify-otp"); setAuthMessage("如果该邮箱已注册，验证码已发送，请查收（5 分钟内有效）。");
       } else if (authView === "verify-otp") {
-        const { error } = await db.auth.verifyOtp({ email: email.trim(), token: otp.trim(), type: "email" });
-        if (error) throw error;
-        setAuthView("reset"); setAuthMessage("邮箱验证成功，请设置新密码。");
+        if (!/^\d{6}$/.test(otp.trim())) throw new Error("请输入 6 位数字验证码。");
+        setAuthView("reset"); setAuthMessage("邮箱验证码已填写，请设置新密码。");
       } else if (authView === "recover-code") {
         if (password !== confirmPassword) throw new Error("两次输入的密码不一致。");
         const response = await fetch("/api/v1/auth/recover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email.trim(), code: recoveryCode.trim(), password }) });
@@ -566,14 +579,90 @@ export default function Messages({
       } else if (authView === "reset") {
         if (password.length < 8) throw new Error("新密码至少需要 8 位。");
         if (password !== confirmPassword) throw new Error("两次输入的密码不一致。");
-        const { error } = await db.auth.updateUser({ password });
-        if (error) throw error;
-        await db.auth.signOut();
+        const response = await fetch("/api/v1/auth/reset-with-code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), code: otp.trim(), password }),
+        });
+        const result = (await response.json().catch(() => ({}))) as { error?: string };
+        if (!response.ok) throw new Error(result.error || "密码重置失败，请稍后重试");
+        await db.auth.signOut().catch(() => {});
         window.history.replaceState({}, "", window.location.pathname);
-        setAuthView("login"); setPassword(""); setConfirmPassword("");
+        setAuthView("login"); setPassword(""); setConfirmPassword(""); setOtp("");
         setAuthMessage("密码已更新，请使用新密码登录。");
+      } else if (authView === "otp-login") {
+        if (!otpSent) {
+          const response = await fetch("/api/v1/auth/otp/request", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email.trim(), purpose: "login" }),
+          });
+          const result = (await response.json().catch(() => ({}))) as { error?: string };
+          if (!response.ok) throw new Error(result.error || "验证码发送失败，请稍后重试");
+          setOtpSent(true); setCodeSeconds(60);
+          setAuthMessage("验证码已发送，请查收邮箱（5 分钟内有效）。新邮箱验证后会自动创建账号。");
+        } else {
+          if (!/^\d{6}$/.test(otp.trim())) throw new Error("请输入 6 位数字验证码。");
+          const response = await fetch("/api/v1/auth/otp/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email.trim(), code: otp.trim(), ...(nickname.trim() ? { nickname: nickname.trim() } : {}), ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}) }),
+          });
+          const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { created?: boolean; access_token?: string; refresh_token?: string; invitation?: InvitationWelcome | null } };
+          if (!response.ok) throw new Error(result.error || "验证码登录失败，请稍后重试");
+          const data = result.data;
+          if (!data?.access_token || !data?.refresh_token) throw new Error("登录失败，请稍后重试。");
+          const { error: sessionError } = await db.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+          if (sessionError) throw sessionError;
+          setOtpSent(false);
+          if (data.created) {
+            // 自动建号后与注册成功一致：立刻生成恢复码并展示。
+            let codes: string[] = [];
+            try {
+              const { data: sessionData } = await db.auth.getSession();
+              const token = sessionData.session?.access_token;
+              if (token) {
+                const codeResponse = await fetch("/api/v1/auth/recovery-codes", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+                const payload = await codeResponse.json();
+                codes = Array.isArray(payload?.data?.codes) ? payload.data.codes.filter((item: unknown) => typeof item === "string" && item) : [];
+              }
+            } catch { codes = []; }
+            const invitation = data.invitation || null;
+            if (invitation) {
+              setPendingInvitation(invitation);
+              try {
+                window.localStorage.setItem("heika:pending-invitation", JSON.stringify(invitation));
+                window.dispatchEvent(new Event("heika:pending-invitation"));
+              } catch {}
+            }
+            if (codes.length) {
+              setNewRecoveryCodes(codes);
+              setAuthView("codes");
+              try {
+                window.localStorage.setItem("heika:pending-recovery-codes", JSON.stringify(codes));
+                window.dispatchEvent(new Event("heika:recovery-codes"));
+              } catch {}
+            } else if (invitation) {
+              setAuthView("invite-welcome");
+            } else {
+              setAuthMessage("账号已创建，欢迎来到黑卡。");
+            }
+          } else {
+            setAuthMessage("登录成功。");
+          }
+        }
       } else {
-        const { error } = await db.auth.signInWithPassword({ email: email.trim(), password });
+        const identifier = email.trim();
+        const response = await fetch("/api/v1/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identifier, password }),
+        });
+        const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { access_token?: string; refresh_token?: string } };
+        if (!response.ok) throw new Error(result.error || "账号或密码不正确");
+        const session = result.data;
+        if (!session?.access_token || !session?.refresh_token) throw new Error("登录失败，请稍后重试。");
+        const { error } = await db.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
         if (error) throw error;
       }
     } catch (cause) {
@@ -586,16 +675,37 @@ export default function Messages({
     if (authPurpose === "recovery" && resendSeconds > 0) return;
     setBusy(true); setError(""); setAuthMessage("");
     try {
-      const { error } = authPurpose === "signup"
-        ? await db.auth.resend({ type: "signup", email: email.trim(), options: { emailRedirectTo: authRedirectUrl() } })
-        : await db.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false, emailRedirectTo: authRedirectUrl("/?auth=reset") } });
-      if (error) throw error;
+      const response = await fetch("/api/v1/auth/otp/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), purpose: authPurpose === "signup" ? "signup" : "reset" }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "邮件发送失败，请稍后重试");
       if (authPurpose === "recovery") {
         localStorage.setItem(`heika-password-reset:${email.trim().toLowerCase()}`, String(Date.now() + 60000));
         setResendSeconds(60);
-      }
-      setAuthMessage(authPurpose === "signup" ? "确认邮件已重新发送，请查收邮箱。" : "如果该邮箱已注册，验证码已重新发送。");
+      } else setCodeSeconds(60);
+      setAuthMessage(authPurpose === "signup" ? "验证码已重新发送，请查收邮箱。" : "如果该邮箱已注册，验证码已重新发送。");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "邮件发送失败，请稍后重试。"); }
+    finally { setBusy(false); }
+  };
+  const sendEmailCode = async (purpose: "signup" | "login") => {
+    if (!email.trim()) { setError("请先填写邮箱。"); return; }
+    if (busy) return;
+    setBusy(true); setError(""); setAuthMessage("");
+    try {
+      const response = await fetch("/api/v1/auth/otp/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), purpose }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "验证码发送失败，请稍后重试");
+      setCodeSeconds(60);
+      if (purpose === "login") setOtpSent(true);
+      setAuthMessage(purpose === "signup" ? "验证码已发送到邮箱，5 分钟内有效。" : "验证码已发送到邮箱，5 分钟内有效。新邮箱验证后会自动创建账号。");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "验证码发送失败，请稍后重试"); }
     finally { setBusy(false); }
   };
   const open = async (peer: Profile) => {
@@ -996,22 +1106,29 @@ export default function Messages({
   if (!user || authView === "reset")
     return (
       <section className="page account-page">
-        <h1>{authView === "signup" ? "加入黑卡。" : authView === "forgot" || authView === "verify-otp" ? "找回密码。" : authView === "reset" ? "设置新密码。" : authView === "confirm" ? "查看邮箱。" : "让交流发生。"}</h1>
-        <p className="lead">{authView === "signup" ? "建立你的账号，保存发现并开启交流。" : authView === "reset" ? "为账号设置一个新的登录密码。" : authView === "verify-otp" ? "输入邮件中的验证码，或打开邮件里的登录链接返回此页设置新密码。" : authView === "recover-code" ? "输入邮箱和一枚未使用的账号恢复码。" : authView === "confirm" ? "完成邮箱验证后，即可继续使用黑卡。" : "登录后，收藏、消息与个人资料会安全保存在账号中。"}</p>
+        <h1>{authView === "signup" ? "加入黑卡。" : authView === "forgot" || authView === "verify-otp" ? "找回密码。" : authView === "reset" ? "设置新密码。" : authView === "confirm" ? "查看邮箱。" : authView === "otp-login" ? "邮箱验证码登录。" : "让交流发生。"}</h1>
+        <p className="lead">{authView === "signup" ? "建立你的账号，保存发现并开启交流。" : authView === "reset" ? "为账号设置一个新的登录密码。" : authView === "verify-otp" ? "输入邮件中的 6 位验证码，下一步设置新密码。" : authView === "recover-code" ? "输入邮箱和一枚未使用的账号恢复码。" : authView === "confirm" ? "完成邮箱验证后，即可继续使用黑卡。" : authView === "otp-login" ? "输入邮箱获取验证码：已注册账号直接登录，新邮箱验证后自动创建账号。" : "登录后，收藏、消息与个人资料会安全保存在账号中。"}</p>
         <form
           className="account-form"
           onSubmit={(e) => void auth(e)}
         >
           {authView === "signup" && <label>昵称<input autoComplete="nickname" required minLength={2} maxLength={24} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="2–24 个字，之后也可以修改" /></label>}
           {authView === "signup" && <label>入驻邀请码（选填）<input autoComplete="off" maxLength={400} value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="HEIKA-XXXX-XXXX-XXXX" /></label>}
-          {authView !== "reset" && authView !== "confirm" && <label>邮箱<input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" /></label>}
-          {authView === "verify-otp" && <label>邮箱验证码<input inputMode="numeric" autoComplete="one-time-code" required maxLength={8} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的验证码" /></label>}
+          {authView === "signup" && <label>手机号<input inputMode="tel" autoComplete="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="11 位手机号，用于登录（不发短信）" /></label>}
+          {authView !== "reset" && authView !== "confirm" && <label>{authView === "login" ? "邮箱或手机号" : "邮箱"}<input type={authView === "login" ? "text" : "email"} autoComplete={authView === "login" ? "username" : "email"} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={authView === "login" ? "name@example.com 或 13800138000" : "name@example.com"} /></label>}
+          {authView === "signup" && <label>邮箱验证码（6 位数字）<input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="先点下方按钮发送验证码" /></label>}
+          {authView === "signup" && <button type="button" className="text-button" disabled={busy || !email.trim() || codeSeconds > 0} onClick={() => void sendEmailCode("signup")}>{codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "发送邮箱验证码"}</button>}
+          {authView === "verify-otp" && <label>邮箱验证码<input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的 6 位验证码" /></label>}
+          {authView === "otp-login" && otpSent && <label>邮箱验证码<input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的 6 位验证码" /></label>}
+          {authView === "otp-login" && otpSent && <label>昵称（新用户选填）<input autoComplete="nickname" maxLength={24} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="不填则使用邮箱前缀" /></label>}
+          {authView === "otp-login" && otpSent && <label>入驻邀请码（新用户选填）<input autoComplete="off" maxLength={400} value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="HEIKA-XXXX-XXXX-XXXX" /></label>}
           {authView === "recover-code" && <label>账号恢复码<input autoComplete="off" required value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} placeholder="AAAAA-BBBBB-CCCCC-DDDDD" /></label>}
           {(authView === "login" || authView === "signup" || authView === "reset" || authView === "recover-code") && <label>{authView === "reset" || authView === "recover-code" ? "新密码" : "密码"}<input type="password" autoComplete={authView === "login" ? "current-password" : "new-password"} minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少 8 位" /></label>}
           {(authView === "signup" || authView === "reset" || authView === "recover-code") && <label>确认密码<input type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="再输入一次密码" /></label>}
-          {authView !== "confirm" && <button className="primary-button" disabled={!db || busy || (authView === "forgot" && resendSeconds > 0)}>{busy ? "请稍候…" : authView === "signup" ? "创建账号" : authView === "forgot" ? resendSeconds > 0 ? `${resendSeconds} 秒后可重发` : "发送验证码" : authView === "verify-otp" ? "验证并继续" : authView === "recover-code" ? "验证恢复码并重置" : authView === "reset" ? "更新密码" : "登录"}</button>}
-          {authView === "login" && <><button type="button" className="text-button" onClick={() => { setAuthPurpose("recovery"); setAuthView("forgot"); setError(""); setAuthMessage(""); }}>忘记密码？</button><button type="button" className="soft-button" disabled={!db || busy} onClick={() => { setAuthPurpose("signup"); setAuthView("signup"); setError(""); setAuthMessage(""); }}>创建新账号</button></>}
+          {authView !== "confirm" && <button className="primary-button" disabled={!db || busy || (authView === "forgot" && resendSeconds > 0) || (authView === "otp-login" && !otpSent && codeSeconds > 0)}>{busy ? "请稍候…" : authView === "signup" ? "创建账号" : authView === "forgot" ? resendSeconds > 0 ? `${resendSeconds} 秒后可重发` : "发送验证码" : authView === "verify-otp" ? "下一步" : authView === "recover-code" ? "验证恢复码并重置" : authView === "reset" ? "更新密码" : authView === "otp-login" ? otpSent ? "验证并登录" : codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "发送验证码" : "登录"}</button>}
+          {authView === "login" && <><button type="button" className="text-button" onClick={() => { setAuthPurpose("recovery"); setAuthView("forgot"); setError(""); setAuthMessage(""); }}>忘记密码？</button><button type="button" className="text-button" onClick={() => { setOtpSent(false); setOtp(""); setCodeSeconds(0); setAuthView("otp-login"); setError(""); setAuthMessage(""); }}>邮箱验证码登录</button><button type="button" className="soft-button" disabled={!db || busy} onClick={() => { setAuthPurpose("signup"); setAuthView("signup"); setError(""); setAuthMessage(""); }}>创建新账号</button></>}
           {authView === "signup" && <button type="button" className="soft-button" onClick={() => { setAuthView("login"); setError(""); setAuthMessage(""); }}>已有账号，返回登录</button>}
+          {authView === "otp-login" && <>{otpSent && <button type="button" className="text-button" disabled={busy || codeSeconds > 0} onClick={() => void sendEmailCode("login")}>{busy ? "正在发送…" : codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "重新发送验证码"}</button>}<button type="button" className="soft-button" onClick={() => { setAuthView("login"); setOtpSent(false); setOtp(""); setError(""); setAuthMessage(""); }}>返回密码登录</button></>}
           {authView === "forgot" && <><button type="button" className="text-button" onClick={() => { setAuthView("recover-code"); setError(""); setAuthMessage(""); }}>使用账号恢复码</button><button type="button" className="soft-button" onClick={() => { setAuthView("login"); setError(""); setAuthMessage(""); }}>返回登录</button></>}
           {authView === "verify-otp" && <><button type="button" className="text-button" disabled={busy || resendSeconds > 0} onClick={() => void resendConfirmation()}>{busy ? "正在发送…" : resendSeconds > 0 ? `${resendSeconds} 秒后可重发` : "重新发送验证码"}</button><button type="button" className="soft-button" onClick={() => { setAuthView("forgot"); setError(""); setAuthMessage(""); }}>返回</button></>}
           {authView === "recover-code" && <button type="button" className="soft-button" onClick={() => { setAuthView("forgot"); setError(""); setAuthMessage(""); }}>返回邮箱验证码</button>}

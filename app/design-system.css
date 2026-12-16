@@ -10269,3 +10269,8 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .report-overview-list span { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .report-overview-list small { grid-column: 2; color: var(--muted); }
 .report-overview-list time { color: var(--muted); font-size: 10px; white-space: nowrap; }
+
+/* 设置 → 登录手机号绑定 */
+.phone-bind-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.phone-bind-row input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; }
+.phone-bind-row .soft-button { flex: none; white-space: nowrap; }

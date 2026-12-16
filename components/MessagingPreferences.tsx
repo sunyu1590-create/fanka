@@ -49,7 +49,25 @@ export default function MessagingPreferences({
   const [blocked, setBlocked] = useState<BlockedProfile[]>([]);
   const [busyId, setBusyId] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [phoneInput, setPhoneInput] = useState("");
+  const [boundPhone, setBoundPhone] = useState<string | null>(null);
+  const [phoneLoaded, setPhoneLoaded] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!accountId) return;
+    let alive = true;
+    void cloudFetch("/api/v1/auth/phone")
+      .then(async (response) => {
+        const result = await response.json().catch(() => ({}));
+        if (!alive) return;
+        const masked = (result as { data?: { masked?: string | null } }).data?.masked;
+        setBoundPhone(typeof masked === "string" && masked ? masked : null);
+        setPhoneLoaded(true);
+      })
+      .catch(() => { if (alive) setPhoneLoaded(true); });
+    return () => { alive = false; };
+  }, [accountId]);
 
   useEffect(() => {
     if (!accountId) return;
@@ -154,6 +172,27 @@ export default function MessagingPreferences({
     finally { setBusyId(""); }
   };
 
+  const bindPhone = async () => {
+    if (!accountId) return;
+    const phone = phoneInput.trim();
+    if (!/^1[3-9]\d{9}$/.test(phone.replace(/[\s-]/g, ""))) { setError("请输入正确的 11 位手机号"); return; }
+    setBusyId("phone"); setError("");
+    try {
+      const response = await cloudFetch("/api/v1/auth/phone", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "手机号绑定失败");
+      const masked = (result as { data?: { masked?: string } }).data?.masked || null;
+      setBoundPhone(masked);
+      setPhoneInput("");
+      onNotice?.(masked ? `已绑定手机号 ${masked}` : "手机号已绑定");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "手机号绑定失败"); }
+    finally { setBusyId(""); }
+  };
+
   if (!accountId) return <section className="messaging-preferences-empty"><ShieldCheck size={22}/><strong>登录后使用安全中心</strong><p>登录账号后可以管理笔记可见范围、收藏公开状态、私聊接收范围和黑名单。</p><button className="primary-button" onClick={onLogin}>前往登录</button></section>;
 
   return <div className="messaging-preferences">
@@ -193,6 +232,14 @@ export default function MessagingPreferences({
     <section className="settings-module messaging-block-list">
       <div className="settings-module-heading"><strong>黑名单</strong><small>{blocked.length} 位用户</small></div>
       {blocked.length ? blocked.map((person) => <div className="messaging-block-row" key={person.id}><span className="settings-row-icon"><UserRound size={17}/></span><span><strong>{person.nickname || "探索者"}</strong><small>{person.bio || "已限制私聊"}</small></span><button className="soft-button" disabled={busyId === person.id} onClick={() => void unblock(person.id)}>{busyId === person.id ? "处理中…" : "解除"}</button></div>) : <p className="messaging-preferences-note">黑名单为空。你拉黑的用户会显示在这里。</p>}
+    </section>
+    <section className="settings-module">
+      <div className="settings-module-heading"><strong>登录手机号</strong><small>{!phoneLoaded ? "读取中" : boundPhone ? `已绑定 ${boundPhone}` : "未绑定"}</small></div>
+      <p className="messaging-preferences-note">绑定后可以用手机号 + 密码登录，也能继续用邮箱登录。手机号只作为登录账号，不会收到短信。</p>
+      <div className="phone-bind-row">
+        <input inputMode="tel" autoComplete="tel" value={phoneInput} onChange={(event) => setPhoneInput(event.target.value)} placeholder={boundPhone ? "输入新手机号可更换" : "11 位手机号"} maxLength={20} />
+        <button type="button" className="soft-button" disabled={busyId === "phone"} onClick={() => void bindPhone()}>{busyId === "phone" ? "保存中…" : boundPhone ? "更换手机号" : "绑定手机号"}</button>
+      </div>
     </section>
     <section className="settings-module">
       <div className="settings-module-heading"><strong>账号安全 / 账号恢复码</strong></div>

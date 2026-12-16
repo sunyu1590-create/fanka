@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class AccountFlow { LOGIN, SIGN_UP, RECOVERY_CODE }
+enum class AccountFlow { LOGIN, SIGN_UP, RECOVERY_CODE, EMAIL_CODE }
 
 data class AccountUiState(
     val session: HeikaSession? = null,
@@ -72,18 +72,21 @@ class AccountViewModel @Inject constructor(
         // 连点两次会并发发出两个登录请求：第一个成功、第二个用同一口令拿到 400，
         // 后到的失败把界面改成"密码不正确"，用户看到的就是"明明对了却报错"。
         if (mutableState.value.busy) return@launch
-        if (email.isBlank() || password.isEmpty()) return@launch showError("请输入邮箱和密码")
+        if (email.isBlank() || password.isEmpty()) return@launch showError("请输入邮箱或手机号和密码")
         perform({ auth.signIn(email, password) }) { session ->
             mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, message = "登录成功") }
         }
     }
 
-    fun signUp(email: String, password: String, confirm: String, nickname: String, inviteCode: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun signUp(email: String, password: String, confirm: String, nickname: String, inviteCode: String, phone: String, code: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         if (password != confirm) return@launch showError("两次输入的密码不一致")
         if (password.length < 8) return@launch showError("密码至少需要 8 位")
         if (nickname.trim().length < 2) return@launch showError("昵称至少需要 2 个字")
-        // 当前后端注册不需要邮箱验证码，直接建号并登录。
-        perform({ auth.signUpWithPasswordFallback(email, password, nickname, inviteCode) }) { result ->
+        val compactPhone = phone.replace(" ", "").replace("-", "")
+        if (!Regex("^1[3-9]\\d{9}$").matches(compactPhone)) return@launch showError("请输入正确的 11 位手机号")
+        if (!Regex("^\\d{6}$").matches(code.trim())) return@launch showError("请先获取并填写 6 位邮箱验证码")
+        // 注册需要绑定手机号并用邮箱验证码确认邮箱归属。
+        perform({ auth.register(email, password, nickname, compactPhone, code, inviteCode) }) { result ->
             // 注册成功立刻生成恢复码：目前找回密码只有这一种方式，
             // 让用户"稍后去设置里生成"等于大概率永远不会生成。
             val codes = runCatching { repository.generateRecoveryCodes() }.getOrDefault(emptyList())
@@ -125,23 +128,42 @@ class AccountViewModel @Inject constructor(
         }
     }
 
-    fun signUpWithCode(email: String, password: String, confirm: String, nickname: String, code: String) = viewModelScope.launch(HeikaCoroutineGuard) {
-        if (password != confirm) return@launch showError("两次输入的密码不一致")
-        if (code.isBlank()) return@launch showError("请输入邮箱验证码。")
-        val current = mutableState.value
-        val verificationId = current.verificationId
-            ?.takeIf { current.verificationEmail.equals(email.trim(), ignoreCase = true) }
-            ?: return@launch showError("请先获取邮箱验证码。")
-        perform({ auth.signUpWithCode(email, password, nickname, code, verificationId) }) { result ->
-            val codes = runCatching { repository.generateRecoveryCodes() }.getOrDefault(emptyList())
-            mutableState.value = AccountUiState(
-                session = result.first,
-                loading = false,
-                message = if (codes.isEmpty() && result.second == null) "账号已创建，欢迎来到黑卡。" else null,
-                pendingRecoveryCodes = codes,
-                pendingInvitation = result.second,
-                invitationWelcomePending = codes.isEmpty() && result.second != null,
-            )
+    fun signInWithEmailCode(email: String, code: String, nickname: String, inviteCode: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (mutableState.value.busy) return@launch
+        if (email.isBlank()) return@launch showError("请输入邮箱")
+        if (!Regex("^\\d{6}$").matches(code.trim())) return@launch showError("请输入 6 位数字验证码")
+        perform({ auth.signInWithEmailCode(email, code, nickname, inviteCode) }) { result ->
+            if (result.created) {
+                // 新邮箱自动建号后与注册一致：先展示恢复码再进入主界面。
+                val codes = runCatching { repository.generateRecoveryCodes() }.getOrDefault(emptyList())
+                mutableState.value = AccountUiState(
+                    session = result.session,
+                    loading = false,
+                    message = if (codes.isEmpty() && result.invitation == null) "账号已创建，欢迎来到黑卡。" else null,
+                    pendingRecoveryCodes = codes,
+                    pendingInvitation = result.invitation,
+                    invitationWelcomePending = codes.isEmpty() && result.invitation != null,
+                )
+            } else {
+                mutableState.update { it.copy(busy = false, session = result.session, message = "登录成功", error = null) }
+            }
+        }
+    }
+
+    fun requestLoginCode(email: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (email.isBlank()) return@launch showError("请输入邮箱")
+        mutableState.update { it.copy(busy = true, error = null, message = null) }
+        try {
+            auth.requestEmailCode(email, "login")
+            mutableState.update {
+                it.copy(
+                    busy = false,
+                    verificationEmail = email.trim(),
+                    message = "验证码已发送到邮箱，5 分钟内有效。新邮箱验证后会自动建号。",
+                )
+            }
+        } catch (error: Exception) {
+            mutableState.update { it.copy(busy = false, error = error.message ?: "验证码发送失败，请稍后重试。") }
         }
     }
 

@@ -77,6 +77,7 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
     var nickname by rememberSaveable { mutableStateOf("") }
     var inviteCode by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     // 已登录时点"登录其他账号"进入的登录表单：会话还在，只是暂时盖住账号列表。
     var addingAccount by rememberSaveable { mutableStateOf(false) }
@@ -130,6 +131,7 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
     val latestNickname by rememberUpdatedState(nickname)
     val latestInviteCode by rememberUpdatedState(inviteCode)
     val latestCode by rememberUpdatedState(code)
+    val latestPhone by rememberUpdatedState(phone)
     val latestFlow by rememberUpdatedState(flow)
     LaunchedEffect(pendingSubmit) {
         if (!pendingSubmit) return@LaunchedEffect
@@ -138,8 +140,9 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
         pendingSubmit = false
         when (latestFlow) {
             AccountFlow.LOGIN -> viewModel.signIn(latestEmail, latestPassword)
-            AccountFlow.SIGN_UP -> viewModel.signUp(latestEmail, latestPassword, latestConfirmation, latestNickname, latestInviteCode)
+            AccountFlow.SIGN_UP -> viewModel.signUp(latestEmail, latestPassword, latestConfirmation, latestNickname, latestInviteCode, latestPhone, latestCode)
             AccountFlow.RECOVERY_CODE -> viewModel.recoverWithCode(latestEmail, latestCode, latestPassword, latestConfirmation)
+            AccountFlow.EMAIL_CODE -> viewModel.signInWithEmailCode(latestEmail, latestCode, latestNickname, latestInviteCode)
         }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -214,6 +217,7 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                     when (flow) {
                         AccountFlow.SIGN_UP -> "加入黑卡。"
                         AccountFlow.RECOVERY_CODE -> "找回密码。"
+                        AccountFlow.EMAIL_CODE -> "邮箱验证码登录。"
                         else -> if (addingAccount) "登录其他账号。" else "欢迎回来。"
                     },
                     color = MaterialTheme.colorScheme.onBackground,
@@ -227,18 +231,28 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                 }
                 Text(
                     when (flow) {
-                        AccountFlow.SIGN_UP -> "用邮箱和密码创建账号，无需邮箱验证码。"
-                        AccountFlow.RECOVERY_CODE -> "输入注册邮箱、账号恢复码和新密码。当前账号服务使用恢复码找回，不发送邮箱验证码。"
+                        AccountFlow.SIGN_UP -> "绑定手机号，并用 6 位邮箱验证码确认邮箱；注册后可用手机号或邮箱登录。"
+                        AccountFlow.RECOVERY_CODE -> "输入注册邮箱、账号恢复码和新密码。也可以改用邮箱验证码找回。"
+                        AccountFlow.EMAIL_CODE -> "输入邮箱获取验证码：已有账号直接登录，新邮箱验证后自动建号。"
                         else -> "使用网站现有 HEIKA 账号，原生页面共享同一会话。"
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 19.sp,
                 )
-                OutlinedTextField(value = email, onValueChange = { email = it.take(254) }, label = { Text("邮箱") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = email, onValueChange = { email = it.take(254) }, label = { Text(if (flow == AccountFlow.LOGIN) "邮箱或手机号" else "邮箱") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (flow == AccountFlow.SIGN_UP) {
                     OutlinedTextField(value = nickname, onValueChange = { nickname = it.take(24) }, label = { Text("昵称（2–24 字）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = phone, onValueChange = { phone = it.take(20) }, label = { Text("手机号（11 位，用于登录）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = code, onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) }, label = { Text("邮箱验证码（6 位）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(enabled = !state.busy && email.isNotBlank(), onClick = { viewModel.requestSignUpCode(email) }) { Text("发送邮箱验证码") }
                     OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it.uppercase().take(24) }, label = { Text("入驻邀请码（选填）") }, placeholder = { Text("HEIKA-XXXX-XXXX-XXXX") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                if (flow == AccountFlow.EMAIL_CODE) {
+                    TextButton(enabled = !state.busy && email.isNotBlank(), onClick = { viewModel.requestLoginCode(email) }) { Text("发送邮箱验证码") }
+                    OutlinedTextField(value = code, onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) }, label = { Text("邮箱验证码（6 位）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = nickname, onValueChange = { nickname = it.take(24) }, label = { Text("昵称（新用户选填）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it.uppercase().take(24) }, label = { Text("入驻邀请码（新用户选填）") }, placeholder = { Text("HEIKA-XXXX-XXXX-XXXX") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 if (flow == AccountFlow.RECOVERY_CODE) {
                     OutlinedTextField(value = code, onValueChange = { code = it.take(64) }, label = { Text("账号恢复码") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -280,8 +294,9 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                 Button(
                     enabled = !state.busy && when (flow) {
                         AccountFlow.LOGIN -> email.isNotBlank() && password.isNotEmpty()
-                        AccountFlow.SIGN_UP -> email.isNotBlank() && nickname.trim().length >= 2 && password.length >= 8 && confirmation.isNotEmpty()
+                        AccountFlow.SIGN_UP -> email.isNotBlank() && nickname.trim().length >= 2 && phone.replace(" ", "").length == 11 && code.length == 6 && password.length >= 8 && confirmation.isNotEmpty()
                         AccountFlow.RECOVERY_CODE -> email.isNotBlank() && code.isNotBlank() && password.length >= 8 && confirmation.isNotEmpty()
+                        AccountFlow.EMAIL_CODE -> email.isNotBlank() && code.length == 6
                     },
                     onClick = {
                         // busy 里再点一次会并发发出两个登录请求，后到的失败结果会把界面打回错误态。
@@ -297,15 +312,18 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                         AccountFlow.LOGIN -> "登录"
                         AccountFlow.SIGN_UP -> "创建账号"
                         AccountFlow.RECOVERY_CODE -> "验证恢复码并重置"
+                        AccountFlow.EMAIL_CODE -> "验证并登录"
                     })
                 }
                 when (flow) {
                     AccountFlow.LOGIN -> {
                         Text("忘记密码？使用恢复码找回", Modifier.clickable { viewModel.setFlow(AccountFlow.RECOVERY_CODE) }.padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                        Text("邮箱验证码登录", Modifier.clickable { viewModel.setFlow(AccountFlow.EMAIL_CODE) }.padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                         Text("创建新账号", Modifier.clickable { viewModel.setFlow(AccountFlow.SIGN_UP) }.padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                     }
                     AccountFlow.SIGN_UP -> Text("已有账号，返回登录", Modifier.clickable { viewModel.setFlow(AccountFlow.LOGIN) }.padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                     AccountFlow.RECOVERY_CODE -> Text("返回登录", Modifier.clickable { viewModel.setFlow(AccountFlow.LOGIN) }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    AccountFlow.EMAIL_CODE -> Text("返回密码登录", Modifier.clickable { viewModel.setFlow(AccountFlow.LOGIN) }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 if (addingAccount) {
                     // 已登录状态下打开的表单：给一条不留痕迹的退路。

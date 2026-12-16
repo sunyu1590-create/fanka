@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(140, "2026.12.16", listOf(
+        "接入邮箱验证码：注册需绑定手机号并用 6 位邮箱验证码确认；登录支持手机号或邮箱 + 密码，也支持邮箱验证码登录（新邮箱验证后自动建号）。",
+        "邮箱验证码登录自动建号后立即展示账号恢复码；原有恢复码仍可用于找回密码。",
+        "找回密码新增「邮箱验证码重置」流程，发信改由阿里云邮件推送投递，不再依赖失效的默认邮件配置。",
+    )),
     NativeRelease(139, "2026.12.12", listOf(
         "新增求助帖发布选项：2 条以上来自不同用户、超过 6 个字的有效评论即求助成功，成功后 24 小时自动删除，否则 72 小时自动删除；详情页展示求助状态、有效回复数与到期时间。",
         "AI 质量审核升级：作品被质量驳回时详情页展示不少于 80 字的驳回意见、具体问题与修改范文，支持直接提交人工申诉或修改后重提（重提仅做安全审核）。",

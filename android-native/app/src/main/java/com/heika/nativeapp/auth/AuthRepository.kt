@@ -68,34 +68,53 @@ class AuthRepository @Inject constructor(
 
     suspend fun currentToken(): String? = restore()?.accessToken
 
-    suspend fun signIn(email: String, password: String) = withContext(Dispatchers.IO) {
-        require(email.isNotBlank() && password.isNotEmpty()) { "请输入邮箱和密码" }
-        val config = requireConfig()
-        val body = JSONObject().put("email", normalizeEmail(email)).put("password", password)
-        val json = authPost(config, "/auth/v1/token?grant_type=password", body, "邮箱或密码不正确")
-        save(bootstrap(sessionFromAuth(json)))
+    suspend fun signIn(identifier: String, password: String) = withContext(Dispatchers.IO) {
+        require(identifier.isNotBlank() && password.isNotEmpty()) { "请输入邮箱或手机号和密码" }
+        // 统一登录接口同时接受邮箱和手机号，并返回与 Supabase 同结构的 session。
+        val payload = apiRequest(
+            "/api/v1/auth/login",
+            body = JSONObject().put("identifier", identifier.trim()).put("password", password),
+        ) as? JSONObject
+        val sessionJson = payload?.optJSONObject("data") ?: throw IOException("账号或密码不正确")
+        save(bootstrap(sessionFromAuth(sessionJson)))
     }
 
-    /**
-     * 当前后端（Supabase）注册无需先下发邮箱验证码，这里直接抛出可识别的
-     * 状态，让界面层走"邮箱 + 密码直接建号"的分支。
-     */
-    suspend fun requestSignUpCode(email: String): String {
+    /** 发送邮箱验证码：purpose 为 signup（注册）、login（验证码登录）或 reset（找回密码）。 */
+    suspend fun requestEmailCode(email: String, purpose: String) = withContext(Dispatchers.IO) {
         require(email.isNotBlank()) { "请输入邮箱" }
-        throw IOException("当前版本无需邮箱验证码，可直接创建账号")
+        apiRequest(
+            "/api/v1/auth/otp/request",
+            body = JSONObject().put("email", normalizeEmail(email)).put("purpose", purpose),
+        )
     }
 
-    suspend fun signUpWithCode(
+    suspend fun requestSignUpCode(email: String): String {
+        requestEmailCode(email, "signup")
+        return "sent"
+    }
+
+    /** 邮箱验证码登录；新邮箱验证后会自动建号。 */
+    suspend fun signInWithEmailCode(email: String, code: String, nickname: String, inviteCode: String): EmailCodeLoginResult = withContext(Dispatchers.IO) {
+        require(email.isNotBlank()) { "请输入邮箱" }
+        val payload = apiRequest(
+            "/api/v1/auth/otp/login",
+            body = JSONObject().put("email", normalizeEmail(email)).put("code", code.trim())
+                .apply { nickname.trim().takeIf(String::isNotBlank)?.let { put("nickname", it) } }
+                .apply { inviteCode.trim().takeIf(String::isNotBlank)?.let { put("inviteCode", it) } },
+        ) as? JSONObject
+        val data = payload?.optJSONObject("data") ?: throw IOException("验证码登录失败，请稍后重试")
+        val session = save(bootstrap(sessionFromAuth(data)))
+        EmailCodeLoginResult(session, data.optBoolean("created", false), data.optJSONObject("invitation"))
+    }
+
+    suspend fun register(
         email: String,
         password: String,
         nickname: String,
+        phone: String,
         code: String,
-        verificationId: String,
-    ) = withContext(Dispatchers.IO) {
-        signUpWithPasswordFallback(email, password, nickname)
-    }
-
-    suspend fun signUpWithPasswordFallback(email: String, password: String, nickname: String, inviteCode: String? = null): Pair<HeikaSession, JSONObject?> = withContext(Dispatchers.IO) {
+        inviteCode: String? = null,
+    ): Pair<HeikaSession, JSONObject?> = withContext(Dispatchers.IO) {
         require(email.isNotBlank()) { "请输入邮箱" }
         require(password.length >= 8) { "密码至少需要 8 位" }
         val target = normalizeEmail(email)
@@ -103,6 +122,7 @@ class AuthRepository @Inject constructor(
         val registration = apiRequest(
             "/api/v1/auth/register",
             body = JSONObject().put("email", target).put("password", password).put("nickname", display)
+                .put("phone", phone.trim()).put("code", code.trim())
                 .apply { inviteCode?.trim()?.takeIf(String::isNotBlank)?.let { put("inviteCode", it) } },
         ) as? JSONObject
         val invitation = registration?.optJSONObject("data")?.optJSONObject("invitation")
@@ -305,3 +325,10 @@ class AuthRepository @Inject constructor(
         )
     }
 }
+
+/** 邮箱验证码登录结果：created 表示本次验证码登录顺带自动建了号。 */
+data class EmailCodeLoginResult(
+    val session: HeikaSession,
+    val created: Boolean,
+    val invitation: JSONObject?,
+)
