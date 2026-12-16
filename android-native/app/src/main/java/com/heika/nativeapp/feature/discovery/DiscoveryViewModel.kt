@@ -2,6 +2,7 @@ package com.heika.nativeapp.feature.discovery
 
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
+import com.heika.nativeapp.auth.AuthRepository
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.PagingSource
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
@@ -42,9 +44,19 @@ data class DiscoveryUiState(
 )
 
 @HiltViewModel
-class DiscoveryViewModel @Inject constructor(private val repository: HeikaRepository, preferences: NativePreferences) : ViewModel() {
+class DiscoveryViewModel @Inject constructor(
+    private val repository: HeikaRepository,
+    preferences: NativePreferences,
+    auth: AuthRepository,
+) : ViewModel() {
     private val mutableState = MutableStateFlow(DiscoveryUiState())
     val state = mutableState.asStateFlow()
+    val loggedIn = auth.session.map { it != null }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** 发现页「继续阅读」数据：本机最近翻开的内容快照，不上传、不参与推荐。 */
+    val recentOpened = preferences.recentOpened.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** 当前筛选条件的服务端总数；接口未返回时为 null，界面只展示已加载数量。 */
+    private val mutableFeedTotal = MutableStateFlow<Int?>(null)
+    val feedTotal = mutableFeedTotal.asStateFlow()
     // 合集频道不接内容流接口：它有自己的分区聚合接口，切过去时保留上次的社区/AI 数据，
     // 切回来仍是原来的分页与滚动位置，不会重新拉一遍。
     private val mutableSeriesActive = MutableStateFlow(false)
@@ -65,9 +77,10 @@ class DiscoveryViewModel @Inject constructor(private val repository: HeikaReposi
                 runCatching { repository.recommendationContext() }
                     .getOrDefault(com.heika.nativeapp.data.RecommendationContext())
             } else com.heika.nativeapp.data.RecommendationContext()
+            mutableFeedTotal.value = null
             emitAll(Pager(
                 config = PagingConfig(pageSize = 24, initialLoadSize = 24, prefetchDistance = 6, enablePlaceholders = false),
-                pagingSourceFactory = { NativeDiscoveryPagingSource(repository, current, recommendation) },
+                pagingSourceFactory = { NativeDiscoveryPagingSource(repository, current, recommendation) { total -> mutableFeedTotal.value = total } },
             ).flow)
         }
     }.cachedIn(viewModelScope)
@@ -133,11 +146,13 @@ internal class NativeDiscoveryPagingSource(
     private val repository: HeikaRepository,
     private val filter: FeedFilter,
     private val recommendation: com.heika.nativeapp.data.RecommendationContext,
+    private val onTotal: (Int?) -> Unit = {},
 ) : PagingSource<String, HeikaPost>() {
     override suspend fun load(params: LoadParams<String>): LoadResult<String, HeikaPost> = try {
         if (filter.channel == "community") {
             val cursor = params.key?.let(::decodeCursor)
             val result = repository.communityPage(filter, cursor ?: FeedPageKey(), recommendation)
+            if (params.key == null) onTotal(result.total)
             val next = if (result.hasMore && result.nextCursorCreatedAt != null && result.nextCursorPostId != null) {
                 encodeCursor(result.nextCursorCreatedAt, result.nextCursorPostId)
             } else null

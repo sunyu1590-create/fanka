@@ -11,6 +11,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,11 +62,14 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import coil3.compose.AsyncImage
 import com.heika.nativeapp.data.HeikaPost
+import com.heika.nativeapp.data.HeikaRankItem
+import com.heika.nativeapp.data.HeikaSeriesCard
 import com.heika.nativeapp.feature.discovery.FeedCard
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaGlassHeaderAction
 import com.heika.nativeapp.ui.HeikaPulsePage
 import com.heika.nativeapp.ui.HeikaPulseDot
 import com.heika.nativeapp.ui.HeikaPulseRow
@@ -89,6 +95,7 @@ private val searchSorts = listOf(
 fun SearchScreen(
     onBack: () -> Unit,
     onPost: (HeikaPost) -> Unit,
+    onPostById: (String) -> Unit = {},
     onProfile: (String) -> Unit,
     onSeries: (String) -> Unit,
     onOpenApps: () -> Unit = {},
@@ -151,13 +158,17 @@ fun SearchScreen(
                     }
                 }
             }
-            TextButton(onClick = {
-                focusManager.clearFocus()
-                keyboard?.hide()
-                viewModel.search()
-            }, enabled = state.query.isNotBlank() && !state.loading) {
-                Text("搜索", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
+            HeikaGlassHeaderAction(
+                text = "搜索",
+                onClick = {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    viewModel.search()
+                },
+                enabled = state.query.isNotBlank() && !state.loading,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 13.sp,
+            )
         }
 
         val trimmedInput = state.query.trim().uppercase()
@@ -267,6 +278,9 @@ fun SearchScreen(
                 onDeleteRecent = viewModel::deleteRecentSearch,
                 onClearRecent = viewModel::clearRecentSearches,
                 onRetryTopics = viewModel::loadHotTopics,
+                onPostById = onPostById,
+                onSeries = onSeries,
+                onRetryHome = viewModel::loadSearchHome,
             )
         } else if (state.loading && state.posts.isEmpty() && state.people.isEmpty() && state.topics.isEmpty() && state.aiPosts.isEmpty() && state.apps.isEmpty()) {
             HeikaPulsePage(cards = 3, cardHeight = 88.dp)
@@ -304,6 +318,7 @@ private fun SearchKindTab(label: String, selected: Boolean, count: Int? = null, 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchLanding(
     state: SearchState,
@@ -312,64 +327,268 @@ private fun SearchLanding(
     onDeleteRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
     onRetryTopics: () -> Unit,
+    onPostById: (String) -> Unit,
+    onSeries: (String) -> Unit,
+    onRetryHome: () -> Unit,
 ) {
     val listState = rememberLazyListState()
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 17.dp, bottom = 132.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 132.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        item(key = "hot-heading") {
-            Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("实时热搜", color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("按内容量与参与人数排序", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
-                }
-                if (state.loadingHotTopics) HeikaPulseDot(size = 16.dp)
-                else IconButton(onClick = onRetryTopics) { Icon(HeikaIcons.Retry, "刷新热搜", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
-            }
-        }
-        if (state.hotTopicsError != null && state.hotTopics.isEmpty()) {
-            item(key = "hot-error") {
-                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.hotTopicsError, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    TextButton(onClick = onRetryTopics) { Text("重试") }
-                }
-            }
-        } else if (!state.loadingHotTopics && state.hotTopics.isEmpty()) {
-            item(key = "hot-empty") {
-                Text("暂时没有热门话题，搜索感兴趣的内容试试。", Modifier.padding(vertical = 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            }
-        } else {
-            itemsIndexed(state.hotTopics, key = { _, topic -> "hot-${topic.id}" }) { index, topic ->
-                HotTopicRow(index + 1, topic) { onTopic(topic.name) }
-            }
-        }
         if (state.recentSearches.isNotEmpty()) {
             item(key = "recent-heading") {
-                Row(Modifier.fillMaxWidth().padding(top = 25.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("最近搜索", Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = onClearRecent) { Icon(HeikaIcons.DeleteOutline, null, Modifier.size(16.dp)); Text("清除", fontSize = 11.sp) }
-                }
-            }
-            items(state.recentSearches, key = { "recent-$it" }) { term ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onRecent(term) }.padding(vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                ) {
-                    Icon(HeikaIcons.Search, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(term, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(
-                        HeikaIcons.Close,
-                        contentDescription = "删除这条历史",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
-                        modifier = Modifier.size(15.dp).clickable { onDeleteRecent(term) }.padding(1.dp),
+                HomeSectionHead(title = "最近搜索", icon = null) {
+                    Text(
+                        "清空",
+                        Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClearRecent).padding(horizontal = 8.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.5.sp,
                     )
                 }
             }
+            item(key = "recent-chips") {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.recentSearches.forEach { term ->
+                        Row(
+                            Modifier.clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), RoundedCornerShape(50)),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                term,
+                                Modifier.clickable { onRecent(term) }.padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(
+                                HeikaIcons.Close,
+                                contentDescription = "删除 $term",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
+                                modifier = Modifier.size(13.dp).clickable { onDeleteRecent(term) }.padding(1.5.dp),
+                            )
+                            Spacer(Modifier.width(7.dp))
+                        }
+                    }
+                }
+            }
         }
+
+        // 黑卡热搜：真实搜索达标显示人数，否则显示服务端给出的推荐词。
+        item(key = "trending-heading") {
+            HomeSectionHead(
+                title = "黑卡热搜",
+                icon = HeikaIcons.Sparkles,
+                meta = if (state.trending?.isHot == true) "真实搜索" else "推荐搜索",
+            )
+        }
+        val trendingItems = state.trending?.items.orEmpty().take(6)
+        if (trendingItems.isNotEmpty()) {
+            itemsIndexed(trendingItems, key = { _, item -> "trend-${item.term}" }) { index, item ->
+                RankRow(
+                    rank = index + 1,
+                    title = item.term,
+                    meta = if (state.trending?.isHot == true && item.users > 0) "${item.users} 人搜索" else null,
+                    badge = if (state.trending?.isHot == true) null else "推荐",
+                    onClick = { onTopic(item.term) },
+                )
+            }
+            state.trending?.reason?.takeIf(String::isNotBlank)?.let { reason ->
+                item(key = "trending-reason") {
+                    Text(reason, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+                }
+            }
+        } else if (!state.homeLoading) {
+            item(key = "trending-empty") {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("热搜暂时无法加载", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                    TextButton(onClick = onRetryHome) { Text("重试", fontSize = 11.sp) }
+                }
+            }
+        }
+
+        // 热门作品：近 72 小时互动榜，只取作品，不混入合集。
+        item(key = "hot-work-heading") {
+            HomeSectionHead(title = "热门作品", icon = HeikaIcons.Discovery, meta = "近 72 小时互动")
+        }
+        if (state.hotWorks.isNotEmpty()) {
+            itemsIndexed(state.hotWorks, key = { _, item -> "hot-work-${item.id}" }) { index, item ->
+                RankRow(
+                    rank = index + 1,
+                    title = item.title,
+                    meta = item.author ?: item.tag.orEmpty(),
+                    onClick = { onPostById(item.id) },
+                )
+            }
+        } else if (!state.homeLoading) {
+            item(key = "hot-work-empty") {
+                Text("互动数据还不够形成热榜，先去读几篇。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, modifier = Modifier.padding(vertical = 8.dp))
+            }
+        }
+
+        // 热门合集：两列小卡，点击进入合集。
+        if (state.hotSeries.isNotEmpty()) {
+            item(key = "hot-series-heading") {
+                HomeSectionHead(title = "热门合集", icon = HeikaIcons.List, meta = "${state.hotSeries.size} 个")
+            }
+            items(state.hotSeries.chunked(2), key = { row -> "hot-series-${row.first().id}" }) { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { card -> HotSeriesMiniCard(card, Modifier.weight(1f)) { onSeries(card.id) } }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        // 热门话题：精选话题胶囊。
+        if (state.hotTopics.isNotEmpty()) {
+            item(key = "topics-heading") {
+                HomeSectionHead(title = "热门话题", icon = HeikaIcons.Tag, meta = "精选") {
+                    if (state.loadingHotTopics) HeikaPulseDot(size = 14.dp)
+                }
+            }
+            item(key = "topics-chips") {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.hotTopics.take(10).forEach { topic ->
+                        Text(
+                            "#${topic.name}",
+                            Modifier.clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), RoundedCornerShape(50))
+                                .clickable { onTopic(topic.name) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        } else if (state.hotTopicsError != null) {
+            item(key = "topics-error") {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.hotTopicsError, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                    TextButton(onClick = onRetryTopics) { Text("重试", fontSize = 11.sp) }
+                }
+            }
+        }
+
+        // AI 资源：近期热门作品，两列小卡。
+        if (state.aiPicks.isNotEmpty()) {
+            item(key = "ai-heading") {
+                HomeSectionHead(title = "AI 资源", icon = HeikaIcons.Sparkles, meta = "近期热门")
+            }
+            items(state.aiPicks.chunked(2), key = { row -> "ai-pick-${row.first().id}" }) { row ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { item -> HotPickMiniCard(item, Modifier.weight(1f)) { onPostById(item.id) } }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+
+        if (state.homeLoading) {
+            item(key = "home-loading") {
+                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeikaPulseDot(size = 14.dp)
+                    Text("正在准备搜索首页…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSectionHead(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    meta: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+        Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.weight(1f))
+        if (meta != null) Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun RankRow(rank: Int, title: String, meta: String?, badge: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            rank.toString(),
+            Modifier.width(20.dp),
+            color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (meta != null && meta.isNotBlank()) {
+            Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
+        }
+        if (badge != null) {
+            Text(
+                badge,
+                Modifier.clip(RoundedCornerShape(5.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .12f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 9.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HotSeriesMiniCard(card: HeikaSeriesCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier.clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${card.chapters} 篇 · ${card.authorName.ifBlank { "创作者" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun HotPickMiniCard(item: HeikaRankItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier.clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(item.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(item.tag?.takeIf(String::isNotBlank) ?: "AI 资源", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -474,13 +693,15 @@ private fun SearchResults(
                 }
                 if (communityRows.isNotEmpty()) {
                     item(key = "content-heading") { ResultSectionHeader("内容", state.posts.size) { onKind("content") } }
-                    itemsIndexed(communityRows, key = { _, row -> "all-post-${row.first().cloudId}" }) { _, row ->
-                        FeedCardPair(row, onPost, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled)
+                    items(state.posts, key = { "all-post-${it.cloudId}" }) { post ->
+                        SearchPostRow(post, typeLabel = "作品", onClick = { onPost(post) })
                     }
                 }
                 if (aiRows.isNotEmpty()) {
                     item(key = "ai-heading") { ResultSectionHeader("AI 资源", state.aiPosts.size) { onKind("ai") } }
-                    itemsIndexed(aiRows, key = { _, row -> "all-ai-${row.first().cloudId}" }) { _, row -> FeedCardPair(row, onPost, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled) }
+                    items(state.aiPosts, key = { "all-ai-${it.cloudId}" }) { post ->
+                        SearchPostRow(post, typeLabel = "AI", onClick = { onPost(post) })
+                    }
                 }
                 if (state.series.isNotEmpty()) {
                     item(key = "series-heading") { ResultSectionHeader("合集", state.series.size) { onKind("series") } }
@@ -491,10 +712,97 @@ private fun SearchResults(
                     items(state.people.take(4), key = { "all-user-${it.id}" }) { person -> PersonResultRow(person) { onProfile(person.id) } }
                 }
                 if (state.posts.isEmpty() && state.aiPosts.isEmpty() && state.series.isEmpty() && state.people.isEmpty() && state.topics.isEmpty()) {
-                    item { EmptySearchResult("没有找到相关内容") }
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 35.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text("没有找到「${state.submittedQuery}」相关内容", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("试试更短的关键词，或切换到合集 / 用户。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** 综合结果列表行：缩略图 + 标题 + 摘要 + 作者/类型/时间，与网页端结果行信息一致。 */
+@Composable
+private fun SearchPostRow(post: HeikaPost, typeLabel: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .3f), shape)
+            .clickable(onClick = onClick)
+            .padding(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.width(62.dp).height(80.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            val cover = post.thumbnail
+            if (!cover.isNullOrBlank()) {
+                val context = LocalContext.current
+                val request = remember(context, cover, post.cloudId) {
+                    heikaSmallCoverRequest(context, cover, post.cloudId, "search-post-thumb")
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = post.title,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(HeikaIcons.Content, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f), modifier = Modifier.size(18.dp))
+                }
+            }
+            Text(
+                post.tag.ifBlank { typeLabel },
+                Modifier.align(Alignment.BottomStart).padding(4.dp)
+                    .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .55f))
+                    .padding(horizontal = 4.dp, vertical = 1.5.dp),
+                color = Color.White,
+                fontSize = 7.5.sp,
+                maxLines = 1,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(post.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val excerpt = post.body.replace(Regex("\\s+"), " ").trim()
+            if (excerpt.isNotBlank()) {
+                Text(excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    listOf(post.author.ifBlank { "创作者" }, typeLabel, relativeTime(post.date)).filter(String::isNotBlank).joinToString(" · "),
+                    Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f),
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    typeLabel,
+                    Modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .1f)).padding(horizontal = 5.dp, vertical = 1.5.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 8.sp,
+                )
+            }
+        }
+    }
+}
+
+private fun relativeTime(iso: String): String {
+    val time = runCatching { java.time.Instant.parse(iso) }.getOrNull() ?: return ""
+    val hours = java.time.Duration.between(time, java.time.Instant.now()).toHours()
+    return when {
+        hours < 1 -> "刚刚"
+        hours < 24 -> "$hours 小时前"
+        else -> "${hours / 24} 天前"
     }
 }
 

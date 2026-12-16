@@ -552,6 +552,7 @@ fun HeikaNativeApp(
                     SearchScreen(
                         onBack = { nav.popBackStack() },
                         onPost = openPost,
+                        onPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
                         onProfile = { id -> openDestination(HeikaDestination.UserProfile(id)) },
                         onSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
                         onOpenApps = { navigateToAppsWithTransition() },

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.heika.nativeapp.data.HeikaPost
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,6 +26,18 @@ data class ReadingBackgroundConfig(
     val imagePath: String = "",
     val blurDp: Float = 12f,
     val dimAlpha: Float = 0.46f,
+)
+
+/** 最近翻开的内容快照：只用于发现页「继续阅读」卡片，不参与任何推荐计算。 */
+data class RecentOpenedPost(
+    val key: String,
+    val title: String,
+    val tag: String,
+    val author: String,
+    val cover: String?,
+    val excerpt: String,
+    val date: String,
+    val openedAt: Long,
 )
 
 data class ThemeScheduleConfig(
@@ -71,6 +84,8 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val homeBannersSavedAtKey = longPreferencesKey("home_banners_saved_at")
     /** 阅读进度：{ "postId": {"u": userId, "f": 0.42, "t": 时间戳} }，按用户隔离。 */
     private val readingProgressKey = stringPreferencesKey("reading_progress")
+    /** 最近翻开的内容：最多保留 12 条，按打开时间倒序。 */
+    private val recentOpenedKey = stringPreferencesKey("recent_opened_posts")
     /** 聊天装扮：{ "userId": {"theme":..,"bubble":..,"scale":..} }，按账号隔离。 */
     private val chatDecorKey = stringPreferencesKey("chat_decor")
     private val readingBgKey = stringPreferencesKey("reading_bg_config")
@@ -118,6 +133,25 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }
     val titleTextScale: Flow<Float> = dataStore.data.map { value ->
         (value[titleTextScaleKey] ?: legacyTextScale(value[titleTextSizeKey], title = true)).coerceIn(0.85f, 1.3f)
+    }
+    val recentOpened: Flow<List<RecentOpenedPost>> = dataStore.data.map { prefs ->
+        runCatching {
+            val array = JSONArray(prefs[recentOpenedKey].orEmpty())
+            (0 until array.length()).mapNotNull { index ->
+                val row = array.optJSONObject(index) ?: return@mapNotNull null
+                val key = row.optString("key")
+                if (key.isBlank()) null else RecentOpenedPost(
+                    key = key,
+                    title = row.optString("title"),
+                    tag = row.optString("tag"),
+                    author = row.optString("author"),
+                    cover = row.optString("cover").takeIf(String::isNotBlank),
+                    excerpt = row.optString("excerpt"),
+                    date = row.optString("date"),
+                    openedAt = row.optLong("openedAt"),
+                )
+            }
+        }.getOrDefault(emptyList())
     }
     /** 阅读进度条默认关闭；关闭时不渲染，也不为它留出任何高度。 */
     val readingProgressVisible: Flow<Boolean> = dataStore.data.map { it[readingProgressVisibleKey] ?: false }
@@ -418,6 +452,31 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }
 
     /** 写入阅读进度：节流由调用方负责，这里只做容量控制，避免无限增长。 */
+    /** 记录最近翻开的内容；同一篇再次打开只更新时间并置顶。 */
+    suspend fun recordRecentOpened(post: HeikaPost) {
+        val key = post.cloudId.ifBlank { post.id.toString() }
+        if (key.isBlank() || key == "0") return
+        val excerpt = post.body.replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(92)
+        dataStore.edit { prefs ->
+            val previous = runCatching {
+                val saved = JSONArray(prefs[recentOpenedKey].orEmpty())
+                (0 until saved.length()).mapNotNull { saved.optJSONObject(it) }
+            }.getOrDefault(emptyList())
+            val merged = listOf(
+                JSONObject()
+                    .put("key", key)
+                    .put("title", post.title)
+                    .put("tag", post.tag)
+                    .put("author", post.author)
+                    .put("cover", post.thumbnail.orEmpty())
+                    .put("excerpt", excerpt)
+                    .put("date", post.date)
+                    .put("openedAt", System.currentTimeMillis()),
+            ) + previous.filterNot { it.optString("key") == key }
+            prefs[recentOpenedKey] = JSONArray(merged.take(12)).toString()
+        }
+    }
+
     suspend fun saveReadingProgress(postId: String, userId: String?, fraction: Float) {
         if (postId.isBlank()) return
         dataStore.edit { prefs ->

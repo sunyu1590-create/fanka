@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(154, "2026.12.16", listOf(
+        "搜索首页对齐网页端：黑卡热搜、热门作品、热门合集、热门话题与 AI 资源，保留最近搜索胶囊。",
+        "发现页新增最近翻开的卡继续阅读；排序条常驻，补信息流标题、篇数与刷新；关注流未登录提示。",
+        "搜索结果综合页改图文列表行，补齐摘要与元信息；发现页布局可选信息流 / 卡片单排。",
+    )),
     NativeRelease(153, "2026.12.16", listOf(
         "设置搜索覆盖全部设置项并直达高亮，搜索框补齐玻璃/非玻璃圆角。",
         "全局顶栏居中标题与右侧操作统一液态玻璃胶囊，含发布页预览与完成。",

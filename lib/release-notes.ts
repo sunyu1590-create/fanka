@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.60",
+    date: "2026.12.16",
+    notes: [
+      { category: "新功能", text: "安卓端搜索首页对齐网页端：新增黑卡热搜、热门作品、热门合集、热门话题胶囊与 AI 资源五个真实数据区块，保留最近搜索胶囊与一键清空，单块加载失败不影响其余模块。" },
+      { category: "体验优化", text: "安卓端发现页新增「最近翻开的卡」继续阅读横向卡片；排序条改为常驻（为你推荐 / 最新 / 高评分 / 关注），补充信息流标题、真实篇数与手动刷新，未登录浏览关注流时给出提示。" },
+      { category: "体验优化", text: "安卓端搜索结果综合页改为图文列表行，补齐摘要、作者、类型与发布时间；无结果时给出更短关键词与合集 / 用户切换建议；搜索按钮统一为顶栏玻璃胶囊。" },
+      { category: "体验优化", text: "安卓端「发现页布局」设置可选信息流（双列瀑布流）或卡片单排（单列浏览），与网页端两种发现页形式对应，默认保持现有信息流结构。" },
+    ],
+  },
+  {
     version: "2.78.59",
     date: "2026.12.16",
     notes: [

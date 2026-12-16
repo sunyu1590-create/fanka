@@ -117,6 +117,7 @@ class HeikaRepository @Inject constructor(
             val page = FeedPage(
                 posts = posts,
                 hasMore = payload.optBoolean("hasMore"),
+                total = if (payload.has("total") && !payload.isNull("total")) payload.optInt("total") else null,
                 nextCursorCreatedAt = cursor?.optString("createdAt")?.takeIf(String::isNotBlank),
                 nextCursorPostId = cursor?.optString("postId")?.takeIf(String::isNotBlank),
             )
@@ -1125,6 +1126,13 @@ class HeikaRepository @Inject constructor(
             .put("aiCategories", JSONArray(aiCategories.take(30)))
         val result = request("/api/v1/composer", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject
         result?.optJSONObject("route") ?: JSONObject()
+    }
+
+    /** 搜索首页热搜：真实搜索达标时返回热词，否则由服务端给出推荐词与说明。 */
+    suspend fun searchTrending(): HeikaSearchTrending = withContext(Dispatchers.IO) {
+        val payload = request("/api/v1/search/trending", includeSession = false) as? JSONObject
+            ?: return@withContext HeikaSearchTrending()
+        HeikaSearchTrending.from(payload)
     }
 
     suspend fun searchTopics(query: String? = null, featured: Boolean = false): JSONArray = withContext(Dispatchers.IO) {

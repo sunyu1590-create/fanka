@@ -95,6 +95,7 @@ import com.heika.nativeapp.ui.BrandHeader
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.LocalHeikaMotion
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.RecentOpenedPost
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaSolidBadgeSurface
 import com.heika.nativeapp.ui.HeikaNoticeBus
@@ -148,6 +149,9 @@ fun DiscoveryScreen(
     val seriesActive by viewModel.seriesActive.collectAsStateWithLifecycle()
     val adState by adViewModel.state.collectAsStateWithLifecycle()
     val feedLayout by viewModel.feedLayout.collectAsStateWithLifecycle()
+    val loggedIn by viewModel.loggedIn.collectAsStateWithLifecycle()
+    val recentOpened by viewModel.recentOpened.collectAsStateWithLifecycle()
+    val feedTotal by viewModel.feedTotal.collectAsStateWithLifecycle()
     val posts = viewModel.posts.collectAsLazyPagingItems()
     val communityGrid = rememberLazyStaggeredGridState()
     val aiGrid = rememberLazyStaggeredGridState()
@@ -171,8 +175,9 @@ fun DiscoveryScreen(
     var aiCollapsePx by rememberSaveable { mutableFloatStateOf(0f) }
     var extraFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var categoryExpanded by rememberSaveable { mutableStateOf(false) }
-    val rangeDp = 42.dp + (if (categoryExpanded && categories.size > 3) 38.dp else 0.dp) + if (extraFiltersExpanded) {
-        (if (tags.isNotEmpty()) 36.dp else 0.dp) + (if (filter.channel == "ai") 36.dp else 0.dp) + 40.dp
+    // 排序条常驻在分类行下方：恢复按钮、分类、排序三层结构，排序不再藏进筛选面板。
+    val rangeDp = 42.dp + 40.dp + (if (categoryExpanded && categories.size > 3) 38.dp else 0.dp) + if (extraFiltersExpanded) {
+        (if (tags.isNotEmpty()) 36.dp else 0.dp) + (if (filter.channel == "ai") 36.dp else 0.dp)
     } else 0.dp
     val density = LocalDensity.current
     val rangePx = with(density) { rangeDp.toPx() }
@@ -249,6 +254,12 @@ fun DiscoveryScreen(
                             }
                         }
                     } else null,
+                    recentOpened = recentOpened,
+                    onOpenRecent = onOpenPostById,
+                    feedTotal = feedTotal,
+                    loggedIn = loggedIn,
+                    onLogin = onLogin,
+                    categoryTitle = filter.category?.name ?: "为你推荐",
                 )
             }
         }
@@ -453,17 +464,20 @@ fun DiscoveryScreen(
                         }
                     }
                 }
-                if (extraFiltersExpanded) LazyRow(
+                // 排序条常驻：为你推荐 / 最新 / 高评分 / 关注，与网页端发现页一致。
+                LazyRow(
                     Modifier.height(40.dp),
                     contentPadding = PaddingValues(horizontal = 19.dp),
                     horizontalArrangement = Arrangement.spacedBy(23.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val sorts = if (filter.channel == "community") listOf("推荐", "最新", "高评分", "关注") else listOf("推荐", "最新", "热门")
-                    items(sorts, key = { "sort-$it" }) { sort -> SortTab(sort, filter.sort == sort) {
-                        viewModel.selectSort(sort)
-                        HeikaNoticeBus.showSelection("排序：$sort")
-                    } }
+                    items(sorts, key = { "sort-$it" }) { sort ->
+                        SortTab(sortLabel(sort), filter.sort == sort) {
+                            viewModel.selectSort(sort)
+                            HeikaNoticeBus.showSelection("排序：${sortLabel(sort)}")
+                        }
+                    }
                 }
                 HorizontalDivider(
                     modifier = Modifier.fillMaxWidth(),
@@ -641,6 +655,11 @@ private fun CompactFilter(label: String, selected: Boolean, onClick: () -> Unit)
     )
 }
 
+private fun sortLabel(sort: String): String = when (sort) {
+    "推荐" -> "为你推荐"
+    else -> sort
+}
+
 @Composable
 private fun SortTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val color by animateColorAsState(
@@ -654,6 +673,104 @@ private fun SortTab(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 9.dp, vertical = 6.dp),
     ) {
         Text(label, color = color, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+/** 发现页信息流标题行：分类名 + 真实篇数 + 手动刷新。 */
+@Composable
+private fun DiscoveryFeedHeading(title: String, count: Int?, onRefresh: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            count?.let { "$it 篇内容" }.orEmpty(),
+            Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 10.5.sp,
+        )
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onRefresh).padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(HeikaIcons.Retry, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+            Text("刷新", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+        }
+    }
+}
+
+/** 最近翻开的卡：横向卡片流，点击直接回到上次阅读的文章。 */
+@Composable
+private fun RecentOpenedSection(items: List<RecentOpenedPost>, onOpen: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("最近翻开的卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("随时回来继续阅读", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+        }
+        LazyRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(items.take(6), key = { "recent-${it.key}" }) { item ->
+                RecentOpenedCard(item, onClick = { onOpen(item.key) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentOpenedCard(item: RecentOpenedPost, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(HeikaRadii.feedCard)
+    Row(
+        Modifier.width(248.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), shape)
+            .clickable(onClick = onClick)
+            .padding(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier.width(56.dp).height(78.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            val cover = item.cover
+            if (!cover.isNullOrBlank()) {
+                val context = LocalContext.current
+                val request = remember(cover, item.key) {
+                    heikaSmallCoverRequest(context, cover, item.key, "recent-opened-cover")
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = item.title,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("HEIKA", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f), fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                listOf(item.tag.ifBlank { "黑卡精选" }, item.date.take(10)).filter(String::isNotBlank).joinToString(" · "),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 9.sp,
+                maxLines = 1,
+            )
+            Text(item.title.ifBlank { "未命名内容" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (item.excerpt.isNotBlank()) {
+                Text(item.excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("继续阅读", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(11.dp))
+            }
+        }
     }
 }
 
@@ -718,6 +835,12 @@ internal fun FeedGrid(
     ad: DiscoveryAd? = null,
     adUnavailable: Boolean = false,
     aiEntry: (@Composable () -> Unit)? = null,
+    recentOpened: List<RecentOpenedPost> = emptyList(),
+    onOpenRecent: (String) -> Unit = {},
+    feedTotal: Int? = null,
+    loggedIn: Boolean = true,
+    onLogin: () -> Unit = {},
+    categoryTitle: String = "为你推荐",
 ) {
     val prefetchContext = LocalContext.current
     val prefetchLoader = LocalHeikaImageLoader.current
@@ -753,6 +876,31 @@ internal fun FeedGrid(
         // 不做滚动方向判断的强制显隐。
         if (aiEntry != null) item(key = "ai-resource-entry", span = StaggeredGridItemSpan.FullLine) {
             aiEntry()
+        }
+        // 最近翻开的卡：只在「精选 + 全部分类 + 为你推荐」时出现，和网页端条件一致。
+        if (filter.channel == "community" && filter.category == null && filter.sort == "推荐" && recentOpened.isNotEmpty()) {
+            item(key = "recent-opened", span = StaggeredGridItemSpan.FullLine) {
+                RecentOpenedSection(items = recentOpened, onOpen = onOpenRecent)
+            }
+        }
+        if (filter.channel == "community") item(key = "discovery-feed-heading", span = StaggeredGridItemSpan.FullLine) {
+            DiscoveryFeedHeading(
+                title = categoryTitle,
+                count = feedTotal ?: posts.itemCount.takeIf { it > 0 },
+                onRefresh = { posts.refresh() },
+            )
+        }
+        if (filter.channel == "community" && filter.sort == "关注" && !loggedIn) {
+            item(key = "follow-login-hint", span = StaggeredGridItemSpan.FullLine) {
+                Text(
+                    "登录并关注创作者后，这里会集中显示他们的新内容。",
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onLogin)
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 11.5.sp,
+                )
+            }
         }
         if (ad != null) item(key = "discovery-ad", span = StaggeredGridItemSpan.FullLine) {
             DiscoveryAdCard(ad, onClick = { onPost(ad.post) })

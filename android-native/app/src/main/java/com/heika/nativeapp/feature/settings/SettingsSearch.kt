@@ -40,7 +40,7 @@ private val allSettingsSearchHits = listOf(
     hit("theme", "主题模式", "偏好 · 外观与阅读", "跟随系统、浅色、深色或定时切换", "主题 深浅 暗色 夜间 浅色 深色 跟随系统 定时 schedule", HeikaIconRes.Magic),
     hit("theme", "定时深浅切换", "偏好 · 外观与阅读", "设置进入深色与恢复浅色的时段", "定时 深色 浅色 时段 夜间 自动", HeikaIconRes.Magic),
     hit("theme", "日夜联动阅读背景", "偏好 · 外观与阅读", "白天暖纸白，夜间深墨黑", "阅读背景 纸白 墨黑 日夜 联动", HeikaIconRes.Image),
-    hit("layout", "内容布局", "偏好 · 外观与阅读", "双列瀑布流或单列列表", "布局 瀑布流 双列 单列 列表 网格", HeikaIconRes.List),
+    hit("layout", "发现页布局", "偏好 · 外观与阅读", "信息流或卡片单排两种发现页结构", "布局 瀑布流 双列 单列 卡片 单排 信息流 网格", HeikaIconRes.List),
     hit("reading", "阅读模式", "偏好 · 外观与阅读", "标准、专注或夜读", "阅读 标准 专注 夜读 模式", HeikaIconRes.Text),
     hit("reading", "显示阅读进度条", "偏好 · 外观与阅读", "默认关闭，关闭后顶栏下方不留占位", "阅读进度 进度条 顶部 显示", HeikaIconRes.Text),
     hit("text-size", "阅读与字号", "偏好 · 外观与阅读", "设置正文和标题显示大小", "字号 正文大小 标题大小 缩放 字体大小 预览", HeikaIconRes.Font),

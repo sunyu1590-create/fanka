@@ -269,6 +269,7 @@ class PostDetailViewModel @Inject constructor(
                 .onSuccess { detail ->
                     if (version != requestVersion) return@onSuccess
                     preferences.markOfflineReadable(detail.cloudId.ifBlank { detail.id.toString() })
+                    runCatching { preferences.recordRecentOpened(detail) }
                     mutableState.update { it.copy(post = detail, likeCount = detail.likeCount, loading = false, refreshing = false, error = null, offlineCached = true, loadedFromOfflineCache = false) }
                     loadComments(detail, version)
                     loadInteractions(detail, version)
@@ -307,6 +308,7 @@ class PostDetailViewModel @Inject constructor(
                 .onSuccess { detail ->
                     if (version != requestVersion) return@onSuccess
                     preferences.markOfflineReadable(detail.cloudId.ifBlank { key })
+                    runCatching { preferences.recordRecentOpened(detail) }
                     mutableState.update { it.copy(post = detail, likeCount = detail.likeCount, loading = false, refreshing = false, error = null, offlineCached = true, loadedFromOfflineCache = false) }
                     loadComments(detail, version)
                     loadInteractions(detail, version)

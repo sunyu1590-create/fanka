@@ -7,12 +7,17 @@ import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
+import com.heika.nativeapp.data.HeikaRankItem
+import com.heika.nativeapp.data.HeikaSearchTrending
+import com.heika.nativeapp.data.HeikaSeriesCard
 import com.heika.nativeapp.data.jsonObjects
 import com.heika.nativeapp.ui.NativePreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +69,11 @@ data class SearchState(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val loadingHotTopics: Boolean = false,
+    val trending: HeikaSearchTrending? = null,
+    val hotWorks: List<HeikaRankItem> = emptyList(),
+    val hotSeries: List<HeikaSeriesCard> = emptyList(),
+    val aiPicks: List<HeikaRankItem> = emptyList(),
+    val homeLoading: Boolean = true,
     val hasMore: Boolean = false,
     val page: Int = 1,
     val error: String? = null,
@@ -80,6 +90,7 @@ class SearchViewModel @Inject constructor(
     val state = mutableState.asStateFlow()
     private var searchJob: Job? = null
     private var hotTopicsJob: Job? = null
+    private var homeJob: Job? = null
     private var suggestJob: Job? = null
     private var generation = 0
     private var suggestGeneration = 0
@@ -88,7 +99,7 @@ class SearchViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             preferences.searchHistory.collect { history -> mutableState.update { it.copy(recentSearches = history) } }
         }
-        loadHotTopics()
+        loadSearchHome()
         // 从详情页话题/关联内容带词进来时，直接搜索一次。
         SearchIntent.consume()?.let { term ->
             mutableState.update { it.copy(query = term) }
@@ -160,6 +171,36 @@ class SearchViewModel @Inject constructor(
 
     fun clearRecentSearches() {
         viewModelScope.launch(HeikaCoroutineGuard) { preferences.clearRecentSearches() }
+    }
+
+    /** 搜索首页：热搜、热门作品、热门合集、话题、AI 资源并发加载，单块失败不影响其他区块。 */
+    fun loadSearchHome() {
+        homeJob?.cancel()
+        mutableState.update { it.copy(homeLoading = true) }
+        homeJob = viewModelScope.launch(HeikaCoroutineGuard) {
+            coroutineScope {
+                val trendingJob = async { runCatching { repository.searchTrending() }.getOrNull() }
+                val rankingsJob = async { runCatching { repository.rankings("global,ai") }.getOrDefault(emptyMap()) }
+                val seriesJob = async { runCatching { repository.seriesDiscover(limit = 6) }.getOrNull() }
+                val topicsJob = async { runCatching { repository.searchTopics(featured = true) }.getOrNull() }
+                val trending = trendingJob.await()
+                val rankings = rankingsJob.await()
+                var series = seriesJob.await()?.all.orEmpty()
+                if (series.isEmpty()) series = seriesJob.await()?.featured.orEmpty()
+                val topics = topicsJob.await()?.toTopicList()
+                mutableState.update { state ->
+                    state.copy(
+                        trending = trending ?: state.trending,
+                        hotWorks = rankings["global"].orEmpty().filter { it.type == "post" }.take(5),
+                        aiPicks = rankings["ai"].orEmpty().filter { it.type == "post" }.take(4),
+                        hotSeries = series.take(4),
+                        hotTopics = topics ?: state.hotTopics,
+                        loadingHotTopics = false,
+                        homeLoading = false,
+                    )
+                }
+            }
+        }
     }
 
     fun loadHotTopics() {

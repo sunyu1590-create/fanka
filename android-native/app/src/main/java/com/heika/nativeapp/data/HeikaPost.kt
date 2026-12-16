@@ -164,6 +164,7 @@ data class FeedFilter(
 data class FeedPage(
     val posts: List<HeikaPost>,
     val hasMore: Boolean,
+    val total: Int? = null,
     val nextCursorCreatedAt: String? = null,
     val nextCursorPostId: String? = null,
     val nextPage: Int? = null,

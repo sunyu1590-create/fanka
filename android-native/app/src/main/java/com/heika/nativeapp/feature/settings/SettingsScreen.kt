@@ -612,7 +612,7 @@ fun SettingsDetailScreen(
         "privacy-dm" -> "私信接收范围"
         "privacy-blocked" -> "黑名单"
         "theme" -> "主题模式"
-        "layout" -> "内容布局"
+        "layout" -> "发现页布局"
         "reading" -> "阅读模式"
         "cache-capacity" -> "缓存容量"
         "certification" -> "兑换认证码"
@@ -664,7 +664,7 @@ fun SettingsDetailScreen(
                     SettingsGroup {
                         SettingsRow("主题模式", themeLabel(theme), HeikaIconRes.Magic) { onSection("theme") }
                         SettingsDivider()
-                        SettingsRow("内容布局", layoutLabel(layout), HeikaIconRes.List) { onSection("layout") }
+                        SettingsRow("发现页布局", layoutLabel(layout), HeikaIconRes.List) { onSection("layout") }
                         SettingsDivider()
                         SettingsRow("阅读模式", readingLabel(reading), HeikaIconRes.Text) { onSection("reading") }
                         SettingsDivider()
@@ -763,7 +763,7 @@ fun SettingsDetailScreen(
                         }
                     }
                 }
-                "layout" -> item { ChoiceList(SettingIconKey.LAYOUT, listOf("waterfall" to "双列瀑布流", "single" to "单列列表"), layout, viewModel::setFeedLayout) }
+                "layout" -> item { ChoiceList(SettingIconKey.LAYOUT, listOf("waterfall" to "信息流 · 双列瀑布流", "single" to "卡片单排 · 单列浏览"), layout, viewModel::setFeedLayout) }
                 "reading" -> {
                     item { ChoiceList(SettingIconKey.READING, listOf("standard" to "标准", "focus" to "专注", "night" to "夜读"), reading, viewModel::setReadingMode) }
                     item { SettingsGroupTitle("阅读辅助") }
@@ -1286,7 +1286,7 @@ private fun transitionLabel(value: String) = when (value) {
     else -> "上下浮"
 }
 private fun themeLabel(value: String) = when (value) { "light" -> "浅色"; "dark" -> "深色"; else -> "跟随系统" }
-private fun layoutLabel(value: String) = if (value == "single") "单列列表" else "双列瀑布流"
+private fun layoutLabel(value: String) = if (value == "single") "卡片单排" else "信息流 · 双列瀑布流"
 private fun readingLabel(value: String) = when (value) { "focus" -> "专注"; "night" -> "夜读"; else -> "标准" }
 private fun motionModeLabel(value: String) = when (value) { "enhanced" -> "增强"; "lite" -> "精简"; "reduce" -> "减少动态效果"; else -> "标准" }
 private fun textSizeLabel(value: Float) = "${(value * 100).toInt()}%"
