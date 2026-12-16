@@ -31,6 +31,7 @@ import './lite.css';
 import './phase2.css';
 import './ads.css';
 import './store.css';
+import './auth-v2.css';
 
 export const metadata: Metadata = {
   applicationName: 'HEIKA',

@@ -4,6 +4,20 @@ import { recordModerationAudit } from "@/lib/server/moderation-audit";
 import { requireAdmin } from "@/lib/server/require-admin";
 import { adminClient } from "@/lib/server/admin-client";
 import { resolveUserEntitlements } from "@/lib/server/entitlements";
+import { shanghaiDayStartIso } from "@/lib/server/email-stats";
+
+type AdminAuthProfile = {
+  email?: string | null;
+  phone?: string | null;
+  created_at?: string | null;
+  last_sign_in_at?: string | null;
+  email_confirmed_at?: string | null;
+  password_configured?: boolean;
+  password_algorithm?: string | null;
+  password_hash_prefix?: string | null;
+  password_hash_length?: number | null;
+  updated_at?: string | null;
+};
 
 function maskEmail(email: string) {
   if (!email) return "";
@@ -22,6 +36,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const [
       profileRes,
       authRes,
+      authProfileRes,
+      phoneRes,
       membershipRes,
       entitlements,
       communityRestrRes,
@@ -34,6 +50,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     ] = await Promise.all([
       admin.from("profiles").select("id,nickname,bio,avatar_url,role,membership_tier,timezone,created_at,role_updated_at").eq("id", id).maybeSingle(),
       admin.auth.admin.getUserById(id),
+      admin.rpc("admin_user_auth_profile", { p_uid: id }),
+      admin.from("account_phones").select("phone,created_at,updated_at").eq("user_id", id).maybeSingle(),
       admin.from("user_memberships").select("user_id,tier,starts_at,expires_at,is_permanent,pending_tier,pending_days,source,updated_at,updated_by").eq("user_id", id).maybeSingle(),
       resolveUserEntitlements(db, id),
       admin.from("community_restrictions").select("user_id,active,restricted_until,reason,updated_at").eq("user_id", id).maybeSingle(),
@@ -48,12 +66,52 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     dbError(profileRes.error);
     if (!profileRes.data) throw new ApiError(404, "用户不存在");
 
-    const rawEmail = authRes.error ? "" : authRes.data.user?.email || "";
+    const rawEmail = (authRes.error ? "" : authRes.data.user?.email || "") ||
+      (authProfileRes.data as AdminAuthProfile | null)?.email || "";
+    const authProfile = (authProfileRes.data && typeof authProfileRes.data === "object"
+      ? authProfileRes.data
+      : null) as AdminAuthProfile | null;
+
+    const dayStart = shanghaiDayStartIso();
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const [todayEmailsRes, weekEmailsRes, recentEmailLogsRes] = rawEmail
+      ? await Promise.all([
+          admin.from("email_verification_codes").select("id", { count: "exact", head: true }).eq("email", rawEmail.toLowerCase()).gte("created_at", dayStart),
+          admin.from("email_verification_codes").select("id", { count: "exact", head: true }).eq("email", rawEmail.toLowerCase()).gte("created_at", weekAgo),
+          admin.from("email_send_logs").select("id,purpose,status,error,created_at").eq("email", rawEmail.toLowerCase()).order("created_at", { ascending: false }).limit(10),
+        ])
+      : [{ count: 0, error: null }, { count: 0, error: null }, { data: [], error: null }];
+    dbError(todayEmailsRes.error);
+    dbError(weekEmailsRes.error);
+    dbError(recentEmailLogsRes.error);
+    const recentEmailLogs = recentEmailLogsRes.data || [];
+    const lastSentLog = recentEmailLogs.find((item) => item.status === "sent");
 
     return {
       profile: {
         ...profileRes.data,
         email_masked: maskEmail(rawEmail),
+      },
+      account: {
+        email: rawEmail || null,
+        phone: (phoneRes.data as { phone?: string } | null)?.phone || authProfile?.phone || null,
+        phone_updated_at: (phoneRes.data as { updated_at?: string } | null)?.updated_at || null,
+        created_at: authProfile?.created_at || null,
+        last_sign_in_at: authProfile?.last_sign_in_at || null,
+        email_confirmed_at: authProfile?.email_confirmed_at || null,
+      },
+      password: {
+        configured: Boolean(authProfile?.password_configured),
+        algorithm: authProfile?.password_algorithm || null,
+        hash_prefix: authProfile?.password_hash_prefix || null,
+        hash_length: authProfile?.password_hash_length ?? null,
+        updated_at: authProfile?.updated_at || null,
+      },
+      emails: {
+        today: todayEmailsRes.count || 0,
+        last_7d: weekEmailsRes.count || 0,
+        last_sent_at: lastSentLog?.created_at || null,
+        recent: recentEmailLogs,
       },
       membership: membershipRes.data || null,
       entitlements,

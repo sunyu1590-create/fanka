@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
+import { shanghaiDayStartIso } from "@/lib/server/email-stats";
 
 function maskEmail(email: string) {
   if (!email) return "";
@@ -86,7 +87,7 @@ export async function GET(req: NextRequest) {
     const ids = rows.map((row) => row.id);
     const authAdmin = admin.auth.admin;
 
-    const [emails, restrictions, memberships] = await Promise.all([
+    const [emails, restrictions, memberships, phones] = await Promise.all([
       Promise.all(rows.map(async (row) => {
         const result = await authAdmin.getUserById(row.id);
         if (result.error) return [row.id, ""] as const;
@@ -98,11 +99,30 @@ export async function GET(req: NextRequest) {
       ids.length
         ? admin.from("user_memberships").select("user_id,tier,starts_at,expires_at,is_permanent,pending_tier,pending_days,source").in("user_id", ids)
         : Promise.resolve({ data: [], error: null }),
+      ids.length
+        ? admin.from("account_phones").select("user_id,phone").in("user_id", ids)
+        : Promise.resolve({ data: [], error: null }),
     ]);
     dbError(restrictions.error);
     dbError(memberships.error);
+    dbError(phones.error);
 
     const emailById = new Map(emails);
+    const phoneByUser = new Map((phones.data || []).map((item) => [item.user_id, item.phone]));
+    const realEmails = [...new Set(emails.map(([, value]) => value.toLowerCase()).filter(Boolean))];
+    const todayEmailRes = realEmails.length
+      ? await admin
+          .from("email_verification_codes")
+          .select("email")
+          .in("email", realEmails)
+          .gte("created_at", shanghaiDayStartIso())
+      : { data: [], error: null };
+    dbError(todayEmailRes.error);
+    const todayEmailCount = new Map<string, number>();
+    for (const item of todayEmailRes.data || []) {
+      const key = String((item as { email?: string }).email || "").toLowerCase();
+      if (key) todayEmailCount.set(key, (todayEmailCount.get(key) || 0) + 1);
+    }
     const byUser = new Map((restrictions.data || []).map((item) => [item.user_id, item]));
     const membershipByUser = new Map((memberships.data || []).map((item) => [item.user_id, item]));
 
@@ -114,6 +134,8 @@ export async function GET(req: NextRequest) {
           ...row,
           email: maskEmail(rawEmail),
           email_masked: maskEmail(rawEmail),
+          phone: phoneByUser.get(row.id) || null,
+          today_emails: rawEmail ? todayEmailCount.get(rawEmail.toLowerCase()) || 0 : 0,
           community_restriction: byUser.get(row.id) || null,
           membership: m,
         };

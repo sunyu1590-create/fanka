@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { adminClient } from "./admin-client";
 import { ApiError } from "./api";
 import { sendVerificationCodeEmail, type VerificationPurpose } from "./aliyun-mail";
+import { recordEmailSend } from "./email-logs";
 
 /**
  * 邮箱验证码：签发、限流、校验。
@@ -9,16 +10,18 @@ import { sendVerificationCodeEmail, type VerificationPurpose } from "./aliyun-ma
  * 规则：
  * - 6 位数字，5 分钟有效，一次有效；
  * - 同一邮箱同一用途 60 秒内不能重发，同一邮箱每小时最多 5 条；
- * - 同一 IP 每小时最多 20 条；
+ * - 同一 IP 每小时最多 3 条、滚动 24 小时最多 10 条（防止资源被批量消耗）；
  * - 最多尝试 5 次，超过必须重新获取；
- * - 数据库只保存 sha256 哈希。
+ * - 数据库只保存 sha256 哈希；每次发信结果写入 email_send_logs。
  */
 
 export const CODE_TTL_SECONDS = 300;
 export const CODE_COOLDOWN_SECONDS = 60;
-const MAX_CODES_PER_EMAIL_HOUR = 5;
-const MAX_CODES_PER_IP_HOUR = 20;
+export const MAX_CODES_PER_EMAIL_HOUR = 5;
+export const MAX_CODES_PER_IP_HOUR = 3;
+export const MAX_CODES_PER_IP_DAY = 10;
 const MAX_ATTEMPTS = 5;
+const IP_DAY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -76,7 +79,7 @@ export async function requestEmailCode({
     throw new ApiError(429, "该邮箱一小时内获取验证码次数过多，请稍后再试");
   }
 
-  // 同一 IP 每小时上限
+  // 同一 IP 每小时上限：3 条
   if (ip) {
     const ipHourly = await db
       .from("email_verification_codes")
@@ -85,7 +88,18 @@ export async function requestEmailCode({
       .gte("created_at", hourAgo());
     if (ipHourly.error) throw new ApiError(503, "验证码服务暂不可用，请稍后重试");
     if ((ipHourly.count || 0) >= MAX_CODES_PER_IP_HOUR) {
-      throw new ApiError(429, "当前网络获取验证码次数过多，请稍后再试");
+      throw new ApiError(429, "当前网络一小时内获取验证码次数过多，请稍后再试", { headers: { "Retry-After": "3600" } });
+    }
+
+    // 同一 IP 一天（滚动 24 小时）上限：10 条
+    const ipDaily = await db
+      .from("email_verification_codes")
+      .select("id", { count: "exact", head: true })
+      .eq("request_ip", ip)
+      .gte("created_at", new Date(Date.now() - IP_DAY_WINDOW_MS).toISOString());
+    if (ipDaily.error) throw new ApiError(503, "验证码服务暂不可用，请稍后重试");
+    if ((ipDaily.count || 0) >= MAX_CODES_PER_IP_DAY) {
+      throw new ApiError(429, "当前网络今日获取验证码次数已达上限，请明天再试", { headers: { "Retry-After": "86400" } });
     }
   }
 
@@ -118,8 +132,16 @@ export async function requestEmailCode({
 
   try {
     await sendVerificationCodeEmail({ to: email, code, purpose, expiresMinutes: CODE_TTL_SECONDS / 60 });
+    await recordEmailSend({ email, purpose, status: "sent", ip });
   } catch (error) {
     await db.from("email_verification_codes").delete().eq("id", inserted.data.id);
+    await recordEmailSend({
+      email,
+      purpose,
+      status: "failed",
+      ip,
+      error: error instanceof Error ? error.message : "邮件发送失败",
+    });
     throw error;
   }
 

@@ -46,7 +46,11 @@ test("邮箱验证码规则：6 位数字、5 分钟、限频、哈希存储", (
   assert.match(codes, /CODE_TTL_SECONDS = 300/);
   assert.match(codes, /CODE_COOLDOWN_SECONDS = 60/);
   assert.match(codes, /MAX_CODES_PER_EMAIL_HOUR = 5/);
-  assert.match(codes, /MAX_CODES_PER_IP_HOUR = 20/);
+  assert.match(codes, /MAX_CODES_PER_IP_HOUR = 3/);
+  assert.match(codes, /MAX_CODES_PER_IP_DAY = 10/);
+  assert.match(codes, /max.*IP|当前网络一小时内获取验证码次数过多/i);
+  assert.match(codes, /当前网络今日获取验证码次数已达上限/);
+  assert.match(codes, /recordEmailSend/);
   assert.match(codes, /MAX_ATTEMPTS = 5/);
   assert.match(codes, /crypto\.randomInt\(0, 1000000\)/);
   assert.match(codes, /createHash\("sha256"\)/);
@@ -100,6 +104,17 @@ test("网页登录注册：手机号或邮箱登录、邮箱验证码登录、�
   assert.match(messages, /\/api\/v1\/auth\/reset-with-code/);
   assert.match(messages, /邮箱验证码登录/);
   assert.match(messages, /setSession\(/);
+  // 旧用户验证码登录不再显示昵称 / 邀请码；这两个字段只属于注册流程
+  assert.doesNotMatch(messages, /昵称（新用户选填）/);
+  assert.doesNotMatch(messages, /入驻邀请码（新用户选填）/);
+  assert.match(messages, /body: JSON\.stringify\(\{ email: email\.trim\(\), code: otp\.trim\(\) \}\)/);
+  assert.match(messages, /入驻邀请码 <small>选填<\/small>/);
+  assert.match(messages, /auth-page/);
+  assert.match(messages, /auth-tabs/);
+  const authCss = read("app/auth-v2.css");
+  assert.match(authCss, /\.auth-card/);
+  assert.match(authCss, /backdrop-filter: blur\(28px\)/);
+  assert.match(read("app/layout.tsx"), /auth-v2\.css/);
   // 旧的 Supabase OTP 发信入口已不再使用
   assert.doesNotMatch(messages, /signInWithOtp\(/);
   assert.doesNotMatch(messages, /db\.auth\.verifyOtp\(/);
@@ -127,4 +142,52 @@ test("安卓端：统一登录、邮箱验证码登录与注册手机号校验",
   assert.match(screen, /邮箱或手机号/);
   assert.match(screen, /手机号（11 位，用于登录）/);
   assert.match(screen, /邮箱验证码（6 位）/);
+  // 验证码登录不显示昵称 / 邀请码，且接入液态玻璃
+  assert.doesNotMatch(screen, /昵称（新用户选填）/);
+  assert.doesNotMatch(screen, /入驻邀请码（新用户选填）/);
+  assert.match(screen, /HeikaLiquidGlassBox/);
+  assert.match(screen, /HeikaLiquidSegmentedBar/);
+  assert.match(screen, /hazeSource/);
+});
+
+test("邮件日志与后台监控：健康检查邮件状态、用户详情账号密码与今日邮件", () => {
+  const sql = read("supabase/migrations/20261216110000_email_send_logs_and_admin_account.sql");
+  assert.match(sql, /create table if not exists public\.email_send_logs/);
+  assert.match(sql, /status text not null check \(status in \('sent', 'failed'\)\)/);
+  assert.match(sql, /enable row level security/);
+  assert.match(sql, /create or replace function public\.admin_user_auth_profile\(p_uid uuid\)/);
+  assert.match(sql, /grant execute on function public\.admin_user_auth_profile\(uuid\) to service_role/);
+  assert.match(sql, /password_algorithm/);
+  assert.doesNotMatch(sql, /'password_hash',\s*u\.encrypted_password/);
+
+  const logs = read("lib/server/email-logs.ts");
+  assert.match(logs, /email_send_logs/);
+  assert.match(logs, /recordEmailSend/);
+
+  const health = read("app/api/v1/admin/health/route.ts");
+  assert.match(health, /email_send_logs/);
+  assert.match(health, /isMailConfigured/);
+  assert.match(health, /sent24h/);
+  assert.match(health, /failed24h/);
+  assert.match(health, /lastFailure/);
+
+  const users = read("app/api/v1/admin/users/route.ts");
+  assert.match(users, /today_emails/);
+  assert.match(users, /email_verification_codes/);
+  assert.match(users, /account_phones/);
+
+  const detail = read("app/api/v1/admin/users/[id]/route.ts");
+  assert.match(detail, /admin_user_auth_profile/);
+  assert.match(detail, /account:/);
+  assert.match(detail, /password:/);
+  assert.match(detail, /emails:/);
+  assert.match(detail, /email_send_logs/);
+
+  const adminUi = read("components/admin/AdminUsersWorkbench.tsx");
+  assert.match(adminUi, /今日邮件/);
+  assert.match(adminUi, /账号与密码/);
+  assert.match(adminUi, /邮件发送记录/);
+  const cc = read("components/admin/ControlCenter2.tsx");
+  assert.match(cc, /healthData\.email/);
+  assert.match(cc, /邮件系统/);
 });

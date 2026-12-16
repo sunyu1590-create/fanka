@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Crown, RefreshCw, Search, Shield, Sliders, Users, X } from "lucide-react";
+import { Crown, KeyRound, Mail, RefreshCw, Search, Shield, Sliders, Users, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import ChoiceSelect from "../ChoiceSelect";
@@ -17,6 +17,8 @@ type UserRow = {
   created_at: string;
   email: string;
   email_masked?: string;
+  phone?: string | null;
+  today_emails?: number;
   community_restriction?: {
     active: boolean;
     restricted_until: string | null;
@@ -49,6 +51,39 @@ type UserDetail = {
   store_account: { status: string; available_cents: number; total_earned_cents: number } | null;
   audit_logs: { id: string; action: string; reason: string | null; created_at: string }[];
   membership_events: { id: string; event_type: string; tier: string; source: string; created_at: string }[];
+  account?: {
+    email: string | null;
+    phone: string | null;
+    phone_updated_at: string | null;
+    created_at: string | null;
+    last_sign_in_at: string | null;
+    email_confirmed_at: string | null;
+  };
+  password?: {
+    configured: boolean;
+    algorithm: string | null;
+    hash_prefix: string | null;
+    hash_length: number | null;
+    updated_at: string | null;
+  };
+  emails?: {
+    today: number;
+    last_7d: number;
+    last_sent_at: string | null;
+    recent: { id: string; purpose: string; status: string; error: string | null; created_at: string }[];
+  };
+};
+
+const EMAIL_PURPOSE_LABEL: Record<string, string> = {
+  signup: "注册验证",
+  login: "验证码登录",
+  reset: "找回密码",
+};
+
+const PASSWORD_ALGO_LABEL: Record<string, string> = {
+  bcrypt: "bcrypt",
+  argon2: "Argon2",
+  scrypt: "scrypt",
 };
 
 const ROLE_LABEL: Record<string, string> = {
@@ -424,7 +459,7 @@ export default function AdminUsersWorkbench() {
                           {restricted && <span className="admin-restriction-badge active">受限</span>}
                         </strong>
                         <small>
-                          UID: {account.id.slice(0, 8)}… · {account.email_masked || account.email || "未绑定邮箱"} · {membershipSummary(account.membership, account.membership_tier)}
+                          UID: {account.id.slice(0, 8)}… · {account.email_masked || account.email || "未绑定邮箱"} · 今日邮件 {account.today_emails ?? 0} 封 · {membershipSummary(account.membership, account.membership_tier)}
                         </small>
                       </div>
                       <span style={{ fontSize: 12, color: "var(--muted)" }}>详情 →</span>
@@ -484,8 +519,78 @@ export default function AdminUsersWorkbench() {
                   <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
                     <strong>{detail.profile.nickname || "探索者"} ({ROLE_LABEL[detail.profile.role]})</strong>
                     <small style={{ color: "var(--muted)" }}>UID: {detail.profile.id}</small>
-                    <small style={{ color: "var(--muted)" }}>账号: {detail.profile.email_masked || "未取得"} · 注册于 {new Date(detail.profile.created_at).toLocaleString("zh-CN")}</small>
+                    <small style={{ color: "var(--muted)" }}>注册于 {new Date(detail.profile.created_at).toLocaleString("zh-CN")}</small>
                   </div>
+                </section>
+
+                <section className="admin-user-detail-section">
+                  <h3><KeyRound size={14} /> 账号与密码</h3>
+                  <dl className="admin-user-kv">
+                    <div>
+                      <dt>登录账号</dt>
+                      <dd>{detail.account?.email || detail.profile.email_masked || "未绑定邮箱"}</dd>
+                    </div>
+                    <div>
+                      <dt>绑定手机号</dt>
+                      <dd>{detail.account?.phone || "未绑定手机号"}</dd>
+                    </div>
+                    <div>
+                      <dt>密码</dt>
+                      <dd>
+                        {detail.password?.configured
+                          ? `已设置 · ${PASSWORD_ALGO_LABEL[detail.password.algorithm || ""] || detail.password.algorithm || "未知算法"} 单向哈希`
+                          : "未设置密码"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>密码哈希</dt>
+                      <dd className="admin-user-mono">
+                        {detail.password?.hash_prefix
+                          ? `${detail.password.hash_prefix}… · ${detail.password.hash_length || 0} 位`
+                          : "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>最近登录</dt>
+                      <dd>{detail.account?.last_sign_in_at ? new Date(detail.account.last_sign_in_at).toLocaleString("zh-CN") : "暂无记录"}</dd>
+                    </div>
+                    <div>
+                      <dt>邮箱验证</dt>
+                      <dd>{detail.account?.email_confirmed_at ? `已验证 · ${new Date(detail.account.email_confirmed_at).toLocaleDateString("zh-CN")}` : "未验证"}</dd>
+                    </div>
+                  </dl>
+                  <small style={{ color: "var(--muted)", fontSize: 11, lineHeight: 1.6 }}>
+                    出于安全考虑，密码只以单向哈希形式保存，任何人都无法还原出明文；这里展示密码的算法与哈希前缀，用于确认账号是否已设置密码。
+                  </small>
+                </section>
+
+                <section className="admin-user-detail-section">
+                  <h3><Mail size={14} /> 邮件发送记录</h3>
+                  <div className="admin-user-email-stats">
+                    <div><strong>{detail.emails?.today ?? 0}</strong><span>今日邮件</span></div>
+                    <div><strong>{detail.emails?.last_7d ?? 0}</strong><span>近 7 天</span></div>
+                    <div>
+                      <strong style={{ fontSize: 12 }}>
+                        {detail.emails?.last_sent_at ? new Date(detail.emails.last_sent_at).toLocaleDateString("zh-CN") : "—"}
+                      </strong>
+                      <span>最近发信</span>
+                    </div>
+                  </div>
+                  {detail.emails?.recent?.length ? (
+                    <div className="admin-user-email-list">
+                      {detail.emails.recent.map((item) => (
+                        <div key={item.id} className="admin-user-email-row">
+                          <span>{EMAIL_PURPOSE_LABEL[item.purpose] || item.purpose}</span>
+                          <span className={`admin-user-email-status ${item.status === "sent" ? "is-ok" : "is-fail"}`} title={item.error || undefined}>
+                            {item.status === "sent" ? "已发送" : "发送失败"}
+                          </span>
+                          <time>{new Date(item.created_at).toLocaleString("zh-CN")}</time>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <small style={{ color: "var(--muted)" }}>暂无邮件发送记录（记录自本次升级后开始保存）。</small>
+                  )}
                 </section>
 
                 <section className="admin-user-detail-section">

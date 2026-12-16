@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, Download, FileText, Loader2, MessageCircle, MoreHorizontal, Pin, Plus, Search, Shield, Smile, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, Download, Eye, EyeOff, FileText, KeyRound, Loader2, Lock, Mail, MessageCircle, MoreHorizontal, Pin, Plus, Search, Shield, ShieldCheck, Smartphone, Smile, User as UserIcon, Users, X } from "lucide-react";
 import { browserDb } from "@/lib/browser-db";
 import { cloudFetch } from "@/lib/cloud";
 import { authRedirectUrl } from "@/lib/auth-redirect";
@@ -85,6 +85,7 @@ export default function Messages({
     [phone, setPhone] = useState(""),
     [otpSent, setOtpSent] = useState(false),
     [codeSeconds, setCodeSeconds] = useState(0),
+    [showPassword, setShowPassword] = useState(false),
     [recoveryCode, setRecoveryCode] = useState(""),
     [error, setError] = useState(""),
     [newRecoveryCodes, setNewRecoveryCodes] = useState<string[]>([]),
@@ -606,7 +607,7 @@ export default function Messages({
           const response = await fetch("/api/v1/auth/otp/login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email: email.trim(), code: otp.trim(), ...(nickname.trim() ? { nickname: nickname.trim() } : {}), ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}) }),
+            body: JSON.stringify({ email: email.trim(), code: otp.trim() }),
           });
           const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { created?: boolean; access_token?: string; refresh_token?: string; invitation?: InvitationWelcome | null } };
           if (!response.ok) throw new Error(result.error || "验证码登录失败，请稍后重试");
@@ -707,6 +708,16 @@ export default function Messages({
       setAuthMessage(purpose === "signup" ? "验证码已发送到邮箱，5 分钟内有效。" : "验证码已发送到邮箱，5 分钟内有效。新邮箱验证后会自动创建账号。");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "验证码发送失败，请稍后重试"); }
     finally { setBusy(false); }
+  };
+  const switchAuthView = (next: AuthView) => {
+    setError("");
+    setAuthMessage("");
+    if (next === "login" || next === "signup" || next === "otp-login" || next === "forgot") {
+      setOtpSent(false);
+      setOtp("");
+      setCodeSeconds(0);
+    }
+    setAuthView(next);
   };
   const open = async (peer: Profile) => {
     if (!db) return;
@@ -1102,41 +1113,208 @@ export default function Messages({
       try { window.localStorage.removeItem("heika:pending-invitation"); } catch {}
       window.dispatchEvent(new Event("heika:pending-invitation"));
     }} />;
-  if (!user || authView === "reset")
-  if (!user || authView === "reset")
+  if (!user || authView === "reset") {
+    const isTabView = authView === "login" || authView === "signup" || authView === "otp-login";
+    const tab: "login" | "signup" = authView === "signup" ? "signup" : "login";
+    const title =
+      authView === "signup" ? "创建账号" :
+      authView === "otp-login" ? "邮箱验证码登录" :
+      authView === "forgot" || authView === "verify-otp" ? "找回密码" :
+      authView === "reset" ? "设置新密码" :
+      authView === "recover-code" ? "使用恢复码" :
+      authView === "confirm" ? "查看邮箱" : "欢迎回来";
+    const lead =
+      authView === "signup" ? "建立你的黑卡账号，保存发现、消息与个人资料。" :
+      authView === "otp-login" ? "输入邮箱获取 6 位验证码。已注册邮箱直接登录，新邮箱验证后会自动创建账号。" :
+      authView === "forgot" ? "输入注册邮箱，我们会发送 6 位验证码帮你重置密码。" :
+      authView === "verify-otp" ? "输入邮件中的 6 位验证码，下一步设置新密码。" :
+      authView === "reset" ? "为账号设置一个新的登录密码。" :
+      authView === "recover-code" ? "输入邮箱和一枚未使用的账号恢复码。" :
+      authView === "confirm" ? "完成邮箱验证后，即可继续使用黑卡。" :
+      "登录后，收藏、消息与个人资料会安全保存在账号中。";
+    const eyebrow =
+      authView === "signup" ? "CREATE ACCOUNT" :
+      authView === "otp-login" ? "EMAIL CODE" :
+      authView === "forgot" || authView === "verify-otp" || authView === "recover-code" || authView === "reset" ? "ACCOUNT RECOVERY" :
+      authView === "confirm" ? "VERIFY EMAIL" : "WELCOME BACK";
+    const submitLabel =
+      authView === "signup" ? "创建账号" :
+      authView === "forgot" ? (resendSeconds > 0 ? `${resendSeconds} 秒后可重发` : "发送验证码") :
+      authView === "verify-otp" ? "下一步" :
+      authView === "recover-code" ? "验证恢复码并重置" :
+      authView === "reset" ? "更新密码" :
+      authView === "otp-login" ? (otpSent ? "验证并登录" : codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "发送验证码") : "登录";
     return (
-      <section className="page account-page">
-        <h1>{authView === "signup" ? "加入黑卡。" : authView === "forgot" || authView === "verify-otp" ? "找回密码。" : authView === "reset" ? "设置新密码。" : authView === "confirm" ? "查看邮箱。" : authView === "otp-login" ? "邮箱验证码登录。" : "让交流发生。"}</h1>
-        <p className="lead">{authView === "signup" ? "建立你的账号，保存发现并开启交流。" : authView === "reset" ? "为账号设置一个新的登录密码。" : authView === "verify-otp" ? "输入邮件中的 6 位验证码，下一步设置新密码。" : authView === "recover-code" ? "输入邮箱和一枚未使用的账号恢复码。" : authView === "confirm" ? "完成邮箱验证后，即可继续使用黑卡。" : authView === "otp-login" ? "输入邮箱获取验证码：已注册账号直接登录，新邮箱验证后自动创建账号。" : "登录后，收藏、消息与个人资料会安全保存在账号中。"}</p>
-        <form
-          className="account-form"
-          onSubmit={(e) => void auth(e)}
-        >
-          {authView === "signup" && <label>昵称<input autoComplete="nickname" required minLength={2} maxLength={24} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="2–24 个字，之后也可以修改" /></label>}
-          {authView === "signup" && <label>入驻邀请码（选填）<input autoComplete="off" maxLength={400} value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="HEIKA-XXXX-XXXX-XXXX" /></label>}
-          {authView === "signup" && <label>手机号<input inputMode="tel" autoComplete="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="11 位手机号，用于登录（不发短信）" /></label>}
-          {authView !== "reset" && authView !== "confirm" && <label>{authView === "login" ? "邮箱或手机号" : "邮箱"}<input type={authView === "login" ? "text" : "email"} autoComplete={authView === "login" ? "username" : "email"} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={authView === "login" ? "name@example.com 或 13800138000" : "name@example.com"} /></label>}
-          {authView === "signup" && <label>邮箱验证码（6 位数字）<input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="先点下方按钮发送验证码" /></label>}
-          {authView === "signup" && <button type="button" className="text-button" disabled={busy || !email.trim() || codeSeconds > 0} onClick={() => void sendEmailCode("signup")}>{codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "发送邮箱验证码"}</button>}
-          {authView === "verify-otp" && <label>邮箱验证码<input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的 6 位验证码" /></label>}
-          {authView === "otp-login" && otpSent && <label>邮箱验证码<input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的 6 位验证码" /></label>}
-          {authView === "otp-login" && otpSent && <label>昵称（新用户选填）<input autoComplete="nickname" maxLength={24} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="不填则使用邮箱前缀" /></label>}
-          {authView === "otp-login" && otpSent && <label>入驻邀请码（新用户选填）<input autoComplete="off" maxLength={400} value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="HEIKA-XXXX-XXXX-XXXX" /></label>}
-          {authView === "recover-code" && <label>账号恢复码<input autoComplete="off" required value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} placeholder="AAAAA-BBBBB-CCCCC-DDDDD" /></label>}
-          {(authView === "login" || authView === "signup" || authView === "reset" || authView === "recover-code") && <label>{authView === "reset" || authView === "recover-code" ? "新密码" : "密码"}<input type="password" autoComplete={authView === "login" ? "current-password" : "new-password"} minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少 8 位" /></label>}
-          {(authView === "signup" || authView === "reset" || authView === "recover-code") && <label>确认密码<input type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="再输入一次密码" /></label>}
-          {authView !== "confirm" && <button className="primary-button" disabled={!db || busy || (authView === "forgot" && resendSeconds > 0) || (authView === "otp-login" && !otpSent && codeSeconds > 0)}>{busy ? "请稍候…" : authView === "signup" ? "创建账号" : authView === "forgot" ? resendSeconds > 0 ? `${resendSeconds} 秒后可重发` : "发送验证码" : authView === "verify-otp" ? "下一步" : authView === "recover-code" ? "验证恢复码并重置" : authView === "reset" ? "更新密码" : authView === "otp-login" ? otpSent ? "验证并登录" : codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "发送验证码" : "登录"}</button>}
-          {authView === "login" && <><button type="button" className="text-button" onClick={() => { setAuthPurpose("recovery"); setAuthView("forgot"); setError(""); setAuthMessage(""); }}>忘记密码？</button><button type="button" className="text-button" onClick={() => { setOtpSent(false); setOtp(""); setCodeSeconds(0); setAuthView("otp-login"); setError(""); setAuthMessage(""); }}>邮箱验证码登录</button><button type="button" className="soft-button" disabled={!db || busy} onClick={() => { setAuthPurpose("signup"); setAuthView("signup"); setError(""); setAuthMessage(""); }}>创建新账号</button></>}
-          {authView === "signup" && <button type="button" className="soft-button" onClick={() => { setAuthView("login"); setError(""); setAuthMessage(""); }}>已有账号，返回登录</button>}
-          {authView === "otp-login" && <>{otpSent && <button type="button" className="text-button" disabled={busy || codeSeconds > 0} onClick={() => void sendEmailCode("login")}>{busy ? "正在发送…" : codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "重新发送验证码"}</button>}<button type="button" className="soft-button" onClick={() => { setAuthView("login"); setOtpSent(false); setOtp(""); setError(""); setAuthMessage(""); }}>返回密码登录</button></>}
-          {authView === "forgot" && <><button type="button" className="text-button" onClick={() => { setAuthView("recover-code"); setError(""); setAuthMessage(""); }}>使用账号恢复码</button><button type="button" className="soft-button" onClick={() => { setAuthView("login"); setError(""); setAuthMessage(""); }}>返回登录</button></>}
-          {authView === "verify-otp" && <><button type="button" className="text-button" disabled={busy || resendSeconds > 0} onClick={() => void resendConfirmation()}>{busy ? "正在发送…" : resendSeconds > 0 ? `${resendSeconds} 秒后可重发` : "重新发送验证码"}</button><button type="button" className="soft-button" onClick={() => { setAuthView("forgot"); setError(""); setAuthMessage(""); }}>返回</button></>}
-          {authView === "recover-code" && <button type="button" className="soft-button" onClick={() => { setAuthView("forgot"); setError(""); setAuthMessage(""); }}>返回邮箱验证码</button>}
-          {authView === "confirm" && <>{email && <button type="button" className="primary-button" disabled={busy} onClick={() => void resendConfirmation()}>{busy ? "正在发送…" : authPurpose === "signup" ? "重新发送确认邮件" : "重新发送重置邮件"}</button>}<button type="button" className="soft-button" onClick={() => { setAuthView("login"); setError(""); }}>返回登录</button></>}
-        </form>
-        <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
+      <section className="page auth-page">
+        <div className="auth-atmosphere" aria-hidden="true"><i /><i /><i /></div>
+        <div className="auth-shell">
+          <header className="auth-brand">
+            <span className="auth-brand-badge">黑卡</span>
+            <span className="auth-brand-sub">HEIKA ACCOUNT</span>
+          </header>
+          <div className="auth-card">
+            {!isTabView && (
+              <button type="button" className="auth-back" onClick={() => switchAuthView("login")}>
+                <ArrowLeft size={15} /> 返回登录
+              </button>
+            )}
+            {isTabView && (
+              <div className="auth-tabs" role="tablist" aria-label="登录或注册">
+                <button type="button" role="tab" aria-selected={tab === "login"} className={tab === "login" ? "is-active" : ""} onClick={() => switchAuthView(authView === "otp-login" ? "otp-login" : "login")}>登录</button>
+                <button type="button" role="tab" aria-selected={tab === "signup"} className={tab === "signup" ? "is-active" : ""} onClick={() => switchAuthView("signup")}>注册</button>
+              </div>
+            )}
+            <div className="auth-heading">
+              <span className="auth-eyebrow">{eyebrow}</span>
+              <h1>{title}<span className="auth-title-dot">.</span></h1>
+              <p className="auth-lead">{lead}</p>
+            </div>
+            {(authView === "login" || authView === "otp-login") && (
+              <div className="auth-mode" role="tablist" aria-label="登录方式">
+                <button type="button" role="tab" aria-selected={authView === "login"} className={authView === "login" ? "is-active" : ""} onClick={() => switchAuthView("login")}>密码登录</button>
+                <button type="button" role="tab" aria-selected={authView === "otp-login"} className={authView === "otp-login" ? "is-active" : ""} onClick={() => switchAuthView("otp-login")}>验证码登录</button>
+              </div>
+            )}
+            <form className="account-form auth-form" onSubmit={(e) => void auth(e)}>
+              {authView === "signup" && (
+                <label className="auth-field">
+                  <span className="auth-field-label">昵称</span>
+                  <span className="auth-control"><UserIcon size={16} aria-hidden="true" /><input autoComplete="nickname" required minLength={2} maxLength={24} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="2–24 个字，之后也可以修改" /></span>
+                </label>
+              )}
+              {authView === "signup" && (
+                <label className="auth-field">
+                  <span className="auth-field-label">入驻邀请码 <small>选填</small></span>
+                  <span className="auth-control"><KeyRound size={16} aria-hidden="true" /><input autoComplete="off" maxLength={400} value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="HEIKA-XXXX-XXXX-XXXX" /></span>
+                </label>
+              )}
+              {authView === "signup" && (
+                <label className="auth-field">
+                  <span className="auth-field-label">手机号</span>
+                  <span className="auth-control"><Smartphone size={16} aria-hidden="true" /><input inputMode="tel" autoComplete="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="11 位手机号，用于登录（不发短信）" /></span>
+                </label>
+              )}
+              {authView !== "reset" && authView !== "confirm" && (
+                <label className="auth-field">
+                  <span className="auth-field-label">{authView === "login" ? "邮箱或手机号" : "邮箱"}</span>
+                  <span className="auth-control">
+                    {authView === "login" ? <UserIcon size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}
+                    <input type={authView === "login" ? "text" : "email"} autoComplete={authView === "login" ? "username" : "email"} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={authView === "login" ? "name@example.com 或 13800138000" : "name@example.com"} />
+                  </span>
+                </label>
+              )}
+              {authView === "signup" && (
+                <div className="auth-field">
+                  <span className="auth-field-label">邮箱验证码</span>
+                  <span className="auth-control auth-control--action">
+                    <KeyRound size={16} aria-hidden="true" />
+                    <input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="邮件中的 6 位数字" />
+                    <button type="button" className="auth-inline-action" disabled={busy || !email.trim() || codeSeconds > 0} onClick={() => void sendEmailCode("signup")}>{codeSeconds > 0 ? `${codeSeconds}s` : "获取验证码"}</button>
+                  </span>
+                </div>
+              )}
+              {authView === "verify-otp" && (
+                <div className="auth-field">
+                  <span className="auth-field-label">邮箱验证码</span>
+                  <span className="auth-control auth-control--action">
+                    <KeyRound size={16} aria-hidden="true" />
+                    <input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的 6 位验证码" />
+                    <button type="button" className="auth-inline-action" disabled={busy || resendSeconds > 0} onClick={() => void resendConfirmation()}>{busy ? "发送中" : resendSeconds > 0 ? `${resendSeconds}s` : "重新发送"}</button>
+                  </span>
+                </div>
+              )}
+              {authView === "otp-login" && otpSent && (
+                <div className="auth-field">
+                  <span className="auth-field-label">邮箱验证码</span>
+                  <span className="auth-control auth-control--action">
+                    <KeyRound size={16} aria-hidden="true" />
+                    <input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的 6 位验证码" autoFocus />
+                    <button type="button" className="auth-inline-action" disabled={busy || codeSeconds > 0} onClick={() => void sendEmailCode("login")}>{busy ? "发送中" : codeSeconds > 0 ? `${codeSeconds}s` : "重新发送"}</button>
+                  </span>
+                </div>
+              )}
+              {authView === "recover-code" && (
+                <label className="auth-field">
+                  <span className="auth-field-label">账号恢复码</span>
+                  <span className="auth-control"><KeyRound size={16} aria-hidden="true" /><input autoComplete="off" required value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} placeholder="AAAAA-BBBBB-CCCCC-DDDDD" /></span>
+                </label>
+              )}
+              {(authView === "login" || authView === "signup" || authView === "reset" || authView === "recover-code") && (
+                <label className="auth-field">
+                  <span className="auth-field-label">{authView === "reset" || authView === "recover-code" ? "新密码" : "密码"}</span>
+                  <span className="auth-control">
+                    <Lock size={16} aria-hidden="true" />
+                    <input type={showPassword ? "text" : "password"} autoComplete={authView === "login" ? "current-password" : "new-password"} minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少 8 位" />
+                    <button type="button" className="auth-eye" aria-label={showPassword ? "隐藏密码" : "显示密码"} onClick={(e) => { e.preventDefault(); setShowPassword((value) => !value); }}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+                  </span>
+                </label>
+              )}
+              {(authView === "signup" || authView === "reset" || authView === "recover-code") && (
+                <label className="auth-field">
+                  <span className="auth-field-label">确认密码</span>
+                  <span className="auth-control"><Lock size={16} aria-hidden="true" /><input type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="再输入一次密码" /></span>
+                </label>
+              )}
+              {authView === "confirm" && (
+                <div className="auth-confirm-box">
+                  <span className="auth-confirm-icon"><Mail size={22} aria-hidden="true" /></span>
+                  <p>我们已向 <strong>{email || "你的邮箱"}</strong> 发送验证邮件，请查收并完成验证后继续使用。</p>
+                </div>
+              )}
+              {authView === "reset" && email && (
+                <div className="auth-account-chip"><Mail size={14} aria-hidden="true" /><span>{email}</span></div>
+              )}
+              {authView !== "confirm" && (
+                <button type="submit" className="auth-submit" disabled={!db || busy || (authView === "forgot" && resendSeconds > 0) || (authView === "otp-login" && !otpSent && codeSeconds > 0)}>
+                  {busy ? "请稍候…" : submitLabel}
+                </button>
+              )}
+              {authView === "login" && (
+                <div className="auth-links">
+                  <button type="button" className="auth-link" onClick={() => { setAuthPurpose("recovery"); switchAuthView("forgot"); }}>忘记密码？</button>
+                  <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>还没有账号？创建新账号</button>
+                </div>
+              )}
+              {authView === "signup" && (
+                <div className="auth-links is-center">
+                  <span className="auth-links-text">已有账号？</span>
+                  <button type="button" className="auth-link" onClick={() => switchAuthView("login")}>直接登录</button>
+                </div>
+              )}
+              {authView === "otp-login" && (
+                <>
+                  <p className="auth-hint">
+                    {otpSent ? "验证码已发送，请查收邮箱（5 分钟内有效）。新邮箱验证后会自动创建账号，昵称默认取邮箱前缀。" : "已注册邮箱验证后直接登录；新邮箱验证后自动创建账号。想填写昵称或邀请码，请前往注册。"}
+                  </p>
+                  <div className="auth-links">
+                    <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>没有账号？注册并填写昵称 / 邀请码</button>
+                  </div>
+                </>
+              )}
+              {authView === "forgot" && (
+                <div className="auth-links">
+                  <button type="button" className="auth-link" onClick={() => { setAuthPurpose("recovery"); switchAuthView("recover-code"); }}>使用账号恢复码</button>
+                </div>
+              )}
+              {authView === "recover-code" && (
+                <div className="auth-links">
+                  <button type="button" className="auth-link" onClick={() => switchAuthView("forgot")}>改用邮箱验证码找回</button>
+                </div>
+              )}
+              {authView === "confirm" && (
+                <div className="auth-links is-center">
+                  {email && <button type="button" className="auth-link" disabled={busy} onClick={() => void resendConfirmation()}>{busy ? "正在发送…" : authPurpose === "signup" ? "重新发送确认邮件" : "重新发送重置邮件"}</button>}
+                </div>
+              )}
+            </form>
+            <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
+            <p className="auth-trust"><ShieldCheck size={13} aria-hidden="true" /> 6 位验证码 · 5 分钟有效 · 邮件由阿里云推送发送</p>
+          </div>
+          <p className="auth-footnote">登录或注册即表示遵守黑卡社区规范</p>
+        </div>
       </section>
     );
+  }
   const peer = active
     ? active.user_a === user.id
       ? active.user_b

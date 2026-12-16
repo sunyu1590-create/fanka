@@ -10161,6 +10161,56 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
+.admin-user-kv {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+.admin-user-kv > div {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.admin-user-kv > div:first-child { border-top: 0; padding-top: 0; }
+.admin-user-kv dt { flex: none; color: var(--muted); }
+.admin-user-kv dd { margin: 0; min-width: 0; color: var(--ink); font-weight: 550; text-align: right; overflow-wrap: anywhere; }
+.admin-user-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; font-weight: 500 !important; }
+.admin-user-email-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.admin-user-email-stats > div {
+  display: grid;
+  gap: 2px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.admin-user-email-stats strong { font-size: 17px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.admin-user-email-stats span { font-size: 11px; color: var(--muted); }
+.admin-user-email-list { display: grid; gap: 0; }
+.admin-user-email-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+}
+.admin-user-email-row:first-child { border-top: 0; }
+.admin-user-email-row > span:first-child { color: var(--ink); font-weight: 550; }
+.admin-user-email-row time { font-variant-numeric: tabular-nums; }
+.admin-user-email-status { padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; }
+.admin-user-email-status.is-ok { color: #2f9e79; background: color-mix(in srgb, #2f9e79 14%, transparent); }
+.admin-user-email-status.is-fail { color: #c2544d; background: color-mix(in srgb, #c2544d 14%, transparent); }
 
 /* Narrow phones: let the compact Discover channel selector share the top bar. */
 @media (max-width: 390px) {

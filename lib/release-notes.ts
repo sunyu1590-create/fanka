@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.42",
+    date: "2026.12.16",
+    notes: [
+      { category: "体验优化", text: "全新登录 / 注册 / 找回密码界面：液态玻璃卡片、登录与注册分栏、密码与验证码登录切换、验证码内嵌发送与倒计时、密码可见性切换。" },
+      { category: "问题修复", text: "邮箱验证码登录只保留邮箱与验证码；昵称和入驻邀请码仅在注册流程中显示，旧用户登录不再被多余字段干扰。" },
+      { category: "新功能", text: "后台健康检查新增邮件系统监控（配置状态、24 小时成功 / 失败数、最近发信与失败原因）；用户管理可查看账号、手机号、密码状态及今日邮件发送记录。" },
+      { category: "新功能", text: "加强邮件验证码限流：同一 IP 每小时最多 3 封、每日最多 10 封，并记录每次发信结果便于审计。" },
+    ],
+  },
+  {
     version: "2.78.41",
     date: "2026.12.16",
     notes: [

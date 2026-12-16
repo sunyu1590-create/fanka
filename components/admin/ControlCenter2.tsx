@@ -323,7 +323,14 @@ export default function ControlCenter2({
   const tcp = useJson<TcpSummary>("/api/v1/admin/network/tcp?summary=1", 5_000);
   const appsReview = useJson<{ pendingRevisions?: unknown[]; diagnostics?: { pendingRevisionCount?: number } }>("/api/v1/admin/apps", 60_000);
   const pendingAppsCount = appsReview.data?.diagnostics?.pendingRevisionCount ?? appsReview.data?.pendingRevisions?.length ?? 0;
-  const healthRes = useJson<{ dbLatencyMs: number; apiP95Ms: number; cacheHitRatePct: number; totalHostedMb: number; runtimeMemoryMb: number }>("/api/v1/admin/health", 30_000);
+  const healthRes = useJson<{
+    dbLatencyMs: number; apiP95Ms: number; cacheHitRatePct: number; totalHostedMb: number; runtimeMemoryMb: number;
+    email?: {
+      provider: string; configured: boolean; status: "healthy" | "degraded" | "unconfigured"; account: string | null;
+      sent1h: number; sent24h: number; failed1h: number; failed24h: number; lastSentAt: string | null;
+      lastFailure: { error: string; at: string | null } | null; error: string | null;
+    };
+  }>("/api/v1/admin/health", 30_000);
   const healthData = healthRes.data;
 
   /* ---- 布局偏好：本地缓存优先，服务端覆盖 ---- */
@@ -446,6 +453,24 @@ export default function ControlCenter2({
                       <div><span>缓存命中率</span><strong style={{ color: "#34D399" }}>{healthData.cacheHitRatePct}%</strong></div>
                       <div><span>托管存储</span><strong>{healthData.totalHostedMb} MB</strong></div>
                       <div><span>运行内存</span><strong>{healthData.runtimeMemoryMb} MB</strong></div>
+                      {healthData.email && (
+                        <>
+                          <div title={healthData.email.account ? `发信地址：${healthData.email.account} · ${healthData.email.provider}` : healthData.email.provider}>
+                            <span>邮件系统</span>
+                            <strong style={{
+                              color: healthData.email.status === "healthy" ? "#34D399" : healthData.email.status === "unconfigured" ? "#FBBF24" : "#F87171",
+                            }}>
+                              {healthData.email.status === "healthy" ? "运行正常" : healthData.email.status === "unconfigured" ? "未配置" : "发送异常"}
+                            </strong>
+                          </div>
+                          <div title={healthData.email.lastFailure ? `最近失败：${healthData.email.lastFailure.error}` : (healthData.email.lastSentAt ? `最近发信：${new Date(healthData.email.lastSentAt).toLocaleString("zh-CN")}` : "暂无发信记录")}>
+                            <span>邮件 24h</span>
+                            <strong style={{ color: healthData.email.failed24h > 0 ? "#F87171" : undefined }}>
+                              {healthData.email.sent24h} 成功{healthData.email.failed24h > 0 ? ` / ${healthData.email.failed24h} 失败` : ""}
+                            </strong>
+                          </div>
+                        </>
+                      )}
                     </div>
                   )}
                   <TodoPanel dm={dm.data} dmError={dm.error} overview={overview.data} overviewError={overview.error} media={media.data} pendingApps={pendingAppsCount} onNavigate={onNavigate} />
