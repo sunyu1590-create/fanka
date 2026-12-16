@@ -12,16 +12,38 @@ import type { RiskLevel, RiskSignal } from "./types";
 import { extractUrls, isLookalikeDomain, parseOfficialLink } from "./links";
 import { scanSecrets } from "./secrets";
 
-const CONTACT_INTENT = /(加我|加一下|加个|加v|加V|加微|私聊|私我|滴滴我|联系我|找我|扣我|戳我|扫码|扫我|备注|通过一下|好友申请)/;
-const CONTACT_CHANNEL = /(微信|weixin|wechat|vx|v信|薇信|QQ|扣扣|企鹅|电报|telegram|tg|whatsapp|discord|line|手机|电话|邮箱|e-?mail)/i;
+const CONTACT_INTENT = /(加我|加一下|加个|加v|加V|加微|加好友|好友申请|私聊|私我|私信我|私信|滴滴我|联系我|找我|扣我|戳我|扫码|扫我|二维码|备注|通过一下|分享|分享一下|发一下|发我|发过来|发来|推一下|推给我|搜一下|搜我|搜下|关注我|关注一下|看我主页|主页有|账号是|账号多少|名片|留个联系方式|换一下联系方式|聊聊|约一下|进群|加群|拉我进群)/;
+const CONTACT_CHANNEL = /(微信|weixin|wechat|(?<![a-z])vx(?![a-z])|v信|薇信|(?<![a-z])v(?=\s*[:：]?\s*[a-z0-9_-]{4,})|QQ|扣扣|企鹅|电报|telegram|(?<![a-z])tg(?![a-z])|whatsapp|discord|line\.me|instagram|(?<![a-z])ins(?![a-z])|facebook|脸书|油管|youtube|推特|twitter|x\.com|tiktok|抖音|小红书|微博|快手|领英|linkedin|github|gmail|谷歌|google|reddit|twitch|steam|snapchat|skype|kakao|threads|pinterest|陌陌|探探|soul|闲鱼|手机|电话|邮箱|e-?mail)/i;
+/** 境外及站外平台名：提及即给轻度提示，带引导/账号/链接升级为中度。 */
+const PLATFORM_NAME = /(推特|twitter|x\.com|t\.co|telegram|电报|(?<![a-z])tg(?![a-z])|whatsapp|discord|instagram|(?<![a-z])ins(?![a-z])|facebook|脸书|油管|youtube|tiktok|抖音|小红书|微博|快手|微信|weixin|wechat|(?<![a-z])vx(?![a-z])|v信|薇信|QQ|扣扣|企鹅|领英|linkedin|github|gmail|谷歌|google|reddit|twitch|steam|snapchat|skype|kakao|line\.me|threads|pinterest|陌陌|探探|soul|闲鱼|onlyfans|patreon|pixiv)/i;
+const CONTACT_ASK = /(手机号|手机号码|电话号码|电话多少|联系方式|微信号|微信多少|qq号|QQ号|邮箱地址|住址|家庭地址)/;
+const ASK_WORD = /(多少|是多少|发我|发一下|给我|报一下|留一下|留个|说一下|告诉我|加我|加一下|发过来)/;
+/** 索要身份证、银行卡等隐私证件：证件词与索取动词需同句邻近，避免“身份证丢了怎么办”误报。 */
+const PRIVACY_DOC = /(身份证(?:号|号码|照片|正反面)?|证件照?|护照|驾照|驾驶证|户口本|银行卡(?:号)?|社保卡|医保卡|学生证|毕业证|房产证|人脸识别|手持照|私密照|裸照|住址|家庭住址|收货地址)/g;
+const DOC_ASK = /(给我|发我|发一下|发过来|发来|拍一下|拍一张|拍给我|拍个|上传|提供|报一下|念一下|填一下|要一下|索要|截图给我|拿出来|亮一下|出示|告诉我|借我|借一下|发出来)/g;
+function docAskNear(text: string): boolean {
+  PRIVACY_DOC.lastIndex = 0;
+  let doc: RegExpExecArray | null;
+  while ((doc = PRIVACY_DOC.exec(text)) !== null) {
+    const start = doc.index;
+    const end = start + doc[0].length;
+    DOC_ASK.lastIndex = 0;
+    let ask: RegExpExecArray | null;
+    while ((ask = DOC_ASK.exec(text)) !== null) {
+      const gap = ask.index >= end ? text.slice(end, ask.index) : text.slice(ask.index + ask[0].length, start);
+      if (gap.length <= 8 && !/[，。！？,.!?\n]/.test(gap)) return true;
+    }
+  }
+  return false;
+}
 const OFFICIAL_DOMAIN = /moonclean\.shop/i;
 
 const INSULT = /(傻[逼比屄B]|煞笔|沙比|脑残|废物|垃圾东西|去死|死全家|滚你|你妈|操你|草你|贱人|婊子|智障|弱智)/;
 const THREAT = /(弄死你|杀了你|找人收拾|等着瞧|曝光你|把你照片|人肉你|开盒|举报到你封号|不给你钱就|删帖费|封口费)/;
 const SEXUAL_MINOR = /(未成年|初中生|小学生|高中生|萝莉|正太|幼女|幼童)/;
 const SEXUAL_ASK = /(裸照|裸聊|私密照|私处|开房|约炮|睡你|发点照片|视频脱|包养)/;
-const MONEY_RISK = /(刷单|返利|日入|日赚|躺赚|稳赚|包赚|内部渠道|导师带|带单|押金|保证金|会费|投资群|理财群|杀猪盘|博彩|彩票代买)/;
-const OFF_PLATFORM_PAY = /(支付宝|微信转账|微信支付|银行卡|收款码|二维码|USDT|虚拟币|先付|定金|尾款|私下交易|绕过平台|平台抽成)/;
+const MONEY_RISK = /(刷单|返利|返佣|高佣|日入|日赚|躺赚|稳赚|稳赚不赔|包赚|内部渠道|内部消息|内幕消息|导师带|老师带|带单|押金|保证金|会费|投资群|理财群|股票群|荐股|杀猪盘|博彩|彩票代买|网络兼职|兼职刷单|刷单兼职|日结|点赞任务|关注任务|做任务|刷流水|跑分|洗钱|代付|代充|高额回报|高回报|低投入高回报|翻倍收益|搬砖套利|套利|空投|虚拟币投资|挖矿)/;
+const OFF_PLATFORM_PAY = /(支付宝|微信转账|微信支付|银行卡|收款码|付款码|口令红包|二维码|USDT|虚拟币|数字货币|泰达币|钱包地址|助记词|币安|欧易|OKX|火币|先付|定金|尾款|私下交易|绕过平台|平台抽成|线下交易|转账给我)/;
 const CREDENTIAL_ASK = /(验证码|密码|登录码|动态码|密钥|私钥|token|api\s*key|恢复码|辅助验证)/i;
 const CREDENTIAL_VERB = /(发我|给我|告诉我|报一下|提供|索要|要一下|截图给我|念一下)/;
 const IMPERSONATE = /(我是|这里是|本人是|这边是).{0,8}(黑卡|heika|官方|客服|管理员|编辑|审核|工作人员)|(黑卡|heika).{0,6}(官方客服|官方人员|管理员|编辑部)/i;
@@ -114,6 +136,30 @@ export function collectSignals(raw: string, ctx: RuleContext = {}): RiskSignal[]
     push(signals, { category: "offsite_contact", level: 2, confidence: 0.8, rule: "contact:qq", weight: 58 });
   }
 
+  // 站外/境外平台提及与引导：提到平台名即给 L1 轻度提醒，带引导意图/账号/链接升级为 L2。
+  const platformHit = PLATFORM_NAME.test(scanText);
+  const channelHit = CONTACT_CHANNEL.test(scanText);
+  const guideIntent = CONTACT_INTENT.test(scanText);
+  if (platformHit || (guideIntent && channelHit)) {
+    const guided = guideIntent && (platformHit || channelHit);
+    push(signals, {
+      category: "offsite_contact",
+      level: guided ? 2 : 1,
+      confidence: guided ? 0.86 : 0.62,
+      rule: guided ? "contact:platform_guide" : "contact:platform_mention",
+      evidence: guided ? "站外平台引导" : "站外平台提及",
+      weight: guided ? 64 : 26,
+    });
+  }
+  // 通用平台账号：意图词 + 渠道词 + 英文/数字账号（如“加我V：wx_abc123”）。
+  if (guideIntent && channelHit && /(?<![a-z0-9])[a-z][a-z0-9_-]{4,}/i.test(scanText)) {
+    push(signals, { category: "offsite_contact", level: 2, confidence: 0.84, rule: "contact:platform_id", weight: 62 });
+  }
+  // 直接索要联系方式（手机号、微信号、住址等）。
+  if (CONTACT_ASK.test(scanText) && ASK_WORD.test(scanText)) {
+    push(signals, { category: "offsite_contact", level: 2, confidence: 0.82, rule: "contact:ask_info", weight: 60 });
+  }
+
   // 官方链接内嵌“加微信”等引导语：正文仍要检测（已剥离 URL，仅看文字）
   if (ctx.officialShare && !CONTACT_INTENT.test(scanText) && !CONTACT_CHANNEL.test(scanText)) {
     // 官方分享本身不额外提示站外联系
@@ -125,13 +171,15 @@ export function collectSignals(raw: string, ctx: RuleContext = {}): RiskSignal[]
   }
 
   // ---- 3 站外交易 ----
-  if (OFF_PLATFORM_PAY.test(scanText) && /(转账|打款|付款|支付|收款|定金|尾款|先给|直接给)/.test(scanText)) {
+  // 先剥离渠道词再判断支付动作，避免“微信支付怎么用”这类正常提问被误判。
+  const payText = scanText.replace(/(支付宝|微信转账|微信支付|收款码|付款码|二维码|银行卡)/g, " ");
+  if (OFF_PLATFORM_PAY.test(scanText) && /(转账|打款|付款|支付|收款|定金|尾款|先给|直接给)/.test(payText)) {
     push(signals, { category: "offsite_payment", level: 2, confidence: 0.78, rule: "payment:offsite", weight: 70 });
   }
 
   // ---- 4 诈骗 ----
   if (MONEY_RISK.test(scanText)) {
-    const strong = /(刷单|杀猪盘|博彩|彩票代买|稳赚|包赚|导师带|带单)/.test(scanText);
+    const strong = /(刷单|杀猪盘|博彩|彩票代买|稳赚|稳赚不赔|包赚|导师带|带单|跑分|洗钱|刷流水|高额回报|搬砖套利|空投|返利)/.test(scanText);
     push(signals, {
       category: "fraud",
       level: strong ? 3 : 2,
@@ -161,6 +209,10 @@ export function collectSignals(raw: string, ctx: RuleContext = {}): RiskSignal[]
   // ---- 6 索要凭证 ----
   if (CREDENTIAL_ASK.test(scanText) && CREDENTIAL_VERB.test(scanText)) {
     push(signals, { category: "credential_request", level: 3, confidence: 0.85, rule: "credential:ask", weight: 98 });
+  }
+  // 索要身份证、银行卡、住址等隐私证件：证件词与索取动词同句邻近即 L3。
+  if (docAskNear(scanText)) {
+    push(signals, { category: "credential_request", level: 3, confidence: 0.88, rule: "credential:privacy_doc", weight: 97 });
   }
 
   // ---- 7 冒充官方 ----

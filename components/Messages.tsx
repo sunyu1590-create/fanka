@@ -24,6 +24,47 @@ type Room = { id: string; user_a: string; user_b: string; created_at?: string };
 /** 撤回窗口（秒），与服务端 180 秒保持一致。 */
 const RECALL_SECONDS = 180;
 
+const RISK_CATEGORY_LABELS: Record<string, string> = {
+  offsite_contact: "站外联系方式",
+  privacy_leak: "隐私信息",
+  offsite_payment: "站外转账",
+  fraud: "疑似诈骗",
+  phishing: "仿冒链接",
+  credential_request: "凭证索要",
+  impersonation: "身份冒充",
+  dangerous_attachment: "危险文件",
+  harassment: "攻击性语言",
+  extortion: "威胁勒索",
+  minor_safety: "未成年人保护",
+  spam: "推广内容",
+  secret_leak: "密钥泄露",
+  account_anomaly: "账号异常",
+};
+function riskCategoryNames(categories?: string[] | null) {
+  return (categories ?? []).map((item) => RISK_CATEGORY_LABELS[item] || item).filter(Boolean).slice(0, 3);
+}
+function riskTitle(level: number, fallback?: string | null) {
+  const text = typeof fallback === "string" ? fallback.trim() : "";
+  if (text) return text;
+  return level >= 3 ? "高度风险提醒" : level === 2 ? "中度风险提醒" : "安全提醒";
+}
+function riskBody(level: number, categories?: string[] | null) {
+  const names = riskCategoryNames(categories).join("、");
+  if (level >= 3) return `这条消息涉及${names || "高度风险内容"}。请勿继续操作，必要时返回修改或举报。`;
+  if (level === 2) return `这条消息涉及${names || "敏感内容"}，请注意保护个人信息与财产安全。`;
+  return `这条消息提到${names || "站外平台或敏感信息"}，请注意甄别。`;
+}
+function parseRiskNotice(notice: unknown): { title: string; body: string } {
+  if (notice && typeof notice === "object") {
+    const value = notice as { title?: unknown; body?: unknown };
+    return {
+      title: typeof value.title === "string" ? value.title : "",
+      body: typeof value.body === "string" ? value.body : "",
+    };
+  }
+  return { title: "", body: "" };
+}
+
 type Message = {
   id: string;
   conversation_id: string;
@@ -113,7 +154,18 @@ export default function Messages({
     [profile, setProfile] = useState<Profile | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [guard, setGuard] = useState<{ text: string; redacted: string; labels: string[]; severity: number } | null>(null);
+  const [guard, setGuard] = useState<{
+    text: string;
+    redacted: string;
+    labels: string[];
+    severity: number;
+    level: 1 | 2 | 3;
+    categories: string[];
+    title: string;
+    body: string;
+    requiresConfirm: boolean;
+  } | null>(null);
+  const [incomingRisk, setIncomingRisk] = useState<{ level: 1 | 2 | 3; title: string; body: string; categories: string[] } | null>(null);
   const [linkPreview, setLinkPreview] = useState<{ url: string; id: string; title: string; cover: string | null; type: string } | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [pinnedRooms, setPinnedRooms] = useState<string[]>([]);
@@ -803,17 +855,25 @@ export default function Messages({
       return;
     }
 
-    // 发送前保护：本地/服务端轻量检测，高风险需确认；不把原文写日志。
+    // 发送前保护：任何风险等级（L1/L2/L3）都立即弹窗提醒并分层展示；L3/凭证需确认或脱敏。
     if (!confirmed) {
       setBusy(true);
       setScanning(true);
       try {
         const scan = await chatApi.scan(content, peer);
-        if (scan.requires_confirm) {
+        const level = Math.max(0, Math.min(3, Number(scan.level) || 0)) as 0 | 1 | 2 | 3;
+        if (level > 0 || scan.requires_confirm) {
+          const notice = parseRiskNotice(scan.notice);
+          const categories = scan.categories || [];
           setGuard({
             text: content, redacted: scan.redacted || content,
             labels: [...new Set(scan.redactions.map((item) => item.label))].slice(0, 3),
             severity: Math.max(0, ...scan.redactions.map((item) => item.severity)),
+            level: Math.max(1, level) as 1 | 2 | 3,
+            categories,
+            title: riskTitle(level, notice.title),
+            body: notice.body || riskBody(level, categories),
+            requiresConfirm: Boolean(scan.requires_confirm),
           });
           setBusy(false);
           return;
@@ -853,10 +913,17 @@ export default function Messages({
         setMessages((old) => old.filter((m) => m.id !== nonce));
         try {
           const scan = await chatApi.scan(content, peer);
+          const level = Math.max(1, Math.min(3, Number(scan.level) || 1)) as 1 | 2 | 3;
+          const notice = parseRiskNotice(scan.notice);
+          const categories = scan.categories || [];
           setGuard({
             text: content, redacted: scan.redacted || content,
             labels: [...new Set(scan.redactions.map((item) => item.label))].slice(0, 3),
             severity: Math.max(0, ...scan.redactions.map((item) => item.severity)),
+            level, categories,
+            title: riskTitle(level, notice.title),
+            body: notice.body || riskBody(level, categories),
+            requiresConfirm: Boolean(scan.requires_confirm),
           });
         } catch { setError(message); }
         setBusy(false);
@@ -1068,6 +1135,30 @@ export default function Messages({
     setPeople(rows.map((item) => ({ ...item, badges: badgesByUser.get(item.id) || [] })));
   };
   const riskSeen = useRef<Set<string>>(new Set());
+  const incomingRiskBaseline = useRef<{ room: string; ids: Set<string> } | null>(null);
+  // 收到对方新消息且判定为 L2/L3 时立即弹窗（每个会话内按事件去重，不重复打扰）。
+  useEffect(() => {
+    if (!active || !user) { incomingRiskBaseline.current = null; return; }
+    const scoped = messages.filter((m) => m.conversation_id === active.id);
+    if (!scoped.length) return;
+    const risky = scoped.filter((m) => m.sender_id !== user.id && !m.recalled && Number(m.risk_level || 0) >= 2);
+    if (!incomingRiskBaseline.current || incomingRiskBaseline.current.room !== active.id) {
+      incomingRiskBaseline.current = { room: active.id, ids: new Set(risky.map((m) => m.risk_event_id || m.id)) };
+      return;
+    }
+    const fresh = risky.filter((m) => !incomingRiskBaseline.current!.ids.has(m.risk_event_id || m.id));
+    if (!fresh.length) return;
+    fresh.forEach((m) => incomingRiskBaseline.current!.ids.add(m.risk_event_id || m.id));
+    const latest = fresh[fresh.length - 1];
+    const level = Math.max(2, Math.min(3, Number(latest.risk_level) || 2)) as 2 | 3;
+    const categories = latest.risk_categories || [];
+    setIncomingRisk({
+      level,
+      categories,
+      title: level >= 3 ? "高度风险提醒" : "中度风险提醒",
+      body: `对方发来一条${level >= 3 ? "高风险" : "风险"}消息，涉及${riskCategoryNames(categories).join("、") || "敏感内容"}。请谨慎对待，不要转账或提供验证码、身份证等个人信息。`,
+    });
+  }, [messages, active, user]);
   const blockPeer = async (peerId: string) => {
     if (!db || !user || !peerId) return;
     const { error } = await db.from("user_blocks").upsert({ owner_id: user.id, blocked_id: peerId });
@@ -1836,23 +1927,56 @@ export default function Messages({
             />
           )}
           {guard && (
-            <div className="chat-guard-backdrop" role="dialog" aria-modal="true" aria-label="发送前安全检查" onClick={() => setGuard(null)}>
-              <div className="chat-guard" onClick={(event) => event.stopPropagation()}>
+            <div className={`chat-guard-backdrop level-${guard.level}`} role="alertdialog" aria-modal="true" aria-label="发送前安全提醒" onClick={() => setGuard(null)}>
+              <div className={`chat-guard level-${guard.level}`} onClick={(event) => event.stopPropagation()}>
                 <header>
                   <Shield size={18} />
-                  <strong>{guard.severity >= 3 ? "检测到敏感凭证" : "发送前请确认"}</strong>
+                  <strong>{guard.title}</strong>
+                  <span className="chat-guard-badge">{guard.level >= 3 ? "高风险" : guard.level === 2 ? "中风险" : "轻提醒"}</span>
                 </header>
-                <p>这条消息可能包含{guard.labels.length ? guard.labels.join("、") : "敏感信息"}。原文不会写入日志，也不会发给第三方。</p>
-                <div className="chat-guard-preview">
-                  <small>脱敏预览</small>
-                  <p>{guard.redacted}</p>
-                </div>
+                <p className="chat-guard-body">{guard.body}</p>
+                {guard.categories.length > 0 && (
+                  <div className="chat-guard-tags">
+                    {riskCategoryNames(guard.categories).map((name) => <span key={name}>{name}</span>)}
+                  </div>
+                )}
+                {guard.redacted !== guard.text && (
+                  <div className="chat-guard-preview">
+                    <small>脱敏预览</small>
+                    <p>{guard.redacted}</p>
+                  </div>
+                )}
+                {guard.labels.length > 0 && (
+                  <p className="chat-guard-labels">检测到：{guard.labels.join("、")}。原文不会写入日志，也不会发给第三方。</p>
+                )}
                 <div className="chat-guard-actions">
                   <button type="button" onClick={() => setGuard(null)}>返回修改</button>
                   {guard.redacted !== guard.text && (
                     <button type="button" className="soft" onClick={() => { const item = guard; setGuard(null); void send({ id: crypto.randomUUID(), body: item.redacted }); }}>发送脱敏版本</button>
                   )}
-                  <button type="button" className="danger" onClick={() => { const item = guard; setGuard(null); void send({ id: crypto.randomUUID(), body: item.text }, true); }}>仍然发送</button>
+                  <button type="button" className={guard.level >= 2 ? "danger" : "soft"} onClick={() => { const item = guard; setGuard(null); void send({ id: crypto.randomUUID(), body: item.text }, true); }}>
+                    {guard.level >= 3 ? "仍然发送" : "继续发送"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {incomingRisk && (
+            <div className={`chat-guard-backdrop incoming level-${incomingRisk.level}`} role="alertdialog" aria-modal="true" aria-label="收到风险消息提醒" onClick={() => setIncomingRisk(null)}>
+              <div className={`chat-guard level-${incomingRisk.level}`} onClick={(event) => event.stopPropagation()}>
+                <header>
+                  <Shield size={18} />
+                  <strong>{incomingRisk.title}</strong>
+                  <span className="chat-guard-badge">{incomingRisk.level >= 3 ? "高风险" : "中风险"}</span>
+                </header>
+                <p className="chat-guard-body">{incomingRisk.body}</p>
+                {incomingRisk.categories.length > 0 && (
+                  <div className="chat-guard-tags">
+                    {riskCategoryNames(incomingRisk.categories).map((name) => <span key={name}>{name}</span>)}
+                  </div>
+                )}
+                <div className="chat-guard-actions">
+                  <button type="button" className={incomingRisk.level >= 3 ? "danger" : "soft"} onClick={() => setIncomingRisk(null)}>我知道了</button>
                 </div>
               </div>
             </div>

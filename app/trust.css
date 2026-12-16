@@ -418,6 +418,16 @@
 .chat-guard-actions button { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: var(--ink); font-size: 12px; cursor: pointer; }
 .chat-guard-actions .soft { border-color: color-mix(in srgb, var(--action) 50%, var(--line)); color: var(--action); }
 .chat-guard-actions .danger { border-color: transparent; background: #d86a5f; color: #fff; }
+.chat-guard.level-1 { border-color: color-mix(in srgb, #d8a13a 38%, var(--line)); }
+.chat-guard.level-2 { border-color: color-mix(in srgb, #e08a2e 48%, var(--line)); }
+.chat-guard.level-2 header { color: #e08a2e; }
+.chat-guard.level-3 { border-color: color-mix(in srgb, #d86a5f 58%, var(--line)); background: color-mix(in srgb, #d86a5f 6%, var(--surface)); }
+.chat-guard.level-3 header { color: #e2574c; }
+.chat-guard-badge { margin-left: auto; flex: none; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 10px; font-weight: 600; }
+.chat-guard-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.chat-guard-tags span { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); font-size: 10.5px; }
+.chat-guard-labels { font-size: 11px; }
+.chat-guard-backdrop.incoming { z-index: 81; }
 .spin { animation: heika-spin .9s linear infinite; }
 @keyframes heika-spin { to { transform: rotate(360deg); } }
 @media (max-width: 520px) {

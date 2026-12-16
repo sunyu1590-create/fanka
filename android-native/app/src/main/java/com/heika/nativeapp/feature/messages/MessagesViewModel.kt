@@ -178,6 +178,10 @@ data class ScanPrompt(
     val redacted: String,
     val labels: List<String>,
     val severity: Int,
+    val level: Int = 1,
+    val categories: List<String> = emptyList(),
+    val title: String = "",
+    val body: String = "",
 )
 
 data class MessagesState(
@@ -556,19 +560,31 @@ class MessagesViewModel @Inject constructor(
         val text = current.draft.trim()
         if (text.isEmpty() || current.sending) return@launch
         val scan = runCatching { repository.scanMessage(text, current.activePeer?.id) }.getOrNull()
-        if (scan?.optBoolean("requires_confirm") == true) {
+        val level = (scan?.optInt("level") ?: 0).coerceIn(0, 3)
+        if (scan != null && (level > 0 || scan.optBoolean("requires_confirm"))) {
             val redactions = scan.optJSONArray("redactions")
             val labels = buildList {
                 if (redactions != null) for (i in 0 until redactions.length()) {
                     redactions.optJSONObject(i)?.optString("label")?.takeIf(String::isNotBlank)?.let(::add)
                 }
             }.distinct().take(3)
+            val categories = buildList {
+                val arr = scan.optJSONArray("categories")
+                if (arr != null) for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf(String::isNotBlank)?.let(::add)
+                }
+            }
+            val notice = scan.optJSONObject("notice")
             mutableState.update {
                 it.copy(scanPrompt = ScanPrompt(
                     text = text,
                     redacted = scan.optString("redacted").ifBlank { text },
                     labels = labels,
                     severity = (if (redactions == null) 0 else (0 until redactions.length()).maxOfOrNull { i -> redactions.optJSONObject(i)?.optInt("severity") ?: 0 } ?: 0),
+                    level = level.coerceAtLeast(1),
+                    categories = categories,
+                    title = notice?.optString("title").orEmpty(),
+                    body = notice?.optString("body").orEmpty(),
                 ))
             }
             return@launch

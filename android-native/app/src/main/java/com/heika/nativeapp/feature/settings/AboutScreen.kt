@@ -43,6 +43,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(145, "2026.12.16", listOf(
+        "安全提醒词库扩充：推特、Telegram、WhatsApp、Instagram 等境外平台，以及索要身份证/银行卡、刷单兼职、站外交易等表述均可识别并分级。",
+        "私聊任意风险等级触发即弹窗，按轻提醒/中风险/高风险分层展示；对方发来中高风险消息同样立即弹窗。",
+    )),
     NativeRelease(144, "2026.12.16", listOf(
         "合集页支持紧凑与卡片两种列表样式，新建合集改为弹层；合列表接入液态玻璃操作入口。",
         "私聊设置页重做：聊天外观独立分组并接入液态玻璃，主题、气泡、字号与背景改为当前值行 + 二级选择面板。",

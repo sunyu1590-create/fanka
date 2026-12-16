@@ -18,6 +18,16 @@ export type ChatSettings = {
   font_scale: number;
 };
 
+export type ChatRiskNotice = string | {
+  level?: number;
+  title?: string;
+  body?: string;
+  categories?: string[];
+  actionable?: boolean;
+  requiresConfirm?: boolean;
+  eventKey?: string;
+} | null;
+
 export type ChatMessage = {
   id: string;
   conversation_id: string;
@@ -41,7 +51,7 @@ export type ChatMessage = {
     level?: number;
     categories?: string[];
     primary?: string | null;
-    notice?: string | null;
+    notice?: ChatRiskNotice;
     redactions?: Array<{ label: string; masked: string; severity: number }>;
     requires_confirm?: boolean;
     event_id?: string | null;
@@ -52,7 +62,7 @@ export type MessageScan = {
   level: number;
   categories: string[];
   primary: string | null;
-  notice: string | null;
+  notice: ChatRiskNotice;
   requires_confirm: boolean;
   redactions: Array<{ label: string; masked: string; severity: number }>;
   redacted: string;

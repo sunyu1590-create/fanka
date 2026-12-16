@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.51",
+    date: "2026.12.16",
+    notes: [
+      { category: "新功能", text: "安全提醒词库扩充：推特、Telegram、WhatsApp 等境外平台，以及索要身份证/银行卡、刷单兼职、站外交易等表述均可识别；提到平台即轻度提醒，带引导或账号升级为中度，索要证件与刷单为高度风险。" },
+      { category: "体验优化", text: "私聊触发任意风险等级立即弹窗，按轻提醒/中风险/高风险分层展示说明与风险类型；对方发来中高风险消息时也会立即弹窗提示。" },
+    ],
+  },
+  {
     version: "2.78.50",
     date: "2026.12.16",
     notes: [

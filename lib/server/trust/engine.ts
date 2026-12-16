@@ -50,8 +50,8 @@ function noticeFor(
 
   const bodies: Record<RiskCategory, { sender: string; recipient: string }> = {
     offsite_contact: {
-      sender: "消息里包含站外联系方式。对方会看到安全提醒，你可以继续发送。",
-      recipient: "对方可能在引导站外联系。涉及转账、见面或提供个人信息时请谨慎。",
+      sender: "消息里包含站外平台或联系方式。对方会看到安全提醒，你可以继续发送。",
+      recipient: "对方提到了站外平台或联系方式，可能引导站外联系。涉及转账、见面或提供个人信息时请谨慎。",
     },
     privacy_leak: {
       sender: "消息里可能包含身份证、住址或银行卡等隐私信息，建议先确认是否需要发送。",
@@ -70,8 +70,8 @@ function noticeFor(
       recipient: "链接疑似仿冒或钓鱼。请勿输入账号、密码或验证码。",
     },
     credential_request: {
-      sender: "消息涉及验证码、密码或密钥。任何平台都不会向你索要这些信息。",
-      recipient: "对方在索要登录凭证。黑卡官方不会通过私信索要密码、验证码或密钥。",
+      sender: "消息涉及验证码、密码、身份证或银行卡等敏感凭证。任何平台都不会向你索要这些信息。",
+      recipient: "对方在索要登录凭证或身份证等隐私证件。黑卡官方不会通过私信索要密码、验证码、身份证或银行卡。",
     },
     impersonation: {
       sender: "消息可能在使用官方身份。请核实对方账号，不要仅凭昵称判断。",

@@ -155,6 +155,26 @@ fun MessagesScreen(
     var conversationActionTarget by remember { mutableStateOf<NativeConversation?>(null) }
     var reportTargetId by remember { mutableStateOf<String?>(null) }
     var reportReason by remember { mutableStateOf("") }
+    // 收到对方新消息且判定为 L2/L3 时立即弹窗提醒（只对打开会话后新到达的消息触发，避免历史轰炸）。
+    var incomingRisk by remember(state.activeId) { mutableStateOf<NativeMessage?>(null) }
+    var lastSeenTailId by remember(state.activeId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.activeId, state.messages) {
+        if (state.activeId == null) {
+            lastSeenTailId = null
+            incomingRisk = null
+            return@LaunchedEffect
+        }
+        val tail = state.messages.lastOrNull { it.conversationId == state.activeId }
+        if (lastSeenTailId == null) {
+            lastSeenTailId = tail?.id
+            return@LaunchedEffect
+        }
+        if (tail != null && tail.id != lastSeenTailId) {
+            lastSeenTailId = tail.id
+            val mine = tail.senderId == state.userId
+            if (!mine && !tail.recalled && tail.riskLevel >= 2) incomingRisk = tail
+        }
+    }
     LaunchedEffect(initialConversationId, initialPeerId) {
         if (!initialPeerId.isNullOrBlank()) {
             viewModel.load()
@@ -969,25 +989,70 @@ fun MessagesScreen(
             }
             } // closes edge-to-edge root Box
             state.scanPrompt?.let { prompt ->
+                val level = prompt.level.coerceIn(1, 3)
+                val titleText = when {
+                    prompt.severity >= 3 -> "检测到敏感凭证"
+                    prompt.title.isNotBlank() -> prompt.title
+                    level >= 3 -> "高度风险提醒"
+                    level == 2 -> "中度风险提醒"
+                    else -> "安全提醒"
+                }
+                val tint = when {
+                    level >= 3 -> MaterialTheme.colorScheme.error
+                    level == 2 -> Color(0xFFE08A2E)
+                    else -> Color(0xFFD8A13A)
+                }
+                val categoryText = riskCategoryLabel(prompt.categories, 3)
                 HeikaAlertDialog(
                     onDismissRequest = { viewModel.dismissScanPrompt() },
-                    title = { Text(if (prompt.severity >= 3) "检测到敏感凭证" else "发送前请确认") },
+                    title = { Text(titleText, color = tint) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text(
-                                "这条消息可能包含${prompt.labels.joinToString("、").ifBlank { "敏感信息" }}。原文不会写入日志，也不会发给第三方。",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp,
+                                prompt.body.ifBlank {
+                                    "这条消息涉及${categoryText.ifBlank { "敏感信息" }}，请注意保护个人信息与财产安全。"
+                                },
+                                color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, lineHeight = 18.sp,
                             )
-                            Text("脱敏预览", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                            Text(prompt.redacted, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                            if (categoryText.isNotBlank()) {
+                                Text("风险类型：$categoryText", color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                            if (prompt.redacted != prompt.text) {
+                                Text("脱敏预览", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                Text(prompt.redacted, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (prompt.labels.isNotEmpty()) {
+                                Text("检测到：${prompt.labels.joinToString("、")}。原文不会写入日志，也不会发给第三方。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
+                            }
                         }
                     },
                     dismissButton = { TextButton(onClick = { viewModel.dismissScanPrompt() }) { Text("返回修改") } },
                     confirmButton = {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (prompt.redacted != prompt.text) TextButton(onClick = { pendingScrollToBottom++; viewModel.sendRedacted() }) { Text("发送脱敏版") }
-                            TextButton(onClick = { pendingScrollToBottom++; viewModel.sendConfirmed() }) { Text("仍然发送") }
+                            TextButton(onClick = { pendingScrollToBottom++; viewModel.sendConfirmed() }) { Text(if (level >= 3) "仍然发送" else "继续发送") }
                         }
+                    },
+                )
+            }
+            incomingRisk?.let { risk ->
+                val level = risk.riskLevel.coerceIn(2, 3)
+                val categories = riskCategoryLabel(risk.riskCategories, 3)
+                val tint = if (level >= 3) MaterialTheme.colorScheme.error else Color(0xFFE08A2E)
+                HeikaAlertDialog(
+                    onDismissRequest = { incomingRisk = null },
+                    title = { Text(if (level >= 3) "高度风险提醒" else "中度风险提醒", color = tint) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(
+                                "对方发来一条${if (level >= 3) "高风险" else "风险"}消息，涉及${categories.ifBlank { "敏感内容" }}。请谨慎对待，不要转账或提供验证码、身份证等个人信息。",
+                                color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, lineHeight = 18.sp,
+                            )
+                            Text("可长按该消息举报或屏蔽对方。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { incomingRisk = null }) { Text("我知道了") }
                     },
                 )
             }
