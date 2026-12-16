@@ -269,6 +269,7 @@ async function notifyAuthor(db: ReturnType<typeof adminClient>, candidate: { aut
     title: `内容处置通知：${candidate.title.slice(0, 40)}`,
     body: `你的内容因「${reason}」被${KIND_LABELS[kind] ?? kind}。\n\n如有异议，可在「设置 · 帮助与反馈」中提交申诉。\n\n本通知由管理员操作生成。`,
     audience: "all",
+    target_user_id: candidate.authorId,
     action_label: "去申诉",
     action_url: "/?settings=feedback",
     created_by: adminId,

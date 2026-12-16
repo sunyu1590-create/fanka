@@ -22,7 +22,7 @@ function safeHref(value: string) {
  * 只认「带协议 / 带 www / 带路径的域名 / 常见顶级域」，避免把 1.5、文件名之类的
  * 普通文本误判成链接；结尾的标点会被剔除，保证括号里的链接也能点准。
  */
-const BARE_URL = /((?:https?:\/\/|www\.)[^\s<>"'`）)，。；！？、]+|(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|cn|net|org|io|co|me|app|dev|ai|shop|top|xyz|cc|tv|info|biz|live|site|online|store|club|design|art|blog|tech|link|pro|fun|wiki|space|website|today|world|life|news|moe|ink|page|tools|run|build|codes|cloud)(?:\/[^\s<>"'`）)，。；！？、]*)?)/gi;
+const BARE_URL = /((?:https?:\/\/|www\.)[^\s<>"'`）)，。；！？、]+|(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|cn|net|org|io|co|me|app|dev|ai|shop|top|xyz|cc|tv|info|biz|live|site|online|store|club|design|art|blog|tech|link|pro|fun|wiki|space|website|today|world|life|news|moe|ink|page|tools|run|build|codes|cloud)\/[^\s<>"'`）)，。；！？、]*)/gi;
 
 const TRAILING = /[.,;:!?。，；：！？、)）\]】}>"']+$/;
 

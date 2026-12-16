@@ -275,7 +275,7 @@ fun ProfileScreen(
                         onDragCancel = { dragDistance = 0f },
                     )
                 },
-                contentPadding = PaddingValues(start = pageGutter, end = pageGutter, top = 0.dp, bottom = 140.dp),
+                contentPadding = PaddingValues(start = pageGutter, end = pageGutter, top = 0.dp, bottom = 164.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalItemSpacing = 12.dp,
             ) {
                 item(span = StaggeredGridItemSpan.FullLine) {

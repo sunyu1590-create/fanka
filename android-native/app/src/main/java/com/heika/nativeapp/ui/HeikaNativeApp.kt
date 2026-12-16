@@ -899,6 +899,15 @@ fun HeikaNativeApp(
                             else openDestination(HeikaDestination.UserProfile(id))
                         },
                         onOpenAppPath = { p -> nav.navigate("apps?path=${Uri.encode(p)}") },
+                        onOpenFeedback = { nav.navigate("feedback") },
+                        onOpenSettingsSection = { section ->
+                            when (section) {
+                                "feedback" -> nav.navigate("feedback")
+                                "notifications" -> openDestination(HeikaDestination.Notifications)
+                                "membership" -> nav.navigate("membership")
+                                else -> nav.navigate("settings/$section")
+                            }
+                        },
                     )
                 }
                 composable("settings") {

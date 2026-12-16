@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.57",
+    date: "2026.12.16",
+    notes: [
+      { category: "体验优化", text: "网页端正文链接去除常驻下划线，改为品牌色高亮、悬停显示细线；收紧裸链接识别，普通纯文本不再被误标为链接。" },
+      { category: "问题修复", text: "修复通知中心收不到官方公告：官方公告按定向/广播区分可见范围，新注册用户与历史公告自动补投收件记录，未读数与已读状态保持准确。" },
+      { category: "问题修复", text: "修复官方通知按钮点不进：网页端支持 ?settings=feedback 等深链直接打开对应设置页，APP 端统一把站内通知链接解析为原生页面，同域链接不再跳出到外部浏览器。" },
+      { category: "体验优化", text: "通知中心双端改版：卡片流 + 时间分组 + 分类胶囊 + 官方公告专属弹层；网页端补齐分类筛选、刷新、加载更多与骨架屏；安卓端权限提示收为细条并修复设置跳转，我的页作品底部留白与评分角标裁切一并修复。" },
+    ],
+  },
+  {
     version: "2.78.56",
     date: "2026.12.16",
     notes: [

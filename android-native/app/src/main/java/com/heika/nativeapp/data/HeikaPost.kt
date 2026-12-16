@@ -186,6 +186,11 @@ data class HeikaNotification(
     val actionUrl: String?,
 ) {
     companion object {
+        private fun JSONObject.nullableString(name: String): String? {
+            if (!has(name) || isNull(name)) return null
+            return optString(name).takeIf(String::isNotBlank)
+        }
+
         fun from(json: JSONObject): HeikaNotification {
             val actor = json.optJSONObject("actor")
             val post = json.optJSONObject("post")
@@ -194,17 +199,17 @@ data class HeikaNotification(
                 type = json.optString("notification_type"),
                 title = json.optString("title"),
                 createdAt = json.optString("created_at"),
-                readAt = json.optString("read_at").takeIf(String::isNotBlank),
-                actorName = actor?.optString("nickname").orEmpty().ifBlank { "黑卡 HEIKA" },
-                actorId = actor?.optString("id")?.takeIf(String::isNotBlank),
-                actorAvatar = actor?.optString("avatar_url")?.takeIf(String::isNotBlank)?.toWebUrl(),
-                postTitle = post?.optString("title")?.takeIf(String::isNotBlank),
+                readAt = json.nullableString("read_at"),
+                actorName = actor.let { if (it == null || it.isNull("nickname")) null else it.optString("nickname").takeIf(String::isNotBlank) } ?: "黑卡 HEIKA",
+                actorId = actor?.nullableString("id"),
+                actorAvatar = actor?.nullableString("avatar_url")?.toWebUrl(),
+                postTitle = post?.nullableString("title"),
                 // The existing website's share/detail route accepts the numeric client id.
                 postId = post?.optInt("id")?.takeIf { it > 0 }?.toString(),
-                body = json.optString("body").takeIf(String::isNotBlank),
-                imageUrl = json.optString("image_url").takeIf(String::isNotBlank)?.toWebUrl(),
-                actionLabel = json.optString("action_label").takeIf(String::isNotBlank),
-                actionUrl = json.optString("action_url").takeIf(String::isNotBlank),
+                body = json.nullableString("body"),
+                imageUrl = json.nullableString("image_url")?.toWebUrl(),
+                actionLabel = json.nullableString("action_label"),
+                actionUrl = json.nullableString("action_url"),
             )
         }
     }

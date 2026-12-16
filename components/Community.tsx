@@ -1058,6 +1058,15 @@ export default function Community({
       if (Number.isSafeInteger(numeric) && numeric > 0) { setDeepPostId(numeric); setDetailRouteState("loading"); }
     }
     else if (params.get("chain")) { setSecondaryReturnTab("mine"); setTabState("card-chain"); }
+    else if (params.get("settings")) {
+      const requested = params.get("settings") || "";
+      const allowed = new Set(["theme","font","discoverLayout","profileLayout","homeMode","reading","readingBg","chatBg","detailTransition","motion","notifications","profile","interests","security","membership","progression","creator","cache","feedback","announcement","certification","curatedPlayback","networkCheck"]);
+      if (allowed.has(requested)) {
+        setSettingsReturnTab("settings");
+        setSettingsDetailState(requested as SettingsDetail);
+        setTabState("settings");
+      }
+    }
     // APP 的「管理后台」入口用这个深链直接在应用内网页打开管理界面；
     // 未登录或无管理员权限时由管理页自身的登录引导完成手动授权。
     else if (params.get("admin")) { setTabState("moderation"); }
@@ -5663,7 +5672,7 @@ export default function Community({
   const deepLink = (() => {
     if (typeof window === "undefined") return false;
     const params = new URLSearchParams(window.location.search);
-    if (["admin", "mine", "series", "collection", "room", "chain", "decor", "post", "p"].some((key) => params.has(key))) return true;
+    if (["admin", "mine", "series", "collection", "room", "chain", "decor", "post", "p", "settings"].some((key) => params.has(key))) return true;
     // 分享链接是路径形式（如 /p/1000160），没有查询参数，这里必须一并识别，
     // 否则新设备打开分享链接会先被兴趣引导整体拦截，正文永远进不去。
     const segment = window.location.pathname.split("/").filter(Boolean)[0] || "";
@@ -6220,6 +6229,21 @@ export default function Community({
       {tab === "notifications" && <NotificationCenter accountId={accountId} onLogin={() => setTab("messages")} onOpenPost={(item) => {
         const post = item.post_id ? all.find((candidate) => candidate.cloudId === item.post_id || candidate.id.toString() === item.post_id) || item.post : item.post;
         if (post) { setPublicFeed((items) => items.some((candidate) => candidate.id === post.id) ? items : [...items, post]); requestAnimationFrame(() => openPost(post.id, "discover")); } else toast("这篇内容暂时不可用");
+      }} onOpenAction={(url) => {
+        try {
+          const target = new URL(url, window.location.origin);
+          if (target.origin !== window.location.origin) return false;
+          const settings = target.searchParams.get("settings");
+          if (settings) {
+            const allowed = new Set(["theme","font","discoverLayout","profileLayout","homeMode","reading","readingBg","chatBg","detailTransition","motion","notifications","profile","interests","security","membership","progression","creator","cache","feedback","announcement","certification","curatedPlayback","networkCheck"]);
+            openSettingsDetail((allowed.has(settings) ? settings : "feedback") as SettingsDetail, "settings");
+            return true;
+          }
+          if (target.searchParams.get("admin") === "1") { setTab("moderation"); return true; }
+          if (target.searchParams.get("mine")) { setTab("mine"); return true; }
+          if (target.searchParams.get("decor")) { setDecorTab(target.searchParams.get("decor") === "gallery" ? "official" : "studio"); setDecorOpen(true); return true; }
+          return false;
+        } catch { return false; }
       }}/ >}
       {tab === "shared-collection" && <SharedCollection code={sharedCollectionCode} accountId={accountId} onNotice={toast} onLogin={() => setTab("messages")} onOpenPost={(post) => {
         setPublicFeed((items) => items.some((item) => item.id === post.id) ? items : [...items, post]);

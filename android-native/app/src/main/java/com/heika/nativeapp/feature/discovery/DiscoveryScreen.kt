@@ -896,7 +896,7 @@ internal fun FeedCard(
                 ) {
                     Text(post.tag, tagSharedModifier, color = MaterialTheme.colorScheme.onSurface, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                RatingTag(post, Modifier.align(Alignment.TopEnd).padding(6.dp), hazeState = hazeState, contentColor = MaterialTheme.colorScheme.onSurface, contentModifier = ratingSharedModifier)
+                RatingTag(post, Modifier.align(Alignment.TopEnd).padding(5.dp), hazeState = hazeState, contentColor = MaterialTheme.colorScheme.onSurface, contentModifier = ratingSharedModifier)
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.54f)
                         .background(
@@ -998,9 +998,17 @@ private fun RatingTag(
         shape = RoundedCornerShape(HeikaRadii.ratingTag),
         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.5.dp),
     ) {
-        Row(contentModifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Icon(HeikaIcons.StarOutline, contentDescription = null, tint = HeikaGold, modifier = Modifier.size(10.dp))
-            Text(if (post.hasRating) String.format(Locale.US, "%.1f", post.ratingAverage) else "待评级", color = contentColor, fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
+        Row(contentModifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
+            Icon(HeikaIcons.StarOutline, contentDescription = null, tint = HeikaGold, modifier = Modifier.size(9.5.dp))
+            Text(
+                if (post.hasRating) String.format(Locale.US, "%.1f", post.ratingAverage) else "待评级",
+                color = contentColor,
+                fontSize = 8.5.sp,
+                lineHeight = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

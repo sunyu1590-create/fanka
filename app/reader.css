@@ -283,9 +283,13 @@
 .detail .markdown-content a,
 .detail-page .markdown-content a {
   color: var(--rd-accent);
-  text-decoration: underline;
+  text-decoration: none;
   text-underline-offset: 2px;
   text-decoration-thickness: 1px;
+}
+.detail .markdown-content a:hover,
+.detail-page .markdown-content a:hover {
+  text-decoration: underline;
 }
 
 .detail .markdown-content hr,
