@@ -112,8 +112,13 @@ test("网页登录注册：手机号或邮箱登录、邮箱验证码登录、�
   assert.match(messages, /auth-page/);
   assert.match(messages, /auth-tabs/);
   const authCss = read("app/auth-v2.css");
-  assert.match(authCss, /\.auth-card/);
-  assert.match(authCss, /backdrop-filter: blur\(28px\)/);
+  // 整页样式：不再有浮窗卡片、毛玻璃与英文 eyebrow
+  assert.match(authCss, /\.page\.auth-page/);
+  assert.match(authCss, /min-height: 100dvh/);
+  assert.doesNotMatch(authCss, /\.auth-card/);
+  assert.doesNotMatch(authCss, /backdrop-filter/);
+  assert.doesNotMatch(messages, /WELCOME BACK/);
+  assert.doesNotMatch(messages, /HEIKA ACCOUNT/);
   assert.match(read("app/layout.tsx"), /auth-v2\.css/);
   // 旧的 Supabase OTP 发信入口已不再使用
   assert.doesNotMatch(messages, /signInWithOtp\(/);
@@ -140,14 +145,13 @@ test("安卓端：统一登录、邮箱验证码登录与注册手机号校验",
 
   const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   assert.match(screen, /邮箱或手机号/);
-  assert.match(screen, /手机号（11 位，用于登录）/);
-  assert.match(screen, /邮箱验证码（6 位）/);
-  // 验证码登录不显示昵称 / 邀请码，且接入液态玻璃
+  assert.match(screen, /11 位手机号，用于登录/);
+  assert.match(screen, /邮箱验证码/);
+  // 验证码登录不显示昵称 / 邀请码；整页扁平样式，不再用浮窗玻璃卡片包裹表单
   assert.doesNotMatch(screen, /昵称（新用户选填）/);
   assert.doesNotMatch(screen, /入驻邀请码（新用户选填）/);
-  assert.match(screen, /HeikaLiquidGlassBox/);
-  assert.match(screen, /HeikaLiquidSegmentedBar/);
-  assert.match(screen, /hazeSource/);
+  assert.doesNotMatch(screen, /HeikaLiquidGlassBox/);
+  assert.doesNotMatch(screen, /HeikaLiquidSegmentedBar/);
 });
 
 test("邮件日志与后台监控：健康检查邮件状态、用户详情账号密码与今日邮件", () => {

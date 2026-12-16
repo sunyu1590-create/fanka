@@ -4875,7 +4875,7 @@ export default function Community({
       title: target.title,
       blurb,
       url,
-      text: `《${(target.title || "").replace(/[。！？!?，,]+$/, "")}》\n${blurb}\n这是黑卡的链接，打开后可以进入黑卡探索更多内容：\n${url}`,
+      text: `${(target.title || "").replace(/[。！？!?，,]+$/, "")}\n${blurb}\n${url}`,
       cover: cover && /^https?:|^data:|^blob:/.test(cover) ? cover : undefined,
       author: target.author,
     };
@@ -6235,6 +6235,7 @@ export default function Community({
             onNotice={toast}
             onOpenConversationPeer={(id) => { setMessagePeer(id); setTab("messages"); }}
             onOpenResource={openSharedResource}
+            onExitAuth={() => setTab("today")}
             messageNotificationsEnabled={state.notifications.messages}
           />
         </div>
@@ -6794,6 +6795,7 @@ export default function Community({
           </span>
         </div>
       )}
+      {!(tab === "messages" && !accountId) && (
       <div className="bottom-nav-shell floating-glass" onTouchStart={platformSwipe.onTouchStart} onTouchEnd={platformSwipe.onTouchEnd}>
         <nav className="bottom-nav" aria-label="主导航">
           {nav.slice(0, 2).map(renderNavButton)}
@@ -6808,6 +6810,7 @@ export default function Community({
           <span>发布</span>
         </button>
       </div>
+      )}
       {viewerId !== null && (
         <div
           className={`flip-overlay${viewerPhase ? ` is-${viewerPhase}` : ""}`}
@@ -7248,7 +7251,6 @@ export default function Community({
                     }).catch(() => toast("点赞同步失败")).finally(() => setLikeBusy(false));
                   }}><Heart size={19} fill={state.liked?.includes(post.id) ? "currentColor" : "none"} /><span className="detail-like-count">{detailLikeCounts[post.id] ?? post.likeCount ?? 0}</span></button>
                   <button type="button" className={`bar-icon${state.saved.includes(post.id) ? " selected" : ""}`} aria-label={state.saved.includes(post.id) ? "取消收藏" : "收藏"} aria-pressed={state.saved.includes(post.id)} onClick={() => void toggleSave(post.id)}><Bookmark size={20} fill={state.saved.includes(post.id) ? "currentColor" : "none"} /></button>
-                  {post.status === "published" && <button type="button" className="bar-icon" aria-label="分享内容" onClick={() => void openSharePanel()}><Share2 size={20} /></button>}
                   </div>
                   </div>}
                 </div>

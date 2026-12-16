@@ -1251,7 +1251,14 @@ private fun MessageBubble(
                     }
                 } else {
                     val context = LocalContext.current
-                    val links = remember(message.body) { extractChatLinks(message.body) }
+                    val markdownParsed = remember(message.body) { parseMarkdownChatLinks(message.body) }
+                    val displayBody = markdownParsed.first
+                    val links = remember(message.body, displayBody) {
+                        val marked = markdownParsed.second
+                        val markedRanges = marked.map { it.start to it.end }.toSet()
+                        val plain = extractChatLinks(displayBody).filter { span -> markedRanges.none { it.first == span.start && it.second == span.end } }
+                        (marked + plain).sortedBy { it.start }
+                    }
                     val linkTint = if (customPalette != null) customPalette.accent else Color(0xFF3898FF)
                     val openChatUrl: (String) -> Unit = { url ->
                         val isHeika = isHeikaInternalLink(url)
@@ -1261,47 +1268,58 @@ private fun MessageBubble(
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         }
                     }
-                    val annotated = remember(message.body, links, bodyTint, linkTint) {
-                        buildAnnotatedString {
-                            append(message.body)
-                            links.forEach { span ->
-                                addLink(
-                                    LinkAnnotation.Clickable(
-                                        tag = span.url,
-                                        styles = TextLinkStyles(
-                                            style = SpanStyle(
-                                                color = linkTint,
-                                                textDecoration = TextDecoration.Underline,
-                                            ),
-                                        ),
-                                        linkInteractionListener = { openChatUrl(span.url) },
-                                    ),
-                                    span.start,
-                                    span.end,
+                    val wholeLink = links.size == 1 && displayBody.trim() == displayBody.substring(links[0].start, links[0].end).trim()
+                    if (wholeLink) {
+                        val link = links[0]
+                        Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            WeChatChatLinkCard(
+                                url = link.url,
+                                label = displayBody.substring(link.start, link.end),
+                                titleColor = bodyTint,
+                                mutedColor = metaTint,
+                                onClick = { openChatUrl(link.url) },
+                            )
+                            if (message.reactions.isNotEmpty()) {
+                                TelegramReactionsRow(
+                                    reactions = message.reactions,
+                                    accentColor = linkTint,
+                                    textColor = bodyTint,
+                                    onReaction = onReaction,
                                 )
                             }
                         }
-                    }
-                    Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text(annotated, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
-                        val primaryLink = links.firstOrNull()
-                        if (primaryLink != null) {
-                            TelegramStyleLinkPreview(
-                                url = primaryLink.url,
-                                messageBody = message.body,
-                                accentColor = linkTint,
-                                titleColor = bodyTint,
-                                mutedColor = metaTint,
-                                onClick = { openChatUrl(primaryLink.url) },
-                            )
+                    } else {
+                        val annotated = remember(displayBody, links, bodyTint, linkTint) {
+                            buildAnnotatedString {
+                                append(displayBody)
+                                links.forEach { span ->
+                                    addLink(
+                                        LinkAnnotation.Clickable(
+                                            tag = span.url,
+                                            styles = TextLinkStyles(
+                                                style = SpanStyle(
+                                                    color = linkTint,
+                                                    textDecoration = TextDecoration.Underline,
+                                                ),
+                                            ),
+                                            linkInteractionListener = { openChatUrl(span.url) },
+                                        ),
+                                        span.start,
+                                        span.end,
+                                    )
+                                }
+                            }
                         }
-                        if (message.reactions.isNotEmpty()) {
-                            TelegramReactionsRow(
-                                reactions = message.reactions,
-                                accentColor = linkTint,
-                                textColor = bodyTint,
-                                onReaction = onReaction,
-                            )
+                        Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(annotated, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
+                            if (message.reactions.isNotEmpty()) {
+                                TelegramReactionsRow(
+                                    reactions = message.reactions,
+                                    accentColor = linkTint,
+                                    textColor = bodyTint,
+                                    onReaction = onReaction,
+                                )
+                            }
                         }
                     }
                 }
@@ -1718,67 +1736,84 @@ private fun isHeikaInternalLink(url: String): Boolean {
     return host == "moonclean.shop" || host.endsWith(".moonclean.shop")
 }
 
-private fun classifyChatLink(url: String, body: String): Triple<String, String, String> {
+/** 把 Markdown 链接 [文字](url) 归一成"文字 + 可点击区间"；纯链接时整条消息就是一张卡片。 */
+private fun parseMarkdownChatLinks(body: String): Pair<String, List<ChatLinkSpan>> {
+    val regex = Regex("\\[([^\\]\\n]{1,80})]\\s*\\((https?://[^\\s)]+)\\)")
+    val spans = mutableListOf<ChatLinkSpan>()
+    val out = StringBuilder()
+    var cursor = 0
+    for (match in regex.findAll(body)) {
+        out.append(body, cursor, match.range.first)
+        val label = match.groupValues[1].trim()
+        val start = out.length
+        out.append(label)
+        spans.add(ChatLinkSpan(match.groupValues[2], start, out.length))
+        cursor = match.range.last + 1
+    }
+    out.append(body, cursor, body.length)
+    return out.toString() to spans
+}
+
+private fun classifyChatLink(url: String, label: String): Pair<String, String> {
     val uri = runCatching { Uri.parse(url) }.getOrNull()
     val isHeika = isHeikaInternalLink(url)
     val path = uri?.path.orEmpty()
     val siteLabel = when {
-        uri?.getQueryParameter("aiPost") != null || path.startsWith("/ai") -> "黑卡 HEIKA · AI 资源"
-        uri?.getQueryParameter("series") != null || path.startsWith("/series") -> "黑卡 HEIKA · 连载合集"
-        uri?.getQueryParameter("post") != null || path.startsWith("/posts") -> "黑卡 HEIKA · 精选作品"
-        path.startsWith("/apps/") -> "黑卡 HEIKA · 应用中心"
-        isHeika -> "黑卡 HEIKA · 站内直达"
-        else -> uri?.host?.removePrefix("www.") ?: "外部网页链接"
+        uri?.getQueryParameter("aiPost") != null || path.startsWith("/ai") -> "黑卡 · AI 资源"
+        uri?.getQueryParameter("series") != null || path.startsWith("/series") -> "黑卡 · 连载合集"
+        uri?.getQueryParameter("post") != null || path.startsWith("/posts") -> "黑卡 · 精选作品"
+        path.startsWith("/apps/") -> "黑卡 · 应用中心"
+        isHeika -> "黑卡"
+        else -> uri?.host?.removePrefix("www.") ?: "网页链接"
     }
-    val lines = body.lines().map { it.trim() }.filter { it.isNotBlank() && !it.contains(url) && !it.startsWith("这是黑卡的链接") }
-    val headline = lines.firstOrNull()?.removeSurrounding("《", "》")?.take(46) ?: when {
-        path.startsWith("/apps/") -> "打开应用 ${path.removePrefix("/apps/")}"
-        uri?.getQueryParameter("series") != null -> "查看黑卡连载合集"
-        uri?.getQueryParameter("aiPost") != null -> "查看黑卡 AI 资源详情"
-        uri?.getQueryParameter("post") != null -> "查看黑卡精选作品"
-        isHeika -> "点击立即打开黑卡内容"
-        else -> url.removePrefix("https://").removePrefix("http://").take(54)
+    val headline = label.trim().takeIf { it.isNotBlank() && !it.startsWith("http", ignoreCase = true) }?.take(48) ?: when {
+        path.startsWith("/apps/") -> "应用 ${path.removePrefix("/apps/").substringBefore("/")}"
+        uri?.getQueryParameter("series") != null -> "查看连载合集"
+        uri?.getQueryParameter("aiPost") != null -> "查看 AI 资源"
+        uri?.getQueryParameter("post") != null -> "查看精选作品"
+        isHeika -> "打开站内内容"
+        else -> url.removePrefix("https://").removePrefix("http://").take(52)
     }
-    val sub = lines.getOrNull(1)?.take(56) ?: if (isHeika) "点击直接在应用内打开" else (uri?.host ?: url)
-    return Triple(siteLabel, headline, sub)
+    return siteLabel to headline
 }
 
 @Composable
-private fun TelegramStyleLinkPreview(
+private fun WeChatChatLinkCard(
     url: String,
-    messageBody: String,
-    accentColor: Color,
+    label: String,
     titleColor: Color,
     mutedColor: Color,
     onClick: () -> Unit,
 ) {
-    val (siteLabel, headline, sub) = remember(url, messageBody) { classifyChatLink(url, messageBody) }
+    val (siteLabel, headline) = remember(url, label) { classifyChatLink(url, label) }
     val isDark = LocalHeikaDark.current
-    val cardBg = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.045f)
+    val thumbBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(cardBg)
-            .clickable(onClick = onClick)
-            .padding(start = 0.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+            .widthIn(min = 220.dp, max = 300.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            Modifier
-                .width(3.dp)
-                .height(44.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(accentColor),
-        )
-        Spacer(Modifier.width(9.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(siteLabel, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(headline, color = titleColor, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = mutedColor, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                headline,
+                color = titleColor,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 19.sp,
+            )
+            Text(siteLabel, color = mutedColor, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.width(6.dp))
-        Icon(HeikaIcons.Forward, contentDescription = "打开链接", tint = accentColor, modifier = Modifier.size(14.dp))
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(thumbBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(headline.take(1), color = mutedColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

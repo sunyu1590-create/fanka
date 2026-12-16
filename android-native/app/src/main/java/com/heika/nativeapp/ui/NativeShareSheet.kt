@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -115,7 +116,7 @@ fun NativeShareSheet(
         firstSentence.length <= 18 -> firstSentence.trimEnd('｜', '|', '，', ',', '、', ' ')
         else -> firstSentence.take(18).trimEnd('｜', '|', '，', ',', '、', ' ')
     }
-    val text = "《$cleanTitle》\n$blurb\n这是黑卡的链接，打开后可以进入黑卡探索更多内容：\n$url"
+    val text = "$cleanTitle\n$blurb\n$url"
 
     fun copyText(platform: String, message: String) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -169,16 +170,26 @@ fun NativeShareSheet(
             .clickable(interactionSource = scrim, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Column(
-            Modifier
+        HeikaLiquidGlassBox(
+            hazeState = hazeState,
+            modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(palette.panel)
-                .border(.8.dp, palette.line, RoundedCornerShape(22.dp))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            tier = LiquidGlassTier.Navigation,
+            shape = RoundedCornerShape(22.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            glassColor = palette.panel,
+            tintAlpha = 0.86f,
+            blurRadius = 22.dp,
+            refractionHeight = 8.dp,
+            refractionAmount = 10.dp,
+            vibrancy = 1.08f,
+            borderColor = palette.line,
+            shadowElevation = 12.dp,
+        ) {
+          Column(
+            Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -187,7 +198,7 @@ fun NativeShareSheet(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("分享作品", color = palette.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("选择一个去处，文案与链接会一起带过去。", color = palette.muted, fontSize = 11.sp)
+                    Text(if (tab == 1) "对方会看到下面这张卡片，选一个去处发送。" else "发给黑卡里的朋友，保留原页面与阅读位置。", color = palette.muted, fontSize = 11.sp)
                 }
                 Box(
                     Modifier.size(32.dp).clip(RoundedCornerShape(50))
@@ -228,9 +239,9 @@ fun NativeShareSheet(
                     )
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(post.title, color = palette.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
-                    Text(post.author, color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("黑卡 HEIKA · 内容社区", color = palette.accent, fontSize = 10.sp)
+                    Text(post.title, color = palette.title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+                    Text(blurb, color = palette.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (post.author.isNotBlank()) "${post.author} · 黑卡" else "黑卡", color = palette.accent, fontSize = 10.sp)
                 }
             }
             if (tab == 1) {
@@ -357,6 +368,7 @@ fun NativeShareSheet(
                 }
                 }
             }
+          }
         }
     }
 }

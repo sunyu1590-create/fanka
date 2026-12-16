@@ -256,3 +256,63 @@
   font-size: 12px;
   opacity: 0.82;
 }
+
+/* 微信式链接卡片：整条消息即一张可点卡片，不露出裸链接，不再叠第二张预览 */
+.chat-link-wrap { display: block; }
+.chat-link-card {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  min-width: min(232px, 58vw);
+  max-width: 300px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-link-card-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  justify-content: center;
+}
+.chat-link-card-copy strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.chat-link-card-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.chat-link-card-copy small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+  opacity: .8;
+}
+.chat-link-card-thumb {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  align-self: center;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--surface);
+}

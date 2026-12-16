@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.43",
+    date: "2026.12.16",
+    notes: [
+      { category: "体验优化", text: "登录 / 注册 / 找回密码页改为整页铺满的简洁样式：移除英文与浮窗玻璃卡片，改用黑卡炭黑底色与单强调色；登录流程隐藏底部导航，昵称与入驻邀请码仅在注册页底部出现。" },
+      { category: "问题修复", text: "分享面板去掉三套模板与二维码拼盘，改为一张最终分享卡片预览 + 渠道图标；复制文案精简为标题、摘要与链接三行，不再附带模板话术。" },
+      { category: "新功能", text: "网页端精选与 AI 内容卡片补回标题与摘要，封面加载失败时仍能看清作品主题。" },
+      { category: "体验优化", text: "详情页底栏收拢为评论输入、点赞与收藏，分享移至右上角菜单；移动端底部导航压薄，选中态去掉大胶囊底色。" },
+      { category: "体验优化", text: "私聊里的链接改为微信式整卡：整条消息即一张可点击卡片，支持 Markdown 链接文字，不再露出裸链接或叠加第二张预览。" },
+    ],
+  },
+  {
     version: "2.78.42",
     date: "2026.12.16",
     notes: [

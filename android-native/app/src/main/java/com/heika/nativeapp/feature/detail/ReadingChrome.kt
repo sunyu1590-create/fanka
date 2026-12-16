@@ -223,25 +223,24 @@ fun ReadingDock(
     onInput: () -> Unit,
     onLike: () -> Unit,
     onSave: () -> Unit,
-    onShare: () -> Unit,
     modifier: Modifier = Modifier,
     customPalette: HeikaReadingPalette? = null,
     hazeState: HazeState? = null,
 ) {
     val palette = customPalette ?: heikaReadingPalette()
     val dark = LocalHeikaDark.current
-    val dockShape = RoundedCornerShape(25.dp)
+    val dockShape = RoundedCornerShape(22.dp)
     val dockAlpha = if (dark) 0.58f else 0.70f
     Row(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         HeikaLiquidGlassBox(
             hazeState = hazeState,
             modifier = Modifier
                 .weight(1f)
-                .height(50.dp)
+                .height(44.dp)
                 .clip(dockShape)
                 .clickable(onClick = onInput),
             tier = LiquidGlassTier.Navigation,
@@ -268,7 +267,7 @@ fun ReadingDock(
         }
         HeikaLiquidGlassBox(
             hazeState = hazeState,
-            modifier = Modifier.height(50.dp),
+            modifier = Modifier.height(44.dp),
             tier = LiquidGlassTier.Navigation,
             shape = dockShape,
             contentPadding = PaddingValues(horizontal = 4.dp),
@@ -282,7 +281,7 @@ fun ReadingDock(
             shadowElevation = 6.dp,
         ) {
             Row(
-                Modifier.height(50.dp),
+                Modifier.height(44.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 左侧评论入口已承载「看评论」，右侧不再重复放评论图标。
@@ -296,7 +295,6 @@ fun ReadingDock(
                     customPalette = palette,
                 )
                 DockAction(if (saved) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline, "收藏", saved, saveSending, onSave, customPalette = palette)
-                DockAction(HeikaIcons.Share, "分享", false, false, onShare, customPalette = palette)
             }
         }
     }
@@ -319,13 +317,13 @@ private fun DockAction(
     val haptics = LocalHapticFeedback.current
     val hapticEnabled = LocalHeikaMotion.current.haptics
     Row(
-        Modifier.height(42.dp)
-            .clip(RoundedCornerShape(21.dp))
+        Modifier.height(38.dp)
+            .clip(RoundedCornerShape(19.dp))
             .clickable(enabled = !sending, interactionSource = source, indication = null) {
                 performHeikaHaptic(haptics, hapticEnabled)
                 onClick()
             }
-            .padding(horizontal = if (count != null) 8.dp else 10.dp),
+            .padding(horizontal = if (count != null) 7.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -334,7 +332,7 @@ private fun DockAction(
             icon,
             contentDescription = label,
             tint = if (selected) palette.accent else palette.secondary,
-            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+            modifier = Modifier.size(19.dp).graphicsLayer { scaleX = scale; scaleY = scale },
         )
         if (count != null && count > 0) Text(
             "$count",

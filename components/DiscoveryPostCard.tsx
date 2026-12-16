@@ -97,6 +97,23 @@ export default function DiscoveryPostCard({
         coverClassName="discovery-unified-cover"
         borderRadius={9}
       >
+        {/* 标题与摘要：玩家一眼知道这篇内容讲什么 */}
+        <div className="discovery-post-body">
+          {detailHref ? (
+            <a
+              className="discovery-post-title"
+              href={detailHref}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onOpen(event.currentTarget);
+              }}
+            >{post.title}</a>
+          ) : (
+            <button type="button" className="discovery-post-title" onClick={(event) => onOpen(event.currentTarget)}>{post.title}</button>
+          )}
+          {textExcerpt && <p className="discovery-post-excerpt">{textExcerpt}</p>}
+        </div>
         {/* 封面下方元信息与互动区域 */}
         <div className="discovery-post-meta">
           {post.authorId ? (

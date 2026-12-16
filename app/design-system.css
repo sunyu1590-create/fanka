@@ -10324,3 +10324,124 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .phone-bind-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .phone-bind-row input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 13px; }
 .phone-bind-row .soft-button { flex: none; white-space: nowrap; }
+
+/* =========================================================================
+   2026-12-16 界面收敛：发现卡片标题 / 分享预览卡 / 详情底栏 / 底部导航
+   ========================================================================= */
+.heika-discovery-card .discovery-post-body {
+  display: grid;
+  gap: 4px;
+  padding: 10px 10px 0;
+  min-width: 0;
+}
+.heika-discovery-card .discovery-post-title {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 620;
+  line-height: 1.45;
+  letter-spacing: -.01em;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.heika-discovery-card .discovery-post-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.heika-discovery-card .discovery-post-meta { padding-top: 4px; }
+
+/* 分享面板：一张真正的预览卡，渠道区不再堆模板与二维码 */
+.share-sheet .share-preview-card {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: none;
+}
+.share-sheet .share-preview-card .share-preview-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.share-sheet .share-preview-card .share-preview-copy strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.share-sheet .share-preview-card .share-preview-copy span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.share-sheet .share-preview-card .share-preview-copy small { color: var(--muted); }
+
+/* 详情底栏：评论输入 + 点赞 + 收藏 合成一条更矮的悬浮栏 */
+.detail-dock { align-items: center; gap: 6px; bottom: calc(10px + env(safe-area-inset-bottom)); }
+.detail-dock-comment,
+.detail-dock-actions {
+  height: 48px;
+  min-height: 48px;
+  padding: 4px;
+  border-radius: 24px;
+}
+.detail-dock-actions { padding: 4px 6px; gap: 0; }
+.detail-dock-comment .detail-comment-input { height: 40px; min-height: 40px; border-radius: 20px; }
+.detail-dock-comment .comment-compose-avatar { width: 24px; height: 24px; }
+.detail-dock-actions .bar-icon { width: 40px; height: 40px; }
+.detail-dock-actions .bar-icon svg { width: 20px; height: 20px; }
+.detail-dock-actions .bar-icon.like-action { height: 40px; min-width: 44px; padding-inline: 6px; font-size: 10.5px; }
+.detail-body { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+
+/* 移动端底部导航压薄，图标与文字更紧凑，选中态不加胶囊底色 */
+@media (max-width: 767px) {
+  .bottom-nav-shell {
+    width: min(430px, calc(100vw - 32px));
+    height: 54px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .bottom-nav {
+    height: 54px;
+    padding: 2px 4px;
+    grid-template-columns: minmax(40px, 1fr) minmax(40px, 1fr) 48px minmax(40px, 1fr) minmax(40px, 1fr);
+    border-radius: 27px;
+  }
+  .bottom-nav > button {
+    height: 46px;
+    min-height: 44px;
+    gap: 2px;
+    font-size: 10px;
+  }
+  .bottom-nav > button .bottom-nav-icon { width: 22px; height: 20px; }
+  .bottom-nav > button svg { width: 20px; height: 20px; }
+  .bottom-nav-shell > .compose {
+    top: 50%;
+    width: 42px;
+    height: 42px;
+    min-height: 42px;
+    transform: translate(-50%, -50%);
+    box-shadow: none;
+  }
+  .bottom-nav-shell > .compose .bottom-nav-icon { width: 22px; height: 22px; }
+  .bottom-nav-shell > .compose .bottom-nav-icon svg { width: 20px; height: 20px; }
+  .bottom-nav-shell > .compose:active { transform: translate(-50%, -50%) scale(.96); }
+  .discover-page .editorial-home,
+  .page.editorial-home.discover-page { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+}

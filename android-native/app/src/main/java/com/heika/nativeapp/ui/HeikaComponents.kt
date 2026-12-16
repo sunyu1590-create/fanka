@@ -294,8 +294,8 @@ fun GlassNavigationBar(
     modifier: Modifier = Modifier,
 ) {
     // 严格等高对齐：左侧 4-Tab 主胶囊与右侧加号按钮统一 56dp，同心圆角（外 28dp - 内边距 4dp = 内 24dp）。
-    val barHeight = 56.dp
-    val outerRadius = 28.dp
+    val barHeight = 48.dp
+    val outerRadius = 24.dp
     val innerPad = 4.dp
     val innerRadius = outerRadius - innerPad
     val tabShape = RoundedCornerShape(outerRadius)
@@ -364,9 +364,9 @@ fun GlassNavigationBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .height(64.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 18.dp)
+            .height(54.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeikaLiquidGlassBox(

@@ -43,6 +43,12 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(141, "2026.12.16", listOf(
+        "登录与注册页改为整页扁平样式，去掉英文与浮层卡片；登录仅保留账号与密码（或邮箱验证码），昵称与入驻邀请码只在注册页底部出现。",
+        "分享面板接入液态玻璃底板并精简为「预览卡 + 渠道」，复制文案只保留标题、摘要与链接。",
+        "私聊链接改为微信式整卡：整条消息即一张可点击卡片，Markdown 链接显示为文字，不再露出裸链接或叠加预览。",
+        "详情页底部操作栏压缩为评论、点赞、收藏（分享收进右上角菜单）；底部导航整体减薄，留出更多阅读空间。",
+    )),
     NativeRelease(140, "2026.12.16", listOf(
         "接入邮箱验证码：注册需绑定手机号并用 6 位邮箱验证码确认；登录支持手机号或邮箱 + 密码，也支持邮箱验证码登录（新邮箱验证后自动建号）。",
         "邮箱验证码登录自动建号后立即展示账号恢复码；原有恢复码仍可用于找回密码。",

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, Download, Eye, EyeOff, FileText, KeyRound, Loader2, Lock, Mail, MessageCircle, MoreHorizontal, Pin, Plus, Search, Shield, ShieldCheck, Smartphone, Smile, User as UserIcon, Users, X } from "lucide-react";
 import { browserDb } from "@/lib/browser-db";
@@ -58,6 +58,7 @@ export default function Messages({
   onOpenResource,
   messageNotificationsEnabled = false,
   isActive = true,
+  onExitAuth,
 }: {
   initialPeer?: string | null;
   onPeerOpened?: () => void;
@@ -70,6 +71,7 @@ export default function Messages({
   onOpenResource?: (resourceType: string, resourceId: string, url?: string) => void;
   messageNotificationsEnabled?: boolean;
   isActive?: boolean;
+  onExitAuth?: () => void;
 }) {
   const [db, setDb] = useState<SupabaseClient>(),
     [user, setUser] = useState<User | null>(null),
@@ -1132,11 +1134,6 @@ export default function Messages({
       authView === "recover-code" ? "输入邮箱和一枚未使用的账号恢复码。" :
       authView === "confirm" ? "完成邮箱验证后，即可继续使用黑卡。" :
       "登录后，收藏、消息与个人资料会安全保存在账号中。";
-    const eyebrow =
-      authView === "signup" ? "CREATE ACCOUNT" :
-      authView === "otp-login" ? "EMAIL CODE" :
-      authView === "forgot" || authView === "verify-otp" || authView === "recover-code" || authView === "reset" ? "ACCOUNT RECOVERY" :
-      authView === "confirm" ? "VERIFY EMAIL" : "WELCOME BACK";
     const submitLabel =
       authView === "signup" ? "创建账号" :
       authView === "forgot" ? (resendSeconds > 0 ? `${resendSeconds} 秒后可重发` : "发送验证码") :
@@ -1145,172 +1142,159 @@ export default function Messages({
       authView === "reset" ? "更新密码" :
       authView === "otp-login" ? (otpSent ? "验证并登录" : codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "发送验证码") : "登录";
     return (
-      <section className="page auth-page">
-        <div className="auth-atmosphere" aria-hidden="true"><i /><i /><i /></div>
+      <section className="page auth-page" aria-label="账号">
         <div className="auth-shell">
-          <header className="auth-brand">
-            <span className="auth-brand-badge">黑卡</span>
-            <span className="auth-brand-sub">HEIKA ACCOUNT</span>
+          <header className="auth-top">
+            <span className="auth-logo">黑卡</span>
+            {onExitAuth && (
+              <button type="button" className="auth-exit" onClick={onExitAuth}>返回首页</button>
+            )}
           </header>
-          <div className="auth-card">
-            {!isTabView && (
-              <button type="button" className="auth-back" onClick={() => switchAuthView("login")}>
-                <ArrowLeft size={15} /> 返回登录
-              </button>
-            )}
-            {isTabView && (
-              <div className="auth-tabs" role="tablist" aria-label="登录或注册">
-                <button type="button" role="tab" aria-selected={tab === "login"} className={tab === "login" ? "is-active" : ""} onClick={() => switchAuthView(authView === "otp-login" ? "otp-login" : "login")}>登录</button>
-                <button type="button" role="tab" aria-selected={tab === "signup"} className={tab === "signup" ? "is-active" : ""} onClick={() => switchAuthView("signup")}>注册</button>
-              </div>
-            )}
-            <div className="auth-heading">
-              <span className="auth-eyebrow">{eyebrow}</span>
-              <h1>{title}<span className="auth-title-dot">.</span></h1>
-              <p className="auth-lead">{lead}</p>
+          {isTabView && (
+            <div className="auth-tabs" role="tablist" aria-label="登录或注册">
+              <button type="button" role="tab" aria-selected={tab === "login"} className={tab === "login" ? "is-active" : ""} onClick={() => switchAuthView(authView === "otp-login" ? "otp-login" : "login")}>登录</button>
+              <button type="button" role="tab" aria-selected={tab === "signup"} className={tab === "signup" ? "is-active" : ""} onClick={() => switchAuthView("signup")}>注册</button>
             </div>
-            {(authView === "login" || authView === "otp-login") && (
-              <div className="auth-mode" role="tablist" aria-label="登录方式">
-                <button type="button" role="tab" aria-selected={authView === "login"} className={authView === "login" ? "is-active" : ""} onClick={() => switchAuthView("login")}>密码登录</button>
-                <button type="button" role="tab" aria-selected={authView === "otp-login"} className={authView === "otp-login" ? "is-active" : ""} onClick={() => switchAuthView("otp-login")}>验证码登录</button>
+          )}
+          <div className="auth-heading">
+            {!isTabView && (
+              <button type="button" className="auth-back" onClick={() => switchAuthView("login")}>返回登录</button>
+            )}
+            <h1>{title}</h1>
+            <p className="auth-lead">{lead}</p>
+          </div>
+          <form className="account-form auth-form" onSubmit={(e) => void auth(e)} autoComplete="on">
+            {authView === "signup" && (
+              <label className="auth-field">
+                <span className="auth-field-label">手机号</span>
+                <input className="auth-input" inputMode="tel" autoComplete="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="11 位手机号，用于登录" />
+              </label>
+            )}
+            {authView !== "reset" && authView !== "confirm" && (
+              <label className="auth-field">
+                <span className="auth-field-label">{authView === "login" ? "邮箱或手机号" : "邮箱"}</span>
+                <input className="auth-input" type={authView === "login" ? "text" : "email"} autoComplete={authView === "login" ? "username" : "email"} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={authView === "login" ? "邮箱或 11 位手机号" : "name@example.com"} />
+              </label>
+            )}
+            {authView === "signup" && (
+              <div className="auth-field">
+                <span className="auth-field-label">邮箱验证码</span>
+                <div className="auth-input-row">
+                  <input className="auth-input" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6 位数字" />
+                  <button type="button" className="auth-inline-action" disabled={busy || !email.trim() || codeSeconds > 0} onClick={() => void sendEmailCode("signup")}>{codeSeconds > 0 ? `${codeSeconds} 秒` : "获取验证码"}</button>
+                </div>
               </div>
             )}
-            <form className="account-form auth-form" onSubmit={(e) => void auth(e)}>
-              {authView === "signup" && (
+            {authView === "verify-otp" && (
+              <div className="auth-field">
+                <span className="auth-field-label">邮箱验证码</span>
+                <div className="auth-input-row">
+                  <input className="auth-input" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6 位数字" />
+                  <button type="button" className="auth-inline-action" disabled={busy || resendSeconds > 0} onClick={() => void resendConfirmation()}>{busy ? "发送中" : resendSeconds > 0 ? `${resendSeconds} 秒` : "重新发送"}</button>
+                </div>
+              </div>
+            )}
+            {authView === "otp-login" && otpSent && (
+              <div className="auth-field">
+                <span className="auth-field-label">邮箱验证码</span>
+                <div className="auth-input-row">
+                  <input className="auth-input" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6 位数字" autoFocus />
+                  <button type="button" className="auth-inline-action" disabled={busy || codeSeconds > 0} onClick={() => void sendEmailCode("login")}>{busy ? "发送中" : codeSeconds > 0 ? `${codeSeconds} 秒` : "重新发送"}</button>
+                </div>
+              </div>
+            )}
+            {authView === "recover-code" && (
+              <label className="auth-field">
+                <span className="auth-field-label">账号恢复码</span>
+                <input className="auth-input" autoComplete="off" required value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} placeholder="AAAAA-BBBBB-CCCCC-DDDDD" />
+              </label>
+            )}
+            {(authView === "login" || authView === "signup" || authView === "reset" || authView === "recover-code") && (
+              <label className="auth-field">
+                <span className="auth-field-label">{authView === "reset" || authView === "recover-code" ? "新密码" : "密码"}</span>
+                <span className="auth-input-row">
+                  <input className="auth-input" type={showPassword ? "text" : "password"} autoComplete={authView === "login" ? "current-password" : "new-password"} minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少 8 位" />
+                  <button type="button" className="auth-eye" aria-label={showPassword ? "隐藏密码" : "显示密码"} onClick={(e) => { e.preventDefault(); setShowPassword((value) => !value); }}>{showPassword ? "隐藏" : "显示"}</button>
+                </span>
+              </label>
+            )}
+            {(authView === "signup" || authView === "reset" || authView === "recover-code") && (
+              <label className="auth-field">
+                <span className="auth-field-label">确认密码</span>
+                <input className="auth-input" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="再输入一次密码" />
+              </label>
+            )}
+            {authView === "signup" && (
+              <>
                 <label className="auth-field">
                   <span className="auth-field-label">昵称</span>
-                  <span className="auth-control"><UserIcon size={16} aria-hidden="true" /><input autoComplete="nickname" required minLength={2} maxLength={24} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="2–24 个字，之后也可以修改" /></span>
+                  <input className="auth-input" autoComplete="nickname" required minLength={2} maxLength={24} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="2–24 个字，之后也可修改" />
                 </label>
-              )}
-              {authView === "signup" && (
                 <label className="auth-field">
                   <span className="auth-field-label">入驻邀请码 <small>选填</small></span>
-                  <span className="auth-control"><KeyRound size={16} aria-hidden="true" /><input autoComplete="off" maxLength={400} value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="HEIKA-XXXX-XXXX-XXXX" /></span>
+                  <input className="auth-input" autoComplete="off" maxLength={400} value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="HEIKA-XXXX-XXXX-XXXX" />
                 </label>
-              )}
-              {authView === "signup" && (
-                <label className="auth-field">
-                  <span className="auth-field-label">手机号</span>
-                  <span className="auth-control"><Smartphone size={16} aria-hidden="true" /><input inputMode="tel" autoComplete="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="11 位手机号，用于登录（不发短信）" /></span>
-                </label>
-              )}
-              {authView !== "reset" && authView !== "confirm" && (
-                <label className="auth-field">
-                  <span className="auth-field-label">{authView === "login" ? "邮箱或手机号" : "邮箱"}</span>
-                  <span className="auth-control">
-                    {authView === "login" ? <UserIcon size={16} aria-hidden="true" /> : <Mail size={16} aria-hidden="true" />}
-                    <input type={authView === "login" ? "text" : "email"} autoComplete={authView === "login" ? "username" : "email"} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={authView === "login" ? "name@example.com 或 13800138000" : "name@example.com"} />
-                  </span>
-                </label>
-              )}
-              {authView === "signup" && (
-                <div className="auth-field">
-                  <span className="auth-field-label">邮箱验证码</span>
-                  <span className="auth-control auth-control--action">
-                    <KeyRound size={16} aria-hidden="true" />
-                    <input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="邮件中的 6 位数字" />
-                    <button type="button" className="auth-inline-action" disabled={busy || !email.trim() || codeSeconds > 0} onClick={() => void sendEmailCode("signup")}>{codeSeconds > 0 ? `${codeSeconds}s` : "获取验证码"}</button>
-                  </span>
-                </div>
-              )}
-              {authView === "verify-otp" && (
-                <div className="auth-field">
-                  <span className="auth-field-label">邮箱验证码</span>
-                  <span className="auth-control auth-control--action">
-                    <KeyRound size={16} aria-hidden="true" />
-                    <input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的 6 位验证码" />
-                    <button type="button" className="auth-inline-action" disabled={busy || resendSeconds > 0} onClick={() => void resendConfirmation()}>{busy ? "发送中" : resendSeconds > 0 ? `${resendSeconds}s` : "重新发送"}</button>
-                  </span>
-                </div>
-              )}
-              {authView === "otp-login" && otpSent && (
-                <div className="auth-field">
-                  <span className="auth-field-label">邮箱验证码</span>
-                  <span className="auth-control auth-control--action">
-                    <KeyRound size={16} aria-hidden="true" />
-                    <input inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="输入邮件中的 6 位验证码" autoFocus />
-                    <button type="button" className="auth-inline-action" disabled={busy || codeSeconds > 0} onClick={() => void sendEmailCode("login")}>{busy ? "发送中" : codeSeconds > 0 ? `${codeSeconds}s` : "重新发送"}</button>
-                  </span>
-                </div>
-              )}
-              {authView === "recover-code" && (
-                <label className="auth-field">
-                  <span className="auth-field-label">账号恢复码</span>
-                  <span className="auth-control"><KeyRound size={16} aria-hidden="true" /><input autoComplete="off" required value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} placeholder="AAAAA-BBBBB-CCCCC-DDDDD" /></span>
-                </label>
-              )}
-              {(authView === "login" || authView === "signup" || authView === "reset" || authView === "recover-code") && (
-                <label className="auth-field">
-                  <span className="auth-field-label">{authView === "reset" || authView === "recover-code" ? "新密码" : "密码"}</span>
-                  <span className="auth-control">
-                    <Lock size={16} aria-hidden="true" />
-                    <input type={showPassword ? "text" : "password"} autoComplete={authView === "login" ? "current-password" : "new-password"} minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少 8 位" />
-                    <button type="button" className="auth-eye" aria-label={showPassword ? "隐藏密码" : "显示密码"} onClick={(e) => { e.preventDefault(); setShowPassword((value) => !value); }}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-                  </span>
-                </label>
-              )}
-              {(authView === "signup" || authView === "reset" || authView === "recover-code") && (
-                <label className="auth-field">
-                  <span className="auth-field-label">确认密码</span>
-                  <span className="auth-control"><Lock size={16} aria-hidden="true" /><input type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="再输入一次密码" /></span>
-                </label>
-              )}
-              {authView === "confirm" && (
-                <div className="auth-confirm-box">
-                  <span className="auth-confirm-icon"><Mail size={22} aria-hidden="true" /></span>
-                  <p>我们已向 <strong>{email || "你的邮箱"}</strong> 发送验证邮件，请查收并完成验证后继续使用。</p>
-                </div>
-              )}
-              {authView === "reset" && email && (
-                <div className="auth-account-chip"><Mail size={14} aria-hidden="true" /><span>{email}</span></div>
-              )}
-              {authView !== "confirm" && (
-                <button type="submit" className="auth-submit" disabled={!db || busy || (authView === "forgot" && resendSeconds > 0) || (authView === "otp-login" && !otpSent && codeSeconds > 0)}>
-                  {busy ? "请稍候…" : submitLabel}
-                </button>
-              )}
-              {authView === "login" && (
+              </>
+            )}
+            {authView === "confirm" && (
+              <div className="auth-confirm-box">
+                <span className="auth-confirm-icon"><Mail size={22} aria-hidden="true" /></span>
+                <p>我们已向 <strong>{email || "你的邮箱"}</strong> 发送验证邮件，请查收并完成验证后继续使用。</p>
+              </div>
+            )}
+            {authView === "reset" && email && (
+              <div className="auth-account-chip"><span>{email}</span></div>
+            )}
+            {authView !== "confirm" && (
+              <button type="submit" className="auth-submit" disabled={!db || busy || (authView === "forgot" && resendSeconds > 0) || (authView === "otp-login" && !otpSent && codeSeconds > 0)}>
+                {busy ? "请稍候" : submitLabel}
+              </button>
+            )}
+            {authView === "login" && (
+              <>
+                <button type="button" className="auth-mode-link" onClick={() => switchAuthView("otp-login")}>改用邮箱验证码登录</button>
                 <div className="auth-links">
-                  <button type="button" className="auth-link" onClick={() => { setAuthPurpose("recovery"); switchAuthView("forgot"); }}>忘记密码？</button>
-                  <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>还没有账号？创建新账号</button>
+                  <button type="button" className="auth-link" onClick={() => { setAuthPurpose("recovery"); switchAuthView("forgot"); }}>忘记密码</button>
+                  <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>创建新账号</button>
                 </div>
-              )}
-              {authView === "signup" && (
+              </>
+            )}
+            {authView === "otp-login" && (
+              <>
+                {otpSent && (
+                  <p className="auth-hint">验证码已发送，5 分钟内有效。新邮箱验证后会自动创建账号。</p>
+                )}
+                <button type="button" className="auth-mode-link" onClick={() => switchAuthView("login")}>改用密码登录</button>
                 <div className="auth-links is-center">
-                  <span className="auth-links-text">已有账号？</span>
-                  <button type="button" className="auth-link" onClick={() => switchAuthView("login")}>直接登录</button>
+                  <span className="auth-links-text">想填写昵称或邀请码？</span>
+                  <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>注册</button>
                 </div>
-              )}
-              {authView === "otp-login" && (
-                <>
-                  <p className="auth-hint">
-                    {otpSent ? "验证码已发送，请查收邮箱（5 分钟内有效）。新邮箱验证后会自动创建账号，昵称默认取邮箱前缀。" : "已注册邮箱验证后直接登录；新邮箱验证后自动创建账号。想填写昵称或邀请码，请前往注册。"}
-                  </p>
-                  <div className="auth-links">
-                    <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>没有账号？注册并填写昵称 / 邀请码</button>
-                  </div>
-                </>
-              )}
-              {authView === "forgot" && (
-                <div className="auth-links">
-                  <button type="button" className="auth-link" onClick={() => { setAuthPurpose("recovery"); switchAuthView("recover-code"); }}>使用账号恢复码</button>
-                </div>
-              )}
-              {authView === "recover-code" && (
-                <div className="auth-links">
-                  <button type="button" className="auth-link" onClick={() => switchAuthView("forgot")}>改用邮箱验证码找回</button>
-                </div>
-              )}
-              {authView === "confirm" && (
-                <div className="auth-links is-center">
-                  {email && <button type="button" className="auth-link" disabled={busy} onClick={() => void resendConfirmation()}>{busy ? "正在发送…" : authPurpose === "signup" ? "重新发送确认邮件" : "重新发送重置邮件"}</button>}
-                </div>
-              )}
-            </form>
-            <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
-            <p className="auth-trust"><ShieldCheck size={13} aria-hidden="true" /> 6 位验证码 · 5 分钟有效 · 邮件由阿里云推送发送</p>
-          </div>
-          <p className="auth-footnote">登录或注册即表示遵守黑卡社区规范</p>
+              </>
+            )}
+            {authView === "signup" && (
+              <div className="auth-links is-center">
+                <span className="auth-links-text">已有账号</span>
+                <button type="button" className="auth-link" onClick={() => switchAuthView("login")}>直接登录</button>
+              </div>
+            )}
+            {authView === "forgot" && (
+              <div className="auth-links">
+                <button type="button" className="auth-link" onClick={() => { setAuthPurpose("recovery"); switchAuthView("recover-code"); }}>使用账号恢复码</button>
+              </div>
+            )}
+            {authView === "recover-code" && (
+              <div className="auth-links">
+                <button type="button" className="auth-link" onClick={() => switchAuthView("forgot")}>改用邮箱验证码找回</button>
+              </div>
+            )}
+            {authView === "confirm" && (
+              <div className="auth-links is-center">
+                {email && <button type="button" className="auth-link" disabled={busy} onClick={() => void resendConfirmation()}>{busy ? "正在发送" : authPurpose === "signup" ? "重新发送确认邮件" : "重新发送重置邮件"}</button>}
+              </div>
+            )}
+          </form>
+          <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
+          <p className="auth-footnote">登录即表示遵守黑卡社区规范</p>
         </div>
       </section>
     );
@@ -1951,31 +1935,126 @@ function extractWebLinks(text: string): Array<{ url: string; start: number; end:
   return out;
 }
 
-function resolveWebInternalTarget(rawUrl: string): { type: string; id: string; siteLabel: string; fallbackTitle: string; sub: string; isInternal: boolean } {
+function resolveWebInternalTarget(rawUrl: string): { type: string; id: string; siteLabel: string; fallbackTitle: string; sub: string; isInternal: boolean; host: string } {
   try {
     const u = new URL(rawUrl, typeof window !== "undefined" ? window.location.origin : "https://moonclean.shop");
     const isInternal = u.hostname === "moonclean.shop" || u.hostname.endsWith(".moonclean.shop") || rawUrl.startsWith("/");
     const aiPost = u.searchParams.get("aiPost");
     const post = u.searchParams.get("post");
     const series = u.searchParams.get("series");
-    if (aiPost) return { type: "ai_resource", id: aiPost, siteLabel: "黑卡 HEIKA · AI 资源", fallbackTitle: "查看 AI 资源详情", sub: "点击在黑卡中直接打开", isInternal };
-    if (series) return { type: "series", id: series, siteLabel: "黑卡 HEIKA · 连载合集", fallbackTitle: "查看黑卡连载合集", sub: "点击在黑卡中直接打开", isInternal };
-    if (post) return { type: "post", id: post, siteLabel: "黑卡 HEIKA · 精选作品", fallbackTitle: "查看黑卡精选作品", sub: "点击在黑卡中直接打开", isInternal };
+    if (aiPost) return { type: "ai_resource", id: aiPost, siteLabel: "黑卡 · AI 资源", fallbackTitle: "查看 AI 资源详情", sub: "AI 资源", isInternal, host: u.hostname };
+    if (series) return { type: "series", id: series, siteLabel: "黑卡 · 连载合集", fallbackTitle: "查看连载合集", sub: "连载合集", isInternal, host: u.hostname };
+    if (post) return { type: "post", id: post, siteLabel: "黑卡 · 精选作品", fallbackTitle: "查看精选作品", sub: "精选作品", isInternal, host: u.hostname };
     if (u.pathname.startsWith("/apps/")) {
       const slug = u.pathname.replace(/^\/apps\//, "").split("/")[0] || "";
-      return { type: "app", id: slug, siteLabel: "黑卡 HEIKA · 应用中心", fallbackTitle: `打开应用 ${slug}`, sub: "点击直达应用详情", isInternal };
+      return { type: "app", id: slug, siteLabel: "黑卡 · 应用中心", fallbackTitle: `应用 ${slug}`, sub: "应用", isInternal, host: u.hostname };
     }
-    if (isInternal) return { type: "post", id: "", siteLabel: "黑卡 HEIKA", fallbackTitle: "打开黑卡站内链接", sub: u.pathname + u.search, isInternal: true };
-    return { type: "external", id: "", siteLabel: u.hostname.replace(/^www\./, ""), fallbackTitle: rawUrl.replace(/^https?:\/\//, "").slice(0, 56), sub: u.hostname, isInternal: false };
+    if (isInternal) return { type: "post", id: "", siteLabel: "黑卡", fallbackTitle: "打开站内链接", sub: u.pathname + u.search, isInternal: true, host: u.hostname };
+    return { type: "external", id: "", siteLabel: u.hostname.replace(/^www\./, ""), fallbackTitle: rawUrl.replace(/^https?:\/\//, "").slice(0, 56), sub: u.hostname, isInternal: false, host: u.hostname };
   } catch {
-    return { type: "external", id: "", siteLabel: "网页链接", fallbackTitle: rawUrl.slice(0, 56), sub: rawUrl, isInternal: false };
+    return { type: "external", id: "", siteLabel: "网页链接", fallbackTitle: rawUrl.slice(0, 56), sub: rawUrl, isInternal: false, host: "" };
   }
 }
 
+type ChatLinkMeta = { title?: string; desc?: string; image?: string };
+const chatLinkMetaCache = new Map<string, ChatLinkMeta>();
+
+function useChatLinkMeta(url: string, info: { type: string; id: string; isInternal: boolean }): ChatLinkMeta | null {
+  const [meta, setMeta] = useState<ChatLinkMeta | null>(() => chatLinkMetaCache.get(url) || null);
+  useEffect(() => {
+    const cached = chatLinkMetaCache.get(url);
+    if (cached) { setMeta(cached); return; }
+    if (!info.isInternal || !info.id) { setMeta(null); return; }
+    const endpoint =
+      info.type === "app" ? `/api/v1/apps/${encodeURIComponent(info.id)}` :
+      info.type === "post" || info.type === "ai_resource" ? `/api/v1/posts/${encodeURIComponent(info.id)}` : null;
+    if (!endpoint) return;
+    let cancelled = false;
+    void fetch(endpoint, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((json) => {
+        const data = json?.data;
+        if (!data) return;
+        let next: ChatLinkMeta | null = null;
+        if (info.type === "app" && data.app) {
+          next = {
+            title: data.app.name || undefined,
+            desc: data.app.tagline || undefined,
+            image: data.app.iconUrl || data.app.coverUrl || undefined,
+          };
+        } else if (info.type === "post" && (data.title || data.body)) {
+          const cover = data.image || data.cover || (Array.isArray(data.thumbnailImages) ? data.thumbnailImages[0] : "") || (Array.isArray(data.images) ? data.images[0] : "");
+          next = {
+            title: data.title || undefined,
+            desc: data.aiSummary || data.summary || undefined,
+            image: typeof cover === "string" && /^https?:|^data:/.test(cover) ? cover : undefined,
+          };
+        }
+        if (next) {
+          chatLinkMetaCache.set(url, next);
+          if (!cancelled) setMeta(next);
+        }
+      })
+      .catch(() => { /* 解析失败按链接文字兜底 */ });
+    return () => { cancelled = true; };
+  }, [url, info.type, info.id, info.isInternal]);
+  return meta;
+}
+
+function ChatLinkCard({ url, label, onOpen }: { url: string; label?: string; onOpen: (url: string) => void }) {
+  const info = useMemo(() => resolveWebInternalTarget(url), [url]);
+  const meta = useChatLinkMeta(url, info);
+  const title = (meta?.title || label || info.fallbackTitle || url).slice(0, 64);
+  const desc = (meta?.desc || "").replace(/\s+/g, " ").slice(0, 80);
+  return (
+    <button type="button" className="chat-link-card" onClick={(event) => { event.stopPropagation(); onOpen(url); }}>
+      <span className="chat-link-card-copy">
+        <strong>{title}</strong>
+        {desc && <span className="chat-link-card-desc">{desc}</span>}
+        <small>{info.siteLabel}</small>
+      </span>
+      {meta?.image && (
+        <img
+          className="chat-link-card-thumb"
+          src={meta.image}
+          alt=""
+          loading="lazy"
+          onError={(event) => { event.currentTarget.style.display = "none"; }}
+        />
+      )}
+    </button>
+  );
+}
+
+type MessageLinkSegment = { kind: "text"; text: string } | { kind: "link"; url: string; label: string };
+
+function parseMessageLinkSegments(body: string): MessageLinkSegment[] {
+  const segments: MessageLinkSegment[] = [];
+  const pattern = /\[([^\]\n]{1,80})\]\s*\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']+)/g;
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(body)) !== null) {
+    if (match.index > cursor) segments.push({ kind: "text", text: body.slice(cursor, match.index) });
+    let url = match[2] || match[3] || "";
+    let end = match.index + match[0].length;
+    if (!match[2]) {
+      while (url.length > 0 && /[.,)\]>;!?。，）】》]/.test(url[url.length - 1])) {
+        url = url.slice(0, -1);
+        end -= 1;
+      }
+    }
+    if (url.length >= 4) segments.push({ kind: "link", url, label: match[1]?.trim() || "" });
+    else if (match[0]) segments.push({ kind: "text", text: match[0] });
+    cursor = end;
+  }
+  if (cursor < body.length) segments.push({ kind: "text", text: body.slice(cursor) });
+  return segments;
+}
+
 function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResource?: (type: string, id: string, url: string) => void }) {
-  const links = extractWebLinks(body);
-  const openUrl = (url: string, event: React.MouseEvent) => {
-    event.stopPropagation();
+  const segments = useMemo(() => parseMessageLinkSegments(body), [body]);
+  const links = segments.filter((item): item is Extract<MessageLinkSegment, { kind: "link" }> => item.kind === "link");
+  const openUrl = (url: string) => {
     const target = resolveWebInternalTarget(url);
     if (target.isInternal && onOpenResource && target.id) {
       onOpenResource(target.type, target.id, url);
@@ -1990,36 +2069,28 @@ function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResourc
 
   if (!links.length) return <p>{body}</p>;
 
-  const nodes: React.ReactNode[] = [];
-  let cursor = 0;
-  links.forEach((item, index) => {
-    if (item.start > cursor) nodes.push(body.slice(cursor, item.start));
-    nodes.push(
-      <a key={`${index}-${item.start}`} href={item.url} className="tg-rich-link" onClick={(e) => { e.preventDefault(); openUrl(item.url, e); }}>
-        {item.url}
-      </a>
+  const residualText = segments.filter((item) => item.kind === "text").map((item) => item.text).join("").trim();
+  // 整条消息就是一张链接（含 Markdown 链接）：只显示微信式卡片，不再露出裸链接。
+  if (links.length === 1 && !residualText) {
+    return (
+      <div className="chat-link-wrap">
+        <ChatLinkCard url={links[0].url} label={links[0].label} onOpen={openUrl} />
+      </div>
     );
-    cursor = item.end;
-  });
-  if (cursor < body.length) nodes.push(body.slice(cursor));
-
-  const primary = links[0];
-  const info = resolveWebInternalTarget(primary.url);
-  const lines = body.split("\n").map((l) => l.trim()).filter((l) => l && !l.includes(primary.url) && !l.startsWith("这是黑卡的链接"));
-  const headline = (lines[0] || info.fallbackTitle).replace(/^《|》$/g, "").slice(0, 48);
-  const sub = (lines[1] || info.sub).slice(0, 56);
+  }
 
   return (
     <div className="tg-rich-wrap">
-      <p>{nodes}</p>
-      <button type="button" className="tg-link-preview" onClick={(e) => openUrl(primary.url, e)}>
-        <span className="tg-link-bar" aria-hidden="true" />
-        <span className="tg-link-copy">
-          <em>{info.siteLabel}</em>
-          <strong>{headline}</strong>
-          <small>{sub}</small>
-        </span>
-      </button>
+      <p>
+        {segments.map((segment, index) => {
+          if (segment.kind === "text") return <span key={`t-${index}`}>{segment.text}</span>;
+          return (
+            <a key={`l-${index}`} href={segment.url} className="tg-rich-link" onClick={(event) => { event.preventDefault(); openUrl(segment.url); }}>
+              {segment.label || segment.url}
+            </a>
+          );
+        })}
+      </p>
     </div>
   );
 }

@@ -85,7 +85,7 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
       title: series.title,
       blurb,
       url,
-      text: `《${series.title}》\n${blurb}\n这是黑卡的链接，打开后可以进入黑卡探索更多内容：\n${url}`,
+      text: `${series.title}\n${blurb}\n${url}`,
       cover: series.coverUrl || undefined,
       author: series.creator?.nickname || "黑卡创作者",
       source: `黑卡 HEIKA · ${KIND_LABEL[series.kind] || "合集"}`,
