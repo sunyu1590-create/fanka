@@ -20,6 +20,10 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.io.File
@@ -69,7 +73,19 @@ object SharePosterRenderer {
 
         onProgress(SharePosterProgress(22, "读取封面"))
         yield()
-        val cover = loadCover(input.coverUrl)
+        val cover = coroutineScope {
+            var tick = 22
+            val ticker = launch {
+                while (isActive) {
+                    delay(160)
+                    tick = (tick + 1).coerceAtMost(36)
+                    onProgress(SharePosterProgress(tick, "读取封面"))
+                }
+            }
+            val loaded = loadCover(input.coverUrl)
+            ticker.cancel()
+            loaded
+        }
 
         onProgress(SharePosterProgress(40, "排版文字"))
         yield()
@@ -258,19 +274,16 @@ object SharePosterRenderer {
         }
         canvas.drawRoundRect(36f, 36f, WIDTH - 36f, HEIGHT - 36f, 42f, 42f, borderPaint)
 
-        val hasCover = cover != null
-        val textX = if (hasCover) margin + 198f + 42f else margin
+        val textX = margin + 198f + 42f
         val textW = WIDTH - margin - textX
-        if (hasCover) {
-            drawCover(canvas, cover, margin, 102f, 198f, 198f, 27f, true)
-        }
+        drawCover(canvas, cover, margin, 102f, 198f, 198f, 27f, true)
 
         progress(SharePosterProgress(72, "合成封面与文字"))
         yield()
 
         var cursor = 102f
         val titlePaint = textPaint(51f, 0xFF171717.toInt(), bold)
-        val titleH = drawText(canvas, input.title, textX, cursor, textW, titlePaint, if (hasCover) 3 else 2)
+        val titleH = drawText(canvas, input.title, textX, cursor, textW, titlePaint, 3)
         cursor += maxOf(titleH, 69f) + 18f
 
         val metaPaint = textPaint(30f, 0xFF78716C.toInt(), regular)
@@ -280,7 +293,7 @@ object SharePosterRenderer {
             cursor += metaH
         }
 
-        val blurbTop = maxOf(cursor, if (hasCover) 102f + 198f else 0f) + 54f
+        val blurbTop = maxOf(cursor, 102f + 198f) + 54f
         val blurbPaint = textPaint(36f, 0xFF57534E.toInt(), regular)
         val blurbBudget = FOOTER_TOP - 42f - blurbTop
         val blurbMax = (blurbBudget / lineHeight(blurbPaint)).toInt().coerceIn(0, 4)

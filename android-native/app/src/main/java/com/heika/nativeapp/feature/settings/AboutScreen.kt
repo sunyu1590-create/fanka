@@ -43,6 +43,9 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(143, "2026.12.16", listOf(
+        "海报读取封面最多等待 8 秒，等待期间进度持续推进；封面缺省时紧凑模板改用品牌占位，版式保持完整。",
+    )),
     NativeRelease(142, "2026.12.16", listOf(
         "底部导航与详情操作栏恢复上一版尺寸与布局，详情页重新提供分享按钮。",
         "分享面板恢复「标题 + 作者 + 来源」预览结构，并新增三套海报模板、二维码与高清海报导出。",
