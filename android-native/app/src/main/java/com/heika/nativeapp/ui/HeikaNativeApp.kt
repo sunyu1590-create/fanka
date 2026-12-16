@@ -706,12 +706,15 @@ fun HeikaNativeApp(
                     ),
                 ) { entry ->
                     val storeWebViewModel: WebContainerViewModel = hiltViewModel()
-                    val storeSession by storeWebViewModel.session.collectAsState()
+                    val storeWebState by storeWebViewModel.state.collectAsState()
                     val path = entry.arguments?.getString("path").orEmpty().ifBlank { "/store?app=1" }
                     NativeWebScreen(
                         title = "商城",
                         path = path,
-                        sessionJson = storeSession,
+                        sessionJson = storeWebState.sessionJson,
+                        bridgeTicket = storeWebState.ticket,
+                        sessionReady = storeWebState.ready,
+                        stageText = webStageText(storeWebState.stage),
                         showHeader = false,
                         onBack = { nav.popBackStack() },
                         onEvent = { type, _ ->
@@ -871,23 +874,17 @@ fun HeikaNativeApp(
                 }
                 composable("membership") {
                     val membershipWebVm: WebContainerViewModel = hiltViewModel()
-                    val webSession by membershipWebVm.session.collectAsState()
-                    val ticket by membershipWebVm.ticket.collectAsState()
-                    val ready by membershipWebVm.ready.collectAsState()
-                    if (!ready) {
-                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            androidx.compose.material3.CircularProgressIndicator(color = androidx.compose.material3.MaterialTheme.colorScheme.primary)
-                        }
-                    } else {
-                        NativeWebScreen(
-                            title = "会员中心",
-                            path = "/membership?app=1",
-                            sessionJson = webSession,
-                            bridgeTicket = ticket,
-                            onBack = { nav.popBackStack() },
-                            onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
-                        )
-                    }
+                    val webState by membershipWebVm.state.collectAsState()
+                    NativeWebScreen(
+                        title = "会员中心",
+                        path = "/membership?app=1",
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
+                    )
                 }
                 composable("membership-redeem") {
                     MembershipRedeemScreen(onBack = { nav.popBackStack() }, onLogin = { nav.navigate("account") })
@@ -913,26 +910,31 @@ fun HeikaNativeApp(
                     )
                 }
                 composable("settings") {
+                    val openSettingsSection: (String, String?) -> Unit = { section, focus ->
+                        when (section) {
+                            "about" -> nav.navigate("about")
+                            "network-access" -> nav.navigate("network-diagnostic")
+                            // 管理员中心统一指向网页端：APP 不再维护原生管理界面。
+                            "admin" -> nav.navigate("admin/web")
+                            // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
+                            "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
+                            "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
+                            "decor-bg-hub" -> nav.navigate("background-center")
+                            "decor-global-bg" -> nav.navigate("global-bg")
+                            "decor-home-bg" -> nav.navigate("home-bg")
+                            "decor-discover-bg" -> nav.navigate("discover-bg")
+                            "decor-reading-bg" -> nav.navigate("reading-bg")
+                            "decor-chat-bg" -> nav.navigate("chat-bg")
+                            else -> {
+                                val suffix = focus?.takeIf { it.isNotBlank() }?.let { "?focus=${Uri.encode(it)}" }.orEmpty()
+                                nav.navigate("settings/$section$suffix")
+                            }
+                        }
+                    }
                     SettingsScreen(
                         onBack = { nav.popBackStack() },
-                        onSection = { section ->
-                            when (section) {
-                                "about" -> nav.navigate("about")
-                                "network-access" -> nav.navigate("network-diagnostic")
-                                // 管理员中心统一指向网页端：APP 不再维护原生管理界面。
-                                "admin" -> nav.navigate("admin/web")
-                                // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
-                                "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
-                                "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
-                                "decor-bg-hub" -> nav.navigate("background-center")
-                                "decor-global-bg" -> nav.navigate("global-bg")
-                                "decor-home-bg" -> nav.navigate("home-bg")
-                                "decor-discover-bg" -> nav.navigate("discover-bg")
-                                "decor-reading-bg" -> nav.navigate("reading-bg")
-                                "decor-chat-bg" -> nav.navigate("chat-bg")
-                                else -> nav.navigate("settings/$section")
-                            }
-                        },
+                        onSection = { section -> openSettingsSection(section, null) },
+                        onSearchResult = { section, focus -> openSettingsSection(section, focus) },
                     )
                 }
                 composable("network-diagnostic") {
@@ -1035,12 +1037,15 @@ fun HeikaNativeApp(
                     arguments = listOf(navArgument("feature") { type = NavType.StringType }),
                 ) { entry ->
                     val webViewModel: WebContainerViewModel = hiltViewModel()
-                    val webSession by webViewModel.session.collectAsState()
+                    val webState by webViewModel.state.collectAsState()
                     val feature = entry.arguments?.getString("feature").orEmpty()
                     NativeWebScreen(
                         title = webTitle(feature),
                         path = webPath(feature),
-                        sessionJson = webSession,
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
                         decorSynced = decorViewModel.appliedTick,
                         onBack = { nav.popBackStack() },
                         onEvent = { type, _ ->
@@ -1062,12 +1067,15 @@ fun HeikaNativeApp(
                     ),
                 ) { entry ->
                     val webViewModel: WebContainerViewModel = hiltViewModel()
-                    val webSession by webViewModel.session.collectAsState()
+                    val webState by webViewModel.state.collectAsState()
                     val path = entry.arguments?.getString("path").orEmpty().ifBlank { "/?app=1" }
                     NativeWebScreen(
                         title = "封面设置",
                         path = path,
-                        sessionJson = webSession,
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
                         showHeader = false,
                         onBack = { nav.popBackStack() },
                         onEvent = { type, _ ->
@@ -1087,11 +1095,15 @@ fun HeikaNativeApp(
                     )
                 }
                 composable(
-                    route = "settings/{section}",
-                    arguments = listOf(navArgument("section") { type = NavType.StringType }),
+                    route = "settings/{section}?focus={focus}",
+                    arguments = listOf(
+                        navArgument("section") { type = NavType.StringType },
+                        navArgument("focus") { type = NavType.StringType; defaultValue = "" },
+                    ),
                 ) { entry ->
                     SettingsDetailScreen(
                         section = entry.arguments?.getString("section").orEmpty(),
+                        focusQuery = entry.arguments?.getString("focus").orEmpty(),
                         onBack = { nav.popBackStack() },
                         onAccount = { nav.navigate("account") },
                         onEditProfile = { nav.navigate("edit-profile") },
@@ -1122,14 +1134,17 @@ fun HeikaNativeApp(
                 }
                 composable("edit-profile-web") {
                     val webViewModel: WebContainerViewModel = hiltViewModel()
-                    val webSession by webViewModel.session.collectAsState()
+                    val webState by webViewModel.state.collectAsState()
                     val currentEntry by nav.currentBackStackEntryAsState()
                     val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
                     NativeWebScreen(
                         title = "编辑个人资料",
                         path = "/?app=1&mine=profile&requireAuth=1",
-                        sessionJson = webSession,
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
                         onBack = { nav.popBackStack() },
                         onEvent = { type, _ ->
                             when (type) {
@@ -1144,11 +1159,14 @@ fun HeikaNativeApp(
                     // 会话通过桥接带入；若当前账号没有管理员权限，页面内会显示登录引导，
                     // 允许在网页里手动用管理员账号授权后继续，不需要退出重进 APP。
                     val webViewModel: WebContainerViewModel = hiltViewModel()
-                    val webSession by webViewModel.session.collectAsState()
+                    val webState by webViewModel.state.collectAsState()
                     NativeWebScreen(
                         title = "管理后台",
                         path = "/?app=1&admin=1&requireAuth=1",
-                        sessionJson = webSession,
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
                         // 网页管理后台自带顶栏（返回 + 刷新），原生不再叠一层头。
                         showHeader = false,
                         onBack = { nav.popBackStack() },
@@ -1580,6 +1598,13 @@ private fun navigateTopLevel(nav: androidx.navigation.NavHostController, target:
 
 /** APP 内网页容器的目标页：只直达功能子页，不经过网页首页。
  *  装扮与创意工坊已改原生（DecorCenterScreen），不再从这里进入。 */
+private fun webStageText(stage: String): String = when (stage) {
+    "restoring" -> "正在恢复登录状态…"
+    "ticket" -> "正在同步网页登录态…"
+    "finishing" -> "正在准备网页…"
+    else -> "正在准备网页…"
+}
+
 private fun webTitle(feature: String): String = when (feature) {
     "missions" -> "今日任务"
     "explore-center" -> "探索中心"

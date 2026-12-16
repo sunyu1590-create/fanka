@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,11 +43,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,7 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,9 +87,12 @@ import com.heika.nativeapp.feature.profile.ProfileViewModel
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 import java.util.Locale
 
 data class SettingsEntry(val key: String, val title: String, val iconRes: Int)
+
+private val LocalSettingsHighlight = compositionLocalOf<String?> { null }
 
 @Composable
 private fun CertificationSettingsContent() {
@@ -261,11 +275,16 @@ private fun SettingsRow(
     enabled: Boolean = true,
     showChevron: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
+    highlightTitle: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
+    val focusQuery = LocalSettingsHighlight.current ?: highlightTitle
+    val highlighted = isSettingsTitleMatch(title, focusQuery)
+    val titleText = if (!highlightTitle.isNullOrBlank()) highlightedText(title, highlightTitle, MaterialTheme.colorScheme.primary) else AnnotatedString(title)
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 58.dp)
+            .then(if (highlighted) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .08f)) else Modifier)
             .then(if (onClick != null) Modifier.clickable(enabled) { onClick() } else Modifier)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -284,10 +303,14 @@ private fun SettingsRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                title,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f),
+                text = titleText,
+                color = when {
+                    highlighted -> MaterialTheme.colorScheme.primary
+                    enabled -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f)
+                },
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -314,10 +337,15 @@ private fun SettingsRow(
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onSection: (String) -> Unit) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onSection: (String) -> Unit,
+    onSearchResult: (section: String, focus: String) -> Unit = { section, _ -> onSection(section) },
+) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val adminAccess by viewModel.adminAccess.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
+    // 返回设置页时保留搜索词与滚动位置，避免点进二级项再回来又要重新输入。
+    var query by rememberSaveable { mutableStateOf("") }
     val trimmedQuery = query.trim()
     val visibleGroups = remember(trimmedQuery) {
         if (trimmedQuery.isBlank()) SettingGroups
@@ -328,86 +356,95 @@ fun SettingsScreen(onBack: () -> Unit, onSection: (String) -> Unit) {
             if (hits.isEmpty()) null else heading to hits
         }
     }
+    val searchHits = remember(trimmedQuery, adminAccess) {
+        if (trimmedQuery.isBlank()) emptyList() else searchSettings(trimmedQuery, adminAccess == true)
+    }
     Column(Modifier.fillMaxSize()) {
         BackHeader("设置", onBack)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it.take(24) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-            placeholder = { Text("搜索设置项，如 通知、玻璃、缓存", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) },
-            leadingIcon = { Icon(HeikaIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp)) },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    Icon(
-                        HeikaIcons.Close,
-                        contentDescription = "清空搜索",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp).clickable { query = "" },
-                    )
-                }
-            } else null,
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-        )
+        SettingsSearchField(query = query, onQueryChange = { query = it.take(24) })
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 110.dp)) {
-            if (visibleGroups.isEmpty()) {
-                item(key = "settings-empty") {
+            if (trimmedQuery.isBlank()) {
+                visibleGroups.forEach { (heading, entries) ->
+                    item(key = "heading-$heading") { SettingsGroupTitle(heading) }
+                    item(key = "group-$heading") {
+                        val activeGlassLabel = com.heika.nativeapp.ui.LocalHeikaGlassPreset.current.label
+                        SettingsGroup {
+                            entries.forEachIndexed { index, entry ->
+                                val badgeText = when (entry.key) {
+                                    "decor-liquid-glass" -> activeGlassLabel
+                                    "decor-bg-hub" -> "5 场景"
+                                    else -> null
+                                }
+                                SettingsRow(
+                                    title = entry.title,
+                                    iconRes = entry.iconRes,
+                                    trailing = if (badgeText != null) {
+                                        {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(badgeText, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                                Icon(
+                                                    HeikaIcons.Forward, null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                                                    modifier = Modifier.size(17.dp),
+                                                )
+                                            }
+                                        }
+                                    } else null,
+                                ) { onSection(entry.key) }
+                                if (index < entries.lastIndex) SettingsDivider()
+                            }
+                        }
+                    }
+                }
+                if (adminAccess == true) {
+                    item(key = "admin-heading") { SettingsGroupTitle("管理") }
+                    item(key = "admin-entry") {
+                        SettingsGroup {
+                            SettingsRow(
+                                "管理员中心",
+                                subtitle = "网页版控制台 · 内容审核与运营",
+                                iconRes = HeikaIconRes.Admin,
+                                onClick = { onSection("admin") },
+                            )
+                        }
+                    }
+                }
+            } else if (searchHits.isEmpty()) {
+                item(key = "settings-empty-$trimmedQuery") {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 48.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text("没有找到相关设置", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("换个关键词试试，或清空搜索查看全部设置。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text("换个关键词试试，如 通知、玻璃、缓存、触觉。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
-            }
-            visibleGroups.forEach { (heading, entries) ->
-                item(key = "heading-$heading-$trimmedQuery") { SettingsGroupTitle(heading) }
-                item(key = "group-$heading-$trimmedQuery") {
-                    val activeGlassLabel = com.heika.nativeapp.ui.LocalHeikaGlassPreset.current.label
+            } else {
+                item(key = "settings-result-count-$trimmedQuery") {
+                    SettingsGroupTitle("找到 ${searchHits.size} 个设置项")
+                }
+                item(key = "settings-results-$trimmedQuery") {
                     SettingsGroup {
-                        entries.forEachIndexed { index, entry ->
-                            val badgeText = when (entry.key) {
-                                "decor-liquid-glass" -> activeGlassLabel
-                                "decor-bg-hub" -> "5 场景"
-                                else -> null
-                            }
+                        searchHits.forEachIndexed { index, entry ->
                             SettingsRow(
                                 title = entry.title,
+                                subtitle = entry.summary.ifBlank { entry.group },
                                 iconRes = entry.iconRes,
-                                trailing = if (badgeText != null) {
-                                    {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(
-                                                badgeText,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 12.sp,
-                                            )
-                                            Icon(
-                                                HeikaIcons.Forward, null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
+                                trailing = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(entry.group, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, maxLines = 1)
+                                        Icon(
+                                            HeikaIcons.Forward, null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                                            modifier = Modifier.size(17.dp),
+                                        )
                                     }
-                                } else null,
-                            ) { onSection(entry.key) }
-                            if (index < entries.lastIndex) SettingsDivider()
+                                },
+                                highlightTitle = trimmedQuery,
+                            ) { onSearchResult(entry.section, entry.title) }
+                            if (index < searchHits.lastIndex) SettingsDivider(start = 14.dp)
                         }
-                    }
-                }
-            }
-            if (adminAccess == true) {
-                item(key = "admin-heading") { SettingsGroupTitle("管理") }
-                item(key = "admin-entry") {
-                    SettingsGroup {
-                        SettingsRow(
-                            "管理员中心",
-                            subtitle = "网页版控制台 · 内容审核与运营",
-                            iconRes = HeikaIconRes.Admin,
-                            onClick = { onSection("admin") },
-                        )
                     }
                 }
             }
@@ -415,9 +452,94 @@ fun SettingsScreen(onBack: () -> Unit, onSection: (String) -> Unit) {
     }
 }
 
+/** 搜索框统一做成与设置分组一致的圆角：开启玻璃时为液态玻璃，关闭时保留 18dp 圆角实底。 */
+@Composable
+private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) {
+    val glassEnabled = rememberHeikaLiquidGlassEnabled()
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(HeikaRadii.group)
+    val borderColor = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = .55f)
+    else MaterialTheme.colorScheme.outline.copy(alpha = .32f)
+    HeikaLiquidGlassBox(
+        hazeState = null,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        tier = LiquidGlassTier.Navigation,
+        shape = shape,
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        contentAlignment = Alignment.CenterStart,
+        borderColor = borderColor,
+        shadowElevation = if (glassEnabled) 2.dp else 0.dp,
+        refractionHeight = 6.dp,
+        refractionAmount = 8.dp,
+        dispersionAmount = 1.2.dp,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                HeikaIcons.Search,
+                contentDescription = null,
+                tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(17.dp),
+            )
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text("搜索设置项，如 通知、玻璃、缓存", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    interactionSource = interaction,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable { onQueryChange("") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        HeikaIcons.Close,
+                        contentDescription = "清空搜索",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun isSettingsTitleMatch(title: String, query: String?): Boolean {
+    val q = query?.trim().orEmpty()
+    if (q.isBlank()) return false
+    return title.contains(q, ignoreCase = true) || q.contains(title, ignoreCase = true)
+}
+
+@Composable
+private fun highlightedText(text: String, query: String, color: androidx.compose.ui.graphics.Color): AnnotatedString {
+    val start = text.indexOf(query, ignoreCase = true)
+    if (start < 0) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text.substring(0, start))
+        withStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold)) {
+            append(text.substring(start, start + query.length))
+        }
+        append(text.substring(start + query.length))
+    }
+}
+
 @Composable
 fun SettingsDetailScreen(
     section: String,
+    focusQuery: String = "",
     onBack: () -> Unit,
     onAccount: () -> Unit,
     onEditProfile: () -> Unit,
@@ -496,11 +618,20 @@ fun SettingsDetailScreen(
         "certification" -> "兑换认证码"
         else -> "设置"
     }
+    CompositionLocalProvider(LocalSettingsHighlight provides focusQuery.takeIf { it.isNotBlank() }) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         BackHeader(title, onBack)
+        if (focusQuery.isNotBlank()) {
+            Text(
+                "已为你定位到「$focusQuery」，高亮项即搜索命中",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 11.5.sp,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp),
+            )
+        }
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 110.dp),
+            contentPadding = PaddingValues(start = 20.dp, top = if (focusQuery.isBlank()) 12.dp else 8.dp, end = 20.dp, bottom = 110.dp),
         ) {
             when (section) {
                 "certification" -> item { CertificationSettingsContent() }
@@ -1035,6 +1166,7 @@ fun SettingsDetailScreen(
             }
         }
     }
+    }
     pendingNotesPrivate?.let { value ->
         HeikaGlassDialog(
             title = "更新作品可见范围？",
@@ -1111,12 +1243,15 @@ private fun SettingsHint(text: String, isError: Boolean = false) {
 
 @Composable
 private fun SettingsToggleRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val highlighted = isSettingsTitleMatch(label, LocalSettingsHighlight.current)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .then(if (highlighted) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .08f)) else Modifier)
+            .heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
         }
         com.heika.nativeapp.ui.HeikaLiquidSwitch(checked = checked, onCheckedChange = onChange)

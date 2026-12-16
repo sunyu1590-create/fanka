@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.heika.nativeapp.data.DecorThemeItem
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaGlassHeaderAction
 import com.heika.nativeapp.ui.HeikaNoticeBus
 
 /** 三个主入口：发现装扮 / 我的装扮 / 创作工坊，二级内容用分段控件承载。 */
@@ -112,16 +113,12 @@ fun DecorCenterScreen(
             onBack = onBack,
             trailing = if (tab == "studio") {
                 {
-                    Text(
-                        "投稿方案",
+                    HeikaGlassHeaderAction(
+                        text = "投稿方案",
+                        onClick = { submitOpen = true },
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                            .clickable { submitOpen = true }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             } else {

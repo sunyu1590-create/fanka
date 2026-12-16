@@ -44,7 +44,8 @@ test("应用图片上传按 path 拼接媒体地址并压缩超大图片", () =>
 test("会员中心内嵌网页并使用一次性票据同步登录态", () => {
   const app = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaNativeApp.kt");
   assert.match(app, /path = "\/membership\?app=1"/);
-  assert.match(app, /bridgeTicket = ticket/);
+  assert.match(app, /bridgeTicket = webState\.ticket/);
+  assert.match(app, /sessionReady = webState\.ready/);
   const route = read("app/api/v1/auth/web-session/route.ts");
   assert.match(route, /createWebSessionTicket/);
   const exchange = read("app/api/v1/auth/web-session/exchange/route.ts");

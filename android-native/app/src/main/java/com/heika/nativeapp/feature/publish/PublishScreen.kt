@@ -81,6 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaGlassHeaderAction
 import com.heika.nativeapp.ui.FilterChip
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
@@ -586,11 +587,22 @@ fun PublishScreen(
                 modifier = Modifier.align(Alignment.TopCenter).zIndex(2f).statusBarsPadding(),
                 trailing = {
                     if (state.revisionMode) {
-                        Text(if (state.saving) "保存中" else "保存修改", Modifier.clickable { viewModel.saveDraft() }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        HeikaGlassHeaderAction(
+                            text = if (state.saving) "保存中" else "保存修改",
+                            enabled = !state.saving,
+                            hazeState = hazeState,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.5.sp,
+                            onClick = { if (!state.saving) viewModel.saveDraft() },
+                        )
                     } else {
-                        TextButton({ sheet = "preview" }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                            Text("预览", fontSize = 12.sp)
-                        }
+                        HeikaGlassHeaderAction(
+                            text = "预览",
+                            onClick = { sheet = "preview" },
+                            hazeState = hazeState,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 12.sp,
+                        )
                     }
                 },
             )
@@ -1285,7 +1297,12 @@ private fun PublishSheet(
                 hazeState = null,
                 modifier = Modifier.fillMaxWidth(),
                 trailing = {
-                    TextButton(onClick = onClose) { Text("完成", fontSize = 12.sp) }
+                    HeikaGlassHeaderAction(
+                        text = "完成",
+                        onClick = onClose,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 12.sp,
+                    )
                 },
             )
             Box(

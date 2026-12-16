@@ -5,6 +5,7 @@
 
 package com.heika.nativeapp.feature.discovery
 
+import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -224,15 +225,17 @@ private fun AiScenarioChip(label: String, selected: Boolean, onClick: () -> Unit
 
 @Composable
 private fun AiResourceHeader(title: String, onBack: () -> Unit, onSearch: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) { Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onSurface) }
-        Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (onSearch != null) IconButton(onClick = onSearch) { Icon(HeikaIcons.Search, contentDescription = "搜索 AI 资源", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        else Spacer(Modifier.width(48.dp))
-    }
+    BackHeader(
+        title = title,
+        onBack = onBack,
+        trailing = if (onSearch != null) {
+            {
+                com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onSearch, hazeState = null, size = 38.dp) {
+                    Icon(HeikaIcons.Search, contentDescription = "搜索 AI 资源", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                }
+            }
+        } else null,
+    )
 }
 
 private val AI_SCENARIOS = listOf(

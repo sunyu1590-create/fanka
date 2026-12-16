@@ -49,6 +49,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heika.nativeapp.feature.detail.ReadingBackgroundEditorContent
 import com.heika.nativeapp.feature.detail.ReadingBackgroundLayer
+import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.heikaReadingPalette
 import com.heika.nativeapp.ui.HeikaAvatar
@@ -74,17 +75,7 @@ internal fun chatMotionMs(base: Int): Int {
 
 @Composable
 internal fun ChatSubHeader(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-            Icon(HeikaIcons.Back, "返回", modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onBackground)
-        }
-        Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = HeikaType.headerTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        trailing?.invoke()
-    }
+    BackHeader(title = title, onBack = onBack, trailing = trailing)
 }
 
 @Composable

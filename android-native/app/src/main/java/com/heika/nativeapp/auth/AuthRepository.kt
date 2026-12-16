@@ -69,8 +69,8 @@ class AuthRepository @Inject constructor(
     suspend fun currentToken(): String? = restore()?.accessToken
 
     /** 换取 60 秒有效的一次性网页登录凭证（会员中心等内嵌网页用）。 */
-    suspend fun webSessionTicket(): String? = withContext(Dispatchers.IO) {
-        val token = currentToken() ?: return@withContext null
+    suspend fun webSessionTicket(tokenOverride: String? = null): String? = withContext(Dispatchers.IO) {
+        val token = tokenOverride ?: currentToken() ?: return@withContext null
         runCatching {
             val root = apiRequest("/api/v1/auth/web-session", token = token, body = JSONObject()) as? JSONObject
             val payload = root?.optJSONObject("data") ?: root

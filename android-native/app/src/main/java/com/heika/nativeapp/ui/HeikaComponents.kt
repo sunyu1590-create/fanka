@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -197,16 +198,35 @@ fun BackHeader(
             ) {
                 Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
             }
-            Text(
-                title,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = centeredTitleSize,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 56.dp),
-            )
+            // 居中标题统一包进液态玻璃胶囊；左右各留 56dp 给返回键与右侧操作，
+            // 长标题在胶囊内省略，不会压到两侧按钮。
+            Box(
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 56.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
+                    tier = LiquidGlassTier.Navigation,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                    refractionHeight = 7.dp,
+                    refractionAmount = 9.dp,
+                    dispersionAmount = 1.2.dp,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.heightIn(min = 34.dp),
+                ) {
+                    Text(
+                        title,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = centeredTitleSize,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
             Box(Modifier.align(Alignment.CenterEnd).widthIn(min = 44.dp), contentAlignment = Alignment.CenterEnd) {
                 trailing?.invoke()
             }
@@ -228,6 +248,56 @@ fun BackHeader(
         }
         Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = HeikaType.headerTitle, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing?.invoke()
+    }
+}
+
+/** 顶栏右侧文字操作：与返回键、标题胶囊共用同一套液态玻璃与按压反馈。 */
+@Composable
+fun HeikaGlassHeaderAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
+    enabled: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.onBackground,
+    fontSize: TextUnit = 12.5.sp,
+    fontWeight: FontWeight = FontWeight.Medium,
+) {
+    val motion = LocalHeikaMotion.current
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = modifier
+            .height(36.dp)
+            .heikaElasticPress(pressed && enabled, pressedScale = 0.92f)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = {
+                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
+        tier = LiquidGlassTier.Navigation,
+        shape = CircleShape,
+        contentPadding = PaddingValues(horizontal = 13.dp),
+        contentAlignment = Alignment.Center,
+        refractionHeight = 7.dp,
+        refractionAmount = 9.dp,
+        dispersionAmount = 1.2.dp,
+        shadowElevation = if (enabled) 3.dp else 0.dp,
+    ) {
+        Text(
+            text,
+            color = if (enabled) color else color.copy(alpha = .45f),
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1,
+        )
     }
 }
 

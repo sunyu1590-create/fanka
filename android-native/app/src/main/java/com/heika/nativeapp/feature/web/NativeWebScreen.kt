@@ -76,6 +76,9 @@ fun NativeWebScreen(
     sessionJson: String?,
     bridgeTicket: String? = null,
     decorSynced: kotlinx.coroutines.flow.Flow<String>? = null,
+    // 登录态与票据是否已经准备好；未就绪时先显示同一张进度页，不在外层再插一个阻塞圆圈。
+    sessionReady: Boolean = true,
+    stageText: String? = null,
     // 网页自带完整顶栏时（如管理后台）隐藏原生头，避免同时出现两个返回键。
     showHeader: Boolean = true,
     onBack: () -> Unit,
@@ -318,7 +321,9 @@ fun NativeWebScreen(
                 },
                 update = { view -> webView = view },
             )
-            LaunchedEffect(path, bridgeTicket, reloadKey) {
+            LaunchedEffect(path, bridgeTicket, reloadKey, sessionReady) {
+                // 等待登录态与票据就绪后只加载一次，消除加载→拿票据→整页重载的二次闪屏。
+                if (!sessionReady) return@LaunchedEffect
                 progress = 0f
                 failed = null
                 val base = BuildConfig.API_BASE_URL.trimEnd('/') + path
@@ -337,7 +342,7 @@ fun NativeWebScreen(
                 }
             }
             // 过渡页只在「还没有真实进度」或加载未完成时出现，进度是真实值。
-            if (progress < 1f && failed == null) {
+            if ((progress < 1f || !sessionReady) && failed == null) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(
                         Modifier.align(Alignment.Center).padding(28.dp),
@@ -359,14 +364,22 @@ fun NativeWebScreen(
                             )
                         }
                         Text("黑卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
-                        Text("正在打开「$title」", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text(
+                            if (!sessionReady) stageText ?: "正在同步登录状态…" else "正在打开「$title」",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
                         Box(Modifier.fillMaxWidth(0.6f).height(3.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(99.dp))) {
                             Box(
-                                Modifier.fillMaxWidth(progress.coerceIn(0.04f, 1f)).height(3.dp)
+                                Modifier.fillMaxWidth(if (!sessionReady) 0.08f else progress.coerceIn(0.04f, 1f)).height(3.dp)
                                     .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(99.dp)),
                             )
                         }
-                        Text("${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f), fontSize = 10.sp)
+                        Text(
+                            if (!sessionReady) "登录态准备中" else "${(progress * 100).toInt()}%",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
+                            fontSize = 10.sp,
+                        )
                     }
                 }
             }

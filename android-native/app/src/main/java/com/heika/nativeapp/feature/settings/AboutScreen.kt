@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(153, "2026.12.16", listOf(
+        "设置搜索覆盖全部设置项并直达高亮，搜索框补齐玻璃/非玻璃圆角。",
+        "全局顶栏居中标题与右侧操作统一液态玻璃胶囊，含发布页预览与完成。",
+        "内嵌网页登录态并入进度页并消除二次重载；个人中心首屏分阶段渲染。",
+    )),
     NativeRelease(152, "2026.12.16", listOf(
         "智能通知胶囊配色收敛，仅保留描边晕染；修复附件额度查询与上传失败。",
         "全局返回+标题顶栏标题居中，发布页预览/附件补齐玻璃底栏；应用中心顶栏去黑条并玻璃化。",

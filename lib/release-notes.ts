@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.59",
+    date: "2026.12.16",
+    notes: [
+      { category: "体验优化", text: "安卓端设置搜索覆盖全部一级入口与二/三级设置项（主题、字号、动效、隐私、缓存、装扮等），命中后直达对应设置页并高亮定位；搜索框在液态玻璃与关闭玻璃两种模式下统一圆角质感。" },
+      { category: "体验优化", text: "安卓端全局返回+居中标题顶栏补全液态玻璃胶囊，发布页预览/保存、发布预览面板完成、液态玻璃恢复默认、装扮中心投稿等右侧文字操作统一为玻璃胶囊。" },
+      { category: "体验优化", text: "安卓端内嵌网页容器（会员中心、商城、资料编辑等）去掉进入前的阻塞圆圈与二次重载：登录态准备并入进度页分阶段提示，凭证就绪后只加载一次。" },
+      { category: "体验优化", text: "安卓端个人中心首屏加速：资料、作品与统计优先渲染，收藏、点赞与徽章后台补全，避免慢请求拖住整个个人页首屏。" },
+    ],
+  },
+  {
     version: "2.78.58",
     date: "2026.12.16",
     notes: [

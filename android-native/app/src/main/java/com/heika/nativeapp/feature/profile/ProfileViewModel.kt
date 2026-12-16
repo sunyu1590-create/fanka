@@ -10,6 +10,7 @@ import com.heika.nativeapp.data.jsonObjects
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -132,25 +133,22 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
             mutableState.value = ProfileState(own = own, loading = true)
         }
 
-        runCatching {
-            if (own) {
-                val profileReq = async { repository.myProfile() }
-                val postsReq = async { repository.myLibrary("own") }
-                val bookmarksReq = async { repository.myLibrary("bookmarks") }
-                val likedReq = async { repository.myLibrary("liked") }
-                val libraryStateReq = async { repository.myLibraryState() }
-                val progressionReq = async { repository.progression() }
-                val missionsReq = async { repository.dailyMissions() }
-                val badgesReq = async { repository.myAccessCodes() }
+        val before = mutableState.value
+        if (own) {
+            val profileReq = async { repository.myProfile() }
+            val postsReq = async { repository.myLibrary("own") }
+            val bookmarksReq = async { repository.myLibrary("bookmarks") }
+            val likedReq = async { repository.myLibrary("liked") }
+            val libraryStateReq = async { repository.myLibraryState() }
+            val progressionReq = async { repository.progression() }
+            val missionsReq = async { repository.dailyMissions() }
+            val badgesReq = async { repository.myAccessCodes() }
+            try {
                 val data = profileReq.await()
                 val profileJson = data.optJSONObject("profile") ?: data
                 val profile = profileJson.toProfile(id)
                 val ownLibrary = postsReq.await()
-                val bookmarkLibrary = bookmarksReq.await()
-                val likedLibrary = likedReq.await()
                 val owned = ownLibrary.optJSONArray("items").jsonObjects().map(HeikaPost::from)
-                val bookmarks = bookmarkLibrary.optJSONArray("items").jsonObjects().map(HeikaPost::from)
-                val liked = likedLibrary.optJSONArray("items").jsonObjects().map(HeikaPost::from)
                 val interactions = libraryStateReq.await().optJSONArray("interactions").jsonObjects()
                 val openedIds = interactions.asSequence().filter { it.optString("opened_at").isNotBlank() }
                     .mapNotNull { it.optJSONObject("posts")?.optInt("client_id")?.takeIf { id -> id > 0 } }.toSet()
@@ -167,7 +165,7 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
                 val stats = ProfileStats(
                     totalOpened = openedIds.size,
                     streak = calculateStreak(openedDates),
-                    bookmarks = data.optJSONArray("bookmarks")?.length() ?: bookmarks.size,
+                    bookmarks = data.optJSONArray("bookmarks")?.length() ?: before.bookmarks.size,
                     experience = experience,
                     level = levelIndex + 1,
                     progress = if (levelEnd == null) 100 else (((experience - levelStart).toFloat() / (levelEnd - levelStart)) * 100).toInt().coerceIn(0, 100),
@@ -179,46 +177,76 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
                     } ?: 0,
                     dailyExperience = missions?.sumOf { it.optInt("points").coerceAtLeast(0) },
                 )
-                ProfileLoadResult(
-                    profile,
+                // 首屏优先：资料、作品与统计一到就渲染，收藏/点赞/徽章在后台补全。
+                val core = ProfileState(
+                    profile = profile,
                     // /api/v1/library-state names this collection profileDetails;
                     // /api/v1/profiles/:id uses details for public profiles.
-                    profileAttributes(data.optJSONArray("profileDetails")),
-                    parseBadges(badgesReq.await().optJSONArray("badges")),
-                    owned.filter { JSONObject(it.rawJson).optString("status") != "draft" },
-                    bookmarks,
-                    liked,
-                    owned.filter { JSONObject(it.rawJson).optString("status") == "draft" },
-                    stats,
-                    JSONObject(),
-                    ownLibrary.optBoolean("has_more"),
-                    bookmarkLibrary.optBoolean("has_more"),
-                    likedLibrary.optBoolean("has_more"),
+                    profileAttributes = profileAttributes(data.optJSONArray("profileDetails")),
+                    badges = before.badges,
+                    posts = owned.filter { JSONObject(it.rawJson).optString("status") != "draft" },
+                    bookmarks = before.bookmarks,
+                    liked = before.liked,
+                    drafts = owned.filter { JSONObject(it.rawJson).optString("status") == "draft" },
+                    hasMoreWorks = ownLibrary.optBoolean("has_more"),
+                    hasMoreBookmarks = before.hasMoreBookmarks,
+                    hasMoreLiked = before.hasMoreLiked,
+                    stats = stats,
+                    loading = false,
+                    refreshing = true,
+                    own = true,
                 )
-            } else {
+                if (generation != loadGeneration || loadedFor != id) return@launch
+                if (runCatching { auth.current()?.userId }.getOrNull() != id) return@launch
+                mutableState.value = core
+
+                val badges = runCatching { parseBadges(badgesReq.await().optJSONArray("badges")) }.getOrNull()
+                val bookmarkLibrary = runCatching { bookmarksReq.await() }.getOrNull()
+                val likedLibrary = runCatching { likedReq.await() }.getOrNull()
+                if (generation != loadGeneration || loadedFor != id) return@launch
+                if (runCatching { auth.current()?.userId }.getOrNull() != id) return@launch
+                val bookmarks = bookmarkLibrary?.optJSONArray("items")?.jsonObjects()?.map(HeikaPost::from)
+                val liked = likedLibrary?.optJSONArray("items")?.jsonObjects()?.map(HeikaPost::from)
+                val full = core.copy(
+                    badges = badges ?: before.badges,
+                    bookmarks = bookmarks ?: before.bookmarks,
+                    liked = liked ?: before.liked,
+                    hasMoreBookmarks = if (bookmarkLibrary != null) bookmarkLibrary.optBoolean("has_more") else before.hasMoreBookmarks,
+                    hasMoreLiked = if (likedLibrary != null) likedLibrary.optBoolean("has_more") else before.hasMoreLiked,
+                    stats = stats.copy(bookmarks = data.optJSONArray("bookmarks")?.length() ?: (bookmarks ?: before.bookmarks).size),
+                    refreshing = false,
+                )
+                mutableState.value = full
+                lastRefreshAt = System.currentTimeMillis()
+                runCatching { repository.saveMyProfileCache(id, encodeSnapshot(full)) }
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                if (generation == loadGeneration && loadedFor == id) {
+                    mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "个人主页刷新失败") }
+                }
+            }
+        } else {
+            runCatching {
                 val data = repository.profile(id)
                 val profileJson = data.optJSONObject("profile") ?: data
                 val posts = data.optJSONArray("posts").jsonObjects().map(HeikaPost::from)
                 val bookmarks = data.optJSONArray("bookmarks").jsonObjects().map(HeikaPost::from)
                 val follow = if (session != null) runCatching { repository.creatorFollowState(id) }.getOrDefault(JSONObject()) else JSONObject()
                 ProfileLoadResult(profileJson.toProfile(id), profileAttributes(data.optJSONArray("details")), parseBadges(data.optJSONArray("badges")), posts, bookmarks, emptyList(), emptyList(), ProfileStats(bookmarks = bookmarks.size), follow)
+            }.onSuccess { result ->
+                if (generation != loadGeneration || loadedFor != id) return@onSuccess
+                val updated = ProfileState(
+                    profile = result.profile, profileAttributes = result.profileAttributes, badges = result.badges, posts = result.posts, bookmarks = result.bookmarks, liked = result.liked,
+                    drafts = result.drafts, hasMoreWorks = result.hasMoreWorks,
+                    hasMoreBookmarks = result.hasMoreBookmarks, hasMoreLiked = result.hasMoreLiked,
+                    stats = result.stats, following = result.follow.optBoolean("following"),
+                    followerCount = result.follow.optInt("followerCount"), loading = false, refreshing = false, own = own,
+                )
+                mutableState.value = updated
+                lastRefreshAt = System.currentTimeMillis()
+            }.onFailure { error ->
+                if (generation == loadGeneration && loadedFor == id) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "个人主页刷新失败") }
             }
-        }.onSuccess { result ->
-            if (generation != loadGeneration || loadedFor != id) return@onSuccess
-            val latestUser = runCatching { auth.current()?.userId }.getOrNull()
-            if (own && latestUser != id) return@onSuccess
-            val updated = ProfileState(
-                profile = result.profile, profileAttributes = result.profileAttributes, badges = result.badges, posts = result.posts, bookmarks = result.bookmarks, liked = result.liked,
-                drafts = result.drafts, hasMoreWorks = result.hasMoreWorks,
-                hasMoreBookmarks = result.hasMoreBookmarks, hasMoreLiked = result.hasMoreLiked,
-                stats = result.stats, following = result.follow.optBoolean("following"),
-                followerCount = result.follow.optInt("followerCount"), loading = false, refreshing = false, own = own,
-            )
-            mutableState.value = updated
-            lastRefreshAt = System.currentTimeMillis()
-            if (own) runCatching { repository.saveMyProfileCache(id, encodeSnapshot(updated)) }
-        }.onFailure { error ->
-            if (generation == loadGeneration && loadedFor == id) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "个人主页刷新失败") }
         }
         }
         profileLoadJob = job

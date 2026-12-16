@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaGlassHeaderAction
 import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
@@ -110,9 +111,13 @@ fun LiquidGlassSettingsScreen(
             "液态玻璃效果",
             onBack,
             trailing = {
-                androidx.compose.material3.TextButton(onClick = { onSelectPreset(LiquidGlassPreset.Clear.id) }) {
-                    Text("恢复默认", color = accentBlue, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                }
+                HeikaGlassHeaderAction(
+                    text = "恢复默认",
+                    onClick = { onSelectPreset(LiquidGlassPreset.Clear.id) },
+                    color = accentBlue,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             },
         )
         Column(
