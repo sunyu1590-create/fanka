@@ -4859,8 +4859,13 @@ export default function Community({
     const url = postShareUrl(target);
     const plain = markdownToText(target.body || "").replace(/\s+/g, " ").replace(/^#+\s*/, "").trim();
     const source = (summary || plain).replace(/\s+/g, " ").trim();
+    // AI 摘要常以标题开头，分享卡里已经单独展示标题，这里先把重复的标题前缀去掉。
+    const titleCore = (target.title || "").replace(/[。！？!?，,]+$/, "").trim();
+    const deduped = titleCore && source.startsWith(titleCore)
+      ? source.slice(titleCore.length).replace(/^[，,。．.:：、\s-]+/, "")
+      : source;
     // 摘要控制在一句话、十多个字：太短像标签，太长会被各平台折叠。
-    const firstSentence = source.split(/[。！？!?；;\n]/).map((item) => item.trim()).find(Boolean) || "";
+    const firstSentence = (deduped || source).split(/[。！？!?；;\n]/).map((item) => item.trim()).find(Boolean) || "";
     // 十几字最合适：太长会被平台折叠，太短像标签；优先在「｜，、空格」处断开，避免半句硬切。
     const clipBlurb = (text: string) => {
       if (text.length <= 18) return text.replace(/[｜|，,、\s]+$/, "");
