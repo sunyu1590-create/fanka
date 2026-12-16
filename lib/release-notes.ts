@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.58",
+    date: "2026.12.16",
+    notes: [
+      { category: "体验优化", text: "安卓端智能通知胶囊配色收敛：主体回归中性液态玻璃，仅保留低饱和彩色描边晕染与主题色操作按钮，避免抢内容注意力。" },
+      { category: "问题修复", text: "修复安卓端发布页附件额度一直显示查询中、附件上传失败的问题：不限额度账号正确显示“今日不限额度”，额度查询失败可重试；附件上传支持登录态自动刷新、文件类型兜底与扩展名补全。" },
+      { category: "体验优化", text: "安卓端统一返回+标题顶栏为居中标题玻璃样式；发布页预览与附件面板补齐悬浮玻璃底栏，预览可直接返回编辑或发布。" },
+      { category: "体验优化", text: "应用中心顶栏搜索与发布按钮升级为液态玻璃并移除黑色长条遮罩；底部导航指示器支持按住拖动跟手、松手吸附切换。" },
+      { category: "体验优化", text: "安卓端应用中心新增骨架屏、下拉刷新并接入全局搜索历史与热词；应用详情补截图页码与版本时间信息；设置页新增搜索；发布页支持撤销/重做与图片缩略图排序。" },
+    ],
+  },
+  {
     version: "2.78.57",
     date: "2026.12.16",
     notes: [

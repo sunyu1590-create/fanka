@@ -2,6 +2,7 @@ package com.heika.nativeapp.feature.apps
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -14,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -96,6 +98,7 @@ import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -192,7 +195,7 @@ fun AppsShellHeader(
     val brandInteraction = remember { MutableInteractionSource() }
     val brandPressed by brandInteraction.collectIsPressedAsState()
 
-    Box(modifier = modifier.fillMaxWidth().background(Color(0xFF000000))) {
+    Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -236,44 +239,51 @@ fun AppsShellHeader(
                 if (showSearchButton) {
                     val searchInteraction = remember { MutableInteractionSource() }
                     val searchPressed by searchInteraction.collectIsPressedAsState()
-                    Box(
+                    HeikaLiquidGlassBox(
+                        hazeState = hazeState,
                         modifier = Modifier
                             .size(34.dp)
                             .heikaElasticPress(searchPressed, pressedScale = 0.90f, glowShape = CircleShape)
                             .clip(CircleShape)
-                            .background(p.surface)
                             .clickable(interactionSource = searchInteraction, indication = null) {
                                 if (motion.haptics) performHeikaHaptic(haptics, false)
                                 onSearch()
                             },
+                        tier = LiquidGlassTier.Navigation,
+                        shape = CircleShape,
                         contentAlignment = Alignment.Center,
+                        shadowElevation = 0.dp,
+                        rimWidth = 0.75.dp,
                     ) {
-                        Icon(HeikaIcons.Search, contentDescription = "搜索", tint = Color(0xFFE4E4E7), modifier = Modifier.size(18.dp))
+                        Icon(HeikaIcons.Search, contentDescription = "搜索", tint = p.ink, modifier = Modifier.size(18.dp))
                     }
                 }
                 val publishInteraction = remember { MutableInteractionSource() }
                 val publishPressed by publishInteraction.collectIsPressedAsState()
-                Row(
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
                     modifier = Modifier
                         .height(34.dp)
                         .heikaElasticPress(publishPressed, pressedScale = 0.93f)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(p.surface)
-                        .border(0.5.dp, p.gold.copy(alpha = 0.32f), RoundedCornerShape(999.dp))
                         .clickable(interactionSource = publishInteraction, indication = null) {
                             if (motion.haptics) performHeikaHaptic(haptics, true)
                             onPublish()
-                        }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        },
+                    tier = LiquidGlassTier.Navigation,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                    shadowElevation = 0.dp,
+                    rimWidth = 0.75.dp,
                 ) {
-                    Icon(HeikaIcons.Add, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
-                    Text("发布", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(HeikaIcons.Add, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
+                        Text("发布", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x0FFFFFFF)))
     }
 }
 
@@ -327,15 +337,27 @@ fun AppsGlassBottomBar(
     val tabLabels = remember { listOf("首页", "发现", "已获取", "我的") }
     val tabIcons = listOf(HeikaIcons.Home, HeikaIcons.Discovery, HeikaIcons.Download, HeikaIcons.Profile)
     val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
-    val lensPos = remember { Animatable(selectedIndex.toFloat()) }
+    val lastIndex = tabKeys.lastIndex
+    var lensPos by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     var pressedTab by remember { mutableStateOf<String?>(null) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragOrigin by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+    var lensJob by remember { mutableStateOf<Job?>(null) }
+
+    fun animateLensTo(target: Float) {
+        lensJob?.cancel()
+        lensJob = scope.launch {
+            animate(
+                initialValue = lensPos,
+                targetValue = target,
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+            ) { value, _ -> lensPos = value }
+        }
+    }
 
     LaunchedEffect(selectedIndex) {
-        lensPos.animateTo(
-            targetValue = selectedIndex.toFloat(),
-            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        )
-        pressedTab = null
+        if (!dragging) animateLensTo(selectedIndex.toFloat())
     }
 
     HeikaLiquidGlassBox(
@@ -354,67 +376,105 @@ fun AppsGlassBottomBar(
             val slotWidthDp = maxWidth / tabKeys.size.coerceAtLeast(1)
             val slotWidthPx = with(density) { slotWidthDp.toPx() }
             val lensFill = if (p.dark) Color(0xFFEBEBF0).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.90f)
-            val lensX = (lensPos.value * slotWidthPx).roundToInt()
+            val lensX = (lensPos * slotWidthPx).roundToInt()
+            var lastHapticSlot by remember { mutableIntStateOf(selectedIndex) }
 
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(lensX, 0) }
-                    .width(slotWidthDp)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        val activePressed = pressedTab == tabKeys.getOrNull(selectedIndex)
-                        val s = if (activePressed) 1.06f else 1f
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(CircleShape)
-                    .background(lensFill, CircleShape)
-                    .kyantLiquidSpecularRim(
-                        shape = CircleShape,
-                        dark = false,
-                        rimWidth = 0.75.dp,
-                        rimIntensity = if (pressedTab != null) 1.1f else 0.9f,
-                        drawMeniscusSheen = true,
-                        enabled = true,
-                    ),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabKeys.forEachIndexed { index, key ->
-                    val active = key == selectedTab
-                    val interaction = remember(key) { MutableInteractionSource() }
-                    val pressed by interaction.collectIsPressedAsState()
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .heikaElasticPress(pressed, pressedScale = 0.90f, glowShape = CircleShape)
-                            .clip(CircleShape)
-                            .clickable(interactionSource = interaction, indication = null) {
-                                pressedTab = key
-                                if (motion.haptics) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                onSelect(key)
-                                scope.launch {
-                                    lensPos.animateTo(
-                                        targetValue = index.toFloat(),
-                                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-                                    )
-                                    pressedTab = null
+                    .fillMaxSize()
+                    .pointerInput(slotWidthPx, selectedIndex) {
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                dragging = true
+                                lensJob?.cancel()
+                                dragOrigin = lensPos
+                                dragAccum = 0f
+                                lastHapticSlot = lensPos.roundToInt().coerceIn(0, lastIndex)
+                                pressedTab = null
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragAccum += dragAmount
+                                val next = (dragOrigin + dragAccum / slotWidthPx).coerceIn(0f, lastIndex.toFloat())
+                                lensPos = next
+                                val slot = next.roundToInt().coerceIn(0, lastIndex)
+                                if (slot != lastHapticSlot) {
+                                    lastHapticSlot = slot
+                                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = tabIcons[index],
-                            contentDescription = tabLabels[index],
-                            tint = if (active) Color(0xFF111113) else p.ink3,
-                            modifier = Modifier.size(22.dp),
+                            onDragEnd = {
+                                dragging = false
+                                val target = lensPos.roundToInt().coerceIn(0, lastIndex)
+                                if (target != selectedIndex) onSelect(tabKeys[target])
+                                animateLensTo(target.toFloat())
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                animateLensTo(selectedIndex.toFloat())
+                            },
                         )
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(lensX, 0) }
+                        .width(slotWidthDp)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            val activePressed = pressedTab == tabKeys.getOrNull(selectedIndex)
+                            val s = when {
+                                dragging -> 1.075f
+                                activePressed -> 1.06f
+                                else -> 1f
+                            }
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(CircleShape)
+                        .background(lensFill, CircleShape)
+                        .kyantLiquidSpecularRim(
+                            shape = CircleShape,
+                            dark = false,
+                            rimWidth = 0.75.dp,
+                            rimIntensity = if (dragging || pressedTab != null) 1.15f else 0.9f,
+                            drawMeniscusSheen = true,
+                            enabled = true,
+                        ),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabKeys.forEachIndexed { index, key ->
+                        val active = key == selectedTab
+                        val interaction = remember(key) { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .heikaElasticPress(pressed && !dragging, pressedScale = 0.90f, glowShape = CircleShape)
+                                .clip(CircleShape)
+                                .clickable(interactionSource = interaction, indication = null) {
+                                    pressedTab = key
+                                    if (motion.haptics) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onSelect(key)
+                                    animateLensTo(index.toFloat())
+                                    pressedTab = null
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = tabIcons[index],
+                                contentDescription = tabLabels[index],
+                                tint = if (active) Color(0xFF111113) else p.ink3,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }

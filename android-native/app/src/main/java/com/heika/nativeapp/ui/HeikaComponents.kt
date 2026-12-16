@@ -179,7 +179,7 @@ fun BrandHeader(
 fun BackHeader(
     title: String,
     onBack: () -> Unit,
-    centeredTitle: Boolean = false,
+    centeredTitle: Boolean = true,
     centeredTitleSize: TextUnit = HeikaType.headerTitle,
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null,

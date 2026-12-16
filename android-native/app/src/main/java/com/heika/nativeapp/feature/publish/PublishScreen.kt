@@ -11,11 +11,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
@@ -58,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -119,6 +122,19 @@ fun PublishScreen(
     var appResults by remember { mutableStateOf<List<PublishLinkedApp>>(emptyList()) }
     var appSearching by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    val undoStack = remember { mutableStateListOf<String>() }
+    val redoStack = remember { mutableStateListOf<String>() }
+    var editorExpanded by remember { mutableStateOf(false) }
+    fun pushBodyHistory(previous: String) {
+        undoStack.add(previous)
+        if (undoStack.size > 60) undoStack.removeAt(0)
+        redoStack.clear()
+    }
+    fun applyBody(next: String, recordHistory: Boolean = true) {
+        if (next == state.body) return
+        if (recordHistory) pushBodyHistory(state.body)
+        viewModel.edit(body = next.take(5000))
+    }
 
     // AI 创作工作台
     var aiMode by remember { mutableStateOf("polish") }
@@ -177,7 +193,7 @@ fun PublishScreen(
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
         scope.launch(HeikaCoroutineGuard) {
             for (uri in uris.take(3)) {
-                runCatching { readAttachment(context, uri) }
+                runCatching { withContext(Dispatchers.IO) { readAttachment(context, uri) } }
                     .onSuccess { (name, mime, bytes) -> viewModel.addAttachment(name, mime, bytes) }
                     .onFailure { HeikaNoticeBus.show(it.message ?: "无法读取所选文件", HeikaNoticeKind.ERROR) }
             }
@@ -362,28 +378,50 @@ fun PublishScreen(
                                 } else {
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         listOf(
+                                            "撤销" to "{{undo}}", "重做" to "{{redo}}", "放大" to "{{expand}}",
                                             "粗体" to "**", "小标题" to "\n## ", "引用" to "\n> ",
                                             "列表" to "\n- ", "链接" to "[链接](https://)", "代码" to "`", "分割线" to "\n\n---\n\n",
                                         ).forEach { (label, token) ->
+                                            val enabled = when (token) {
+                                                "{{undo}}" -> undoStack.isNotEmpty()
+                                                "{{redo}}" -> redoStack.isNotEmpty()
+                                                "{{expand}}" -> true
+                                                else -> true
+                                            }
                                             Text(
                                                 label,
                                                 Modifier
                                                     .clip(RoundedCornerShape(999.dp))
                                                     .background(MaterialTheme.colorScheme.background)
-                                                    .clickable {
-                                                        val separator = if (state.body.isEmpty() || state.body.endsWith("\n")) "" else "\n"
-                                                        viewModel.edit(body = (state.body + separator + token).take(5000))
+                                                    .clickable(enabled = enabled) {
+                                                        when (token) {
+                                                            "{{undo}}" -> {
+                                                                val previous = undoStack.removeLastOrNull() ?: return@clickable
+                                                                redoStack.add(state.body)
+                                                                viewModel.edit(body = previous)
+                                                            }
+                                                            "{{redo}}" -> {
+                                                                val next = redoStack.removeLastOrNull() ?: return@clickable
+                                                                undoStack.add(state.body)
+                                                                viewModel.edit(body = next)
+                                                            }
+                                                            "{{expand}}" -> editorExpanded = !editorExpanded
+                                                            else -> {
+                                                                val separator = if (state.body.isEmpty() || state.body.endsWith("\n")) "" else "\n"
+                                                                applyBody(state.body + separator + token)
+                                                            }
+                                                        }
                                                     }
                                                     .padding(horizontal = 11.dp, vertical = 6.dp),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f),
                                                 fontSize = 11.sp,
                                             )
                                         }
                                     }
                                     BasicTextField(
                                         value = state.body,
-                                        onValueChange = { viewModel.edit(body = it) },
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp).padding(top = 12.dp),
+                                        onValueChange = { applyBody(it) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = if (editorExpanded) 420.dp else 200.dp).padding(top = 12.dp),
                                         textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, lineHeight = 24.sp),
                                         decorationBox = { inner ->
                                             if (state.body.isEmpty()) Text("支持 Markdown：**加粗**、## 小标题、> 引用、- 列表、[链接](https://)", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f), fontSize = 13.sp, lineHeight = 20.sp)
@@ -474,7 +512,18 @@ fun PublishScreen(
                                             }
                                         }
                                     }
-                                    Text("点击图片可设为封面、替换、排序或删除；上传失败的图片点击可重试。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("点击图片可设为封面、替换、排序或删除；上传失败的图片点击可重试。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                        if (state.images.any { it.error != null && it.localFilePath != null && !it.progress }) {
+                                            TextButton(
+                                                onClick = {
+                                                    state.images.filter { it.error != null && it.localFilePath != null && !it.progress }.forEach { viewModel.retryUpload(it.key) }
+                                                    HeikaNoticeBus.show("正在重试失败的图片", HeikaNoticeKind.INFO)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                            ) { Text("全部重试", fontSize = 10.sp) }
+                                        }
+                                    }
                                 }
                                 if (state.pendingDeletePaths.isNotEmpty()) {
                                     TextButton(onClick = viewModel::retryRemovedImageCleanup) { Text("重试清理已移除图片（${state.pendingDeletePaths.size}）", color = MaterialTheme.colorScheme.error, fontSize = 10.sp) }
@@ -616,7 +665,38 @@ fun PublishScreen(
 
         // ---------- 各功能面板 ----------
         if (sheet == "preview") {
-            PublishSheet(title = "内容预览", onClose = { sheet = null }) {
+            PublishSheet(
+                title = "内容预览",
+                onClose = { sheet = null },
+                footer = {
+                    HeikaLiquidGlassBox(
+                        hazeState = hazeState,
+                        modifier = Modifier.fillMaxWidth(),
+                        tier = LiquidGlassTier.Navigation,
+                        shape = RoundedCornerShape(26.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        shadowElevation = 8.dp,
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { sheet = null },
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            ) { Text("返回编辑", fontSize = 12.sp) }
+                            Spacer(Modifier.weight(1f))
+                            Button(
+                                onClick = {
+                                    sheet = null
+                                    viewModel.requestPublish()
+                                },
+                                enabled = !state.publishing && !state.saving && !state.attachmentBusy && state.categories.isNotEmpty(),
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            ) { Text(if (state.revisionMode) "提交修改" else "发布", fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                },
+            ) {
                 PublishPreviewContent(state = state, viewModel = viewModel, onOpenApps = { sheet = "apps" })
             }
         }
@@ -864,14 +944,52 @@ fun PublishScreen(
             }
         }
         if (sheet == "attachments") {
-            PublishSheet(title = "附件", onClose = { sheet = null }) {
+            PublishSheet(
+                title = "附件",
+                onClose = { sheet = null },
+                footer = {
+                    HeikaLiquidGlassBox(
+                        hazeState = hazeState,
+                        modifier = Modifier.fillMaxWidth(),
+                        tier = LiquidGlassTier.Navigation,
+                        shape = RoundedCornerShape(26.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        shadowElevation = 8.dp,
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (state.attachments.isEmpty()) "尚未添加附件" else "已添加 ${state.attachments.size} 个附件",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(onClick = { sheet = null }, shape = RoundedCornerShape(999.dp)) { Text("完成", fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                },
+            ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${state.attachments.size}/3", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text("单个不超过 30 MB · 合计不超过 50 MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
                         }
-                        Text(state.attachmentQuota?.let { "今日剩余 $it/20" } ?: "名额查询中", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        val quotaText = when {
+                            state.attachmentQuotaLoading -> "额度查询中…"
+                            state.attachmentQuotaFailed -> "额度查询失败 · 重试"
+                            state.attachmentQuotaUnlimited -> "今日不限额度"
+                            state.attachmentQuota != null -> "今日剩余 ${state.attachmentQuota}/20"
+                            else -> "点击查询额度"
+                        }
+                        Text(
+                            quotaText,
+                            color = if (state.attachmentQuotaFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(enabled = !state.attachmentQuotaLoading) { viewModel.refreshAttachmentQuota() }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
                     }
                     state.attachments.forEach { item ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -999,6 +1117,32 @@ fun PublishScreen(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 360.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface),
                         )
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.images.forEachIndexed { idx, item ->
+                                val selected = item.key == image.key
+                                Box(
+                                    Modifier.size(62.dp).clip(RoundedCornerShape(10.dp))
+                                        .border(
+                                            width = if (selected) 2.dp else 0.7.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = .35f),
+                                            shape = RoundedCornerShape(10.dp),
+                                        )
+                                        .clickable { imageManagerKey = item.key },
+                                ) {
+                                    AsyncImage(model = item.preview, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)))
+                                    if (idx == 0) {
+                                        Text(
+                                            "封面",
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            fontSize = 8.sp,
+                                            modifier = Modifier.align(Alignment.BottomStart).padding(3.dp)
+                                                .clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary)
+                                                .padding(horizontal = 4.dp, vertical = 1.5.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Text("第 ${index + 1} 张 / 共 ${state.images.size} 张 · ${image.name}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                         if (image.error != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1122,25 +1266,38 @@ fun PublishScreen(
 }
 
 @Composable
-private fun PublishSheet(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun PublishSheet(
+    title: String,
+    onClose: () -> Unit,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding(),
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding(),
         ) {
-            Row(
-                Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
-                    Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(20.dp))
-                }
-                Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                TextButton(onClick = onClose) { Text("完成", fontSize = 12.sp) }
+            BackHeader(
+                title = title,
+                onBack = onClose,
+                hazeState = null,
+                modifier = Modifier.fillMaxWidth(),
+                trailing = {
+                    TextButton(onClick = onClose) { Text("完成", fontSize = 12.sp) }
+                },
+            )
+            Box(
+                Modifier.fillMaxWidth().weight(1f).then(
+                    if (footer == null) Modifier.navigationBarsPadding() else Modifier,
+                ),
+            ) { content() }
+            if (footer != null) {
+                Box(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+                ) { footer() }
             }
-            Box(Modifier.fillMaxWidth().weight(1f)) { content() }
         }
     }
 }
@@ -1459,8 +1616,13 @@ private fun readAttachment(context: Context, uri: Uri): Triple<String, String, B
     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("无法读取该文件")
     if (bytes.isEmpty()) throw IllegalStateException("该文件是空的")
     if (bytes.size > 30 * 1024 * 1024) throw IllegalStateException("「$name」超过单个 30 MB 的限制")
-    val mime = resolver.getType(uri) ?: "application/octet-stream"
-    return Triple(name, mime, bytes)
+    val rawMime = resolver.getType(uri)?.takeIf { it.contains("/") } ?: "application/octet-stream"
+    var safeName = name.ifBlank { "附件" }
+    if (!safeName.contains('.')) {
+        val inferredExt = runCatching { MimeTypeMap.getSingleton().getExtensionFromMimeType(rawMime) }.getOrNull()
+        if (!inferredExt.isNullOrBlank()) safeName = "$safeName.$inferredExt"
+    }
+    return Triple(safeName, rawMime, bytes)
 }
 
 private fun friendlySize(bytes: Long): String = when {

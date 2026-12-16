@@ -31,6 +31,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -65,6 +67,7 @@ import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsHomeScreen(
     onOpenDiscover: (query: String, category: String, sort: String, openSource: Boolean, channel: String) -> Unit,
@@ -74,6 +77,7 @@ fun AppsHomeScreen(
     onOpenPublish: () -> Unit,
     onBackToMain: () -> Unit,
     onOpenMall: () -> Unit,
+    onOpenSearch: () -> Unit = {},
     viewModel: AppsHomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -146,6 +150,11 @@ fun AppsHomeScreen(
                 .fillMaxSize()
                 .hazeSource(hazeState),
         ) {
+            PullToRefreshBox(
+                isRefreshing = state.loading && state.sections.isNotEmpty(),
+                onRefresh = { viewModel.load() },
+                modifier = Modifier.fillMaxSize(),
+            ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -215,14 +224,7 @@ fun AppsHomeScreen(
                         AppsEmptyBlock("应用中心维护中", "社区与阅读服务不受影响。")
                     }
                     state.loading -> item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(color = p.gold, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                        }
+                        AppsHomeSkeleton(p)
                     }
                     state.error != null -> item {
                         AppsEmptyBlock(state.error ?: "加载失败", "点击重试重新拉取应用列表", actionLabel = "重试") {
@@ -377,13 +379,14 @@ fun AppsHomeScreen(
                     }
                 }
             }
+            }
         }
 
         // 顶部悬浮液态玻璃壳
         AppsShellHeader(
             hazeState = hazeState,
             showSearchButton = true,
-            onSearch = { onOpenDiscover("", "", "latest", false, "") },
+            onSearch = onOpenSearch,
             onPublish = onOpenPublish,
             onOpenCollections = { viewModel.openCollections() },
             onBackToMain = onBackToMain,
@@ -868,6 +871,33 @@ fun AppsEmptyBlock(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                     )
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AppsHomeSkeleton(p: AppsPalette) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        repeat(2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(2) {
+                    Column(
+                        Modifier.weight(1f).height(172.dp).clip(RoundedCornerShape(16.dp)).background(p.surface)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(p.surface2))
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Box(Modifier.fillMaxWidth(0.62f).height(11.dp).clip(RoundedCornerShape(5.dp)).background(p.surface2))
+                            Box(Modifier.fillMaxWidth(0.9f).height(9.dp).clip(RoundedCornerShape(5.dp)).background(p.surface2.copy(alpha = .7f)))
+                        }
+                    }
                 }
             }
         }

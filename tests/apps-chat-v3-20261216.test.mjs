@@ -90,13 +90,13 @@ test("Android 端应用中心与聊天页同步重构", () => {
   assert.match(msg, /密码或密钥明文外泄/);
   assert.match(msg, /站外联系方式引流/);
   const about = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
-  assert.match(about, /NativeRelease\(151/);
+  assert.match(about, /NativeRelease\(152/);
   const gradle = read("android-native/app/build.gradle.kts");
-  assert.match(gradle, /versionCode = 151/);
-  assert.match(gradle, /versionName = "2\.40\.16"/);
+  assert.match(gradle, /versionCode = 152/);
+  assert.match(gradle, /versionName = "2\.40\.17"/);
   const notes = read("lib/release-notes.ts");
-  assert.match(notes, /version: "2\.78\.57"/);
-  assert.match(read("package.json"), /"version": "2\.78\.57"/);
+  assert.match(notes, /version: "2\.78\.58"/);
+  assert.match(read("package.json"), /"version": "2\.78\.58"/);
 });
 
 test("v3.1 液态玻璃回归、多模板精选与横幅修复", () => {
@@ -159,7 +159,7 @@ test("v3.2 图标底栏玻璃指示器、黑卡互跳、悬浮聊天输入与收
   const barBody = barNext > 0 ? barTail.slice(0, barNext) : barTail;
   assert.doesNotMatch(barBody, /\bText\(/, "安卓底栏应为纯图标，不应包含文字标签");
   assert.match(barBody, /HeikaLiquidGlassBox/);
-  assert.match(barBody, /Animatable/);
+  assert.match(barBody, /animate\(|Animatable/);
   const pressStart = shellKt.indexOf("fun AppsPressable");
   assert.ok(pressStart > 0, "AppsPressable 应存在");
   const pressBody = shellKt.slice(pressStart, pressStart + 900);
@@ -171,7 +171,7 @@ test("v3.2 图标底栏玻璃指示器、黑卡互跳、悬浮聊天输入与收
   const detailKt = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppDetailScreen.kt");
   assert.match(detailKt, /AppsPressable/);
   const about = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
-  assert.match(about, /NativeRelease\(151, "2026\.12\.16"/);
+  assert.match(about, /NativeRelease\(152, "2026\.12\.16"/);
 });
 
 

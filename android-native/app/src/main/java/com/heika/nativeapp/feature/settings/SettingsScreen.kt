@@ -317,12 +317,54 @@ private fun SettingsRow(
 fun SettingsScreen(onBack: () -> Unit, onSection: (String) -> Unit) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val adminAccess by viewModel.adminAccess.collectAsStateWithLifecycle()
+    var query by remember { mutableStateOf("") }
+    val trimmedQuery = query.trim()
+    val visibleGroups = remember(trimmedQuery) {
+        if (trimmedQuery.isBlank()) SettingGroups
+        else SettingGroups.mapNotNull { (heading, entries) ->
+            val hits = entries.filter { entry ->
+                entry.title.contains(trimmedQuery, ignoreCase = true) || heading.contains(trimmedQuery, ignoreCase = true)
+            }
+            if (hits.isEmpty()) null else heading to hits
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         BackHeader("设置", onBack)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it.take(24) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            placeholder = { Text("搜索设置项，如 通知、玻璃、缓存", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) },
+            leadingIcon = { Icon(HeikaIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp)) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    Icon(
+                        HeikaIcons.Close,
+                        contentDescription = "清空搜索",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp).clickable { query = "" },
+                    )
+                }
+            } else null,
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+        )
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 110.dp)) {
-            SettingGroups.forEach { (heading, entries) ->
-                item(key = "heading-$heading") { SettingsGroupTitle(heading) }
-                item(key = "group-$heading") {
+            if (visibleGroups.isEmpty()) {
+                item(key = "settings-empty") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("没有找到相关设置", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("换个关键词试试，或清空搜索查看全部设置。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                }
+            }
+            visibleGroups.forEach { (heading, entries) ->
+                item(key = "heading-$heading-$trimmedQuery") { SettingsGroupTitle(heading) }
+                item(key = "group-$heading-$trimmedQuery") {
                     val activeGlassLabel = com.heika.nativeapp.ui.LocalHeikaGlassPreset.current.label
                     SettingsGroup {
                         entries.forEachIndexed { index, entry ->
@@ -438,6 +480,7 @@ fun SettingsDetailScreen(
     }
     LaunchedEffect(recoveryCodes) { if (recoveryCodes.isNotEmpty()) recoveryCodesOpen = true }
     val title = SettingGroups.flatMap { it.second }.firstOrNull { it.key == section }?.title ?: when (section) {
+        "account" -> "账号"
         "transition" -> "页面切换动画"
         "motion" -> "动效与材质"
         "font" -> "字体"

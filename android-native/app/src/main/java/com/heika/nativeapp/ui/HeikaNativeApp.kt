@@ -589,6 +589,7 @@ fun HeikaNativeApp(
                         onShareApp = { app -> shareNativeApp(context, app) },
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                        onOpenSearch = { nav.navigate("search") },
                     )
                 }
                 composable("apps-home") {
@@ -604,6 +605,7 @@ fun HeikaNativeApp(
                         onOpenPublish = { nav.navigate("apps-publish") },
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                        onOpenSearch = { nav.navigate("search") },
                     )
                 }
                 composable(
@@ -1446,6 +1448,7 @@ private fun AppsNativePathHost(
     onShareApp: (HeikaAppItem) -> Unit,
     onBackToMain: () -> Unit,
     onOpenMall: () -> Unit,
+    onOpenSearch: () -> Unit = {},
 ) {
     val parsed = remember(rawPath) { runCatching { Uri.parse(rawPath) }.getOrNull() }
     val segs = remember(parsed) { parsed?.pathSegments.orEmpty().filter { it.isNotBlank() } }
@@ -1461,6 +1464,7 @@ private fun AppsNativePathHost(
             onOpenPublish = { onOpenPublish(null) },
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
+            onOpenSearch = onOpenSearch,
         )
         sub[0] == "discover" -> AppsDiscoverScreen(
             initialQuery = parsed?.getQueryParameter("q").orEmpty(),

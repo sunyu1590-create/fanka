@@ -87,6 +87,8 @@ fun LiquidGlassSettingsScreen(
     val previewHaze = rememberHazeState()
     val accentBlue = if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
     val activePreset = LiquidGlassPreset.fromId(config.presetId)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lowPerformanceDevice = remember { com.heika.nativeapp.ui.HeikaSmartAdvisor.isLowPerformanceDevice(context) }
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -162,6 +164,24 @@ fun LiquidGlassSettingsScreen(
                         }
                     },
                 )
+            }
+
+            if (lowPerformanceDevice && !motion.turboPerformance) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.group))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                        .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), RoundedCornerShape(HeikaRadii.group))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("当前设备配置偏轻", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("建议切换到「轻量」质感以获得更稳的滚动帧率，仍可随时回来调整。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, lineHeight = 15.sp)
+                    }
+                    androidx.compose.material3.TextButton(onClick = { onSelectPreset(LiquidGlassPreset.Lite.id) }) { Text("用轻量", fontSize = 11.sp) }
+                }
             }
 
             // 干净高对比实时光学测试舞台：左纯白海报区 + 右深色画布区，无会被遮挡的说明文字。

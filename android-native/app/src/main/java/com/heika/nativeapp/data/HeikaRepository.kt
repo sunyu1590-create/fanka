@@ -1535,10 +1535,11 @@ class HeikaRepository @Inject constructor(
     /** AI 内容附件：单个 ≤30 MB，最多 3 个，全服每天 20 个名额。 */
     suspend fun uploadAttachment(fileName: String, mimeType: String, bytes: ByteArray, uploadId: String, onProgress: (Int) -> Unit = {}): JSONObject = withContext(Dispatchers.IO) {
         require(bytes.size in 1..(30 * 1024 * 1024)) { "单个附件不能超过 30 MB" }
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        var token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val safeMime = runCatching { mimeType.toMediaType() }.getOrElse { "application/octet-stream".toMediaType() }
         val requestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("uploadId", uploadId)
-            .addFormDataPart("file", fileName, bytes.toRequestBody(mimeType.toMediaType()))
+            .addFormDataPart("file", fileName, bytes.toRequestBody(safeMime))
             .build()
         val progressBody = object : RequestBody() {
             override fun contentType() = requestBody.contentType()
@@ -1557,17 +1558,27 @@ class HeikaRepository @Inject constructor(
                 counting.flush()
             }
         }
-        val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/attachments", "Bearer $token", progressBody)
+        var response = api.post("${BuildConfig.API_BASE_URL}/api/v1/attachments", "Bearer $token", progressBody)
+        if (response.code() == 401) {
+            response.body()?.close()
+            response.errorBody()?.close()
+            val refreshed = auth.retryAfterUnauthorized()
+            if (refreshed == null) throw IOException("登录状态已失效，请重新登录后再上传附件")
+            token = refreshed
+            response = api.post("${BuildConfig.API_BASE_URL}/api/v1/attachments", "Bearer $token", progressBody)
+        }
         val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
-        val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
-        if (!response.isSuccessful || root.has("error")) throw IOException(root.optString("error").ifBlank { "附件上传失败（${response.code()}）" })
+        val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() as? JSONObject }.getOrNull() ?: JSONObject()
+        if (!response.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+            val message = sequenceOf("error", "message").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
+            throw IOException(message ?: "附件上传失败（HTTP ${response.code()}）")
+        }
         (root.opt("data") as? JSONObject) ?: throw IOException("附件上传失败")
     }
 
-    /** 今日剩余的附件名额。 */
-    suspend fun attachmentQuota(): Int = withContext(Dispatchers.IO) {
-        val data = request("/api/v1/attachments", authenticated = true) as? JSONObject ?: return@withContext -1
-        data.optInt("remaining", -1)
+    /** 今日附件额度信息（包含不限额度账号的 remaining=null 情况）。 */
+    suspend fun attachmentQuota(): JSONObject? = withContext(Dispatchers.IO) {
+        runCatching { request("/api/v1/attachments", authenticated = true) as? JSONObject }.getOrNull()
     }
 
     suspend fun deleteAttachment(path: String) = withContext(Dispatchers.IO) {

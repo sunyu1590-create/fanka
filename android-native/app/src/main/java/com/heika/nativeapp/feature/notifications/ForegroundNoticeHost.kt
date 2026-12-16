@@ -122,12 +122,23 @@ fun ForegroundNoticeHost(
         val isSmart = transient?.kind == HeikaNoticeKind.SMART
         val shape = if (transient != null) CircleShape else RoundedCornerShape(20.dp)
         val surface = if (isDark) com.heika.nativeapp.ui.HeikaAppleGlass.DarkSurface else com.heika.nativeapp.ui.HeikaAppleGlass.LightSurface
-        val smartAuraBrush = remember(isDark) {
+        // 智能提示只保留低饱和描边晕染，主体维持中性液态玻璃，避免抢内容注意力。
+        val smartRimBrush = remember(isDark) {
             Brush.linearGradient(
                 colors = if (isDark) {
-                    listOf(Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFC084FC), Color(0xFF2DD4BF))
+                    listOf(
+                        Color(0xFF67E8F9).copy(alpha = 0.42f),
+                        Color(0xFF818CF8).copy(alpha = 0.32f),
+                        Color(0xFFC084FC).copy(alpha = 0.28f),
+                        Color(0xFF5EEAD4).copy(alpha = 0.36f),
+                    )
                 } else {
-                    listOf(Color(0xFF0284C7), Color(0xFF4F46E5), Color(0xFF9333EA), Color(0xFF0D9488))
+                    listOf(
+                        Color(0xFF0891B2).copy(alpha = 0.34f),
+                        Color(0xFF4F46E5).copy(alpha = 0.26f),
+                        Color(0xFF9333EA).copy(alpha = 0.22f),
+                        Color(0xFF0D9488).copy(alpha = 0.30f),
+                    )
                 },
             )
         }
@@ -139,13 +150,8 @@ fun ForegroundNoticeHost(
                 .then(
                     if (isSmart) {
                         Modifier
-                            .shadow(
-                                elevation = 10.dp,
-                                shape = shape,
-                                ambientColor = Color(0xFF6366F1).copy(alpha = 0.45f),
-                                spotColor = Color(0xFF0EA5E9).copy(alpha = 0.45f),
-                            )
-                            .border(0.75.dp, Color.White.copy(alpha = if (isDark) 0.22f else 0.35f), shape)
+                            .border(1.dp, smartRimBrush, shape)
+                            .border(0.5.dp, Color.White.copy(alpha = if (isDark) 0.14f else 0.28f), shape)
                     } else Modifier,
                 ),
             tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
@@ -167,7 +173,7 @@ fun ForegroundNoticeHost(
                 }
                 val iconTint = when (item.kind) {
                     HeikaNoticeKind.ERROR -> MaterialTheme.colorScheme.error
-                    HeikaNoticeKind.SMART -> Color.White
+                    HeikaNoticeKind.SMART -> MaterialTheme.colorScheme.onSurface
                     else -> MaterialTheme.colorScheme.onBackground
                 }
                 Row(
@@ -182,23 +188,14 @@ fun ForegroundNoticeHost(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (isSmart) {
-                        // 方案 B：局部张扬彩色星标微光徽章 + 细竖条，主体保持纯净液态玻璃
-                        Box(
-                            Modifier
-                                .width(3.dp)
-                                .height(18.dp)
-                                .clip(CircleShape)
-                                .background(smartAuraBrush),
-                        )
                         Box(
                             Modifier
                                 .size(26.dp)
-                                .shadow(8.dp, CircleShape, ambientColor = Color(0xFF818CF8), spotColor = Color(0xFF38BDF8))
                                 .clip(CircleShape)
-                                .background(smartAuraBrush),
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(icon, null, tint = iconTint, modifier = Modifier.size(14.dp))
+                            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                         }
                     } else {
                         Icon(icon, null, tint = iconTint, modifier = Modifier.size(15.dp))
@@ -213,15 +210,15 @@ fun ForegroundNoticeHost(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (isSmart && !item.actionLabel.isNullOrBlank() && item.onAction != null) {
-                        val actionBg = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
                         Text(
                             text = item.actionLabel,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(actionBg)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                .border(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), CircleShape)
                                 .clickable {
                                     transientQueue.removeAll { it.id == item.id }
                                     item.onAction.invoke()

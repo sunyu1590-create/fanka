@@ -70,7 +70,9 @@ data class PublishState(
     val category: String = "", val images: List<PendingImage> = emptyList(), val mediaPaths: List<String> = emptyList(),
     val attachments: List<AttachmentDraft> = emptyList(), val attachmentBusy: Boolean = false,
     val attachmentProgress: Int? = null, val attachmentRetryAvailable: Boolean = false,
-    val attachmentQuota: Int? = null, val attachmentError: String? = null,
+    val attachmentQuota: Int? = null, val attachmentQuotaUnlimited: Boolean = false,
+    val attachmentQuotaLoading: Boolean = false, val attachmentQuotaFailed: Boolean = false,
+    val attachmentError: String? = null,
     val pendingDeletePaths: List<String> = emptyList(),
     val draftId: Int? = null, val draftCloudId: String? = null, val accountId: String? = null, val revisionMode: Boolean = false,
     // 创作与发布系统 2.0：显式的编辑模式，禁止用「是否存在标题/草稿」等隐式条件推断。
@@ -907,7 +909,8 @@ class PublishViewModel @Inject constructor(
         runCatching { repository.uploadAttachment(name, mime, bytes, uploadId) { progress -> mutableState.update { state -> state.copy(attachmentProgress = progress) } } }
             .onSuccess { data ->
                 val path = data.optString("path")
-                val remaining = data.optInt("remaining", -1)
+                val unlimited = data.optBoolean("is_unlimited", false) || (data.has("remaining") && data.isNull("remaining"))
+                val remaining = if (unlimited) -1 else data.optInt("remaining", -1)
                 mutableState.update { state ->
                     state.copy(
                         attachmentBusy = false,
@@ -919,7 +922,9 @@ class PublishViewModel @Inject constructor(
                             size = data.optLong("size", bytes.size.toLong()),
                             mime = data.optString("mime").ifBlank { mime },
                         ),
-                        attachmentQuota = if (remaining >= 0) remaining else state.attachmentQuota,
+                        attachmentQuota = if (unlimited) null else if (remaining >= 0) remaining else state.attachmentQuota,
+                        attachmentQuotaUnlimited = unlimited || state.attachmentQuotaUnlimited,
+                        attachmentQuotaFailed = false,
                     )
                 }
                 retryAttachments.removeAll { it.bytes === bytes }
@@ -937,6 +942,11 @@ class PublishViewModel @Inject constructor(
         addAttachment(pending.name, pending.mime, pending.bytes, retrying = true, uploadId = pending.uploadId)
     }
 
+    fun clearAttachmentRetry() {
+        retryAttachments.clear()
+        mutableState.update { it.copy(attachmentRetryAvailable = false) }
+    }
+
     fun removeAttachment(path: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val previous = mutableState.value.attachments
         mutableState.update { it.copy(attachments = it.attachments.filterNot { item -> item.path == path }) }
@@ -950,8 +960,22 @@ class PublishViewModel @Inject constructor(
     suspend fun attachmentPreviewUrl(item: AttachmentDraft): String = repository.attachmentUrl(item.path, item.name)
 
     fun refreshAttachmentQuota() = viewModelScope.launch(HeikaCoroutineGuard) {
-        val remaining = runCatching { repository.attachmentQuota() }.getOrDefault(-1)
-        if (remaining >= 0) mutableState.update { it.copy(attachmentQuota = remaining) }
+        mutableState.update { it.copy(attachmentQuotaLoading = true, attachmentQuotaFailed = false) }
+        val info = repository.attachmentQuota()
+        if (info == null) {
+            mutableState.update { it.copy(attachmentQuotaLoading = false, attachmentQuotaFailed = true) }
+            return@launch
+        }
+        val unlimited = info.optBoolean("is_unlimited", false) || (info.has("remaining") && info.isNull("remaining"))
+        val remaining = if (unlimited) null else info.optInt("remaining", 0).coerceAtLeast(0)
+        mutableState.update {
+            it.copy(
+                attachmentQuotaLoading = false,
+                attachmentQuotaFailed = false,
+                attachmentQuotaUnlimited = unlimited,
+                attachmentQuota = remaining,
+            )
+        }
     }
 
     fun clearAttachmentError() = mutableState.update { it.copy(attachmentError = null) }

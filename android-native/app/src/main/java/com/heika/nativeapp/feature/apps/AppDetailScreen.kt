@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -252,21 +253,44 @@ fun AppDetailScreen(
                         if (app.screenshots.isNotEmpty()) {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("应用截图", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
+                                    val shotState = rememberLazyListState()
+                                    val shotCount = app.screenshots.size
+                                    val currentShot = (shotState.firstVisibleItemIndex + 1).coerceAtMost(shotCount)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("应用截图", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        Text("$currentShot / $shotCount · 左右滑动", color = p.ink3, fontSize = 10.5.sp)
+                                    }
                                     LazyRow(
+                                        state = shotState,
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        items(app.screenshots) { imgUrl ->
-                                            AsyncImage(
-                                                model = imgUrl,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
+                                        itemsIndexed(app.screenshots) { index, imgUrl ->
+                                            Box(
                                                 modifier = Modifier
                                                     .size(width = 300.dp, height = 180.dp)
                                                     .clip(RoundedCornerShape(12.dp))
                                                     .clickable { viewModel.setPreviewImageUrl(imgUrl) },
-                                            )
+                                            ) {
+                                                AsyncImage(
+                                                    model = imgUrl,
+                                                    contentDescription = "应用截图 ${index + 1}",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                                Text(
+                                                    "${index + 1}/$shotCount",
+                                                    color = Color.White,
+                                                    fontSize = 10.sp,
+                                                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                                                        .clip(RoundedCornerShape(999.dp)).background(Color(0x88000000))
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -377,7 +401,15 @@ fun AppDetailScreen(
                                                                 }
                                                             }
                                                         }
-                                                        Text(channelSubtitle(ch.type), color = p.ink3, fontSize = 11.5.sp)
+                                                        Text(
+                                                            buildList {
+                                                                add(channelSubtitle(ch.type))
+                                                                if (ch.sizeBytes > 0) add(formatAppSize(ch.sizeBytes))
+                                                                if (ch.platforms.isNotEmpty()) add(ch.platforms.joinToString(" / "))
+                                                            }.joinToString(" · "),
+                                                            color = p.ink3,
+                                                            fontSize = 11.5.sp,
+                                                        )
                                                     }
                                                     Surface(
                                                         shape = RoundedCornerShape(999.dp),
@@ -418,7 +450,17 @@ fun AppDetailScreen(
                                                     Text("v${ver.name}", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                                     if (ver.latest) AppTier3Badge("最新", accent = p.jade)
                                                     if (ver.status == "recalled") AppTier3Badge("已撤回", accent = p.danger)
+                                                    Spacer(Modifier.weight(1f))
+                                                    if (ver.createdAt.isNotBlank()) {
+                                                        Text(ver.createdAt.take(10), color = p.ink3, fontSize = 10.sp)
+                                                    }
                                                 }
+                                                val meta = buildList {
+                                                    if (ver.minOs.isNotBlank()) add("最低系统 ${ver.minOs}")
+                                                    if (ver.architectures.isNotEmpty()) add(ver.architectures.joinToString(" / "))
+                                                    if (ver.code > 0) add("构建 ${ver.code}")
+                                                }
+                                                if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = p.ink3, fontSize = 10.5.sp)
                                                 if (ver.changelog.isNotBlank()) {
                                                     Text(ver.changelog, color = p.ink2, fontSize = 12.sp)
                                                 }
@@ -982,4 +1024,12 @@ private fun channelSubtitle(type: String): String = when (type) {
     "app_store" -> "App Store 应用商店"
     "google_play" -> "Google Play 应用商店"
     else -> "外部官方分发渠道"
+}
+
+
+private fun formatAppSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1024.0 / 1024.0 / 1024.0)
+    bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+    bytes >= 1024L -> "${bytes / 1024} KB"
+    else -> "$bytes B"
 }
