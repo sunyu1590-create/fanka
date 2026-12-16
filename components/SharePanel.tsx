@@ -46,6 +46,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
   const [posterBusy, setPosterBusy] = useState(false);
   const [posterProgress, setPosterProgress] = useState<SharePosterProgress | null>(null);
   const posterPreviewUrlRef = useRef<string | null>(null);
+  const posterTokenRef = useRef(0);
   const [contacts, setContacts] = useState<ShareContact[]>([]);
   const [contactQuery, setContactQuery] = useState("");
   const [loadingContacts, setLoadingContacts] = useState(false);
@@ -203,6 +204,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
   };
 
   const clearPosterPreview = () => {
+    posterTokenRef.current += 1;
     if (posterPreviewUrlRef.current) {
       URL.revokeObjectURL(posterPreviewUrlRef.current);
       posterPreviewUrlRef.current = null;
@@ -212,6 +214,8 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
 
   const exportPoster = async () => {
     if (posterBusy) return;
+    const token = posterTokenRef.current + 1;
+    posterTokenRef.current = token;
     setPosterBusy(true);
     setPosterProgress({ percent: 4, label: "准备导出" });
     try {
@@ -222,8 +226,16 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
         author: payload.author,
         source: payload.source,
         cover: payload.cover,
-      }, template, (progress) => setPosterProgress(progress));
-      clearPosterPreview();
+      }, template, (progress) => {
+        if (posterTokenRef.current === token) setPosterProgress(progress);
+      });
+      if (posterTokenRef.current !== token) {
+        URL.revokeObjectURL(result.url);
+        return;
+      }
+      if (posterPreviewUrlRef.current) {
+        URL.revokeObjectURL(posterPreviewUrlRef.current);
+      }
       posterPreviewUrlRef.current = result.url;
       setPosterPreviewUrl(result.url);
       const link = document.createElement("a");
@@ -237,8 +249,10 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
     } catch {
       onNotice("海报导出失败，请尝试复制链接");
     } finally {
-      setPosterBusy(false);
-      setPosterProgress(null);
+      if (posterTokenRef.current === token) {
+        setPosterBusy(false);
+        setPosterProgress(null);
+      }
     }
   };
 
@@ -400,6 +414,7 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
                       role="tab"
                       aria-selected={template === tpl}
                       className={`share-poster-template${template === tpl ? " is-active" : ""}`}
+                      disabled={posterBusy}
                       onClick={() => { setTemplate(tpl); clearPosterPreview(); }}
                     >
                       {tpl === "showcase" ? "产品展示型" : tpl === "compact" ? "紧凑交互型" : "内容融合型"}

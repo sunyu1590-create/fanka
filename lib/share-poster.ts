@@ -140,7 +140,14 @@ type CoverImage = HTMLImageElement | ImageBitmap;
 async function loadCover(src: string | undefined): Promise<CoverImage | null> {
   if (!src) return null;
   try {
-    const response = await fetch(src, { mode: "cors", credentials: "omit" });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    let response: Response;
+    try {
+      response = await fetch(src, { mode: "cors", credentials: "omit", signal: controller.signal });
+    } finally {
+      window.clearTimeout(timer);
+    }
     if (!response.ok) return null;
     const blob = await response.blob();
     if (typeof createImageBitmap === "function") {

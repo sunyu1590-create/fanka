@@ -7,6 +7,13 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.48",
+    date: "2026.12.16",
+    notes: [
+      { category: "问题修复", text: "海报导出读取封面超过 4 秒自动改用品牌占位继续生成；导出过程中锁定模板切换，避免旧任务覆盖新预览。" },
+    ],
+  },
+  {
     version: "2.78.47",
     date: "2026.12.16",
     notes: [
