@@ -93,7 +93,7 @@ export function collectSignals(raw: string, ctx: RuleContext = {}): RiskSignal[]
   // ---- 13 凭证泄露（优先，避免被其它规则吞掉）----
   for (const secret of scanSecrets(text)) {
     push(signals, {
-      category: secret.category === "credential_request" ? "credential_request" : "secret_leak",
+      category: secret.category,
       level: secret.severity >= 3 ? 2 : 1,
       confidence: 0.95,
       rule: `secret:${secret.rule}`,

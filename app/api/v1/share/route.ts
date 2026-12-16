@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, jsonBody, respond, uuid } from "@/lib/server/api";
 import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalSeriesLink, canonicalProfileLink, parseOfficialLink } from "@/lib/server/trust/links";
-import { buildShareCard, type ShareResourceType } from "@/lib/server/trust/share";
+import { buildShareCard, hideShareSummary, type ShareResourceType } from "@/lib/server/trust/share";
 import { assessMessage, toEventRow } from "@/lib/server/trust/engine";
+import { loadSafetyPrefs } from "@/lib/server/trust/prefs";
 
 /**
  * 站内分享
@@ -295,6 +296,9 @@ export async function POST(req: NextRequest) {
 
     const { data: pref } = await db.from("browsing_preferences").select("dm_permission").eq("user_id", me).maybeSingle();
     void pref;
+    const prefs = await loadSafetyPrefs(db, me);
+    // 开启「加强隐私保护」时，分享卡片隐藏非必要摘要。
+    const cardForSend = prefs.enhanced_privacy ? hideShareSummary(built.card) : built.card;
 
     const results: Array<{ peerId: string; conversationId: string | null; ok: boolean; messageId?: string; error?: string }> = [];
 
@@ -333,38 +337,40 @@ export async function POST(req: NextRequest) {
           conversationId = created.id;
         }
 
-        const assessment = assessMessage({
+        const baseScan = {
           body: note, kind: "text", senderId: me, recipientId: peerId,
           conversationId: conversationId ?? undefined, relationship: await relationshipOf(db, me, peerId), officialShare: true,
-        });
+        };
+        const rawAssessment = assessMessage(baseScan);
+        const assessment = assessMessage({ ...baseScan, prefs });
         if (assessment.requiresConfirm) throw new ApiError(403, "分享留言包含高风险内容，请修改后再发送");
 
         const nonce = deterministicUuid(`${me}:${peerId}:${resourceId}:${idempotencyKey || note}`);
         const { data: message, error } = await userDb.rpc("dm_send_v2", {
           room: conversationId,
-          content: note || `分享了《${String(built.card.snapshot?.title || "内容").slice(0, 60)}》`,
+          content: note || `分享了《${String(cardForSend.snapshot?.title || "内容").slice(0, 60)}》`,
           nonce,
           reply: null,
           kind: resourceType === "series" ? "series_share" : resourceType === "profile" || resourceType === "developer" ? "profile_share" : resourceType === "ai_resource" ? "ai_resource" : resourceType === "product" ? "product_share" : "post_share",
-          meta: { share: built.card, note, caption_fallback: !note },
+          meta: { share: cardForSend, note, caption_fallback: !note },
         });
         if (error) {
           results.push({ peerId, conversationId, ok: false, error: error.message });
           continue;
         }
         const messageId = (message as { id?: string } | null)?.id ?? nonce;
-        if (assessment.level > 0) {
-          const event = toEventRow(assessment, {
+        if (rawAssessment.level > 0) {
+          const event = toEventRow(rawAssessment, {
             conversationId, messageId, senderId: me, recipientId: peerId,
           });
           const { data: riskRow } = event
             ? await db.from("risk_events").upsert(event, { onConflict: "event_key", ignoreDuplicates: false }).select("id").maybeSingle()
             : { data: null };
           await db.from("dm_messages").update({
-            risk_level: assessment.level,
-            risk_categories: assessment.categories,
+            risk_level: rawAssessment.level,
+            risk_categories: rawAssessment.categories,
             risk_event_id: (riskRow as { id?: string } | null)?.id ?? null,
-            risk_rule_version: assessment.ruleVersion,
+            risk_rule_version: rawAssessment.ruleVersion,
           }).eq("id", messageId);
         }
         results.push({ peerId, conversationId, ok: true, messageId });

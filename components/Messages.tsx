@@ -14,6 +14,7 @@ import type { NoticeOptions } from "./NoticeBanner";
 import { compressUploadImage, MAX_UPLOAD_IMAGE_BYTES } from "@/lib/image-compression";
 import { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
 import { chatApi, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
+import { guardedExternalHref, updateClientSafetyPrefs } from "@/lib/safety-prefs-client";
 import MessageRiskNotice from "./MessageRiskNotice";
 import ChatComposerTools, { sizeText, type PickerItem } from "./ChatComposerTools";
 import DmShareCard, { type ShareCardData } from "./DmShareCard";
@@ -348,7 +349,10 @@ export default function Messages({
     try {
       const [s, r] = await Promise.all([
         chatApi.settings(roomId),
-        chatApi.privacy().then(() => fetch(`/api/v1/messages?view=reactions&conversation=${roomId}`).then((x) => x.json()).catch(() => null)),
+        chatApi.privacy().then((prefs) => {
+          updateClientSafetyPrefs(prefs as Record<string, unknown>);
+          return fetch(`/api/v1/messages?view=reactions&conversation=${roomId}`).then((x) => x.json()).catch(() => null);
+        }),
       ]);
       setSettings(s);
       const map: Record<string, Array<{ user_id: string; emoji: string }>> = {};
@@ -2188,7 +2192,7 @@ function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResourc
       window.location.href = url;
       return;
     }
-    window.open(url, "_blank", "noopener,noreferrer");
+    window.open(guardedExternalHref(url), "_blank", "noopener,noreferrer");
   };
 
   if (!links.length) return <p>{body}</p>;

@@ -139,6 +139,11 @@ data class ChatPrivacy(
     val readReceipt: Boolean = true,
     val typingIndicator: Boolean = true,
     val onlineVisibility: String = "everyone",
+    val externalContactNotice: Boolean = true,
+    val privacyNotice: Boolean = true,
+    val linkProtection: Boolean = true,
+    val harassmentFilter: Boolean = true,
+    val enhancedPrivacy: Boolean = false,
 )
 
 /** 聊天装扮：主题、气泡色与字号，按账号保存在 DataStore。 */
@@ -1343,6 +1348,11 @@ class MessagesViewModel @Inject constructor(
         readReceipt = json.optBoolean("read_receipt", true),
         typingIndicator = json.optBoolean("typing_indicator", true),
         onlineVisibility = json.optString("online_visibility").ifBlank { "everyone" },
+        externalContactNotice = json.optBoolean("external_contact_notice", true),
+        privacyNotice = json.optBoolean("privacy_notice", true),
+        linkProtection = json.optBoolean("link_protection", true),
+        harassmentFilter = json.optBoolean("harassment_filter", true),
+        enhancedPrivacy = json.optBoolean("enhanced_privacy", false),
     )
 }
 

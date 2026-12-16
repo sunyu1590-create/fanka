@@ -119,6 +119,7 @@ import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.HeikaPulseDot
 import com.heika.nativeapp.ui.HeikaPulsePage
 import com.heika.nativeapp.ui.HeikaPulseLines
+import com.heika.nativeapp.ui.LinkWarningPage
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 
@@ -155,6 +156,7 @@ fun MessagesScreen(
     var conversationActionTarget by remember { mutableStateOf<NativeConversation?>(null) }
     var reportTargetId by remember { mutableStateOf<String?>(null) }
     var reportReason by remember { mutableStateOf("") }
+    var linkWarning by remember(state.activeId) { mutableStateOf<String?>(null) }
     // 收到对方新消息且判定为 L2/L3 时立即弹窗提醒（只对打开会话后新到达的消息触发，避免历史轰炸）。
     var incomingRisk by remember(state.activeId) { mutableStateOf<NativeMessage?>(null) }
     var lastSeenTailId by remember(state.activeId) { mutableStateOf<String?>(null) }
@@ -186,9 +188,15 @@ fun MessagesScreen(
         // 归档等设置可能让会话从当前页消失，二级页要一起退出。
         if (state.activeId == null) overlay = null
     }
+    LaunchedEffect(state.userId) {
+        if (state.userId != null) viewModel.loadPrivacy()
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) viewModel.startForegroundSync()
+            if (event == Lifecycle.Event.ON_START) {
+                viewModel.startForegroundSync()
+                viewModel.loadPrivacy()
+            }
             if (event == Lifecycle.Event.ON_STOP) viewModel.stopForegroundSync()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -564,6 +572,8 @@ fun MessagesScreen(
                             onLongClick = { actionTarget = message },
                             onReaction = { viewModel.reactMessage(message.id, it) },
                             onOpenContent = { onOpenContent(it) },
+                            linkProtection = state.privacy?.linkProtection != false,
+                            onOpenExternalLink = { linkWarning = it },
                             isFirstRiskEvent = message.id in firstRiskEventIds,
                             onReportRisk = { reportTargetId = message.id; reportReason = "" },
                             onBlockPeer = peer?.let { target -> { viewModel.blockPeer(target.id) } },
@@ -1111,6 +1121,9 @@ fun MessagesScreen(
             }
         }
     }
+    linkWarning?.let { url ->
+        LinkWarningPage(url = url, onDismiss = { linkWarning = null })
+    }
     reportTargetId?.let { targetId ->
         HeikaAlertDialog(
             onDismissRequest = { reportTargetId = null },
@@ -1213,6 +1226,8 @@ private fun MessageBubble(
     onLongClick: () -> Unit,
     onReaction: (String) -> Unit,
     onOpenContent: (String) -> Unit,
+    linkProtection: Boolean = true,
+    onOpenExternalLink: (String) -> Unit = onOpenContent,
     isFirstRiskEvent: Boolean = false,
     onReportRisk: (() -> Unit)? = null,
     onBlockPeer: (() -> Unit)? = null,
@@ -1329,6 +1344,9 @@ private fun MessageBubble(
                         val isHeika = isHeikaInternalLink(url)
                         if (isHeika) {
                             onOpenContent(url)
+                        } else if (linkProtection) {
+                            // 安全中心「站外链接保护」开启：先显示真实域名与外链提示页。
+                            onOpenExternalLink(url)
                         } else {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         }

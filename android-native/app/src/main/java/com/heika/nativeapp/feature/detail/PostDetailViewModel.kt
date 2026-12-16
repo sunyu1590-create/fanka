@@ -96,6 +96,8 @@ data class PostDetailState(
     val related: HeikaRelated = HeikaRelated(),
     val offlineCached: Boolean = false,
     val loadedFromOfflineCache: Boolean = false,
+    /** 安全中心「站外链接保护」：关闭后普通外链直接打开。 */
+    val linkProtection: Boolean = true,
 )
 
 data class ShareContact(
@@ -161,6 +163,11 @@ class PostDetailViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             val allowed = runCatching { repository.isStaff() }.getOrDefault(false)
             if (allowed) mutableState.update { it.copy(canAdminDelete = true) }
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.accountPrivacy() }.onSuccess { data ->
+                mutableState.update { it.copy(linkProtection = data.optBoolean("link_protection", true)) }
+            }
         }
     }
 

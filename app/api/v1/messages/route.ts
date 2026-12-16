@@ -4,8 +4,10 @@ import { ApiError, context, jsonBody, respond, uuid } from "@/lib/server/api";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { assessMessage, toEventRow } from "@/lib/server/trust/engine";
-import { buildShareCard, revalidateCard, unavailablePlaceholder, type ShareCard } from "@/lib/server/trust/share";
+import { buildShareCard, hideShareSummary, revalidateCard, unavailablePlaceholder, type ShareCard } from "@/lib/server/trust/share";
 import { scanOutgoing } from "@/lib/server/trust/secrets";
+import { isRiskCategoryEnabled, loadSafetyPrefs } from "@/lib/server/trust/prefs";
+import type { SafetyPrefs } from "@/lib/server/trust/types";
 
 type Conversation = { id: string; user_a: string; user_b: string; created_at: string };
 
@@ -58,12 +60,35 @@ async function recordRisk(
 async function hydrateShare(
   metadata: Record<string, unknown> | null,
   viewerId: string,
+  hideSummary = false,
 ): Promise<Record<string, unknown> | null> {
   const share = metadata && typeof metadata.share === "object" ? (metadata.share as ShareCard) : null;
   if (!share) return metadata;
   const fresh = await revalidateCard(share, viewerId);
   const card = "unavailable" in fresh ? unavailablePlaceholder() : fresh;
-  return { ...metadata, share: card };
+  return { ...metadata, share: hideSummary ? hideShareSummary(card) : card };
+}
+
+/**
+ * 按查看者的安全提醒开关过滤历史消息/请求里的风险字段。
+ * 关闭对应类别开关后，该查看者不再看到此类提醒（也不会触发接收弹窗）；
+ * 加强隐私保护开启时，把轻提醒（L1）展示为中风险（L2）以提前弹窗。
+ */
+function filterRiskForViewer<T extends Record<string, unknown>>(row: T, prefs: SafetyPrefs): T {
+  const rawLevel = Number(row.risk_level ?? 0);
+  const categories = Array.isArray(row.risk_categories) ? (row.risk_categories as string[]) : [];
+  if (categories.length) {
+    const visible = categories.filter((category) => isRiskCategoryEnabled(category, prefs));
+    if (!visible.length) {
+      return { ...row, risk_level: null, risk_categories: null, risk_event_id: null, safety_flag: null };
+    }
+    const shownLevel = prefs.enhanced_privacy && rawLevel === 1 ? 2 : rawLevel;
+    return { ...row, risk_level: shownLevel, risk_categories: visible };
+  }
+  if (rawLevel > 0 && prefs.enhanced_privacy && rawLevel === 1) {
+    return { ...row, risk_level: 2 };
+  }
+  return row;
 }
 
 
@@ -155,6 +180,7 @@ export async function GET(req: NextRequest) {
 
     // ---- 陌生人消息请求 ----
     if (view === "requests") {
+      const prefs = await loadSafetyPrefs(db, me);
       const [{ data: received }, { data: sent }] = await Promise.all([
         db.from("dm_requests").select("id,sender_id,recipient_id,body,media_path,safety_flag,status,created_at,risk_level,risk_categories,risk_event_id,risk_rule_version")
           .eq("recipient_id", me).order("created_at", { ascending: false }).limit(100),
@@ -166,10 +192,10 @@ export async function GET(req: NextRequest) {
         ? await db.from("profiles").select("id,nickname,avatar_url").in("id", peerIds)
         : { data: [] };
       const pmap = new Map((profiles ?? []).map((x) => [x.id, x]));
-      const withPeer = (rows: Array<Record<string, unknown>>, key: string) =>
-        (rows ?? []).map((r) => ({ ...r, peer: pmap.get(String(r[key])) ?? { id: r[key], nickname: "探索者", avatar_url: null } }));
+      const withPeer = (rows: Array<Record<string, unknown>>, key: string, applyViewerPrefs = false) =>
+        (rows ?? []).map((r) => ({ ...(applyViewerPrefs ? filterRiskForViewer(r, prefs) : r), peer: pmap.get(String(r[key])) ?? { id: r[key], nickname: "探索者", avatar_url: null } }));
       return {
-        received: withPeer(received as Array<Record<string, unknown>>, "sender_id"),
+        received: withPeer(received as Array<Record<string, unknown>>, "sender_id", true),
         sent: withPeer(sent as Array<Record<string, unknown>>, "recipient_id"),
         pending_count: (received ?? []).filter((r) => r.status === "pending").length,
       };
@@ -220,6 +246,7 @@ export async function GET(req: NextRequest) {
     if (conversationId) {
       const id = uuid(conversationId, "会话");
       await membership(db, id, me);
+      const prefs = await loadSafetyPrefs(db, me);
       const before = p.get("before");
       let query = db
         .from("dm_messages")
@@ -231,11 +258,12 @@ export async function GET(req: NextRequest) {
       const { data: rows, error } = await query;
       if (error) throw new ApiError(503, "消息加载失败，请稍后重试");
       const all = rows ?? [];
-      // 分享卡片读取复核：权限变化后立即降级为不可访问占位。
+      // 分享卡片读取复核：权限变化后立即降级为不可访问占位；并按查看者的提醒开关过滤风险字段。
       const items = await Promise.all(all.slice(0, 50).map(async (row) => {
-        const metadata = row.metadata && typeof row.metadata === "object" ? (row.metadata as Record<string, unknown>) : null;
-        if (!metadata?.share) return row;
-        return { ...row, metadata: await hydrateShare(metadata, me) };
+        const filtered = filterRiskForViewer(row as Record<string, unknown>, prefs) as typeof row;
+        const metadata = filtered.metadata && typeof filtered.metadata === "object" ? (filtered.metadata as Record<string, unknown>) : null;
+        if (!metadata?.share) return filtered;
+        return { ...filtered, metadata: await hydrateShare(metadata, me, prefs.enhanced_privacy) };
       }));
       return { items: items.reverse(), has_more: all.length > 50 };
     }
@@ -388,17 +416,19 @@ export async function POST(req: NextRequest) {
       const kind = typeof body.kind === "string" ? body.kind : "text";
       const peer = body.peer ? uuid(body.peer, "用户") : null;
       const relationship = peer ? await relationshipOf(db, me, peer) : undefined;
+      const prefs = await loadSafetyPrefs(db, me);
       const assessment = assessMessage({
-        body: text, kind, senderId: me, recipientId: peer ?? undefined, relationship,
+        body: text, kind, senderId: me, recipientId: peer ?? undefined, relationship, prefs,
       });
       const secretScan = scanOutgoing(text);
+      const visibleFindings = secretScan.findings.filter((item) => isRiskCategoryEnabled(item.category, prefs));
       return {
         level: assessment.level,
         categories: assessment.categories,
         primary: assessment.primary,
         notice: assessment.senderNotice,
-        requires_confirm: assessment.requiresConfirm || secretScan.maxSeverity >= 3,
-        redactions: secretScan.findings.map((item) => ({ label: item.label, masked: item.masked, severity: item.severity })),
+        requires_confirm: assessment.requiresConfirm,
+        redactions: visibleFindings.map((item) => ({ label: item.label, masked: item.masked, severity: item.severity })),
         redacted: secretScan.redacted,
         complete: secretScan.complete,
         rule_version: assessment.ruleVersion,
@@ -437,6 +467,7 @@ export async function POST(req: NextRequest) {
       const reply = body.reply ? uuid(body.reply, "引用消息") : null;
       const meta: Record<string, unknown> = body.meta && typeof body.meta === "object" ? { ...(body.meta as Record<string, unknown>) } : {};
       const peer = peerOf(conversation!, me);
+      const prefs = await loadSafetyPrefs(db, me);
 
       // 结构化分享：快照由服务端生成，客户端提交的标题/封面一律忽略。
       let shareCard: ShareCard | null = null;
@@ -451,14 +482,15 @@ export async function POST(req: NextRequest) {
         if (!built.ok) {
           throw new ApiError(built.reason === "forbidden" ? 403 : 404, built.reason === "forbidden" ? "没有该资源的访问权限" : "资源不存在或已下架");
         }
-        shareCard = built.card;
+        // 开启「加强隐私保护」时，分享卡片隐藏非必要摘要。
+        shareCard = prefs.enhanced_privacy ? hideShareSummary(built.card) : built.card;
         meta.share = shareCard;
       }
 
       // 风险与凭证检测只扫描用户实际输入的文本（分享卡片扫描留言）。
       const relationship = await relationshipOf(db, me, peer);
       const scanText = shareCard ? (typeof meta.note === "string" ? meta.note : "") : content;
-      const assessment = assessMessage({
+      const baseScan = {
         body: scanText,
         kind,
         meta,
@@ -467,9 +499,13 @@ export async function POST(req: NextRequest) {
         conversationId: conversation!.id,
         relationship,
         officialShare: Boolean(shareCard),
-      });
+      };
+      // 原始判定用于风险事件记录与落地消息字段（接收方仍按自己的开关展示）；
+      // 发送方视图按自己的提醒开关过滤，决定是否强制确认与回传的提示。
+      const rawAssessment = assessMessage(baseScan);
+      const assessment = assessMessage({ ...baseScan, prefs });
       const secretScan = scanOutgoing(scanText);
-      const needsConfirm = assessment.requiresConfirm || secretScan.maxSeverity >= 3;
+      const needsConfirm = assessment.requiresConfirm;
       if (needsConfirm && body.confirmed !== true) {
         throw new ApiError(428, secretScan.maxSeverity >= 3
           ? "消息包含疑似密钥或凭证，请确认后再发送"
@@ -513,21 +549,21 @@ export async function POST(req: NextRequest) {
       });
       if (error) throw new ApiError(400, error.message || "消息发送失败");
 
-      // 风险分级落库：正文不落库，只保存分类与事件引用。
+      // 风险分级落库：正文不落库，只保存分类与事件引用（始终按原始判定记录，不因关闭提醒而取消服务端防护）。
       let messageRow = row as Record<string, unknown> | null;
       let eventId: string | null = null;
-      if (assessment.level > 0) {
-        eventId = await recordRisk(db, assessment, {
+      if (rawAssessment.level > 0) {
+        eventId = await recordRisk(db, rawAssessment, {
           conversationId: conversation!.id,
           messageId: (row as { id?: string } | null)?.id ?? nonce,
           senderId: me,
           recipientId: peer,
         });
         await db.from("dm_messages").update({
-          risk_level: assessment.level,
-          risk_categories: assessment.categories,
+          risk_level: rawAssessment.level,
+          risk_categories: rawAssessment.categories,
           risk_event_id: eventId,
-          risk_rule_version: assessment.ruleVersion,
+          risk_rule_version: rawAssessment.ruleVersion,
         }).eq("id", (row as { id?: string } | null)?.id ?? nonce);
         // RPC 返回的是更新前的行；重新读取，保证发送方立即拿到分级字段。
         const { data: fresh } = await db.from("dm_messages")
@@ -537,9 +573,16 @@ export async function POST(req: NextRequest) {
         if (fresh) messageRow = fresh as Record<string, unknown>;
       }
 
+      // 回传给发送方的消息分级按发送方自己的提醒开关展示。
+      const senderRow = messageRow ? {
+        ...messageRow,
+        risk_level: assessment.level > 0 ? assessment.level : null,
+        risk_categories: assessment.categories,
+      } : messageRow;
+
       await userDb.rpc("dm_mark_read_v2", { room: conversation!.id, last_message: null });
       return {
-        ...(messageRow ?? {}),
+        ...(senderRow ?? {}),
         risk: {
           level: assessment.level,
           categories: assessment.categories,
@@ -674,21 +717,25 @@ export async function POST(req: NextRequest) {
         throw new ApiError(400, `消息可能包含${labels || "敏感信息"}，为保护账号安全已阻止发送，请修改后再发送`);
       }
       const relationship = await relationshipOf(db, me, recipient);
-      const assessment = assessMessage({
+      const prefs = await loadSafetyPrefs(db, me);
+      const rawAssessment = assessMessage({
         body: content, kind: "text", senderId: me, recipientId: recipient, relationship,
+      });
+      const assessment = assessMessage({
+        body: content, kind: "text", senderId: me, recipientId: recipient, relationship, prefs,
       });
       const { data, error } = await userDb.rpc("dm_request_send", {
         recipient, content, image_path: typeof body.image_path === "string" ? body.image_path : null,
       });
       if (error) throw new ApiError(400, error.message || "请求发送失败");
       const requestId = (data as { id?: string } | null)?.id ?? null;
-      if (requestId && assessment.level > 0) {
-        const eventId = await recordRisk(db, assessment, { requestId, senderId: me, recipientId: recipient });
+      if (requestId && rawAssessment.level > 0) {
+        const eventId = await recordRisk(db, rawAssessment, { requestId, senderId: me, recipientId: recipient });
         await db.from("dm_requests").update({
-          risk_level: assessment.level,
-          risk_categories: assessment.categories,
+          risk_level: rawAssessment.level,
+          risk_categories: rawAssessment.categories,
           risk_event_id: eventId,
-          risk_rule_version: assessment.ruleVersion,
+          risk_rule_version: rawAssessment.ruleVersion,
         }).eq("id", requestId);
       }
       return {

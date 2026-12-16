@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.52",
+    date: "2026.12.16",
+    notes: [
+      { category: "新功能", text: "安全中心五项安全提醒开关正式生效：站外联系方式提醒、隐私信息提醒、骚扰内容过滤按类别过滤发送前弹窗、消息内提示与接收弹窗；关闭后仍保留服务端风险记录与核心防护。" },
+      { category: "新功能", text: "站外链接保护开关生效：关闭后普通站外链接直接打开，仿冒官方与 IP 链接仍会提示；加强隐私保护会把轻提醒升级为中风险提前弹窗，并在分享卡片中隐藏摘要。" },
+      { category: "体验优化", text: "网页端与 APP 端同步生效，安全中心开关说明与核心防护范围文案已更新。" },
+    ],
+  },
+  {
     version: "2.78.51",
     date: "2026.12.16",
     notes: [

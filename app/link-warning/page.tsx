@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ExternalLink, ShieldAlert } from "lucide-react";
 import styles from "./link-warning.module.css";
+import LinkProtectionGate from "@/components/LinkProtectionGate";
 
 export const metadata: Metadata = {
   title: "即将离开黑卡 · 外部链接提示",
@@ -30,6 +31,17 @@ export default async function LinkWarningPage({ searchParams }: Props) {
   const host = target?.hostname ?? "";
 
   return (
+    <LinkProtectionGate
+      href={target?.href ?? ""}
+      host={host}
+      fallback={(
+        <main className={styles.page}>
+          <div className={styles.card}>
+            <p className={styles.lead}>正在确认外链保护设置…</p>
+          </div>
+        </main>
+      )}
+    >
     <main className={styles.page}>
       <div className={styles.card}>
         <span className={styles.mark} aria-hidden="true">
@@ -80,5 +92,6 @@ export default async function LinkWarningPage({ searchParams }: Props) {
         )}
       </div>
     </main>
+    </LinkProtectionGate>
   );
 }

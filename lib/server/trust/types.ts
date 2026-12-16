@@ -64,6 +64,26 @@ export type RiskSignal = {
   weight?: number;
 };
 
+/**
+ * 安全中心「安全提醒」开关（按用户保存在 browsing_preferences）。
+ * 关闭只影响提示与确认，不取消服务端记录与核心防护。
+ */
+export type SafetyPrefs = {
+  external_contact_notice: boolean;
+  privacy_notice: boolean;
+  link_protection: boolean;
+  harassment_filter: boolean;
+  enhanced_privacy: boolean;
+};
+
+export const SAFETY_PREF_DEFAULTS: SafetyPrefs = {
+  external_contact_notice: true,
+  privacy_notice: true,
+  link_protection: true,
+  harassment_filter: true,
+  enhanced_privacy: false,
+};
+
 export type RiskNotice = {
   level: RiskLevel;
   title: string;
@@ -107,4 +127,6 @@ export type ScanInput = {
   relationship?: "self" | "mutual" | "following" | "stranger" | "official";
   /** 是否为官方资源分享（只豁免与资源无关的误判） */
   officialShare?: boolean;
+  /** 当前查看者的安全提醒开关：关闭的类别不产生提示与确认；加强隐私提升轻提醒等级 */
+  prefs?: Partial<SafetyPrefs>;
 };

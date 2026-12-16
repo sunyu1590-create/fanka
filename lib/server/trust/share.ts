@@ -38,6 +38,12 @@ export type SharePayload =
   | { ok: true; card: ShareCard }
   | { ok: false; reason: "not_found" | "forbidden" | "unsupported" | "invalid" };
 
+/** 开启「加强隐私保护」时，分享卡片不携带非必要的正文摘要。 */
+export function hideShareSummary(card: ShareCard): ShareCard {
+  if (!card || !card.snapshot) return card;
+  return { ...card, snapshot: { ...card.snapshot, summary: null } };
+}
+
 
 /** 快照文本清洗：把 null/undefined/"null" 等脏值统一收敛为 null，避免客户端渲染出字符串 null。 */
 const cleanText = (value: unknown, max = 200): string | null => {

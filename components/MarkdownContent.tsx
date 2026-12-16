@@ -2,11 +2,11 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
 import { AppInlineCard, extractHeikaAppSlug } from "./apps/AppInlineCard";
+import { ensureClientSafetyPrefs, guardedExternalHref } from "@/lib/safety-prefs-client";
 
-/** 站外链接一律先过风险提示页，用户确认后再跳转。 */
+/** 站外链接默认先过风险提示页；安全中心关闭「站外链接保护」后普通外链直接打开。 */
 export function guardedHref(href: string) {
-  if (!/^https?:/i.test(href)) return href;
-  return `/link-warning?u=${encodeURIComponent(href)}`;
+  return guardedExternalHref(href);
 }
 
 function safeHref(value: string) {
@@ -320,6 +320,7 @@ function alignments(line: string) {
 /* ---------- 正文 ---------- */
 
 export function MarkdownContent({ source, className }: { source: string; className?: string }) {
+  useEffect(() => { ensureClientSafetyPrefs(); }, []);
   const outline = useMemo(() => markdownOutline(source), [source]);
   const outlineRef = useRef(outline);
   outlineRef.current = outline;

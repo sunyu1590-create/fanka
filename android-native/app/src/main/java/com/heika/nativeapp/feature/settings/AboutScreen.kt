@@ -43,6 +43,9 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(146, "2026.12.16", listOf(
+        "安全中心五项安全提醒开关生效：站外联系方式提醒、隐私信息提醒、骚扰内容过滤按类别过滤弹窗与消息提示；站外链接保护可跳过普通外链提示页；加强隐私保护升级轻提醒并隐藏分享摘要。",
+    )),
     NativeRelease(145, "2026.12.16", listOf(
         "安全提醒词库扩充：推特、Telegram、WhatsApp、Instagram 等境外平台，以及索要身份证/银行卡、刷单兼职、站外交易等表述均可识别并分级。",
         "私聊任意风险等级触发即弹窗，按轻提醒/中风险/高风险分层展示；对方发来中高风险消息同样立即弹窗。",

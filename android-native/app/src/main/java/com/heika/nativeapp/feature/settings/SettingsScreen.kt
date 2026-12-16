@@ -874,11 +874,11 @@ fun SettingsDetailScreen(
                     item {
                         SettingsGroup {
                             val rows = listOf(
-                                Triple("external_contact_notice", "站外联系方式提醒", "消息包含手机号、微信、邮箱时显示轻量提示"),
-                                Triple("privacy_notice", "隐私信息提醒", "发送身份证、住址、银行卡等敏感信息前提醒"),
-                                Triple("link_protection", "站外链接保护", "打开站外链接前显示真实域名与风险提示"),
+                                Triple("external_contact_notice", "站外联系方式提醒", "消息包含手机号、微信、境外平台等站外联系方式时显示提醒"),
+                                Triple("privacy_notice", "隐私信息提醒", "发送或索要身份证、住址、银行卡、验证码等敏感信息前提醒"),
+                                Triple("link_protection", "站外链接保护", "打开站外链接前显示真实域名与风险提示；关闭后普通外链直接打开"),
                                 Triple("harassment_filter", "骚扰内容过滤", "对辱骂、威胁类消息显示警示与举报入口"),
-                                Triple("enhanced_privacy", "加强隐私保护", "更早提示风险，并在分享卡片中隐藏非必要摘要"),
+                                Triple("enhanced_privacy", "加强隐私保护", "轻提醒升级为中风险并更早弹窗，同时在分享卡片中隐藏摘要"),
                             )
                             rows.forEachIndexed { index, (key, label, hint) ->
                                 val default = key !in setOf("enhanced_privacy")
@@ -889,7 +889,7 @@ fun SettingsDetailScreen(
                             }
                         }
                     }
-                    item { SettingsHint("恶意链接、危险文件、严重诈骗与未成年人保护属于核心防护，始终开启，无法通过提醒开关关闭。") }
+                    item { SettingsHint("恶意链接、危险文件、严重诈骗、站外交易、冒充官方、凭证泄露、账号异常与未成年人保护属于核心防护，始终开启，无法通过提醒开关关闭。") }
                     item { SettingsGroupTitle("黑名单") }
                     item {
                         val blocked = privacyData?.optJSONArray("blocked")

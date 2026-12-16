@@ -6,6 +6,7 @@ import { browserDb } from "@/lib/browser-db";
 import { cloudFetch } from "@/lib/cloud";
 import AnimatedNotice from "./AnimatedNotice";
 import { confirmInApp } from "@/lib/in-app-dialog";
+import { refreshClientSafetyPrefs, updateClientSafetyPrefs } from "@/lib/safety-prefs-client";
 
 type BlockedProfile = { id: string; nickname: string; bio: string };
 type Permission = "everyone" | "following" | "mutual" | "nobody";
@@ -94,6 +95,13 @@ export default function MessagingPreferences({
         harassment_filter: raw?.harassment_filter !== false,
         enhanced_privacy: raw?.enhanced_privacy === true,
       });
+      updateClientSafetyPrefs({
+        external_contact_notice: raw?.external_contact_notice !== false,
+        privacy_notice: raw?.privacy_notice !== false,
+        link_protection: raw?.link_protection !== false,
+        harassment_filter: raw?.harassment_filter !== false,
+        enhanced_privacy: raw?.enhanced_privacy === true,
+      });
       setNotesPrivate(profile.data.notes_private === true);
       const ids = (blocks.data || []).map((row) => row.blocked_id);
       if (!ids.length) return setBlocked([]);
@@ -114,6 +122,8 @@ export default function MessagingPreferences({
       const db = await browserDb();
       const { error: saveError } = await db.from("browsing_preferences").upsert({ user_id: accountId, ...patch });
       if (saveError) throw saveError;
+      updateClientSafetyPrefs(patch as Record<string, unknown>);
+      void refreshClientSafetyPrefs(true);
     } catch (cause) {
       setSafety(previous);
       setError(cause instanceof Error ? cause.message : "保存失败");
@@ -224,18 +234,18 @@ export default function MessagingPreferences({
     <section className="settings-module">
       <div className="settings-module-heading"><strong>安全提醒</strong><small>关闭只影响提示，不会取消服务端防护</small></div>
       {([
-        ["external_contact_notice", "站外联系方式提醒", "消息包含手机号、微信、邮箱等联系方式时显示轻量提示"],
-        ["privacy_notice", "隐私信息提醒", "身份证、住址、银行卡等敏感信息发送前提醒"],
-        ["link_protection", "站外链接保护", "打开站外链接前显示真实域名与风险提示"],
+        ["external_contact_notice", "站外联系方式提醒", "消息包含手机号、微信、境外平台等站外联系方式时显示提醒"],
+        ["privacy_notice", "隐私信息提醒", "发送或索要身份证、住址、银行卡、验证码等敏感信息前提醒"],
+        ["link_protection", "站外链接保护", "打开站外链接前显示真实域名与风险提示；关闭后普通外链直接打开"],
         ["harassment_filter", "骚扰内容过滤", "对辱骂、威胁类消息显示警示与举报入口"],
-        ["enhanced_privacy", "加强隐私保护", "更早提示风险，并在分享卡片中隐藏非必要摘要"],
+        ["enhanced_privacy", "加强隐私保护", "轻提醒升级为中风险并更早弹窗，同时在分享卡片中隐藏摘要"],
       ] as const).map(([key, label, description]) => (
         <div className="switch-row" key={key}>
           <span><strong>{label}</strong><small>{description}</small></span>
           <button type="button" role="switch" aria-checked={safety[key]} aria-label={label} disabled={busyId === key} className={`toggle-switch ${safety[key] ? "on" : ""}`} onClick={() => void saveSafety({ [key]: !safety[key] } as Partial<SafetyPrefs>, key)}><i/></button>
         </div>
       ))}
-      <p className="messaging-preferences-note">恶意链接、危险文件、严重诈骗与未成年人保护属于核心防护，始终开启，无法通过提醒开关关闭。</p>
+      <p className="messaging-preferences-note">恶意链接、危险文件、严重诈骗、站外交易、冒充官方、凭证泄露、账号异常与未成年人保护属于核心防护，始终开启，无法通过提醒开关关闭。</p>
     </section>
     <section className="settings-module messaging-block-list">
       <div className="settings-module-heading"><strong>黑名单</strong><small>{blocked.length} 位用户</small></div>

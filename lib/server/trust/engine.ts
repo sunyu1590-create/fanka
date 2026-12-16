@@ -13,6 +13,7 @@ import type { RiskAssessment, RiskCategory, RiskLevel, RiskNotice, RiskSignal, S
 import { CATEGORY_LABELS, RISK_POLICY_VERSION, RISK_RULE_VERSION } from "./types";
 import { collectSignals } from "./rules";
 import { scanOutgoing } from "./secrets";
+import { filterSignalsByPrefs, isRiskCategoryEnabled, normalizeSafetyPrefs } from "./prefs";
 
 const MIN_CONFIDENCE: Record<Exclude<RiskLevel, 0>, number> = { 1: 0.55, 2: 0.65, 3: 0.8 };
 
@@ -26,10 +27,16 @@ function decideLevel(signals: RiskSignal[]): RiskLevel {
 }
 
 function pickPrimary(signals: RiskSignal[], level: RiskLevel): RiskSignal | null {
-  const candidates = signals
-    .filter((signal) => signal.level === level && signal.confidence >= MIN_CONFIDENCE[level as Exclude<RiskLevel, 0>])
+  const eligible = signals.filter((signal) => signal.confidence >= 0.55);
+  const exact = eligible
+    .filter((signal) => signal.level === level)
     .sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0) || b.confidence - a.confidence);
-  return candidates[0] ?? null;
+  if (exact.length) return exact[0] ?? null;
+  // 「加强隐私保护」把 L1 提升为展示 L2 后，原始信号等级仍为 L1，回退到最高等级信号作为主类别。
+  const lower = eligible
+    .filter((signal) => signal.level < level)
+    .sort((a, b) => b.level - a.level || (b.weight ?? 0) - (a.weight ?? 0) || b.confidence - a.confidence);
+  return lower[0] ?? null;
 }
 
 function fingerprint(signals: RiskSignal[]): string {
@@ -125,13 +132,18 @@ export function assessMessage(input: ScanInput): RiskAssessment {
   // 分享卡片只扫描留言，不把标题/作者名当作聊天内容
   const scanText = isShare ? metaNote : text;
 
-  const signals = collectSignals(scanText, {
+  const prefs = normalizeSafetyPrefs(input.prefs);
+  const collected = collectSignals(scanText, {
     relationship: input.relationship,
     officialShare: input.officialShare,
     isShareNote: isShare,
   });
+  // 按安全中心 5 个提醒开关过滤类别：关闭的类别不提示也不强制确认，但仍会在路由层以原始判定记录风险事件。
+  const signals = filterSignalsByPrefs(collected, prefs);
 
-  const level = decideLevel(signals);
+  const baseLevel = decideLevel(signals);
+  // 「加强隐私保护」：轻度提醒提前升级为中风险，接收端也会因此更早弹窗。
+  const level = (baseLevel === 1 && prefs.enhanced_privacy ? 2 : baseLevel) as RiskLevel;
   const primarySignal = pickPrimary(signals, level);
   const primary = primarySignal?.category ?? null;
   const categories = [...new Set(
@@ -142,9 +154,10 @@ export function assessMessage(input: ScanInput): RiskAssessment {
   )].slice(0, 3) as RiskCategory[];
 
   const secretScan = scanOutgoing(scanText);
+  const visibleFindings = secretScan.findings.filter((finding) => isRiskCategoryEnabled(finding.category, prefs));
   const requiresConfirm =
     level === 3 ||
-    secretScan.maxSeverity >= 3 ||
+    visibleFindings.some((finding) => finding.severity >= 3) ||
     (level === 2 && primary !== null && ["credential_request", "phishing", "extortion", "minor_safety"].includes(primary));
 
   const eventKey = `${input.conversationId ?? "na"}:${primary ?? "none"}:${fingerprint(signals)}`;
@@ -165,7 +178,7 @@ export function assessMessage(input: ScanInput): RiskAssessment {
     eventKey,
     senderNotice,
     recipientNotice,
-    redactions: secretScan.findings.map((finding) => ({
+    redactions: visibleFindings.map((finding) => ({
       label: finding.label,
       masked: finding.masked,
       category: finding.category,

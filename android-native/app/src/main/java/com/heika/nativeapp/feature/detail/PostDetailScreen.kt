@@ -619,8 +619,10 @@ fun PostDetailScreen(
                                 onLinkClick = { url ->
                                     if (url.startsWith("/apps/") || url.contains("/apps/", ignoreCase = true)) {
                                         onOpenAppLink(url)
-                                    } else {
+                                    } else if (state.linkProtection) {
                                         linkWarning = url
+                                    } else {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                                     }
                                 },
                                 onHeadingPositioned = { ordinal, y -> headingOffsets[ordinal] = y },
