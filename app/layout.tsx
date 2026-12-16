@@ -25,7 +25,6 @@ import './drafts.css';
 import './series.css';
 import './home-banners.css';
 import './nexus.css';
-import './apps-v3.css';
 import './series-cover.css';
 import './reader.css';
 import './lite.css';
@@ -33,6 +32,7 @@ import './phase2.css';
 import './ads.css';
 import './store.css';
 import './auth-v2.css';
+import './apps-v3.css';
 
 export const metadata: Metadata = {
   applicationName: 'HEIKA',

@@ -5973,7 +5973,7 @@ export default function Community({
         </div>
       </header>
       {!hideSecondaryHeader && <header className={`topline${secondaryTitle ? " secondary-topline" : ""}${tab === "mine" && !secondaryTitle ? " mine-topline" : ""}${tab === "discover" && !secondaryTitle ? " is-discover-topline" : ""}${tab === "discover" && discoverNavCollapsed ? " is-nav-collapsed" : ""}`}>
-        {secondaryTitle ? <button type="button" className="topline-back" onClick={handleSecondaryBack} aria-label={`返回，当前页面：${secondaryTitle}`}><ArrowLeft size={19}/><strong>{secondaryTitle}</strong></button> : <><PlatformBrandDropdown current="heika" />
+        {secondaryTitle ? <button type="button" className="topline-back" onClick={handleSecondaryBack} aria-label={`返回，当前页面：${secondaryTitle}`}><ArrowLeft size={19}/><strong>{secondaryTitle}</strong></button> : <><PlatformBrandDropdown current="heika" directSwitch />
         {tab === "discover" && !secondaryTitle ? <div className="discover-channel-tabs topline-channel-tabs" role="tablist" aria-label="发现频道">
             <button type="button" role="tab" aria-selected={discoverChannel === "community"} className={discoverChannel === "community" ? "selected" : ""} onClick={() => switchDiscoverChannel("community")}><span>精选</span></button>
             <button type="button" role="tab" aria-selected={discoverChannel === "ai"} className={discoverChannel === "ai" ? "selected ai-channel-active" : ""} onClick={() => switchDiscoverChannel("ai")}><span><Sparkles size={13} aria-hidden="true"/>AI</span></button>

@@ -89,9 +89,11 @@ export function usePlatformSwipe({
 export function PlatformBrandDropdown({
   current,
   compact = false,
+  directSwitch = false,
 }: {
   current: PlatformId;
   compact?: boolean;
+  directSwitch?: boolean;
 }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -126,17 +128,31 @@ export function PlatformBrandDropdown({
   };
 
   const currentInfo = PLATFORMS.find((p) => p.id === current) || PLATFORMS[0];
+  const switchTarget = PLATFORMS.find((p) => p.id !== current) || PLATFORMS[0];
+
+  const directJump = () => {
+    const dest = resolvePlatformHref(switchTarget.href);
+    triggerPlatformTransition({
+      direction: switchTarget.id === "heika_apps" ? "to-apps" : "to-heika",
+      href: dest,
+      navigate: () => router.push(dest),
+    });
+  };
 
   return (
     <>
       <button
         ref={triggerRef}
         type="button"
-        className="heika-brand-switch"
+        className={`heika-brand-switch${directSwitch ? " is-direct" : ""}`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        aria-label={`切换平台，当前为 ${currentInfo.name}`}
+        aria-label={directSwitch ? (current === "heika" ? "进入黑卡应用中心" : "返回黑卡主站") : `切换平台，当前为 ${currentInfo.name}`}
         onClick={() => {
+          if (directSwitch) {
+            directJump();
+            return;
+          }
           if (longPressedRef.current) {
             longPressedRef.current = false;
             return;
@@ -144,6 +160,7 @@ export function PlatformBrandDropdown({
           setMenuOpen((v) => !v);
         }}
         onPointerDown={() => {
+          if (directSwitch) return;
           longPressedRef.current = false;
           pressTimer.current = window.setTimeout(() => {
             longPressedRef.current = true;
@@ -162,10 +179,10 @@ export function PlatformBrandDropdown({
           <span>黑卡</span>
           {current !== "heika" && <i>应用</i>}
         </span>
-        {!compact && <ChevronDown className="heika-brand-chevron" size={14} aria-hidden="true" />}
+        {!compact && !directSwitch && <ChevronDown className="heika-brand-chevron" size={14} aria-hidden="true" />}
       </button>
 
-      {menuOpen && typeof document !== "undefined" && createPortal(
+      {!directSwitch && menuOpen && typeof document !== "undefined" && createPortal(
         <div
           className="choice-select-backdrop is-portal"
           onPointerDown={(e) => {
@@ -218,7 +235,7 @@ export function PlatformBrandDropdown({
         document.body,
       )}
 
-      {fullscreenOpen && typeof document !== "undefined" && createPortal(
+      {!directSwitch && fullscreenOpen && typeof document !== "undefined" && createPortal(
         <div className="fp-overlay" role="dialog" aria-modal="true" aria-label="全部平台选择器">
           <header className="fp-header">
             <span className="fp-brand">HEIKA PLATFORM</span>

@@ -8,7 +8,9 @@ import AppsShell from "./AppsShell";
 import MonthlyReportAndTasks from "./MonthlyReportAndTasks";
 import AppCollectionsPanel from "./AppCollectionsDrawer";
 import { AppImage } from "./AppImage";
+import { readContinuityApps, type RecentViewedApp } from "@/lib/apps-continuity";
 import {
+  IpArrowRight,
   IpBookmark,
   IpDelete,
   IpExternal,
@@ -115,11 +117,13 @@ export default function AppsAcquisitionsClient() {
   const [actionNotice, setActionNotice] = useState("");
   const [removingSlug, setRemovingSlug] = useState<string | null>(null);
   const [laterItems, setLaterItems] = useState<LocalLaterItem[]>([]);
+  const [continuityApps, setContinuityApps] = useState<RecentViewedApp[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     setLaterItems(readInstallLaterList());
+    setContinuityApps(readContinuityApps());
     try {
       const res = (await cloudRequest("/api/v1/apps/developer?view=acquisitions")) as AcqData | null;
       if (!res) throw new Error("请先登录查看获取记录与已购权益");
@@ -152,6 +156,7 @@ export default function AppsAcquisitionsClient() {
   const handleRemoveLater = (slug: string) => {
     removeInstallLater(slug);
     setLaterItems(readInstallLaterList());
+    setContinuityApps(readContinuityApps());
   };
 
   const downloadsCount = (data?.acquisitions || []).filter(
@@ -185,6 +190,51 @@ export default function AppsAcquisitionsClient() {
           <p className="apps-notice-bar error" role="alert">
             {actionNotice}
           </p>
+        )}
+
+        {continuityApps.length > 0 && (
+          <section className="apps-continuity-section" aria-label="最近浏览与稍后安装">
+            <div className="apps-editorial-head">
+              <h2 className="apps-section-title">最近浏览与待装</h2>
+              <button
+                type="button"
+                className="apps-more-link"
+                style={{ background: "none", border: 0, cursor: "pointer", padding: 0 }}
+                onClick={() => {
+                  document.querySelector(".apps-underline-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+              >
+                管理记录（{continuityApps.length}） <IpArrowRight size={13} />
+              </button>
+            </div>
+            <div className="apps-continuity-strip">
+              {continuityApps.map((item) => (
+                <Link
+                  key={item.slug}
+                  href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
+                  className="apps-continuity-card"
+                >
+                  <AppImage
+                    src={item.iconUrl}
+                    alt={item.name}
+                    squircle
+                    fallbackSize={18}
+                    style={{ width: 44, height: 44, objectFit: "cover" }}
+                  />
+                  <div className="apps-continuity-copy">
+                    <div className="apps-continuity-meta">
+                      <span>{item.isLater ? "待安装" : (item.categoryName || "最近查看")}</span>
+                      {item.isLater && <IpBookmark size={11} color="var(--apps-gold)" />}
+                    </div>
+                    <strong>{item.name}</strong>
+                    <span className="apps-continuity-cta">
+                      {item.isLater ? "前往安装 →" : "继续查看 →"}
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
         )}
 
         {error ? (

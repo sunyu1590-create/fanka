@@ -1704,3 +1704,276 @@
 .chat-screen .chat-session-risk-toggle { padding: 0 5px; }
 
 .heika-apps-shell .apps-detail-topbar .apc-glass-round { padding: 0 !important; }
+
+/* ============================================================
+   v3.2 双端统一迭代：图标底栏 + 滑动指示器 / 品牌互跳 / 详情收藏归位 /
+   按压反馈 / 悬浮分离输入栏 / 安全提醒完整展示
+   ============================================================ */
+
+/* ---------- 应用中心顶栏/内容间距收敛 ---------- */
+.heika-apps-shell .apps-main { padding-top: 0 !important; }
+.heika-apps-shell .apps-home-flow { padding-top: 0; gap: 14px; }
+.heika-apps-shell .apc-cat-row { height: 40px; margin-bottom: 0; }
+.heika-apps-shell .apps-home-flow > :first-child { margin-top: 0; }
+
+/* ---------- 品牌标识：液态玻璃胶囊，一键互跳 ---------- */
+.heika-apps-shell .heika-brand-switch {
+  height: 34px;
+  padding: 0 12px;
+  gap: 5px;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(22, 22, 24, 0.55);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: transform 0.16s cubic-bezier(.34, 1.56, .64, 1);
+}
+.heika-apps-shell .heika-brand-switch:active { transform: scale(0.94); }
+.heika-apps-shell .heika-brand-switch .brand { font-size: 15px; gap: 5px; font-weight: 650; }
+.heika-apps-shell .heika-brand-switch .brand i {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #C9C9D1;
+}
+.app .topline .heika-brand-switch.is-direct {
+  padding: 0 12px;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(14px) saturate(1.18);
+  backdrop-filter: blur(14px) saturate(1.18);
+  transition: transform 0.16s cubic-bezier(.34, 1.56, .64, 1);
+}
+.app .topline .heika-brand-switch.is-direct:active { transform: scale(0.94); }
+:root[data-theme="light"] .app .topline .heika-brand-switch.is-direct {
+  border-color: rgba(52, 49, 40, 0.10);
+  background: rgba(255, 255, 255, 0.52);
+}
+
+/* ---------- 底栏：仅图标 + Q 弹液态玻璃指示器 ---------- */
+.apc-bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  padding: 0 6px;
+  overflow: visible;
+}
+.apc-nav-lens {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 6px;
+  width: calc((100% - 12px) / 4);
+  z-index: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #FAFAFC 0%, #E4E4EA 100%);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -0.5px 0 rgba(0, 0, 0, 0.16);
+  transition: transform 0.46s cubic-bezier(.34, 1.56, .64, 1);
+  will-change: transform;
+  pointer-events: none;
+}
+.apc-bottom-item {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  flex-direction: row;
+  gap: 0;
+  padding: 0;
+  color: #8B8B94;
+  transition: color 0.2s ease;
+}
+.apc-bottom-item svg {
+  width: 22px;
+  height: 22px;
+  transition: transform 0.36s cubic-bezier(.34, 1.56, .64, 1);
+}
+.apc-bottom-item.active { color: #0A0A0A; text-shadow: none; }
+.apc-bottom-item.active svg { transform: scale(1.06); }
+.apc-bottom-item:active svg { transform: scale(0.84); }
+
+/* ---------- 详情页：返回旁收藏 / 顶栏不再裁切 / 底部仅图标收藏 ---------- */
+.heika-apps-shell .apps-detail-topbar {
+  margin: 0;
+  padding: 0 12px;
+  height: 48px;
+  overflow: visible;
+}
+.heika-apps-shell .apc-fav-round { width: 38px; height: 38px; padding: 0 !important; }
+.heika-apps-shell .apc-topbar-center { max-width: min(260px, calc(100% - 210px)); }
+.heika-apps-shell .apps-detail-sticky-tools { flex: 0 0 auto; gap: 0; }
+.heika-apps-shell .apps-sticky-tool-btn.is-fav {
+  width: 48px;
+  height: 44px;
+  padding: 0;
+  border: 0.5px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(28, 28, 31, 0.86);
+  color: #E4E4E7;
+}
+.heika-apps-shell .apps-sticky-tool-btn.is-fav.active { color: #D4AF37; }
+.heika-apps-shell .apps-detail-sticky-ctas { flex: 1; }
+.heika-apps-shell .apps-sticky-main-btn { flex: 1; height: 44px; border-radius: 999px; }
+
+/* ---------- 统一按压反馈 ---------- */
+.heika-apps-shell .apc-cta-btn,
+.heika-apps-shell .apps-get-pill,
+.heika-apps-shell .apc-topbar-cta,
+.heika-apps-shell .apps-btn-primary,
+.heika-apps-shell .apc-reset-btn,
+.heika-apps-shell .apps-sticky-main-btn,
+.heika-apps-shell .apps-sticky-tool-btn,
+.heika-apps-shell .apps-btn-ghost,
+.heika-apps-shell .apc-filter-btn,
+.heika-apps-shell .apc-icon-btn,
+.heika-apps-shell .apc-publish-btn,
+.heika-apps-shell .apps-continuity-card,
+.apc-bottom-item svg {
+  transition: transform 0.16s cubic-bezier(.34, 1.56, .64, 1), background 0.18s ease, color 0.18s ease;
+}
+.heika-apps-shell .apc-cta-btn:active,
+.heika-apps-shell .apps-get-pill:active,
+.heika-apps-shell .apc-topbar-cta:active,
+.heika-apps-shell .apps-btn-primary:active,
+.heika-apps-shell .apc-reset-btn:active,
+.heika-apps-shell .apps-sticky-main-btn:active,
+.heika-apps-shell .apps-sticky-tool-btn:active,
+.heika-apps-shell .apps-btn-ghost:active,
+.heika-apps-shell .apc-filter-btn:active,
+.heika-apps-shell .apc-icon-btn:active,
+.heika-apps-shell .apc-publish-btn:active,
+.heika-apps-shell .apps-continuity-card:active { transform: scale(0.94); }
+.apc-feature-card { transition: transform 0.18s cubic-bezier(.34, 1.56, .64, 1); }
+.apc-feature-card:active { transform: scale(0.975); }
+
+/* ---------- 聊天页：悬浮分离式液态玻璃输入栏 ---------- */
+.chat-screen .chat-compose {
+  margin: 6px 12px calc(10px + env(safe-area-inset-bottom));
+  padding: 0;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: end;
+  gap: 8px;
+  border: 0;
+  border-top: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.chat-screen .chat-compose:focus-within { border: 0; box-shadow: none; }
+.chat-screen .chat-compose-context,
+.chat-screen .chat-link-preview {
+  grid-column: 1 / -1;
+  margin: 0 0 4px;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(20, 20, 22, 0.62);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+}
+.chat-screen .chat-attach,
+.chat-screen .chat-compose-field,
+.chat-screen .chat-send {
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 20, 22, 0.58);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.chat-screen .chat-attach {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+  color: #E4E4E7;
+  transition: transform 0.16s cubic-bezier(.34, 1.56, .64, 1), background 0.18s ease;
+}
+.chat-screen .chat-attach:hover { background: rgba(30, 30, 34, 0.68); color: #FFFFFF; }
+.chat-screen .chat-attach:active { transform: scale(0.90); }
+.chat-screen .chat-compose-field {
+  min-height: 44px;
+  padding: 0 4px 0 14px;
+  align-items: center;
+  gap: 4px;
+  border-radius: 22px;
+}
+.chat-screen .chat-compose-textarea {
+  min-height: 42px;
+  max-height: 120px;
+  padding: 10px 4px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  font-size: 14px;
+  line-height: 22px;
+}
+.chat-screen .chat-compose-field .chat-emoji-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  margin: 0;
+  border-radius: 50%;
+  color: #A1A1AA;
+}
+.chat-screen .chat-send {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  border-radius: 50%;
+  color: #A1A1AA;
+  transition: transform 0.16s cubic-bezier(.34, 1.56, .64, 1), background 0.18s ease, color 0.18s ease;
+}
+.chat-screen .chat-send.is-ready {
+  background: #D4AF37;
+  color: #000000;
+  border-color: rgba(212, 175, 55, 0.6);
+}
+.chat-screen .chat-send:not(:disabled):active { transform: scale(0.90); }
+.chat-tools {
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  border-radius: 20px;
+  background: rgba(20, 20, 22, 0.72);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+}
+
+/* ---------- 聊天页：安全提醒横幅完整展示（双行不截断） ---------- */
+.chat-screen .chat-session-risk {
+  flex: 0 0 auto;
+  margin: 0 12px 8px;
+  border: 0.5px solid rgba(212, 175, 55, 0.24);
+  border-radius: 12px;
+  background: rgba(42, 34, 16, 0.56);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.chat-screen .chat-session-risk-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  height: auto;
+  min-height: 38px;
+  padding: 8px 6px 8px 10px;
+}
+.chat-screen .chat-session-risk-icon { flex: 0 0 auto; margin-top: 1px; }
+.chat-screen .chat-session-risk-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  line-height: 16px;
+  font-size: 11.5px;
+  word-break: break-word;
+}
+.chat-screen .chat-session-risk-toggle,
+.chat-screen .chat-session-risk-close { flex: 0 0 auto; }

@@ -78,6 +78,13 @@ export default function AppsShell({
     { href: `/apps/developer${suffix}`, match: "/apps/developer", label: "我的", icon: IpUser, exact: false },
   ];
 
+  const activeNavIndex = Math.max(
+    0,
+    navItems.findIndex((item) =>
+      item.exact ? pathname === item.match : pathname === item.match || pathname.startsWith(`${item.match}/`),
+    ),
+  );
+
   const handleTopSearch = (e: FormEvent) => {
     e.preventDefault();
     const clean = topQuery.trim();
@@ -96,7 +103,7 @@ export default function AppsShell({
       <header className="apc-header">
         <div className="apc-header-row">
           <div className="apc-header-left">
-            <PlatformBrandDropdown current="heika_apps" />
+            <PlatformBrandDropdown current="heika_apps" directSwitch />
             <nav className="apps-desktop-nav" aria-label="应用中心导航">
               {navItems.map((item) => {
                 const active = item.exact
@@ -208,6 +215,11 @@ export default function AppsShell({
 
       {showBottomNav && (
         <nav className="apc-bottom-nav" aria-label="底部导航">
+          <span
+            className="apc-nav-lens"
+            aria-hidden="true"
+            style={{ transform: `translateX(${activeNavIndex * 100}%)` }}
+          />
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = item.exact
@@ -222,8 +234,7 @@ export default function AppsShell({
                 className={`apc-bottom-item${active ? " active" : ""}`}
                 aria-current={active ? "page" : undefined}
               >
-                <Icon size={20} />
-                <span>{item.label}</span>
+                <Icon size={22} />
               </Link>
             );
           })}

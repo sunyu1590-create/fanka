@@ -92,13 +92,33 @@ fun BrandHeader(
     Box(
         modifier = headerModifier,
     ) {
-        // 品牌「黑卡 HEIKA」接入液态玻璃胶囊，避免向下滚动时与底层图文撞色重合。
+        // 品牌「黑卡 HEIKA」液态玻璃胶囊：点击直接切入应用中心，与应用中心品牌胶囊互跳。
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+            val motion = LocalHeikaMotion.current
+            val haptics = LocalHapticFeedback.current
+            val brandInteraction = remember { MutableInteractionSource() }
+            val brandPressed by brandInteraction.collectIsPressedAsState()
+            val brandClickModifier = if (onOpenApps != null) {
+                Modifier
+                    .heikaElasticPress(brandPressed, pressedScale = 0.94f)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = brandInteraction,
+                        indication = null,
+                        onClick = {
+                            if (motion.haptics) performHeikaHaptic(haptics, true)
+                            onOpenApps()
+                        },
+                    )
+            } else {
+                Modifier
+            }
             HeikaLiquidGlassBox(
                 hazeState = hazeState,
+                modifier = Modifier.height(34.dp).then(brandClickModifier),
                 tier = LiquidGlassTier.Navigation,
                 shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                contentPadding = PaddingValues(horizontal = 13.dp),
                 contentAlignment = Alignment.Center,
                 refractionHeight = 7.dp,
                 refractionAmount = 9.dp,
@@ -120,39 +140,6 @@ fun BrandHeader(
                         fontSize = 9.5.sp,
                         letterSpacing = 1.4.sp,
                         modifier = Modifier.padding(start = 6.dp).alignByBaseline(),
-                    )
-                }
-            }
-            if (onOpenApps != null) {
-                val appsInteraction = remember { MutableInteractionSource() }
-                val appsPressed by appsInteraction.collectIsPressedAsState()
-                HeikaLiquidGlassBox(
-                    hazeState = hazeState,
-                    modifier = Modifier
-                        .padding(start = 10.dp)
-                        .height(26.dp)
-                        .heikaElasticPress(appsPressed, pressedScale = 0.90f)
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = appsInteraction,
-                            indication = null,
-                            onClick = onOpenApps,
-                        ),
-                    tier = LiquidGlassTier.Navigation,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center,
-                    refractionHeight = 6.dp,
-                    refractionAmount = 8.dp,
-                    dispersionAmount = 1.2.dp,
-                    shadowElevation = 3.dp,
-                ) {
-                    Text(
-                        "APPS",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.6.sp,
                     )
                 }
             }

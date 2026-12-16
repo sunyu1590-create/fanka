@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -150,7 +151,7 @@ fun AppDetailScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             top = rememberAppsTopContentPadding(58.dp),
-                            bottom = rememberAppsBottomContentPadding(88.dp),
+                            bottom = rememberAppsBottomContentPadding(96.dp),
                         ),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -582,55 +583,68 @@ fun AppDetailScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .statusBarsPadding()
                 .padding(top = 6.dp),
         ) {
-            Box(Modifier.padding(start = 10.dp), contentAlignment = Alignment.CenterStart) {
+            val scrolled = detailListState.firstVisibleItemIndex > 0 || detailListState.firstVisibleItemScrollOffset > 160
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
                     Icon(HeikaIcons.Back, contentDescription = "返回", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
-            }
-            val scrolled = detailListState.firstVisibleItemIndex > 0 || detailListState.firstVisibleItemScrollOffset > 160
-            if (scrolled && state.detail != null) {
-                val dApp = state.detail!!.app
-                HeikaLiquidGlassBox(
-                    hazeState = hazeState,
-                    modifier = Modifier.align(Alignment.Center).height(38.dp).widthIn(max = 190.dp),
-                    shape = RoundedCornerShape(999.dp),
-                    tier = LiquidGlassTier.Navigation,
-                    shadowElevation = 6.dp,
-                    rimWidth = 0.7.dp,
+                // 收藏移至返回按钮旁，避免与右侧操作按钮重叠
+                state.detail?.app?.let {
+                    HeikaLiquidGlassIconButton(onClick = { viewModel.toggleFavorite() }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
+                        Icon(
+                            if (state.detail?.favorited == true) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
+                            contentDescription = if (state.detail?.favorited == true) "已收藏" else "收藏",
+                            tint = if (state.detail?.favorited == true) p.gold else Color.White,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxHeight().padding(start = 4.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        AppSquircleIcon(dApp.iconUrl, dApp.name, size = 28.dp, cornerRadius = 8.dp)
-                        Text(dApp.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        Box(
-                            modifier = Modifier
-                                .height(26.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(p.gold)
-                                .clickable { viewModel.setAcquireSheetOpen(true) }
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center,
+                    if (scrolled && state.detail != null) {
+                        val dApp = state.detail!!.app
+                        HeikaLiquidGlassBox(
+                            hazeState = hazeState,
+                            modifier = Modifier.height(38.dp).widthIn(max = 190.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            tier = LiquidGlassTier.Navigation,
+                            shadowElevation = 6.dp,
+                            rimWidth = 0.7.dp,
                         ) {
-                            Text(if (dApp.priceCoins > 0) "${dApp.priceCoins} 币" else "获取", color = p.primaryInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxHeight().padding(start = 4.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                AppSquircleIcon(dApp.iconUrl, dApp.name, size = 28.dp, cornerRadius = 8.dp)
+                                Text(dApp.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                Box(
+                                    modifier = Modifier
+                                        .height(26.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(p.gold)
+                                        .clickable { viewModel.setAcquireSheetOpen(true) }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(if (dApp.priceCoins > 0) "${dApp.priceCoins} 币" else "获取", color = p.primaryInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
-            }
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
                 state.detail?.app?.let { app ->
-                    HeikaLiquidGlassIconButton(onClick = { viewModel.toggleFavorite() }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
-                        Icon(if (state.detail?.favorited == true) HeikaIcons.StarFilled else HeikaIcons.StarOutline, contentDescription = "收藏", tint = if (state.detail?.favorited == true) p.gold else Color.White, modifier = Modifier.size(17.dp))
-                    }
                     HeikaLiquidGlassIconButton(onClick = { onShareApp(app) }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
                         Icon(HeikaIcons.Share, contentDescription = "分享应用", tint = Color.White, modifier = Modifier.size(17.dp))
                     }
@@ -641,7 +655,7 @@ fun AppDetailScreen(
             }
         }
 
-        // 底部悬浮液态玻璃操作栏：左 28% 胶囊辅操作 + 右 72% 香槟金胶囊主操作
+        // 底部悬浮液态玻璃操作栏：左侧 48dp 圆形收藏（仅图标）+ 右侧填充剩余宽度的香槟金胶囊主操作
         state.detail?.let { detail ->
             val app = detail.app
             HeikaLiquidGlassBox(
@@ -664,28 +678,29 @@ fun AppDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (app.channels.isNotEmpty()) {
-                        Row(
+                        AppsPressable(
+                            onClick = { viewModel.toggleFavorite() },
                             modifier = Modifier
-                                .weight(0.28f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(p.surface3.copy(alpha = 0.72f))
-                                .clickable { viewModel.toggleFavorite() },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                                .size(44.dp)
+                                .background(p.surface3.copy(alpha = 0.72f), CircleShape),
+                            shape = CircleShape,
+                            pressedScale = 0.90f,
                         ) {
-                            Icon(if (detail.favorited) HeikaIcons.StarFilled else HeikaIcons.StarOutline, contentDescription = null, tint = if (detail.favorited) p.gold else Color(0xFFE4E4E7), modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (detail.favorited) "已收藏" else "收藏", color = if (detail.favorited) p.gold else Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1)
+                            Icon(
+                                if (detail.favorited) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
+                                contentDescription = if (detail.favorited) "已收藏" else "收藏",
+                                tint = if (detail.favorited) p.gold else Color(0xFFE4E4E7),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
-                        Box(
+                        AppsPressable(
+                            onClick = { viewModel.setAcquireSheetOpen(true) },
                             modifier = Modifier
-                                .weight(0.72f)
+                                .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(p.gold)
-                                .clickable { viewModel.setAcquireSheetOpen(true) },
-                            contentAlignment = Alignment.Center,
+                                .background(p.gold, RoundedCornerShape(999.dp)),
+                            shape = RoundedCornerShape(999.dp),
+                            pressedScale = 0.94f,
                         ) {
                             Text(
                                 text = if (app.priceCoins > 0) "${app.priceCoins} 币获取" else "获取",
@@ -717,7 +732,6 @@ fun AppDetailScreen(
             exit = fadeOut() + scaleOut(targetScale = 0.94f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .statusBarsPadding()
                 .padding(top = 58.dp, end = 14.dp),
         ) {
             HeikaGlassSurface(hazeState = hazeState, modifier = Modifier.width(190.dp), shape = RoundedCornerShape(16.dp)) {

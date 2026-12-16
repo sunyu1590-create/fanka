@@ -9,14 +9,12 @@ import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDra
 import { AppImage } from "./AppImage";
 import {
   IpArrowRight,
-  IpBookmark,
   IpCertified,
   IpClose,
   IpCode,
   IpDownload,
   IpEarth,
   IpFilter,
-  IpHistory,
   IpPlus,
   IpRefresh,
   IpSearch,
@@ -53,74 +51,7 @@ type HomeSection = {
 
 type Category = { id: number; slug: string; name: string };
 
-export type RecentViewedApp = {
-  slug: string;
-  name: string;
-  tagline: string;
-  iconUrl: string | null;
-  categoryName?: string;
-  visitedAt: string;
-  isLater?: boolean;
-};
-
-export const RECENT_VIEWED_APPS_KEY = "heika-apps-recent-viewed-v1";
-const ACQUIRED_STORAGE_KEY = "heika-apps-acquired-state-v1";
-const EXPLORE_BANNER_SEEN_KEY = "heika-apps-explore-seen-v1";
 const RECENT_SEARCH_KEY = "heika-apps-recent-searches";
-const HOT_SEARCH_TAGS = [
-  { label: "开源", href: "/apps/discover?openSource=1" },
-  { label: "Web 即用", href: "/apps/discover?channel=web_app" },
-  { label: "AI Agent", q: "Agent" },
-  { label: "Markdown", q: "Markdown" },
-];
-
-function readContinuityApps(): RecentViewedApp[] {
-  if (typeof window === "undefined") return [];
-  const merged = new Map<string, RecentViewedApp>();
-  try {
-    const uid = localStorage.getItem("heika-user-id") || localStorage.getItem("heika-uid") || "guest";
-    const acqRaw = JSON.parse(localStorage.getItem(`${ACQUIRED_STORAGE_KEY}:${uid}`) || "{}");
-    if (acqRaw && typeof acqRaw === "object") {
-      for (const [slug, rec] of Object.entries(acqRaw as Record<string, { acquiredAt?: string; versionName?: string; later?: boolean; name?: string; tagline?: string; iconUrl?: string | null }>)) {
-        if (slug && rec?.later) {
-          merged.set(slug, {
-            slug,
-            name: rec.name || slug,
-            tagline: rec.tagline || (rec.versionName ? `待安装 · v${rec.versionName}` : "已加入稍后安装清单"),
-            iconUrl: rec.iconUrl || null,
-            categoryName: "稍后安装",
-            visitedAt: rec.acquiredAt || "",
-            isLater: true,
-          });
-        }
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  try {
-    const raw = JSON.parse(localStorage.getItem(RECENT_VIEWED_APPS_KEY) || "[]");
-    if (Array.isArray(raw)) {
-      for (const item of raw) {
-        if (item && typeof item.slug === "string" && item.slug) {
-          const existing = merged.get(item.slug);
-          merged.set(item.slug, {
-            slug: item.slug,
-            name: item.name || existing?.name || item.slug,
-            tagline: item.tagline || existing?.tagline || "独立应用",
-            iconUrl: item.iconUrl ?? existing?.iconUrl ?? null,
-            categoryName: existing?.isLater ? "稍后安装" : (item.categoryName || "最近浏览"),
-            visitedAt: item.visitedAt || existing?.visitedAt || "",
-            isLater: Boolean(existing?.isLater),
-          });
-        }
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  return Array.from(merged.values()).slice(0, 6);
-}
 
 function priceText(item: AppCardItem) {
   if (item.pricingType === "free" || item.priceCoins <= 0) return "获取";
@@ -148,7 +79,6 @@ export default function AppsHomeClient() {
   const [activeCategory, setActiveCategory] = useState("all");
   const [quickQuery, setQuickQuery] = useState("");
   const [heroIdx, setHeroIdx] = useState(0);
-  const [continuityApps, setContinuityApps] = useState<RecentViewedApp[]>([]);
   const [showExploreBanner, setShowExploreBanner] = useState(false);
   const [quickAcquireApp, setQuickAcquireApp] = useState<AppCardItem | null>(null);
   const [acquiredMap, setAcquiredMap] = useState<Record<string, { acquiredAt?: string }>>({});
@@ -176,7 +106,6 @@ export default function AppsHomeClient() {
   }, []);
 
   useEffect(() => {
-    setContinuityApps(readContinuityApps());
     setAcquiredMap(readAcquiredSlugMap());
     try {
       const saved = JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY) || "[]");
@@ -343,45 +272,6 @@ export default function AppsHomeClient() {
               <Link href={`/apps/developer${suffix}`} className="apps-explore-chip is-accent">
                 <IpPlus size={12} /> 开发者入驻
               </Link>
-            </div>
-          </section>
-        )}
-
-        {/* 最近浏览与稍后安装 */}
-        {continuityApps.length > 0 && activeCategory === "all" && (
-          <section className="apps-continuity-section" aria-label="最近浏览与稍后安装">
-            <div className="apps-editorial-head">
-              <h2 className="apps-section-title">最近浏览与待装</h2>
-              <Link href={`/apps/acquisitions${suffix}`} className="apps-more-link">
-                管理记录（{continuityApps.length}） <IpArrowRight size={13} />
-              </Link>
-            </div>
-            <div className="apps-continuity-strip">
-              {continuityApps.map((item) => (
-                <Link
-                  key={item.slug}
-                  href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
-                  className="apps-continuity-card"
-                >
-                  <AppImage
-                    src={item.iconUrl}
-                    alt={item.name}
-                    squircle
-                    fallbackSize={18}
-                    style={{ width: 44, height: 44, objectFit: "cover" }}
-                  />
-                  <div className="apps-continuity-copy">
-                    <div className="apps-continuity-meta">
-                      <span>{item.isLater ? "待安装" : (item.categoryName || "最近查看")}</span>
-                      {item.isLater && <IpBookmark size={11} color="var(--apps-gold)" />}
-                    </div>
-                    <strong>{item.name}</strong>
-                    <span className="apps-continuity-cta">
-                      {item.isLater ? "前往安装 →" : "继续查看 →"}
-                    </span>
-                  </div>
-                </Link>
-              ))}
             </div>
           </section>
         )}

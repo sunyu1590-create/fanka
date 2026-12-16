@@ -14,7 +14,7 @@ import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
 import { AppGallery } from "./AppGallery";
 import AppCollectionsPanel from "./AppCollectionsDrawer";
-import { RECENT_VIEWED_APPS_KEY, type RecentViewedApp } from "./AppsHomeClient";
+import { RECENT_VIEWED_APPS_KEY, type RecentViewedApp } from "@/lib/apps-continuity";
 import {
   IpArrowLeft,
   IpArrowRight,
@@ -517,6 +517,17 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               <IpArrowLeft size={18} /><span className="apc-back-label">{fromArticle ? "返回原文章" : "返回"}</span>
             </button>
             {app && (
+              <button
+                type="button"
+                className="apps-btn-ghost apc-glass-round apc-fav-round"
+                aria-label={favorited ? "已收藏" : "收藏"}
+                aria-pressed={favorited}
+                onClick={() => void toggleFavorite()}
+              >
+                <IpBookmark size={16} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} />
+              </button>
+            )}
+            {app && (
               <nav aria-label="面包屑" className="apps-detail-breadcrumb" style={{ fontSize: 12, color: "var(--apps-ink-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 <Link href={`/apps${suffix}`} style={{ color: "inherit", textDecoration: "none" }}>应用中心</Link>
                 {app.category && <> / <Link href={`/apps/discover?category=${encodeURIComponent(app.category.slug)}${suffix ? "&app=1" : ""}`} style={{ color: "inherit", textDecoration: "none" }}>{app.category.name}</Link></>}
@@ -536,9 +547,6 @@ export default function AppDetailClient({ slug }: { slug: string }) {
           )}
           {app && (
             <div className="apc-topbar-actions" style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, position: "relative" }}>
-              <button type="button" className="apps-btn-ghost apc-glass-round" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => void toggleFavorite()} aria-pressed={favorited}>
-                <IpBookmark size={15} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} /> <span className="apc-glass-label">{favorited ? "已收藏" : "收藏"}</span>
-              </button>
               <button
                 type="button"
                 className="apps-btn-ghost apps-detail-desktop-only"
@@ -1258,12 +1266,12 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             <div className="apps-detail-sticky-tools">
               <button
                 type="button"
-                className={`apps-sticky-tool-btn${favorited ? " active" : ""}`}
+                className={`apps-sticky-tool-btn is-fav${favorited ? " active" : ""}`}
+                aria-label={favorited ? "已收藏" : "收藏"}
                 onClick={() => void toggleFavorite()}
                 aria-pressed={favorited}
               >
-                <IpBookmark size={17} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} />
-                <span>{favorited ? "已收藏" : "收藏"}</span>
+                <IpBookmark size={18} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} />
               </button>
               <button
                 type="button"
