@@ -29,7 +29,7 @@ test("网页端：详情底栏去掉分享按钮并压缩，底部导航减薄",
   assert.match(community, /aria-label="分享内容"/);
   const css = read("app/design-system.css");
   assert.match(css, /\.detail-dock-comment,\s*\n\.detail-dock-actions \{\s*\n\s*height: 48px/);
-  assert.match(css, /\.bottom-nav \{\s*\n\s*height: 54px/);
+  assert.match(css, /\.bottom-nav-shell > \.bottom-nav \{\s*\n\s*width: 100%;\s*\n\s*height: 54px/);
 });
 
 test("网页端：聊天链接为微信式整卡并支持 Markdown 链接", () => {
