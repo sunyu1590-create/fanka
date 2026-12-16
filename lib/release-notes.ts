@@ -7,6 +7,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.55",
+    date: "2026.12.16",
+    notes: [
+      { category: "新功能", text: "应用中心底栏改为纯图标 + Q 弹液态玻璃滑动指示器，选中态更醒目；网页与 APP 双端同步，安卓端随液态玻璃设置联动。" },
+      { category: "新功能", text: "黑卡品牌标识升级为液态玻璃胶囊，主站与应用中心可一键互跳，不再需要展开菜单。" },
+      { category: "体验优化", text: "应用详情收藏按钮移至顶栏返回键旁，底部收藏改为仅图标按钮并让主按钮占满剩余宽度；返回按钮不再被裁切。" },
+      { category: "体验优化", text: "私聊输入栏改为悬浮分离式液态玻璃三块结构（附加 / 输入 / 发送），发送键就绪态高亮香槟金。" },
+      { category: "体验优化", text: "统一双端按压缩放反馈与触感；收紧应用中心顶部与内容间距；最近浏览与待装模块移入「已获取」页。" },
+      { category: "问题修复", text: "私聊顶部安全提醒横幅完整展示两行不再截断，并避免被顶栏遮挡。" },
+    ],
+  },
+  {
     version: "2.78.54",
     date: "2026.12.16",
     notes: [
