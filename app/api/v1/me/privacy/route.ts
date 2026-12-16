@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
     const { db, user } = await context(req);
     const [profile, preference, blocks] = await Promise.all([
       db.from("profiles").select("show_bookmarks,notes_private").eq("id", user!.id).single(),
-      db.from("browsing_preferences").select("dm_permission").eq("user_id", user!.id).maybeSingle(),
+      db.from("browsing_preferences").select("dm_permission,stranger_request,external_contact_notice,privacy_notice,link_protection,harassment_filter,enhanced_privacy").eq("user_id", user!.id).maybeSingle(),
       db.from("user_blocks").select("blocked_id").eq("owner_id", user!.id),
     ]);
     dbError(profile.error); dbError(preference.error); dbError(blocks.error);
@@ -17,10 +17,18 @@ export async function GET(req: NextRequest) {
       ? await db.from("profiles").select("id,nickname,avatar_url").in("id", blockedIds)
       : { data: [], error: null };
     dbError(blocked.error);
+    const pref = (preference.data || {}) as Record<string, unknown>;
+    const dm = pref.dm_permission;
     return {
       show_bookmarks: profile.data.show_bookmarks === true,
       notes_private: profile.data.notes_private === true,
-      dm_permission: preference.data?.dm_permission === "nobody" ? "nobody" : "everyone",
+      dm_permission: dm === "nobody" ? "nobody" : dm === "mutual" ? "mutual" : dm === "following" ? "following" : "everyone",
+      stranger_request: pref.stranger_request === true,
+      external_contact_notice: pref.external_contact_notice !== false,
+      privacy_notice: pref.privacy_notice !== false,
+      link_protection: pref.link_protection !== false,
+      harassment_filter: pref.harassment_filter !== false,
+      enhanced_privacy: pref.enhanced_privacy === true,
       blocked: blocked.data || [],
     };
   });
@@ -40,14 +48,22 @@ export async function PATCH(req: NextRequest) {
       if (typeof body.notes_private !== "boolean") throw new ApiError(400, "作品可见设置无效");
       updates.notes_private = body.notes_private;
     }
-    if (dmPermission !== undefined && dmPermission !== "everyone" && dmPermission !== "nobody") throw new ApiError(400, "私信权限设置无效");
-    if (!Object.keys(updates).length && dmPermission === undefined) throw new ApiError(400, "没有可更新的隐私设置");
+    if (dmPermission !== undefined && !["everyone", "following", "mutual", "nobody"].includes(String(dmPermission))) throw new ApiError(400, "私信权限设置无效");
+    const prefUpdates: Record<string, unknown> = {};
+    if (dmPermission !== undefined) prefUpdates.dm_permission = dmPermission;
+    const flagKeys = ["stranger_request", "external_contact_notice", "privacy_notice", "link_protection", "harassment_filter", "enhanced_privacy"];
+    for (const key of flagKeys) {
+      if (body[key] === undefined) continue;
+      if (typeof body[key] !== "boolean") throw new ApiError(400, "隐私开关设置无效");
+      prefUpdates[key] = body[key];
+    }
+    if (!Object.keys(updates).length && !Object.keys(prefUpdates).length) throw new ApiError(400, "没有可更新的隐私设置");
     const results = await Promise.all([
       Object.keys(updates).length ? db.from("profiles").update(updates).eq("id", user!.id) : Promise.resolve({ error: null }),
-      dmPermission !== undefined ? db.from("browsing_preferences").upsert({ user_id: user!.id, dm_permission: dmPermission }) : Promise.resolve({ error: null }),
+      Object.keys(prefUpdates).length ? db.from("browsing_preferences").upsert({ user_id: user!.id, ...prefUpdates }) : Promise.resolve({ error: null }),
     ]);
     results.forEach((result) => dbError(result.error));
-    return { saved: true, ...updates, ...(dmPermission !== undefined ? { dm_permission: dmPermission } : {}) };
+    return { saved: true, ...updates, ...prefUpdates };
   });
 }
 

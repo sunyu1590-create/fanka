@@ -68,6 +68,16 @@ class AuthRepository @Inject constructor(
 
     suspend fun currentToken(): String? = restore()?.accessToken
 
+    /** 换取 60 秒有效的一次性网页登录凭证（会员中心等内嵌网页用）。 */
+    suspend fun webSessionTicket(): String? = withContext(Dispatchers.IO) {
+        val token = currentToken() ?: return@withContext null
+        runCatching {
+            val root = apiRequest("/api/v1/auth/web-session", token = token, body = JSONObject()) as? JSONObject
+            val payload = root?.optJSONObject("data") ?: root
+            payload?.optString("ticket")?.takeIf(String::isNotBlank)
+        }.getOrNull()
+    }
+
     suspend fun signIn(identifier: String, password: String) = withContext(Dispatchers.IO) {
         require(identifier.isNotBlank() && password.isNotEmpty()) { "请输入邮箱或手机号和密码" }
         // 统一登录接口同时接受邮箱和手机号，并返回与 Supabase 同结构的 session。

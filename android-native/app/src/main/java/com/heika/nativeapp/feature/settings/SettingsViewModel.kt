@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.auth.AuthRepository
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.ui.HeikaImageCache
+import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.NativePreferences
 import com.heika.nativeapp.ui.ReadingBackgroundConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -105,6 +106,12 @@ class SettingsViewModel @Inject constructor(
     val privacyData = mutablePrivacyData.asStateFlow()
     private val mutableAdminAccess = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
     val adminAccess = mutableAdminAccess.asStateFlow()
+    private val mutablePhoneMasked = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val phoneMasked = mutablePhoneMasked.asStateFlow()
+    private val mutablePhoneLoaded = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val phoneLoaded = mutablePhoneLoaded.asStateFlow()
+    private val mutablePhoneBusy = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val phoneBusy = mutablePhoneBusy.asStateFlow()
     private val mutableRecoveryCodes = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
     val recoveryCodes = mutableRecoveryCodes.asStateFlow()
     private val mutableRecoveryCodesLoading = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -224,6 +231,33 @@ class SettingsViewModel @Inject constructor(
 
     fun setNotesPrivate(value: Boolean) = updatePrivacyValue("notes_private", value)
     fun setDmPermission(value: String) = updatePrivacyValue("dm_permission", value)
+    fun setPrivacyFlag(key: String, value: Boolean) = updatePrivacyValue(key, value)
+
+    fun loadPhoneStatus(force: Boolean = false) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (!force && mutablePhoneLoaded.value) return@launch
+        if (auth.restore() == null) { mutablePhoneLoaded.value = true; return@launch }
+        runCatching { repository.boundPhoneMasked() }
+            .onSuccess { mutablePhoneMasked.value = it; mutablePhoneLoaded.value = true }
+            .onFailure { mutablePhoneLoaded.value = true }
+    }
+
+    fun bindPhone(phone: String, onDone: () -> Unit) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (mutablePhoneBusy.value) return@launch
+        if (!Regex("^1[3-9]\\d{9}$").matches(phone.replace(" ", "").replace("-", ""))) {
+            mutablePrivacyError.value = "请输入正确的 11 位手机号"
+            return@launch
+        }
+        mutablePhoneBusy.value = true
+        runCatching { repository.bindPhone(phone) }
+            .onSuccess { masked ->
+                mutablePhoneMasked.value = masked
+                mutablePrivacyError.value = null
+                HeikaNoticeBus.show(if (masked != null) "已绑定手机号 $masked" else "手机号已绑定", com.heika.nativeapp.ui.HeikaNoticeKind.SUCCESS)
+                onDone()
+            }
+            .onFailure { mutablePrivacyError.value = it.message?.substringAfter("：")?.takeIf(String::isNotBlank) ?: "手机号绑定失败" }
+        mutablePhoneBusy.value = false
+    }
 
     private fun updatePrivacyValue(key: String, value: Any) = viewModelScope.launch(HeikaCoroutineGuard) {
         if (auth.restore() == null) { mutablePrivacyError.value = "登录后管理账号隐私偏好"; return@launch }

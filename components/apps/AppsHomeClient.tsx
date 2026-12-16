@@ -179,10 +179,6 @@ export default function AppsHomeClient() {
     setContinuityApps(readContinuityApps());
     setAcquiredMap(readAcquiredSlugMap());
     try {
-      if (!localStorage.getItem(EXPLORE_BANNER_SEEN_KEY)) {
-        setShowExploreBanner(true);
-        localStorage.setItem(EXPLORE_BANNER_SEEN_KEY, "1");
-      }
       const saved = JSON.parse(localStorage.getItem(RECENT_SEARCH_KEY) || "[]");
       if (Array.isArray(saved)) setRecentSearches(saved.filter((x) => typeof x === "string").slice(0, 6));
     } catch {

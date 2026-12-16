@@ -868,7 +868,24 @@ fun HeikaNativeApp(
                     FeedbackScreen(onBack = { nav.popBackStack() }, onLogin = { nav.navigate("account") })
                 }
                 composable("membership") {
-                    MembershipScreen(onBack = { nav.popBackStack() }, onLogin = { nav.navigate("account") }, onAbout = { openDestination(HeikaDestination.About) }, onRedeem = { nav.navigate("membership-redeem") })
+                    val membershipWebVm: WebContainerViewModel = hiltViewModel()
+                    val webSession by membershipWebVm.session.collectAsState()
+                    val ticket by membershipWebVm.ticket.collectAsState()
+                    val ready by membershipWebVm.ready.collectAsState()
+                    if (!ready) {
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            androidx.compose.material3.CircularProgressIndicator(color = androidx.compose.material3.MaterialTheme.colorScheme.primary)
+                        }
+                    } else {
+                        NativeWebScreen(
+                            title = "会员中心",
+                            path = "/membership?app=1",
+                            sessionJson = webSession,
+                            bridgeTicket = ticket,
+                            onBack = { nav.popBackStack() },
+                            onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
+                        )
+                    }
                 }
                 composable("membership-redeem") {
                     MembershipRedeemScreen(onBack = { nav.popBackStack() }, onLogin = { nav.navigate("account") })

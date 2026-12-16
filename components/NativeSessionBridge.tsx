@@ -30,6 +30,36 @@ function tokenSub(token: string): string | null {
  */
 export default function NativeSessionBridge() {
   useEffect(() => {
+    // APP 打开需要登录的网页（如会员中心）时带一次性 bridge_ticket：
+    // 换成独立的网页会话后立刻从地址栏移除，避免刷新或分享时泄露。
+    const url = new URL(window.location.href);
+    const ticket = url.searchParams.get("bridge_ticket");
+    if (ticket) {
+      let cancelled = false;
+      void (async () => {
+        try {
+          const response = await fetch("/api/v1/auth/web-session/exchange", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ticket }),
+          });
+          const result = await response.json().catch(() => ({}));
+          const session = result?.data || result;
+          if (!response.ok || !session?.access_token || !session?.refresh_token) throw new Error("exchange failed");
+          const db = await browserDb();
+          await db.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+          if (cancelled) return;
+          url.searchParams.delete("bridge_ticket");
+          window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+          window.location.replace(url.pathname + url.search + url.hash);
+        } catch {
+          if (cancelled) return;
+          url.searchParams.delete("bridge_ticket");
+          window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+        }
+      })();
+      return () => { cancelled = true; };
+    }
     const hook = (version?: string) => {
       window.dispatchEvent(new CustomEvent("heika-decor-applied", { detail: version ?? "" }));
     };

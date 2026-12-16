@@ -710,7 +710,14 @@ class AppsRepository @Inject constructor(
                 .addFormDataPart("client_version", BuildConfig.VERSION_NAME)
                 .build()
             val data = uploadMultipart("/api/v1/media", body, onProgress)
-            data.optString("url").ifBlank { data.optString("publicUrl") }.ifBlank { throw IOException("未返回图片地址") }
+            val direct = data.optString("url").ifBlank { data.optString("publicUrl") }
+            val objectPath = data.optString("path")
+            when {
+                direct.isNotBlank() -> direct
+                objectPath.isNotBlank() -> BuildConfig.API_BASE_URL.trimEnd('/') + "/api/v1/media?path=" +
+                    java.net.URLEncoder.encode(objectPath, "UTF-8") + "&redirect=1"
+                else -> throw IOException("未返回图片地址")
+            }
         }
 
     suspend fun uploadAppPackage(appId: String, versionId: String?, fileName: String, mimeType: String, bytes: ByteArray, onProgress: (Int) -> Unit = {}): JSONObject =

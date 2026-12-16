@@ -495,6 +495,9 @@ fun PostDetailScreen(
                         }
                         if (item.postKind == "help") {
                             val expiryLabel = item.helpDeleteAt?.replace("T", " ")?.take(16)?.takeIf(String::isNotBlank)
+                            val effective = item.helpEffectiveComments ?: 0
+                            val resolved = item.helpStatus?.let { it == "resolved" } ?: (item.helpResolvedAt != null && effective >= 2)
+                            val expired = !resolved && (item.helpStatus?.let { it == "expired" } ?: (item.helpExpiredAt != null))
                             Column(
                                 Modifier.fillMaxWidth().detailContentReveal(enabled = true, delayMillis = 62)
                                     .clip(RoundedCornerShape(14.dp))
@@ -504,16 +507,14 @@ fun PostDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    if (item.helpResolvedAt != null) "求助已成功" else if (item.helpExpiredAt != null) "求助已到期" else "求助中",
+                                    if (resolved) "求助已成功" else if (expired) "求助已到期" else "求助中",
                                     color = reading.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    if (item.helpResolvedAt != null) {
-                                        "已有 ${item.helpEffectiveComments ?: 2} 条以上有效回复" + (expiryLabel?.let { "，将于 $it 自动删除" } ?: "，将在 24 小时后自动删除") + "。"
-                                    } else {
-                                        (item.helpEffectiveComments?.let { "已有 $it 条有效回复。" } ?: "") +
-                                            "需 2 条以上来自不同用户、超过 6 个字的有效评论即求助成功（成功后 24 小时删除，否则 72 小时删除）" +
-                                            (expiryLabel?.let { "；本帖到期时间 $it" } ?: "") + "。"
+                                    when {
+                                        resolved -> "已有 $effective 条有效回复" + (expiryLabel?.let { "，将于 $it 自动删除" } ?: "，将在 24 小时后自动删除") + "。"
+                                        expired -> "求助已到期，期间收到 $effective 条有效回复，未达到 2 条。"
+                                        else -> "已有 $effective/2 条有效回复。需 2 条以上来自不同用户、超过 6 个字的有效评论即求助成功（成功后 24 小时删除，否则 72 小时删除）" + (expiryLabel?.let { "；本帖到期时间 $it" } ?: "") + "。"
                                     },
                                     color = reading.secondary, fontSize = 11.sp, lineHeight = 17.sp,
                                 )

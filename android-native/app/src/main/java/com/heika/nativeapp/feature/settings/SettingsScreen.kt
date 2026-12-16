@@ -70,6 +70,8 @@ import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.HeikaGlassDialog
 import com.heika.nativeapp.ui.HeikaIconRes
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.feature.profile.ProfileViewModel
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
@@ -410,6 +412,11 @@ fun SettingsDetailScreen(
     val privacyData by viewModel.privacyData.collectAsStateWithLifecycle()
     val recoveryCodes by viewModel.recoveryCodes.collectAsStateWithLifecycle()
     val recoveryCodesLoading by viewModel.recoveryCodesLoading.collectAsStateWithLifecycle()
+    val phoneMasked by viewModel.phoneMasked.collectAsStateWithLifecycle()
+    val phoneLoaded by viewModel.phoneLoaded.collectAsStateWithLifecycle()
+    val phoneBusy by viewModel.phoneBusy.collectAsStateWithLifecycle()
+    var phoneDialog by remember { mutableStateOf(false) }
+    var phoneDraft by remember { mutableStateOf("") }
     var permissionRefresh by remember { mutableIntStateOf(0) }
     var pendingNotesPrivate by remember { mutableStateOf<Boolean?>(null) }
     var recoveryConfirm by remember { mutableStateOf(false) }
@@ -424,7 +431,10 @@ fun SettingsDetailScreen(
     LaunchedEffect(section) {
         if (section == "notifications") viewModel.loadNotificationSettings()
         if (section == "storage") viewModel.refreshCacheUsage()
-        if (section.startsWith("privacy")) viewModel.loadPrivacySettings()
+        if (section.startsWith("privacy")) {
+            viewModel.loadPrivacySettings()
+            viewModel.loadPhoneStatus()
+        }
     }
     LaunchedEffect(recoveryCodes) { if (recoveryCodes.isNotEmpty()) recoveryCodesOpen = true }
     val title = SettingGroups.flatMap { it.second }.firstOrNull { it.key == section }?.title ?: when (section) {
@@ -764,23 +774,57 @@ fun SettingsDetailScreen(
                 }
                 "cache-capacity" -> item { ChoiceList(SettingIconKey.STORAGE, listOf("256" to "256 MB", "512" to "512 MB"), capacity.toString(), onSelect = { viewModel.setCacheCapacity(it.toInt()) }) }
                 "privacy" -> {
+                    val amber = androidx.compose.ui.graphics.Color(0xFFD6B271)
+                    val bound = phoneMasked != null
                     item {
-                        SettingsGroup {
-                            SettingsRow("系统应用权限", "在 Android 设置中查看和管理 HEIKA 权限", HeikaIconRes.Shield, onClick = { openAppSettings(context) })
+                        HeikaLiquidGlassBox(
+                            hazeState = null,
+                            modifier = Modifier.fillMaxWidth().clickable { if (!bound) phoneDialog = true },
+                            tier = LiquidGlassTier.Navigation,
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(16.dp),
+                            borderColor = (if (bound) MaterialTheme.colorScheme.outline.copy(alpha = .3f) else amber.copy(alpha = .42f)),
+                            shadowElevation = 4.dp,
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(
+                                    Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+                                        .background((if (bound) MaterialTheme.colorScheme.primary else amber).copy(alpha = .16f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(painterResource(HeikaIconRes.Shield), null, tint = if (bound) MaterialTheme.colorScheme.primary else amber, modifier = Modifier.size(21.dp))
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("安全中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        when {
+                                            !phoneLoaded -> "正在检查账号安全状态…"
+                                            bound -> "已绑定手机 $phoneMasked · 隐私与登录保护已开启"
+                                            else -> "未绑定登录手机号，账号找回与登录方式受限，建议尽快绑定。"
+                                        },
+                                        color = if (bound || !phoneLoaded) MaterialTheme.colorScheme.onSurfaceVariant else amber,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                    )
+                                }
+                                if (phoneLoaded && !bound) {
+                                    Text("去绑定", color = amber, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
-                    item { SettingsGroupTitle("账号隐私偏好") }
+                    item { SettingsGroupTitle("隐私可见性") }
                     item {
                         SettingsGroup {
                             SettingsRow(
                                 "公开我的收藏",
-                                if (privacyLoading) "正在读取账号设置…" else "与当前 HEIKA 账号的公开设置同步",
+                                if (privacyLoading) "正在读取账号设置…" else if (bookmarksVisible == true) "其他人可以在你的主页浏览收藏" else "目前仅自己可见",
                                 HeikaIconRes.Privacy,
                                 enabled = bookmarksVisible != null && !privacyLoading,
+                                showChevron = false,
                                 trailing = {
-                                    Switch(
+                                    com.heika.nativeapp.ui.HeikaLiquidSwitch(
                                         checked = bookmarksVisible == true,
-                                        enabled = bookmarksVisible != null && !privacyLoading,
                                         onCheckedChange = { viewModel.setBookmarksVisible(it) },
                                     )
                                 },
@@ -788,27 +832,114 @@ fun SettingsDetailScreen(
                             SettingsDivider()
                             SettingsRow(
                                 "作品仅自己可见",
-                                "控制个人作品的公开范围",
+                                if (privacyData?.optBoolean("notes_private") == true) "仅自己可见，管理员仍可审核" else "公开展示，其他用户可按社区规则访问",
                                 HeikaIconRes.Privacy,
                                 enabled = privacyData != null && !privacyLoading,
+                                showChevron = false,
                                 trailing = {
-                                    Switch(
+                                    com.heika.nativeapp.ui.HeikaLiquidSwitch(
                                         checked = privacyData?.optBoolean("notes_private") == true,
-                                        enabled = privacyData != null && !privacyLoading,
                                         onCheckedChange = { pendingNotesPrivate = it },
                                     )
                                 },
                             )
-                            SettingsDivider()
+                        }
+                    }
+                    item { SettingsGroupTitle("私聊与消息请求") }
+                    item {
+                        val dm = privacyData?.optString("dm_permission").orEmpty().ifBlank { "everyone" }
+                        val dmLabel = when (dm) {
+                            "following" -> "我关注的人"
+                            "mutual" -> "互相关注"
+                            "nobody" -> "关闭（仅保留已有会话）"
+                            else -> "所有人"
+                        }
+                        SettingsGroup {
                             SettingsRow(
-                                "私信接收范围",
-                                if (privacyLoading) "正在读取账号设置…" else if (privacyData?.optString("dm_permission") == "nobody") "不接收私信" else "所有人可私信",
+                                "私聊接收范围",
+                                if (privacyLoading) "正在读取账号设置…" else "当前：$dmLabel",
                                 HeikaIconRes.Messages,
                                 enabled = privacyData != null,
                                 onClick = { onSection("privacy-dm") },
                             )
                             SettingsDivider()
-                            SettingsRow("黑名单", "管理已屏蔽的账号", HeikaIconRes.Block) { onSection("privacy-blocked") }
+                            SettingsToggleRow(
+                                "陌生人消息请求",
+                                "开启后未互关用户的首条消息进入请求区，接受前限制外链与附件",
+                                privacyData?.optBoolean("stranger_request") == true,
+                            ) { viewModel.setPrivacyFlag("stranger_request", it) }
+                        }
+                    }
+                    item { SettingsGroupTitle("安全提醒") }
+                    item {
+                        SettingsGroup {
+                            val rows = listOf(
+                                Triple("external_contact_notice", "站外联系方式提醒", "消息包含手机号、微信、邮箱时显示轻量提示"),
+                                Triple("privacy_notice", "隐私信息提醒", "发送身份证、住址、银行卡等敏感信息前提醒"),
+                                Triple("link_protection", "站外链接保护", "打开站外链接前显示真实域名与风险提示"),
+                                Triple("harassment_filter", "骚扰内容过滤", "对辱骂、威胁类消息显示警示与举报入口"),
+                                Triple("enhanced_privacy", "加强隐私保护", "更早提示风险，并在分享卡片中隐藏非必要摘要"),
+                            )
+                            rows.forEachIndexed { index, (key, label, hint) ->
+                                val default = key !in setOf("enhanced_privacy")
+                                SettingsToggleRow(label, hint, privacyData?.optBoolean(key, default) ?: default) {
+                                    viewModel.setPrivacyFlag(key, it)
+                                }
+                                if (index < rows.lastIndex) SettingsDivider()
+                            }
+                        }
+                    }
+                    item { SettingsHint("恶意链接、危险文件、严重诈骗与未成年人保护属于核心防护，始终开启，无法通过提醒开关关闭。") }
+                    item { SettingsGroupTitle("黑名单") }
+                    item {
+                        val blocked = privacyData?.optJSONArray("blocked")
+                        SettingsGroup {
+                            when {
+                                blocked == null -> Box(Modifier.padding(14.dp)) { SettingsHint("登录后读取黑名单") }
+                                blocked.length() == 0 -> Box(Modifier.padding(14.dp)) { Text("黑名单为空", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                                else -> {
+                                    val people = (0 until blocked.length()).mapNotNull { blocked.optJSONObject(it) }
+                                    people.forEachIndexed { index, person ->
+                                        Row(
+                                            Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Box(
+                                                Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .10f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) { Icon(HeikaIcons.Block, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp)) }
+                                            Text(person.optString("nickname", "探索者"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                                            TextButton(onClick = { viewModel.unblockAccount(person.optString("id")) }) { Text("解除") }
+                                        }
+                                        if (index < people.lastIndex) SettingsDivider()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { SettingsGroupTitle("账号安全") }
+                    item {
+                        SettingsGroup {
+                            SettingsRow(
+                                if (bound) "更换登录手机号" else "绑定登录手机号",
+                                when {
+                                    !phoneLoaded -> "正在读取…"
+                                    bound -> "已绑定 $phoneMasked · 仅作为登录账号，不会收到短信"
+                                    else -> "绑定后可用手机号 + 密码登录与找回账号"
+                                },
+                                HeikaIconRes.Shield,
+                                onClick = { phoneDialog = true },
+                            )
+                            SettingsDivider()
+                            SettingsRow(
+                                if (recoveryCodesLoading) "正在生成…" else "生成账号恢复码",
+                                "只显示一次；生成后旧恢复码立即失效",
+                                HeikaIconRes.Shield,
+                                enabled = !recoveryCodesLoading,
+                                showChevron = false,
+                                onClick = { if (!recoveryCodesLoading) recoveryConfirm = true },
+                            )
                         }
                     }
                     privacyError?.let { error ->
@@ -821,7 +952,12 @@ fun SettingsDetailScreen(
                     }
                 }
                 "privacy-dm" -> item {
-                    ChoiceList(SettingIconKey.MESSAGES, listOf("everyone" to "所有人", "nobody" to "不接收私信"), privacyData?.optString("dm_permission").orEmpty(), viewModel::setDmPermission)
+                    ChoiceList(
+                        SettingIconKey.MESSAGES,
+                        listOf("everyone" to "所有人", "following" to "我关注的人", "mutual" to "互相关注", "nobody" to "关闭"),
+                        privacyData?.optString("dm_permission").orEmpty().ifBlank { "everyone" },
+                        viewModel::setDmPermission,
+                    )
                 }
                 "privacy-blocked" -> {
                     val blocked = privacyData?.optJSONArray("blocked")
@@ -865,6 +1001,30 @@ fun SettingsDetailScreen(
             onCancel = { pendingNotesPrivate = null },
         )
     }
+    if (phoneDialog) HeikaAlertDialog(
+        onDismissRequest = { if (!phoneBusy) phoneDialog = false },
+        title = { Text(if (phoneMasked != null) "更换登录手机号" else "绑定登录手机号") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("手机号只作为登录账号，不会收到短信。当前未绑定手机号时，账号找回只能通过邮箱。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+                OutlinedTextField(
+                    value = phoneDraft,
+                    onValueChange = { phoneDraft = it.filter { ch -> ch.isDigit() || ch == ' ' || ch == '-' }.take(13) },
+                    label = { Text("11 位手机号") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !phoneBusy && phoneDraft.isNotBlank(), onClick = { viewModel.bindPhone(phoneDraft) { phoneDialog = false; phoneDraft = "" } }) {
+                Text(if (phoneBusy) "保存中…" else if (phoneMasked != null) "更换" else "绑定")
+            }
+        },
+        dismissButton = { TextButton(enabled = !phoneBusy, onClick = { phoneDialog = false }) { Text("取消") } },
+    )
     if (recoveryConfirm) HeikaGlassDialog(
         title = "生成新的恢复码？",
         message = "这会立即使之前生成的恢复码失效。新恢复码只显示一次，请安全保存。",

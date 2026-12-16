@@ -74,6 +74,7 @@ fun NativeWebScreen(
     title: String,
     path: String,
     sessionJson: String?,
+    bridgeTicket: String? = null,
     decorSynced: kotlinx.coroutines.flow.Flow<String>? = null,
     // 网页自带完整顶栏时（如管理后台）隐藏原生头，避免同时出现两个返回键。
     showHeader: Boolean = true,
@@ -317,10 +318,14 @@ fun NativeWebScreen(
                 },
                 update = { view -> webView = view },
             )
-            LaunchedEffect(path, reloadKey) {
+            LaunchedEffect(path, bridgeTicket, reloadKey) {
                 progress = 0f
                 failed = null
-                webView?.loadUrl(BuildConfig.API_BASE_URL.trimEnd('/') + path)
+                val base = BuildConfig.API_BASE_URL.trimEnd('/') + path
+                val target = if (reloadKey == 0 && !bridgeTicket.isNullOrBlank()) {
+                    base + (if (base.contains("?")) "&" else "?") + "bridge_ticket=" + Uri.encode(bridgeTicket)
+                } else base
+                webView?.loadUrl(target)
             }
             // APP 完成装扮渲染后把配置版本回执给网页（4.3「APP 已应用」）。
             LaunchedEffect(Unit) {

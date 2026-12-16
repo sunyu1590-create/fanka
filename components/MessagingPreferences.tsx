@@ -196,6 +196,14 @@ export default function MessagingPreferences({
   if (!accountId) return <section className="messaging-preferences-empty"><ShieldCheck size={22}/><strong>登录后使用安全中心</strong><p>登录账号后可以管理笔记可见范围、收藏公开状态、私聊接收范围和黑名单。</p><button className="primary-button" onClick={onLogin}>前往登录</button></section>;
 
   return <div className="messaging-preferences">
+    <section className={`security-overview${boundPhone ? "" : " is-warning"}`} aria-label="账号安全概览">
+      <span className="security-overview-icon"><ShieldCheck size={20}/></span>
+      <span className="security-overview-copy">
+        <strong>安全中心</strong>
+        <small>{!phoneLoaded ? "正在检查账号安全状态…" : boundPhone ? `已绑定手机 ${boundPhone} · 隐私与登录保护已开启` : "未绑定登录手机号，账号找回与登录方式受限，建议尽快绑定。"}</small>
+      </span>
+      {!phoneLoaded ? null : boundPhone ? null : <a href="#security-phone">去绑定</a>}
+    </section>
     <section className="settings-module">
       <div className="settings-module-heading"><strong>隐私设置</strong></div>
       <div className="switch-row"><span><strong>作品可见范围</strong><small>{notesPrivate ? "仅自己可见：已发布作品、图片、关联话题及评论不会向其他用户公开；管理员仍可审核。" : "公开展示：其他用户可按社区规则访问已发布作品及其关联内容。"}</small></span><button type="button" role="switch" aria-checked={notesPrivate} aria-label="作品仅自己可见" disabled={busyId === "notes"} className={`toggle-switch ${notesPrivate ? "on" : ""}`} onClick={() => void saveNotesPrivacy(!notesPrivate)}><i/></button></div>
@@ -233,7 +241,7 @@ export default function MessagingPreferences({
       <div className="settings-module-heading"><strong>黑名单</strong><small>{blocked.length} 位用户</small></div>
       {blocked.length ? blocked.map((person) => <div className="messaging-block-row" key={person.id}><span className="settings-row-icon"><UserRound size={17}/></span><span><strong>{person.nickname || "探索者"}</strong><small>{person.bio || "已限制私聊"}</small></span><button className="soft-button" disabled={busyId === person.id} onClick={() => void unblock(person.id)}>{busyId === person.id ? "处理中…" : "解除"}</button></div>) : <p className="messaging-preferences-note">黑名单为空。你拉黑的用户会显示在这里。</p>}
     </section>
-    <section className="settings-module">
+    <section className="settings-module" id="security-phone">
       <div className="settings-module-heading"><strong>登录手机号</strong><small>{!phoneLoaded ? "读取中" : boundPhone ? `已绑定 ${boundPhone}` : "未绑定"}</small></div>
       <p className="messaging-preferences-note">绑定后可以用手机号 + 密码登录，也能继续用邮箱登录。手机号只作为登录账号，不会收到短信。</p>
       <div className="phone-bind-row">

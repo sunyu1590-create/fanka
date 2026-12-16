@@ -114,6 +114,14 @@ export default function SeriesChannel({ accountId, onOpenSeries, onLogin }: Prop
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>("recommended");
+  const [view, setView] = useState<"compact" | "card">("compact");
+  useEffect(() => {
+    try { if (localStorage.getItem("heika-collection-view") === "card") setView("card"); } catch { /* ignore */ }
+  }, []);
+  const switchView = (next: "compact" | "card") => {
+    setView(next);
+    try { localStorage.setItem("heika-collection-view", next); } catch { /* ignore */ }
+  };
   const [category, setCategory] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [appending, setAppending] = useState(false);
@@ -284,10 +292,26 @@ export default function SeriesChannel({ accountId, onOpenSeries, onLogin }: Prop
       <header className="series-section-head"><div><h2>全部合集</h2></div><span>{data.counts.filtered} 个</span></header>
       <div className="series-sortbar" role="tablist" aria-label="合集排序">
         {SORTS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={sort === key} className={sort === key ? "selected" : ""} onClick={() => changeFilter(key, category)}>{label}</button>)}
+        <div className="collection-view-toggle series-view-toggle" role="group" aria-label="合集列表样式">
+          <button type="button" className={view === "compact" ? "selected" : ""} aria-pressed={view === "compact"} onClick={() => switchView("compact")}>紧凑</button>
+          <button type="button" className={view === "card" ? "selected" : ""} aria-pressed={view === "card"} onClick={() => switchView("card")}>卡片</button>
+        </div>
       </div>
       <div className="series-all-layout">
         <div className="series-all-main">
-          {data.all.length ? <div className="series-grid">
+          {data.all.length ? (view === "compact" ? <div className="heika-collection-list is-compact is-channel">
+            {data.all.map((card) => <article key={card.id} className="heika-collection-item">
+              <button type="button" className="heika-collection-main" onClick={() => onOpenSeries(card.id)}>
+                <span className="heika-collection-cover"><Cover card={card} /></span>
+                <span className="heika-collection-copy">
+                  <strong>{card.title}</strong>
+                  <span>{card.description || `${card.chapters} 篇 · ${KIND[card.kind] || "合集"}`}</span>
+                  <small>{card.author?.nickname || "创作者"} · {card.followCount} 人收藏 · {timeAgo(card.updatedAt)}</small>
+                </span>
+              </button>
+              <button type="button" className="heika-collection-manage" onClick={() => onOpenSeries(card.id)} aria-label={`查看合集 ${card.title}`}><ChevronRight size={15}/></button>
+            </article>)}
+          </div> : <div className="series-grid">
             {data.all.map((card) => <button key={card.id} type="button" className="series-grid-card" onClick={() => onOpenSeries(card.id)}>
               <span className="series-grid-cover"><Cover card={card}  /></span>
               <span className="series-grid-copy">
@@ -296,7 +320,7 @@ export default function SeriesChannel({ accountId, onOpenSeries, onLogin }: Prop
                 <span className="series-grid-meta"><i>{KIND[card.kind] || "合集"}</i>{card.followCount > 0 && <em><Bookmark size={11} />{card.followCount}</em>}<em>{timeAgo(card.updatedAt)}</em></span>
               </span>
             </button>)}
-          </div> : <div className="series-state compact"><BookMarked size={18} /><strong>这个分类还没有合集</strong><span>换个分类看看。</span></div>}
+          </div>) : <div className="series-state compact"><BookMarked size={18} /><strong>这个分类还没有合集</strong><span>换个分类看看。</span></div>}
           {data.hasMore && <button type="button" className="series-more" disabled={appending} onClick={loadMore}>{appending ? <><Loader2 size={14} className="spin" />加载中…</> : "加载更多合集"}</button>}
         </div>
         {!!data.trending.length && <aside className="series-side-rank" aria-label="合集热榜">

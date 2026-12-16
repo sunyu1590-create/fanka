@@ -50,11 +50,19 @@ export async function GET(req:NextRequest,{params}:Params){return respond(async(
       resubmittedAt: rejectionRow.resubmitted_at,
     };
   }
+  let helpStatus: 'none' | 'open' | 'resolved' | 'expired' = 'none';
   if ((data as unknown as {post_kind?:string}).post_kind === 'help') {
     const counted = await db.rpc('help_effective_comment_count', { p_post_id: id });
     if (!counted.error) helpEffectiveComments = Number(counted.data) || 0;
+    const effective = helpEffectiveComments ?? 0;
+    const helpRow = data as unknown as {help_resolved_at?:string|null;help_delete_at?:string|null;help_expired_at?:string|null};
+    const now = Date.now();
+    const expired = Boolean(helpRow.help_expired_at) || (helpRow.help_delete_at ? Date.parse(helpRow.help_delete_at) <= now : false);
+    if (helpRow.help_resolved_at && effective >= 2) helpStatus = 'resolved';
+    else if (expired && !(helpRow.help_resolved_at && effective >= 2)) helpStatus = expired ? 'expired' : 'open';
+    else helpStatus = 'open';
   }
-  return {...(data as unknown as Record<string,unknown>),...presented,images:presented.images,aiSummary,rejection,helpEffectiveComments};
+  return {...(data as unknown as Record<string,unknown>),...presented,images:presented.images,aiSummary,rejection,helpEffectiveComments,helpStatus};
 })}
 
 export async function PATCH(req:NextRequest,{params}:Params){return respond(async()=>{const {db,user}=await context(req);const id=uuid((await params).id),body=await jsonBody(req);const {data:existing,error:existingError}=await db.from('posts').select('status').eq('id',id).eq('author_id',user!.id).single();dbError(existingError);if(!existing)throw new ApiError(404,'内容不存在');const values:Record<string,unknown>={};if(body.title!==undefined)values.title=textField(body.title,'标题',1,80);if(body.body!==undefined)values.body=textField(body.body,'正文',1,5000);if(body.tag_id!==undefined){const tag=Number(body.tag_id);if(!Number.isInteger(tag)||tag<1)throw new ApiError(400,'分类无效');values.tag_id=tag}if(!Object.keys(values).length)throw new ApiError(400,'没有修改内容');if(existing.status!=='draft')values.status='pending_review';values.updated_at=new Date().toISOString();const {data,error}=await db.from('posts').update(values).eq('id',id).eq('author_id',user!.id).select().single();dbError(error);return data})}

@@ -931,6 +931,21 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/official-notices", method = "POST", body = JSONObject().apply { id?.let { put("id", it) } }.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
 
+    suspend fun boundPhoneMasked(): String? = withContext(Dispatchers.IO) {
+        val result = request("/api/v1/auth/phone", authenticated = true) as? JSONObject ?: JSONObject()
+        result.optString("masked").takeIf(String::isNotBlank)
+    }
+
+    suspend fun bindPhone(phone: String): String? = withContext(Dispatchers.IO) {
+        val result = request(
+            "/api/v1/auth/phone",
+            method = "POST",
+            body = JSONObject().put("phone", phone.trim()).toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+        result.optString("masked").takeIf(String::isNotBlank)
+    }
+
     suspend fun generateRecoveryCodes(): List<String> = withContext(Dispatchers.IO) {
         val result = request("/api/v1/auth/recovery-codes", method = "POST", authenticated = true) as? JSONObject ?: JSONObject()
         result.optJSONArray("codes")?.let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) } }

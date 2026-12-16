@@ -121,10 +121,10 @@ fun rememberAppsPalette(): AppsPalette {
         if (dark) {
             AppsPalette(
                 dark = true,
-                bg = Color(0xFF0B0C0F),
-                surface = Color(0xFF13151A),
-                surface2 = Color(0xFF181B21),
-                surface3 = Color(0xFF1E222A),
+                bg = Color(0xFF101115),
+                surface = Color(0xFF17181D),
+                surface2 = Color(0xFF1C1E24),
+                surface3 = Color(0xFF23262E),
                 ink = Color(0xFFF2F3F5),
                 ink2 = Color(0xFFA8ADB8),
                 ink3 = Color(0xFF6B7280),

@@ -91,11 +91,13 @@ fun AppsPublishScreen(
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            if (bytes != null && bytes.isNotEmpty()) {
-                val mime = context.contentResolver.getType(uri) ?: "image/png"
-                val ext = if (mime.contains("png")) "png" else if (mime.contains("webp")) "webp" else "jpg"
-                viewModel.uploadImage(imageUploadTarget, "${imageUploadTarget}_${System.currentTimeMillis()}.$ext", mime, bytes)
+            val mime = context.contentResolver.getType(uri) ?: "image/png"
+            val ext = if (mime.contains("png")) "png" else if (mime.contains("webp")) "webp" else "jpg"
+            val prepared = readUploadImage(context.contentResolver, uri, mime, ext)
+            if (prepared != null) {
+                viewModel.uploadImage(imageUploadTarget, "${imageUploadTarget}_${System.currentTimeMillis()}.${prepared.third}", prepared.second, prepared.first)
+            } else {
+                HeikaNoticeBus.show("图片读取失败，请更换其他图片")
             }
         }
     }
@@ -1432,4 +1434,29 @@ private fun QuickJumpChip(label: String, onClick: () -> Unit) {
     ) {
         Text(label, color = p.ink, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
     }
+}
+
+/** 选图上传前统一校验并压缩：超过 4MB 或尺寸过大时采样压缩为 JPEG，避免接口直接拒收。 */
+private fun readUploadImage(
+    resolver: android.content.ContentResolver,
+    uri: Uri,
+    mime: String,
+    ext: String,
+): Triple<ByteArray, String, String>? {
+    val raw = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return null
+    if (raw.isEmpty()) return null
+    if (raw.size <= 4 * 1024 * 1024) return Triple(raw, mime, ext)
+    return runCatching {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(
+            raw, 0, raw.size,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
+        ) ?: return@runCatching null
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, out)
+        Triple(out.toByteArray(), "image/jpeg", "jpg")
+    }.getOrNull()
 }

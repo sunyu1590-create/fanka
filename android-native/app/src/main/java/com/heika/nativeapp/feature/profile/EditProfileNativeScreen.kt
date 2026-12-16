@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,6 +61,8 @@ import coil3.compose.AsyncImage
 import com.heika.nativeapp.feature.detail.decodeSampledOrientedBitmap
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import kotlinx.coroutines.Dispatchers
@@ -138,6 +141,48 @@ fun EditProfileNativeScreen(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // 液态玻璃警示卡：明确告知完整资料只能去网页端改，主按钮必须一眼可见
+            val amber = Color(0xFFD6B271)
+            HeikaLiquidGlassBox(
+                hazeState = null,
+                modifier = Modifier.fillMaxWidth(),
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = PaddingValues(14.dp),
+                borderColor = amber.copy(alpha = 0.42f),
+                shadowElevation = 4.dp,
+            ) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(amber.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(HeikaIcons.Info, contentDescription = null, tint = amber, modifier = Modifier.size(15.dp))
+                        }
+                        Text("头像与完整资料需在网页端编辑", color = amber, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(
+                        "头像、云端封面、性别、MBTI、生日与兴趣标签只在网页端可修改；保存后返回 APP 会自动同步。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                    )
+                    HeikaLiquidGlassBox(
+                        hazeState = null,
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenWebEditor),
+                        tier = LiquidGlassTier.Navigation,
+                        shape = RoundedCornerShape(14.dp),
+                        glassColor = Color(0xFFD6B271),
+                        tintAlpha = 0.94f,
+                        contentPadding = PaddingValues(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                        shadowElevation = 3.dp,
+                    ) {
+                        Text("前往网页高级编辑", color = Color(0xFF14151A), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             // 封面实时取景裁切卡片
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -216,7 +261,7 @@ fun EditProfileNativeScreen(
                 HeikaAvatar(initialAvatar, nickname.ifBlank { "探索者" }, 52.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(nickname.ifBlank { "未命名探索者" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("如需更换云端头像，可点击右上角「网页高级编辑」", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    Text("头像与云端资料请在网页端修改", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
                 }
             }
 

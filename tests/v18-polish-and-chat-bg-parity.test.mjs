@@ -50,7 +50,7 @@ test('v18 #3 & #4: ChatSettings theme-pill resets custom bg & MessageBubble adap
   const cs = readKt('feature/messages/ChatScreens.kt');
   const ms = readKt('feature/messages/MessagesScreen.kt');
 
-  assert.match(cs, /点选将恢复默认背景/);
+  assert.match(cs, /恢复默认背景/);
   assert.match(cs, /if \(customActive\) viewModel\.setChatBackground\(com\.heika\.nativeapp\.ui\.ReadingBackgroundConfig\(\)\)/);
   assert.match(ms, /customPalette:\s*com\.heika\.nativeapp\.ui\.HeikaReadingPalette\?\s*=\s*null/);
   assert.match(ms, /val metaTint = customPalette\?\.muted/);

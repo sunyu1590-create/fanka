@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.50",
+    date: "2026.12.16",
+    notes: [
+      { category: "新功能", text: "合集页统一为列表样式，支持紧凑与卡片两种视图并记住选择；新建合集改为弹层。" },
+      { category: "新功能", text: "安全中心重做界面：增加账号安全概览，补齐私聊四档范围、陌生人请求、五项安全提醒、手机号绑定与恢复码。" },
+      { category: "问题修复", text: "求助帖只有有效回复达到 2 条才算求助成功，0 条回复不再误显示已完成；到期状态单独展示。" },
+      { category: "体验优化", text: "应用中心首页精简探索横幅，卡片、榜单与列表统一为黑卡细线风格。" },
+    ],
+  },
+  {
     version: "2.78.49",
     date: "2026.12.16",
     notes: [

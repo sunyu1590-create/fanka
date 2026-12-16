@@ -43,6 +43,7 @@ data class HeikaPost(
     val helpDeleteAt: String? = null,
     val helpExpiredAt: String? = null,
     val helpEffectiveComments: Int? = null,
+    val helpStatus: String? = null,
     /** AI 质量驳回意见与修改范文（仅作者/管理员读取未公开作品时返回）。 */
     val rejection: HeikaRejection? = null,
 ) {
@@ -108,6 +109,7 @@ data class HeikaPost(
                 helpDeleteAt = json.optString("helpDeleteAt").takeIf(String::isNotBlank),
                 helpExpiredAt = json.optString("helpExpiredAt").takeIf(String::isNotBlank),
                 helpEffectiveComments = json.optInt("helpEffectiveComments", -1).takeIf { it >= 0 },
+                helpStatus = json.optString("helpStatus").takeIf { it.isNotBlank() },
                 rejection = rejectionJson?.let { r ->
                     HeikaRejection(
                         reason = r.optString("reason"),

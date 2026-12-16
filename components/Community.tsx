@@ -284,7 +284,7 @@ type PageTransitionHandle = { finished: Promise<unknown> };
 type TopicPageResponse = { topic: TopicSummary; items: Post[]; total: number; page: number; limit: number };
 type ExperienceSummary = { total: number; membershipTier: "free" | "plus" | "pro"; events: { type: "flip" | "rating" | "mission" | "daily_mission"; points: number; createdAt: string }[]; claimedLevels: number[] };
 type BookmarkCollection = { id: string; name: string; created_at?: string; role?: "owner" | "collaborator"; is_public?: boolean; allow_collaboration?: boolean; share_code?: string | null; user_id?: string };
-type PostSeries = { id: string; title: string; description: string; created_at?: string; postCount?: number };
+type PostSeries = { id: string; title: string; description: string; created_at?: string; postCount?: number; coverUrl?: string | null; kind?: string; status?: string; updated_at?: string };
 type TopicEvent = { id: string; title: string; description: string; topic: string; ends_at: string; postCount: number; participantCount: number; joined: boolean };
 type CreatorMission = { key: "explore_days" | "publish_post" | "curate_posts"; title: string; description: string; progress: number; target: number; claimed: boolean; points: number };
 type CreatorCenter = { insights: { posts: number; views: number; likes: number; saves: number; comments: number; topPosts: { id: number; title: string; views: number; likes: number; saves: number; comments: number }[] }; weekStart: string; missions: CreatorMission[] };
@@ -680,6 +680,17 @@ export default function Community({
   const [collectionInviteCode, setCollectionInviteCode] = useState("");
   const [creatorCenter, setCreatorCenter] = useState<CreatorCenter | null>(null);
   const [creatorSeries, setCreatorSeries] = useState<PostSeries[]>([]);
+  const [collectionView, setCollectionView] = useState<"compact" | "card">("compact");
+  const [seriesCreateOpen, setSeriesCreateOpen] = useState(false);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("heika-collection-view") === "card") setCollectionView("card");
+    } catch { /* ignore */ }
+  }, []);
+  const switchCollectionView = (next: "compact" | "card") => {
+    setCollectionView(next);
+    try { localStorage.setItem("heika-collection-view", next); } catch { /* ignore */ }
+  };
   const [seriesName, setSeriesName] = useState("");
   const [seriesDescription, setSeriesDescription] = useState("");
   const [seriesKind, setSeriesKind] = useState("serial");
@@ -4951,7 +4962,7 @@ export default function Community({
         setDetailPostOverride((current) => {
           const base = current ?? post;
           if (!base || base.id !== detail) return current;
-          return { ...base, status: extra.status ?? base.status, postKind: extra.postKind ?? base.postKind, helpResolvedAt: extra.helpResolvedAt ?? base.helpResolvedAt, helpDeleteAt: extra.helpDeleteAt ?? base.helpDeleteAt, helpExpiredAt: extra.helpExpiredAt ?? base.helpExpiredAt, helpEffectiveComments: extra.helpEffectiveComments ?? base.helpEffectiveComments, rejection: extra.rejection ?? base.rejection };
+          return { ...base, status: extra.status ?? base.status, postKind: extra.postKind ?? base.postKind, helpResolvedAt: extra.helpResolvedAt ?? base.helpResolvedAt, helpDeleteAt: extra.helpDeleteAt ?? base.helpDeleteAt, helpExpiredAt: extra.helpExpiredAt ?? base.helpExpiredAt, helpEffectiveComments: extra.helpEffectiveComments ?? base.helpEffectiveComments, helpStatus: extra.helpStatus ?? base.helpStatus, rejection: extra.rejection ?? base.rejection };
         });
       })
       .catch(() => {});
@@ -6553,24 +6564,57 @@ export default function Community({
             )}
             {mineSection === "collections" && (
               <div className="mine-tab-content">
-                <div className="mine-works-heading"><div><span>共 {creatorSeries.length} 个合集</span></div></div>
-                <div className="series-create-form mine-series-create">
-                  <input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/>
-                  <input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/>
-                  <input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/>
-                  <div className="series-create-row"><ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/><ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/></div>
-                  <button type="button" disabled={!accountId || seriesName.trim().length < 2} onClick={() => void createPostSeries()}><Plus size={15}/>新建合集</button>
+                <div className="mine-works-heading collection-list-heading">
+                  <div><span>共 {creatorSeries.length} 个合集</span></div>
+                  <div className="collection-list-tools">
+                    <div className="collection-view-toggle" role="group" aria-label="合集列表样式">
+                      <button type="button" className={collectionView === "compact" ? "selected" : ""} aria-pressed={collectionView === "compact"} onClick={() => switchCollectionView("compact")}>紧凑</button>
+                      <button type="button" className={collectionView === "card" ? "selected" : ""} aria-pressed={collectionView === "card"} onClick={() => switchCollectionView("card")}>卡片</button>
+                    </div>
+                    <button type="button" className="collection-new-button" onClick={() => setSeriesCreateOpen(true)}><Plus size={15}/>新建合集</button>
+                  </div>
                 </div>
-                {creatorSeries.length ? <div className="series-list">{creatorSeries.map((series) => <button type="button" key={series.id} onClick={() => openCollection(series.id)}>
-                  <strong>{series.title}</strong><span>{series.description || "持续更新中"}</span><small>{series.postCount || 0} 篇</small><em className="series-manage-link">管理</em>
-                </button>)}</div> : <div className="empty">还没有合集。创建后可以把已有作品加入连载，作品仍可独立存在。</div>}
+                {creatorSeries.length ? <div className={`heika-collection-list is-${collectionView}`}>{creatorSeries.map((series) => <article key={series.id} className="heika-collection-item">
+                  <button type="button" className="heika-collection-main" onClick={() => openCollection(series.id)}>
+                    <span className="heika-collection-cover">
+                      {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" /> : <em>{series.kind === "tutorial" ? "教程" : series.kind === "resource" ? "资源" : "连载"}</em>}
+                    </span>
+                    <span className="heika-collection-copy">
+                      <strong>{series.title}</strong>
+                      <span>{series.description || "持续更新中"}</span>
+                      <small>{series.postCount || 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}</small>
+                    </span>
+                  </button>
+                  <button type="button" className="heika-collection-manage" onClick={() => openCollection(series.id)} aria-label={`管理合集 ${series.title}`}>管理<ChevronRight size={14}/></button>
+                </article>)}</div> : <div className="empty">还没有合集。创建后可以把已有作品加入连载，作品仍可独立存在。</div>}
                 {mineCollections.length > 0 && <section className="mine-collections" aria-label="我收藏的合集">
                   <div className="mine-collections-head"><strong>我收藏的合集</strong><small>{mineCollections.length} 个</small></div>
-                  <div className="mine-collection-row">{mineCollections.map((item) => <button type="button" key={item.id} className="mine-collection-card" onClick={() => openCollection(item.id)}>
-                    <span className="mine-collection-copy"><strong>{item.title}</strong><small>{item.publishedCount || 0} 章 · {item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</small></span>
-                    <ChevronRight size={15} aria-hidden="true"/>
-                  </button>)}</div>
+                  <div className={`heika-collection-list is-${collectionView} is-saved`}>{mineCollections.map((item) => <article key={item.id} className="heika-collection-item">
+                    <button type="button" className="heika-collection-main" onClick={() => openCollection(item.id)}>
+                      <span className="heika-collection-cover"><em>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</em></span>
+                      <span className="heika-collection-copy">
+                        <strong>{item.title}</strong>
+                        <small>{item.publishedCount || 0} 章 · 已收藏</small>
+                      </span>
+                    </button>
+                    <button type="button" className="heika-collection-manage" onClick={() => openCollection(item.id)} aria-label={`查看合集 ${item.title}`}><ChevronRight size={15}/></button>
+                  </article>)}</div>
                 </section>}
+                {seriesCreateOpen && <div className="collection-dialog-backdrop" role="dialog" aria-modal="true" aria-label="新建合集" onClick={() => setSeriesCreateOpen(false)}>
+                  <div className="collection-dialog" onClick={(event) => event.stopPropagation()}>
+                    <div className="collection-dialog-head"><strong>新建合集</strong><button type="button" aria-label="关闭" onClick={() => setSeriesCreateOpen(false)}><X size={16}/></button></div>
+                    <div className="series-create-form mine-series-create">
+                      <input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/>
+                      <input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/>
+                      <input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/>
+                      <div className="series-create-row"><ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/><ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/></div>
+                    </div>
+                    <div className="collection-dialog-actions">
+                      <button type="button" className="collection-dialog-cancel" onClick={() => setSeriesCreateOpen(false)}>取消</button>
+                      <button type="button" className="collection-dialog-submit" disabled={!accountId || seriesName.trim().length < 2} onClick={() => { setSeriesCreateOpen(false); void createPostSeries(); }}><Plus size={15}/>创建合集</button>
+                    </div>
+                  </div>
+                </div>}
               </div>
             )}
             {mineSection === "liked" && (
@@ -7117,12 +7161,19 @@ export default function Community({
                       <h1>{post.title}</h1>
                     </section> : <h1>{post.title}</h1>}
                     {post.cloudId && post.status === "published" && <PostAISummary postId={post.cloudId}/>}
-                    {post.postKind === "help" && <section className={`detail-help-banner${post.helpResolvedAt ? " is-resolved" : ""}`} role="status">
-                      <strong>{post.helpResolvedAt ? "求助已成功" : post.helpExpiredAt ? "求助已到期" : "求助中"}</strong>
-                      <span>{post.helpResolvedAt
-                        ? `已有 ${post.helpEffectiveComments ?? "2"} 条以上有效回复，${post.helpDeleteAt ? `将于 ${new Date(post.helpDeleteAt).toLocaleString("zh-CN")} 自动删除` : "将在 24 小时后自动删除"}。`
-                        : `${typeof post.helpEffectiveComments === "number" ? `已有 ${post.helpEffectiveComments} 条有效回复。` : ""}需 2 条以上来自不同用户、超过 6 个字的有效评论即求助成功（成功后 24 小时删除，否则 72 小时删除）${post.helpDeleteAt ? `；本帖到期时间 ${new Date(post.helpDeleteAt).toLocaleString("zh-CN")}` : ""}。`}</span>
-                    </section>}
+                    {post.postKind === "help" && (() => {
+                      const effective = typeof post.helpEffectiveComments === "number" ? post.helpEffectiveComments : 0;
+                      const resolved = post.helpStatus ? post.helpStatus === "resolved" : Boolean(post.helpResolvedAt) && effective >= 2;
+                      const expired = !resolved && (post.helpStatus ? post.helpStatus === "expired" : Boolean(post.helpExpiredAt));
+                      return <section className={`detail-help-banner${resolved ? " is-resolved" : expired ? " is-expired" : ""}`} role="status">
+                        <strong>{resolved ? "求助已成功" : expired ? "求助已到期" : "求助中"}</strong>
+                        <span>{resolved
+                          ? `已有 ${effective} 条有效回复，${post.helpDeleteAt ? `将于 ${new Date(post.helpDeleteAt).toLocaleString("zh-CN")} 自动删除` : "将在 24 小时后自动删除"}。`
+                          : expired
+                            ? `求助已到期，期间收到 ${effective} 条有效回复，未达到 2 条。`
+                            : `已有 ${effective}/2 条有效回复。需 2 条以上来自不同用户、超过 6 个字的有效评论即求助成功（成功后 24 小时删除，否则 72 小时删除）${post.helpDeleteAt ? `；本帖到期时间 ${new Date(post.helpDeleteAt).toLocaleString("zh-CN")}` : ""}。`}</span>
+                      </section>;
+                    })()}
                     {post.status === "hidden" && (post.rejection ? <section className="detail-rejection-banner" role="note">
                       <strong>AI 质量审核未通过{typeof post.rejection.qualityScore === "number" ? ` · 质量分 ${post.rejection.qualityScore}` : ""}</strong>
                       <p>{post.rejection.reason}</p>

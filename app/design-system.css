@@ -10453,3 +10453,124 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   border-radius: 10px;
 }
 .share-poster-preview small { color: var(--muted); font-size: 11px; }
+
+/* =========================================================================
+   2026-12-16 大修补：合集列表 / 安全中心 / 应用中心视觉统一 / 会员嵌入
+   ========================================================================= */
+
+/* ---------- 合集列表：紧凑与卡片两种样式 ---------- */
+.collection-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.collection-list-tools { display: flex; align-items: center; gap: 8px; }
+.collection-view-toggle { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.collection-view-toggle button { height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1; cursor: pointer; }
+.collection-view-toggle button.selected { background: var(--ink); color: var(--bg); font-weight: 600; }
+.collection-new-button { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink); font-size: 11.5px; font-weight: 550; cursor: pointer; }
+.collection-new-button:hover { border-color: color-mix(in srgb, var(--ink) 45%, var(--line)); }
+
+.heika-collection-list { display: grid; gap: 0; margin-top: 8px; }
+.heika-collection-item { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); min-width: 0; }
+.heika-collection-item:last-child { border-bottom: 1px solid var(--line); }
+.heika-collection-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 10px 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.heika-collection-cover { width: 44px; height: 44px; flex: none; overflow: hidden; border-radius: 9px; background: color-mix(in srgb, var(--action) 12%, var(--surface)); display: grid; place-items: center; }
+.heika-collection-cover img { width: 100%; height: 100%; object-fit: cover; }
+.heika-collection-cover em { font-style: normal; color: var(--action); font-size: 10px; font-weight: 600; letter-spacing: .02em; }
+.heika-collection-cover .series-cover-art { width: 100%; height: 100%; border-radius: 0; }
+.heika-collection-cover .series-cover-art strong,
+.heika-collection-cover .series-cover-art i { display: none; }
+.heika-collection-cover .series-cover-art em { font-size: 9px; }
+.heika-collection-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.heika-collection-copy strong { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heika-collection-copy span { color: var(--muted); font-size: 11.5px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heika-collection-copy small { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.heika-collection-manage { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 500; cursor: pointer; }
+.heika-collection-manage:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+
+.heika-collection-list.is-card { grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; margin-top: 12px; }
+.heika-collection-list.is-card .heika-collection-item { display: grid; grid-template-columns: 1fr; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.heika-collection-list.is-card .heika-collection-item:last-child { border-bottom: 1px solid var(--line); }
+.heika-collection-list.is-card .heika-collection-main { display: grid; grid-template-columns: 1fr; gap: 0; padding: 0; align-items: stretch; }
+.heika-collection-list.is-card .heika-collection-cover { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 0; }
+.heika-collection-list.is-card .heika-collection-cover em { font-size: 20px; }
+.heika-collection-list.is-card .heika-collection-copy { padding: 10px 12px 2px; }
+.heika-collection-list.is-card .heika-collection-copy strong { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14px; }
+.heika-collection-list.is-card .heika-collection-copy span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.heika-collection-list.is-card .heika-collection-manage { justify-self: end; margin: 0 12px 10px; }
+.heika-collection-list.is-channel { margin-top: 4px; }
+
+.collection-dialog-backdrop { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 18px; background: rgba(0, 0, 0, .58); backdrop-filter: blur(6px); }
+.collection-dialog { width: min(420px, 100%); max-height: 86dvh; overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg); box-shadow: 0 24px 60px rgba(0, 0, 0, .42); }
+.collection-dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.collection-dialog-head strong { font-size: 15px; font-weight: 650; color: var(--ink); }
+.collection-dialog-head button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); cursor: pointer; }
+.collection-dialog .series-create-form input { height: 42px; font-size: 12.5px; }
+.collection-dialog .series-create-form { grid-template-columns: 1fr; }
+.collection-dialog .series-create-form button { display: none; }
+.collection-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.collection-dialog-cancel { height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.collection-dialog-submit { display: inline-flex; align-items: center; gap: 5px; height: 38px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer; }
+.collection-dialog-submit:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ---------- 安全中心 ---------- */
+.messaging-preferences { display: grid; gap: 0; }
+.security-overview { display: flex; align-items: center; gap: 12px; padding: 14px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.security-overview-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 13px; background: color-mix(in srgb, var(--action) 15%, transparent); color: var(--action); }
+.security-overview-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.security-overview-copy strong { color: var(--ink); font-size: 15px; font-weight: 650; }
+.security-overview-copy small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.security-overview.is-warning { border-color: color-mix(in srgb, #d6b271 45%, var(--line)); }
+.security-overview.is-warning .security-overview-icon { background: color-mix(in srgb, #d6b271 18%, transparent); color: #d6b271; }
+.security-overview.is-warning .security-overview-copy small { color: #d6b271; }
+.security-overview > a { flex: none; color: #d6b271; font-size: 12px; font-weight: 600; text-decoration: none; }
+.messaging-preferences .settings-module { margin-top: 12px; padding: 0 14px 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.messaging-preferences .settings-module-heading { padding: 13px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.messaging-preferences .settings-module-heading strong { font-size: 13.5px; font-weight: 600; }
+.messaging-preferences .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.messaging-preferences .switch-row:last-of-type { border-bottom: 0; }
+.messaging-preferences .switch-row > span { display: grid; gap: 2px; min-width: 0; }
+.messaging-preferences .switch-row strong { font-size: 13px; font-weight: 550; color: var(--ink); }
+.messaging-preferences .switch-row small { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.messaging-preferences .preference-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 0 8px; }
+.messaging-preferences .preference-option { border-radius: 12px; padding: 10px; box-shadow: none; }
+.messaging-preferences .preference-option:hover { transform: none; box-shadow: none; }
+.messaging-preferences .preference-option.selected { border-color: color-mix(in srgb, var(--action) 65%, var(--line)); box-shadow: none; }
+.messaging-preferences-note { margin: 8px 0 4px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.messaging-preferences .messaging-block-row { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.messaging-preferences .messaging-block-row > span:nth-child(2) { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.messaging-preferences .phone-bind-row { display: flex; gap: 8px; padding: 10px 0 6px; }
+.messaging-preferences .phone-bind-row input { flex: 1; min-width: 0; height: 38px; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font-size: 12.5px; }
+.messaging-preferences .messaging-signout { display: inline-flex; align-items: center; gap: 6px; margin: 12px 0 4px; padding: 0; border: 0; background: transparent; color: var(--danger, #e5484d); font-size: 12.5px; font-weight: 550; cursor: pointer; }
+.messaging-preferences .recovery-code-list { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); font-size: 13px; line-height: 1.8; letter-spacing: .04em; user-select: all; }
+
+/* ---------- 应用中心：统一黑卡细线卡片与列表 ---------- */
+.heika-apps-shell {
+  background: var(--bg);
+}
+.heika-apps-shell .apps-subnav-bar { padding-top: 2px; }
+.heika-apps-shell .apps-channel-pill { height: 30px; padding: 0 12px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 12px; }
+.heika-apps-shell .apps-channel-pill.active { border-color: color-mix(in srgb, var(--ink) 55%, var(--line)); background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--bg); }
+.heika-apps-shell .apps-home-mobile-search { margin-top: 10px; }
+.heika-apps-shell .apps-home-search-pill { height: 40px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.heika-apps-shell .apps-section-title { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.heika-apps-shell .apps-editorial-head { margin-bottom: 8px; }
+.heika-apps-shell .apps-spotlight-banner { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: none; }
+.heika-apps-shell .apps-spotlight-banner:hover { transform: none; box-shadow: none; }
+.heika-apps-shell .apps-rank-board { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: none; }
+.heika-apps-shell .apps-inset-group { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: none; overflow: hidden; }
+.heika-apps-shell .apps-list-row { padding: 11px 12px; }
+.heika-apps-shell .apps-media-card { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: none; }
+.heika-apps-shell .apps-media-card:hover { transform: none; box-shadow: none; border-color: color-mix(in srgb, var(--ink) 28%, var(--line)); }
+.heika-apps-shell .apps-media-cover.is-compact { border-radius: 13px 13px 0 0; aspect-ratio: 16 / 9; }
+.heika-apps-shell .apps-media-body { padding: 10px 12px 12px; }
+.heika-apps-shell .apps-get-pill { height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink); font-size: 11px; font-weight: 550; }
+.heika-apps-shell .apps-get-pill.is-acquired { color: var(--muted); }
+.heika-apps-shell .apps-explore-banner { display: none; }
+.heika-apps-shell .apps-home-flow { max-width: 1020px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+.heika-apps-shell .apps-home-section { margin-top: 22px; }
+.heika-apps-shell .apps-header { backdrop-filter: blur(18px) saturate(140%); }
+
+/* 会员中心内嵌 APP */
+.membership-route-page.is-app-embed { padding-top: 10px; }
+
+/* 详情求助状态到期样式 */
+.detail-help-banner.is-expired { border-color: color-mix(in srgb, var(--muted) 40%, var(--line)); }
+.detail-help-banner.is-expired strong { color: var(--muted); }

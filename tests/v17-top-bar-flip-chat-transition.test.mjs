@@ -63,7 +63,7 @@ test("v17 #4: ChatSettingsScreen redesigned with grouped cards, live dual-bubble
   assert.match(vm, /fun setChatBackground/);
 
   const cs = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/ChatScreens.kt");
-  assert.match(cs, /聊天装扮与自定义背景/);
+  assert.match(cs, /聊天外观/);
   assert.match(cs, /ReadingBackgroundLayer\(config = chatBackground/);
   assert.match(cs, /ReadingBackgroundEditorContent\(/);
 

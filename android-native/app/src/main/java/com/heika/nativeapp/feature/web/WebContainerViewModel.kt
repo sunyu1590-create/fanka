@@ -23,6 +23,10 @@ class WebContainerViewModel @Inject constructor(
 ) : ViewModel() {
     private val _session = MutableStateFlow<String?>(null)
     val session: StateFlow<String?> = _session
+    private val _ticket = MutableStateFlow<String?>(null)
+    val ticket: StateFlow<String?> = _ticket
+    private val _ready = MutableStateFlow(false)
+    val ready: StateFlow<Boolean> = _ready
 
     init {
         viewModelScope.launch {
@@ -34,6 +38,8 @@ class WebContainerViewModel @Inject constructor(
                     .put("user_id", it.userId)
                     .toString()
             }
+            _ticket.value = runCatching { auth.webSessionTicket() }.getOrNull()
+            _ready.value = true
         }
     }
 }

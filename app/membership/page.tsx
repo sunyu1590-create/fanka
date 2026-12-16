@@ -8,6 +8,10 @@ import { browserDb } from "@/lib/browser-db";
 
 export default function MembershipPage() {
   const [accountId, setAccountId] = useState<string | null | undefined>(undefined);
+  const [embedded, setEmbedded] = useState(false);
+  useEffect(() => {
+    setEmbedded(new URLSearchParams(window.location.search).get("app") === "1");
+  }, []);
   useEffect(() => {
     let active = true;
     void browserDb().then(async (db) => {
@@ -16,8 +20,8 @@ export default function MembershipPage() {
     }).catch(() => { if (active) setAccountId(null); });
     return () => { active = false; };
   }, []);
-  return <main className="page membership-route-page">
-    <Link href="/" className="membership-route-back"><ArrowLeft size={17}/>返回黑卡</Link>
+  return <main className={`page membership-route-page${embedded ? " is-app-embed" : ""}`}>
+    {!embedded && <Link href="/" className="membership-route-back"><ArrowLeft size={17}/>返回黑卡</Link>}
     <MembershipCenter tier="free" dailyAllowance={5} usedFlips={0} accountId={accountId}/>
   </main>;
 }
