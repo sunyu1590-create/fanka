@@ -57,6 +57,7 @@ on conflict (key) do update set
 alter table public.member_benefits enable row level security;
 revoke all on public.member_benefits from anon, authenticated;
 grant select on public.member_benefits to anon, authenticated;
+drop policy if exists member_benefits_public_read on public.member_benefits;
 create policy member_benefits_public_read on public.member_benefits for select to anon, authenticated using (active);
 
 -- ==================================================================
@@ -78,6 +79,7 @@ alter table public.member_ai_credit_grants enable row level security;
 revoke all on public.member_ai_credit_grants from anon, authenticated;
 grant select on public.member_ai_credit_grants to authenticated;
 grant insert on public.member_ai_credit_grants to authenticated;
+drop policy if exists member_ai_credit_grants_own_read on public.member_ai_credit_grants;
 create policy member_ai_credit_grants_own_read on public.member_ai_credit_grants for select to authenticated
   using (user_id = (select auth.uid()));
 
@@ -150,10 +152,13 @@ create index post_draft_versions_user_idx on public.post_draft_versions (user_id
 alter table public.post_draft_versions enable row level security;
 revoke all on public.post_draft_versions from anon, authenticated;
 grant select, insert, delete on public.post_draft_versions to authenticated;
+drop policy if exists post_draft_versions_own on public.post_draft_versions;
 create policy post_draft_versions_own on public.post_draft_versions for select to authenticated
   using (user_id = (select auth.uid()));
+drop policy if exists post_draft_versions_own_insert on public.post_draft_versions;
 create policy post_draft_versions_own_insert on public.post_draft_versions for insert to authenticated
   with check (user_id = (select auth.uid()));
+drop policy if exists post_draft_versions_own_delete on public.post_draft_versions;
 create policy post_draft_versions_own_delete on public.post_draft_versions for delete to authenticated
   using (user_id = (select auth.uid()));
 
@@ -170,10 +175,13 @@ create table if not exists public.member_flip_boosts (
 alter table public.member_flip_boosts enable row level security;
 revoke all on public.member_flip_boosts from anon, authenticated;
 grant select, insert, update on public.member_flip_boosts to authenticated;
+drop policy if exists member_flip_boosts_own on public.member_flip_boosts;
 create policy member_flip_boosts_own on public.member_flip_boosts for select to authenticated
   using (user_id = (select auth.uid()));
+drop policy if exists member_flip_boosts_own_insert on public.member_flip_boosts;
 create policy member_flip_boosts_own_insert on public.member_flip_boosts for insert to authenticated
   with check (user_id = (select auth.uid()));
+drop policy if exists member_flip_boosts_own_update on public.member_flip_boosts;
 create policy member_flip_boosts_own_update on public.member_flip_boosts for update to authenticated
   using (user_id = (select auth.uid()));
 
@@ -201,6 +209,7 @@ on conflict (key) do update set
 alter table public.feature_flags enable row level security;
 revoke all on public.feature_flags from anon, authenticated;
 grant select on public.feature_flags to anon, authenticated;
+drop policy if exists feature_flags_public_read on public.feature_flags;
 create policy feature_flags_public_read on public.feature_flags for select to anon, authenticated using (enabled);
 
 -- ==================================================================
@@ -221,14 +230,17 @@ alter table public.post_series_collaborators enable row level security;
 revoke all on public.post_series_collaborators from anon, authenticated;
 grant select on public.post_series_collaborators to authenticated;
 grant insert, delete on public.post_series_collaborators to authenticated;
+drop policy if exists post_series_collaborators_read on public.post_series_collaborators;
 create policy post_series_collaborators_read on public.post_series_collaborators for select to authenticated
   using (user_id = (select auth.uid()) or exists (
     select 1 from public.post_series s where s.id = series_id and s.author_id = (select auth.uid())
   ));
+drop policy if exists post_series_collaborators_insert on public.post_series_collaborators;
 create policy post_series_collaborators_insert on public.post_series_collaborators for insert to authenticated
   with check (exists (
     select 1 from public.post_series s where s.id = series_id and s.author_id = (select auth.uid())
   ));
+drop policy if exists post_series_collaborators_delete on public.post_series_collaborators;
 create policy post_series_collaborators_delete on public.post_series_collaborators for delete to authenticated
   using (user_id = (select auth.uid()) or exists (
     select 1 from public.post_series s where s.id = series_id and s.author_id = (select auth.uid())
@@ -259,8 +271,10 @@ create index data_export_requests_user_idx on public.data_export_requests (user_
 alter table public.data_export_requests enable row level security;
 revoke all on public.data_export_requests from anon, authenticated;
 grant select, insert on public.data_export_requests to authenticated;
+drop policy if exists data_export_requests_own_read on public.data_export_requests;
 create policy data_export_requests_own_read on public.data_export_requests for select to authenticated
   using (user_id = (select auth.uid()));
+drop policy if exists data_export_requests_own_insert on public.data_export_requests;
 create policy data_export_requests_own_insert on public.data_export_requests for insert to authenticated
   with check (user_id = (select auth.uid()));
 
@@ -282,8 +296,10 @@ create index support_faq_feedback_faq_idx on public.support_faq_feedback (faq_id
 alter table public.support_faq_feedback enable row level security;
 revoke all on public.support_faq_feedback from anon, authenticated;
 grant select, insert on public.support_faq_feedback to authenticated;
+drop policy if exists support_faq_feedback_read on public.support_faq_feedback;
 create policy support_faq_feedback_read on public.support_faq_feedback for select to authenticated
   using (user_id = (select auth.uid()));
+drop policy if exists support_faq_feedback_insert on public.support_faq_feedback;
 create policy support_faq_feedback_insert on public.support_faq_feedback for insert to authenticated
   with check (user_id = (select auth.uid()));
 
