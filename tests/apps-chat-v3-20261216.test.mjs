@@ -100,8 +100,8 @@ test("Android 端应用中心与聊天页同步重构", () => {
   assert.match(gradle, /versionCode = 162/);
   assert.match(gradle, /versionName = "2.40.27"/);
   const notes = read("lib/release-notes.ts");
-  assert.match(notes, /version: "2\.78\.66"/);
-  assert.match(read("package.json"), /"version": "2\.78\.66"/);
+  assert.match(notes, /version: "2\.78\.67"/);
+  assert.match(read("package.json"), /"version": "2\.78\.67"/);
 });
 
 test("v3.1 液态玻璃回归、多模板精选与横幅修复", () => {

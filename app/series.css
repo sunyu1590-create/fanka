@@ -263,7 +263,7 @@
 /* ---------- 排序 + 网格 ---------- */
 .series-sortbar { display: flex; gap: 6px; margin: 0 0 14px; overflow-x: auto; scrollbar-width: none; }
 .series-sortbar::-webkit-scrollbar { display: none; }
-.series-sortbar button {
+.series-sortbar > button {
   flex: none;
   min-height: 30px;
   padding: 0 12px;
@@ -274,7 +274,43 @@
   font-size: 11.5px;
   cursor: pointer;
 }
-.series-sortbar button.selected { border-color: color-mix(in srgb, var(--action) 60%, var(--line)); color: var(--action); background: color-mix(in srgb, var(--action) 8%, transparent); }
+.series-sortbar > button.selected { border-color: color-mix(in srgb, var(--action) 60%, var(--line)); color: var(--action); background: color-mix(in srgb, var(--action) 8%, transparent); }
+
+/* 紧凑 / 卡片：独立的分段控件，不再被排序 chip 样式命中 */
+.series-sortbar .collection-view-toggle,
+.series-sortbar .series-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 30px;
+  margin-left: auto;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  gap: 2px;
+}
+.series-sortbar .collection-view-toggle > button,
+.series-sortbar .series-view-toggle > button {
+  flex: none;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.series-sortbar .collection-view-toggle > button.selected,
+.series-sortbar .series-view-toggle > button.selected {
+  border: 0;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
 
 .series-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 13px; }
 .series-grid-card { display: grid; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }

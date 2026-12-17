@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.67",
+    date: "2026.12.17",
+    notes: [
+      { category: "新功能", text: "个人资料页大幅重做：公开主页预览卡、分节编号表单、折叠式更多资料与吸底保存栏，全面采用固态玻璃质感。" },
+      { category: "体验优化", text: "应用中心大卡片不再贴边，右上角「黑卡」切换改为真液态玻璃按钮；合集页排序/视图切换改为分段控件，默认卡片视图。" },
+      { category: "体验优化", text: "底栏去掉最外圈细描边；消息页筛选条收窄为三按钮分段布局，不再拉成长条。" },
+      { category: "体验优化", text: "私聊「更多」面板与会话提醒 UI 重做：玻璃九宫格工具区、固态玻璃提醒卡与统一图标底座。" },
+      { category: "问题修复", text: "修复聊天页点击「官方通知」无法进入通知中心的问题。" },
+    ],
+  },
+  {
     version: "2.78.66",
     date: "2026.12.17",
     notes: [

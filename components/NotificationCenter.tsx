@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { AtSign, Bell, BookOpenText, Bookmark, CheckCheck, ChevronRight, Hash, Heart, MessageCircle, RefreshCw, Reply, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { guardedHref } from "./MarkdownContent";
@@ -154,16 +155,20 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
     } catch (cause) { setError(cause instanceof Error ? cause.message : "操作失败"); }
   };
 
-  const open = async (item: Item) => {
-    if (!item.read_at) {
-      try {
-        await cloudRequest("/api/v1/notifications", { action: "read", id: item.id });
-        setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, read_at: new Date().toISOString() } : row));
-        setUnread((count) => Math.max(0, count - 1));
-      } catch { /* 已读失败不阻塞打开 */ }
+  const open = (item: Item) => {
+    // 先打开再后台标已读，避免已读请求慢/失败时“点了没反应”。
+    if (item.notification_type === "system_announcement") {
+      setSelectedNotice(item.read_at ? item : { ...item, read_at: "pending" });
+    } else {
+      onOpenPost(item);
     }
-    if (item.notification_type === "system_announcement") { setSelectedNotice(item.read_at ? item : { ...item, read_at: "pending" }); return; }
-    onOpenPost(item);
+    if (!item.read_at) {
+      void cloudRequest("/api/v1/notifications", { action: "read", id: item.id }).then(() => {
+        const now = new Date().toISOString();
+        setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, read_at: row.read_at || now } : row));
+        setUnread((count) => Math.max(0, count - 1));
+      }).catch(() => { /* 已读失败不阻塞打开 */ });
+    }
   };
 
   const runAction = (url: string) => {
@@ -233,7 +238,7 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
               <h3 className="nc-group-label">{group.label}</h3>
               <div className="nc-list">
                 {group.rows.map((item) => (
-                  <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => void open(item)}>
+                  <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
                     <span className="nc-icon">{item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
                     <span className="nc-copy">
                       <span className="nc-row-meta">
@@ -256,7 +261,7 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
         </div>
       )}
 
-      {selectedNotice && (
+      {selectedNotice && typeof document !== "undefined" && createPortal(
         <div className="nc-modal-backdrop" role="presentation" onClick={() => setSelectedNotice(null)}>
           <article className="nc-modal" role="dialog" aria-modal="true" aria-labelledby="nc-modal-title" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="nc-modal-close" aria-label="关闭" onClick={() => setSelectedNotice(null)}>×</button>
@@ -272,7 +277,8 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
               <button type="button" className="nc-modal-secondary" onClick={() => setSelectedNotice(null)}>关闭</button>
             </div>
           </article>
-        </div>
+        </div>,
+        document.body,
       )}
     </section>
   );

@@ -1449,7 +1449,7 @@ export default function Messages({
           <button type="button" aria-label={searchOpen ? "收起搜索" : "搜索消息"} aria-expanded={searchOpen} onClick={() => setSearchOpen((value) => !value)}><Search size={18}/></button>
           <button type="button" aria-label="发起新会话" onClick={() => { setInboxMode("people"); setQuery(""); setSearchOpen(false); }}><Plus size={18}/></button>
           <button type="button" aria-label="聊天设置" onClick={() => setPanel("settings")}><MoreHorizontal size={18}/></button>
-          {onOpenNotifications && <button type="button" className="messages-notification-button" onClick={onOpenNotifications} aria-label="打开通知中心"><Bell size={18}/></button>}
+          {onOpenNotifications && <button type="button" className="messages-notification-button" onClick={() => onOpenNotifications()} aria-label="打开通知中心"><Bell size={18}/></button>}
         </div>
       </div>
       {!active && <AnimatedNotice message={error} className="settings-note" onClick={() => setError("")} />}
@@ -1473,10 +1473,12 @@ export default function Messages({
           {!query && <button type="button" className="messages-search-close" aria-label="收起搜索" onClick={() => setSearchOpen(false)}><X size={14}/></button>}
         </form>
       )}
-      <div className="messages-filter-bar" role="tablist" aria-label="消息列表类别与筛选">
-        <button type="button" role="tab" aria-selected={inboxMode === "chats" && inboxFilter === "all"} className={inboxMode === "chats" && inboxFilter === "all" ? "selected" : ""} onClick={() => { setInboxMode("chats"); setInboxFilter("all"); }}>全部</button>
-        <button type="button" role="tab" aria-selected={inboxMode === "chats" && inboxFilter === "unread"} className={inboxMode === "chats" && inboxFilter === "unread" ? "selected" : ""} onClick={() => { setInboxMode("chats"); setInboxFilter("unread"); }}>未读{Object.values(unread).reduce((sum, count) => sum + count, 0) ? <i>{Object.values(unread).reduce((sum, count) => sum + count, 0) > 99 ? "99+" : Object.values(unread).reduce((sum, count) => sum + count, 0)}</i> : null}</button>
-        <button type="button" role="tab" aria-selected={inboxMode === "people"} className={inboxMode === "people" ? "selected" : ""} onClick={() => { setInboxMode("people"); setQuery(""); }}>找人</button>
+      <div className="messages-filter-row">
+        <div className="messages-filter-bar" role="tablist" aria-label="消息列表类别与筛选">
+          <button type="button" role="tab" aria-selected={inboxMode === "chats" && inboxFilter === "all"} className={inboxMode === "chats" && inboxFilter === "all" ? "selected" : ""} onClick={() => { setInboxMode("chats"); setInboxFilter("all"); }}>全部</button>
+          <button type="button" role="tab" aria-selected={inboxMode === "chats" && inboxFilter === "unread"} className={inboxMode === "chats" && inboxFilter === "unread" ? "selected" : ""} onClick={() => { setInboxMode("chats"); setInboxFilter("unread"); }}>未读{Object.values(unread).reduce((sum, count) => sum + count, 0) ? <i>{Object.values(unread).reduce((sum, count) => sum + count, 0) > 99 ? "99+" : Object.values(unread).reduce((sum, count) => sum + count, 0)}</i> : null}</button>
+          <button type="button" role="tab" aria-selected={inboxMode === "people"} className={inboxMode === "people" ? "selected" : ""} onClick={() => { setInboxMode("people"); setQuery(""); }}>找人</button>
+        </div>
         <span className="messages-filter-count">{inboxMode === "chats" ? `${rooms.length} 个会话` : "按昵称搜索"}</span>
       </div>
       {!active && inboxMode === "chats" && (
@@ -1629,7 +1631,7 @@ export default function Messages({
           {sessionRisk && dismissedSessionRiskKey !== sessionRiskKey && (
             <div className={`chat-session-risk level-${sessionRisk.max}${sessionRiskOpen ? " is-open" : ""}`} role="status">
               <div className="chat-session-risk-row">
-                <Shield size={14} className="chat-session-risk-icon" aria-hidden="true" />
+                <span className="chat-session-risk-icon-wrap"><Shield size={15} className="chat-session-risk-icon" aria-hidden="true" /></span>
                 <span className="chat-session-risk-text">当前会话存在 {sessionRisk.count} 处敏感信息风险，注意保护隐私</span>
                 <button type="button" className="chat-session-risk-toggle" aria-expanded={sessionRiskOpen} onClick={() => setExpandedSessionRiskKey(sessionRiskOpen ? null : sessionRiskKey)}>
                   {sessionRiskOpen ? "收起 ⌃" : "详情 ⌄"}

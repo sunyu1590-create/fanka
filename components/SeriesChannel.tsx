@@ -114,9 +114,9 @@ export default function SeriesChannel({ accountId, onOpenSeries, onLogin }: Prop
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>("recommended");
-  const [view, setView] = useState<"compact" | "card">("compact");
+  const [view, setView] = useState<"compact" | "card">("card");
   useEffect(() => {
-    try { if (localStorage.getItem("heika-collection-view") === "card") setView("card"); } catch { /* ignore */ }
+    try { if (localStorage.getItem("heika-collection-view") === "compact") setView("compact"); } catch { /* ignore */ }
   }, []);
   const switchView = (next: "compact" | "card") => {
     setView(next);

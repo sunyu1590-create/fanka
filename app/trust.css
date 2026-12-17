@@ -603,11 +603,12 @@
 .messages-title-actions button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .messages-search-inline { margin: 4px 0 6px; }
 .messages-search-close { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
-.messages-filter-bar { display: flex; align-items: center; gap: 4px; padding: 3px; margin: 2px 0 8px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.messages-filter-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 8px; }
+.messages-filter-bar { display: inline-flex; align-items: center; gap: 3px; width: fit-content; max-width: 100%; padding: 3px; margin: 0; border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .messages-filter-bar button { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 13px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 11.5px; cursor: pointer; }
 .messages-filter-bar button.selected { background: var(--ink); color: var(--bg); font-weight: 600; }
 .messages-filter-bar button i { font-style: normal; font-size: 9px; padding: 1px 4px; border-radius: 999px; background: color-mix(in srgb, currentColor 16%, transparent); }
-.messages-filter-count { margin-left: auto; padding-right: 10px; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.messages-filter-count { margin-left: auto; padding-right: 4px; color: var(--muted); font-size: 10px; white-space: nowrap; }
 .message-requests-entry { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 2px 11px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .message-requests-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--muted); }
 .message-requests-copy { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }

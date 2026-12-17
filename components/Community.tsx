@@ -1298,7 +1298,7 @@ export default function Community({
   useLayoutEffect(() => {
     window.scrollTo({ top: scrollPositions.current[tab] || 0, behavior: "instant" });
   }, [tab]);
-  const openNotifications = (returnTab = "messages") => { setSecondaryReturnTab(returnTab); setTab("notifications", { secondaryReturnTab: returnTab }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
+  const openNotifications = (returnTab: string = "messages") => { const target = returnTab === "today" || returnTab === "discover" ? returnTab : "messages"; setSecondaryReturnTab(target); setTab("notifications", { secondaryReturnTab: target }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
   const goBackInAppHistory = () => {
     if (!getAppPageHistorySnapshot(window.history.state)) return false;
     if (historyBackPending.current) return true;

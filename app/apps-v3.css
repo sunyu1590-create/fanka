@@ -412,8 +412,9 @@
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  margin: 0 -16px;
-  padding: 0 16px 4px;
+  margin: 0;
+  padding: 0 0 4px;
+  scroll-padding-left: 0;
   -webkit-overflow-scrolling: touch;
 }
 .apc-spotlight-track::-webkit-scrollbar { display: none; }
@@ -1446,8 +1447,9 @@
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  margin: 0 -16px;
-  padding: 0 16px 6px;
+  margin: 0;
+  padding: 0 0 6px;
+  scroll-padding-left: 0;
   -webkit-overflow-scrolling: touch;
 }
 .apc-feature-track::-webkit-scrollbar { display: none; }
@@ -1694,23 +1696,24 @@
   height: 34px;
   padding: 0 12px;
   gap: 5px;
-  border: 0.5px solid var(--apps-line-soft);
+  border: 1px solid color-mix(in srgb, var(--apps-ink) 16%, var(--apps-line-soft));
   border-radius: 999px;
-  background: var(--apps-panel-bg);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: blur(20px) saturate(1.4);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38), inset 0 1px 0 var(--apps-line-mid);
-  transition: transform 0.16s cubic-bezier(.34, 1.56, .64, 1);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--apps-ink) 12%, transparent), color-mix(in srgb, var(--apps-ink) 4%, transparent));
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 26%, transparent), inset 0 -1px 0 color-mix(in srgb, #000 12%, transparent), 0 8px 22px rgba(0, 0, 0, 0.22);
+  transition: transform 0.16s cubic-bezier(.34, 1.56, .64, 1), background 0.18s ease;
 }
 .heika-apps-shell .heika-brand-switch:active { transform: scale(0.94); }
 .heika-apps-shell .heika-brand-switch .brand { font-size: 15px; gap: 5px; font-weight: 650; }
 .heika-apps-shell .heika-brand-switch .brand i {
   font-size: 10px;
   letter-spacing: 0.08em;
-  padding: 1px 6px;
-  border: 0;
+  padding: 1.5px 6px;
+  border: 1px solid color-mix(in srgb, var(--apps-ink) 18%, transparent);
   border-radius: 999px;
-  background: var(--apps-line-strong);
+  background: color-mix(in srgb, var(--apps-ink) 10%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 24%, transparent);
   color: var(--apps-ink);
 }
 .app .topline .heika-brand-switch.is-direct {
@@ -1972,4 +1975,96 @@
 
 @media (prefers-reduced-motion: reduce) {
   .heika-apps-shell .apc-nav-lens { transition: none; }
+}
+
+
+/* ============================================================
+   网页端收口：聊天更多面板 / 会话提醒 / 个人资料页
+   ============================================================ */
+
+/* 更多面板：与输入栏同材质的液态玻璃悬浮容器 */
+.chat-screen .chat-tools {
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.3);
+  backdrop-filter: blur(26px) saturate(1.3);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 16%, transparent), 0 18px 46px rgba(0, 0, 0, 0.28);
+}
+.chat-screen .chat-tools .chat-tools-grid { gap: 2px 4px; }
+.chat-screen .chat-tools .chat-tool-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent);
+}
+.chat-screen .chat-tools .chat-tools-hint {
+  grid-column: 1 / -1;
+  margin: 8px 4px 2px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+/* 会话提醒：固态玻璃提示卡（覆盖旧的细条 / 低对比黄条） */
+.chat-screen .chat-session-risk {
+  margin: 6px 12px 8px;
+  border: 1px solid color-mix(in srgb, var(--action) 26%, var(--line));
+  border-radius: 16px;
+  background: var(--glass-solid-bg);
+  box-shadow: var(--glass-solid-shadow);
+  overflow: hidden;
+}
+.chat-screen .chat-session-risk.level-2,
+.chat-screen .chat-session-risk.level-3 { border-left: 1px solid color-mix(in srgb, var(--action) 26%, var(--line)); }
+.chat-screen .chat-session-risk-row {
+  height: auto;
+  min-height: 56px;
+  padding: 10px 10px 10px 12px;
+  gap: 10px;
+}
+.chat-screen .chat-session-risk-icon-wrap {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--action) 28%, var(--line));
+  background: color-mix(in srgb, var(--action) 12%, transparent);
+  color: var(--action);
+}
+.chat-screen .chat-session-risk-text {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+}
+.chat-screen .chat-session-risk-toggle {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--action);
+  font-size: 11px;
+  font-weight: 600;
+}
+.chat-screen .chat-session-risk-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  color: var(--muted);
+}
+.chat-screen .chat-session-risk-detail {
+  padding: 10px 12px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  gap: 8px;
+  font-size: 11px;
 }
