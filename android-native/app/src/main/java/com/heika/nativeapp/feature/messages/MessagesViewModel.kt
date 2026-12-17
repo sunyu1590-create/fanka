@@ -249,6 +249,10 @@ data class MessagesState(
     val scanPrompt: ScanPrompt? = null,
     val uploading: Boolean = false,
     val localKeepVersion: Int = 0,
+    // 系统通知（官方公告）未读摘要：并入消息页未读统计，入口行也用它做副标题。
+    val notificationUnread: Int = 0,
+    val notificationLatestTitle: String? = null,
+    val notificationLatestTime: String? = null,
 )
 
 @HiltViewModel
@@ -327,6 +331,7 @@ class MessagesViewModel @Inject constructor(
                 mutableState.value = MessagesState(userId = requestUser, loading = true)
             }
             if (decorLoadedFor != requestUser) loadDecoration(requestUser)
+            loadNotificationSummary()
             if (avatarLookupAttemptedFor != requestUser) {
                 avatarLookupAttemptedFor = requestUser
                 viewModelScope.launch(HeikaCoroutineGuard) {
@@ -377,6 +382,38 @@ class MessagesViewModel @Inject constructor(
         val id = mutableState.value.activeId ?: return@launch
         loadConversation(id)
         loadActiveSettings(id)
+    }
+
+    /**
+     * 系统通知（官方公告）未读摘要：并入消息页的未读统计与列表首行入口。
+     * 复用通知接口的本地缓存先显示，再拉最新；只保留最新一条作为入口副标题。
+     */
+    fun loadNotificationSummary() = viewModelScope.launch(HeikaCoroutineGuard) {
+        val userId = runCatching { auth.current()?.userId }.getOrNull() ?: return@launch
+        runCatching { repository.cachedNotifications(userId) }.getOrNull()?.let { cached ->
+            if (runCatching { auth.current()?.userId }.getOrNull() == userId) applyNotificationSummary(cached)
+        }
+        runCatching { repository.loadNotifications() }
+            .onSuccess { data ->
+                if (runCatching { auth.current()?.userId }.getOrNull() != userId) return@onSuccess
+                applyNotificationSummary(data)
+                runCatching { repository.saveNotificationsCache(userId, data) }
+            }
+    }
+
+    private fun applyNotificationSummary(data: JSONObject) {
+        val unread = data.optInt("unread")
+        val items = runCatching { data.optJSONArray("items").jsonObjects() }.getOrDefault(emptyList())
+        val latest = items.firstOrNull { row -> row.optString("read_at").isNullOrBlank() || row.isNull("read_at") } ?: items.firstOrNull()
+        val title = latest?.optString("title")?.takeIf(String::isNotBlank)
+        val createdAt = latest?.optString("created_at")?.takeIf(String::isNotBlank)
+        mutableState.update {
+            if (it.userId == null) it else it.copy(
+                notificationUnread = unread,
+                notificationLatestTitle = title,
+                notificationLatestTime = createdAt,
+            )
+        }
     }
 
     fun startForegroundSync() {

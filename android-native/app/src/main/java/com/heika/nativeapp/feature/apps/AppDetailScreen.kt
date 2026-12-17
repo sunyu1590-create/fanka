@@ -100,7 +100,7 @@ fun AppDetailScreen(
 
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().statusBarsPadding()
             .background(p.bg),
     ) {
         Box(

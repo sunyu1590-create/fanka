@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.home
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.heikaElasticPress
@@ -188,7 +189,7 @@ fun HomeScreen(
     BackHandler(enabled = preview != null) { closeRequest += 1 }
 
     BoxWithConstraints(
-        Modifier.fillMaxSize()
+        Modifier.fillMaxSize().statusBarsPadding()
             .onGloballyPositioned { containerOrigin = it.positionInRoot() },
     ) {
         Box(

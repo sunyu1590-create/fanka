@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -112,7 +113,7 @@ fun AppsDiscoverScreen(
 
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().statusBarsPadding()
             .background(p.bg),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

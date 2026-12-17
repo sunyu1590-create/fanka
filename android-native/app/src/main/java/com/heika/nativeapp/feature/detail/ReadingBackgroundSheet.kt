@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.detail
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -209,7 +210,7 @@ fun BackgroundCenterScreen(
         else -> onUpdateChat
     }
     val previewPalette = heikaReadingPalette(activeConfig)
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         BackHeader("背景装扮", onBack)
         com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
             labels = sceneLabels,
@@ -277,7 +278,7 @@ fun ReadingBackgroundScreen(
     onBack: () -> Unit,
 ) {
     val previewPalette = heikaReadingPalette(config)
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         BackHeader("阅读背景", onBack)
         Column(
             Modifier

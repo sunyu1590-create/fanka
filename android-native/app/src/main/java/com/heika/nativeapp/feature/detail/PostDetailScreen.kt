@@ -101,12 +101,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.heika.nativeapp.ui.performHeikaHaptic
+import com.heika.nativeapp.ui.heikaGaussianBlur
 import com.heika.nativeapp.ui.LocalHeikaMotion
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -339,6 +341,20 @@ fun PostDetailScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
             val item = visiblePost
             val hasHeroImage = item.images.isNotEmpty()
+            // 头图渲染补偿：打开时图片下移状态栏高度，顶部空出的区域用同图模糊延伸铺底；
+            // 上滑时图片以略快于列表的节奏渐渐上移补回顶部，滚出后自然离场。
+            val density = LocalDensity.current
+            val heroGap = statusBarTop + 10.dp
+            val heroGapPx = with(density) { heroGap.toPx() }
+            val heroShift by remember(hasHeroImage, heroGapPx, listState) {
+                derivedStateOf {
+                    if (!hasHeroImage) 0f
+                    else {
+                        val scrolled = if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else Float.MAX_VALUE
+                        (scrolled * 0.22f).coerceAtMost(heroGapPx)
+                    }
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -359,49 +375,80 @@ fun PostDetailScreen(
                         if (item.images.size > 1) {
                             val pagerState = rememberPagerState(pageCount = { item.images.size })
                             val pagedRatio = (HeikaImageRatioCache.get(item.cloudId) ?: 0.8f).coerceIn(0.62f, 1.78f)
-                            Box(Modifier.fillMaxWidth().aspectRatio(pagedRatio).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                                    val sharedImageModifier = if (page == 0 && sharedElementsEnabled) with(sharedTransitionScope) {
-                                        Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, item.sharedImageKey(), isDetail = true, enabled = true)
-                                    } else Modifier
-                                    DetailImage(
-                                        url = item.images[page],
-                                        thumbUrl = item.thumbnail,
-                                        postId = item.cloudId,
-                                        index = page,
-                                        contentDescription = "${item.title}，第 ${page + 1} 张",
-                                        imageLoader = imageLoader,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize().then(sharedImageModifier).clickable { previewIndex = page },
-                                    )
-                                }
-                                val counterShape = RoundedCornerShape(50)
-                                HeikaGlassSurface(
-                                    hazeState = hazeState,
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                                        .border(.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), counterShape),
-                                    shape = counterShape,
-                                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
-                                    drawTopHighlight = false,
+                            Box(Modifier.fillMaxWidth()) {
+                                HeroImageBackdrop(
+                                    url = item.images.first(),
+                                    thumbUrl = item.thumbnail,
+                                    postId = item.cloudId,
+                                    imageLoader = imageLoader,
+                                    topGap = heroGap,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                )
+                                Box(
+                                    Modifier.fillMaxWidth().padding(top = heroGap)
+                                        .graphicsLayer { translationY = -heroShift },
                                 ) {
-                                    Text("${pagerState.currentPage + 1} / ${item.images.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                Box(Modifier.fillMaxWidth().aspectRatio(pagedRatio).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                                        val sharedImageModifier = if (page == 0 && sharedElementsEnabled) with(sharedTransitionScope) {
+                                            Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, item.sharedImageKey(), isDetail = true, enabled = true)
+                                        } else Modifier
+                                        DetailImage(
+                                            url = item.images[page],
+                                            thumbUrl = item.thumbnail,
+                                            postId = item.cloudId,
+                                            index = page,
+                                            contentDescription = "${item.title}，第 ${page + 1} 张",
+                                            imageLoader = imageLoader,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize().then(sharedImageModifier).clickable { previewIndex = page },
+                                        )
+                                    }
+                                    val counterShape = RoundedCornerShape(50)
+                                    HeikaGlassSurface(
+                                        hazeState = hazeState,
+                                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                                            .border(.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), counterShape),
+                                        shape = counterShape,
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                                        drawTopHighlight = false,
+                                    ) {
+                                        Text("${pagerState.currentPage + 1} / ${item.images.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                }
                                 }
                             }
                         } else item.images.forEachIndexed { index, image ->
                             val sharedImageModifier = if (index == 0 && sharedElementsEnabled) with(sharedTransitionScope) {
                                 Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, item.sharedImageKey(), isDetail = true, enabled = true)
                             } else Modifier
-                            DetailImage(
-                                url = image,
-                                thumbUrl = item.thumbnail,
-                                postId = item.cloudId,
-                                index = index,
-                                contentDescription = item.title,
-                                imageLoader = imageLoader,
-                                contentScale = ContentScale.FillWidth,
-                                lockRatio = true,
-                                modifier = Modifier.fillMaxWidth().then(sharedImageModifier).clickable { previewIndex = index },
-                            )
+                            Box(Modifier.fillMaxWidth()) {
+                                if (index == 0) {
+                                    HeroImageBackdrop(
+                                        url = image,
+                                        thumbUrl = item.thumbnail,
+                                        postId = item.cloudId,
+                                        imageLoader = imageLoader,
+                                        topGap = heroGap,
+                                        modifier = Modifier.align(Alignment.TopCenter),
+                                    )
+                                }
+                                DetailImage(
+                                    url = image,
+                                    thumbUrl = item.thumbnail,
+                                    postId = item.cloudId,
+                                    index = index,
+                                    contentDescription = item.title,
+                                    imageLoader = imageLoader,
+                                    contentScale = ContentScale.FillWidth,
+                                    lockRatio = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(top = heroGap)
+                                        .graphicsLayer { translationY = -heroShift }
+                                        .then(sharedImageModifier)
+                                        .clickable { previewIndex = index },
+                                )
+                            }
                         }
                         // 标题参与共享转场，必须待在淡入层之外；其余内容等封面落位后再出现。
                         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1353,6 +1400,42 @@ private fun CommentRow(
  * 2. 图片切换生硬——底层常驻同一张缩略图当占位，原图就绪后 260ms 叠化浮现，
  *    缩略图同步淡出。缩略图在列表里刚解码过，内存缓存命中，占位是零延迟的。
  */
+/**
+ * 头图顶部渲染补偿：用同一张图（优先缩略图）放大 + 高斯模糊铺在头图上方的空出区域，
+ * 叠一层自上而下变淡的压暗，保证状态栏与返回键可读；下缘透明，与头图上缘自然衔接。
+ */
+@Composable
+private fun HeroImageBackdrop(
+    url: String,
+    thumbUrl: String?,
+    postId: String,
+    imageLoader: coil3.ImageLoader,
+    topGap: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val model = thumbUrl?.takeIf { it.isNotBlank() } ?: url
+    Box(modifier.fillMaxWidth().height(topGap + 26.dp)) {
+        coil3.compose.AsyncImage(
+            model = model,
+            imageLoader = imageLoader,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+                .graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; clip = true }
+                .heikaGaussianBlur(28.dp, enabled = true),
+        )
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.50f),
+                    0.5f to Color.Black.copy(alpha = 0.16f),
+                    1f to Color.Transparent,
+                ),
+            ),
+        )
+    }
+}
+
 @Composable
 private fun DetailImage(
     url: String,

@@ -650,8 +650,8 @@ fun HeikaLiquidGlassBox(
     }
 
     val rawAlpha = when {
-        !glassOn && blurOnlyMode -> if (isMenuTier) (if (dark) 0.80f else 0.88f) else (if (dark) 0.72f else 0.84f)
-        !glassOn -> if (dark) 0.88f else 0.94f
+        !glassOn && blurOnlyMode -> (tintAlpha ?: if (dark) 0.72f else 0.84f)
+        !glassOn -> (tintAlpha ?: if (dark) 0.88f else 0.94f)
         isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.78f else 0.86f)
         isMenuTier -> (tintAlpha ?: if (dark) 0.92f else 0.96f)
         hazeState != null -> {
@@ -661,10 +661,12 @@ fun HeikaLiquidGlassBox(
         }
         else -> (tintAlpha ?: if (dark) 0.84f else 0.90f)
     }
+    // 实底不再兜底：调用方显式传入的 tintAlpha 一律尊重，玻璃关闭时也保持通透，
+    // 避免顶栏胶囊/分段条在采样失败或降级时变成黑色长条遮底。
     val effectiveAlpha = when {
         isMenuTier -> rawAlpha.coerceIn(0.66f, 0.94f)
-        !glassOn && blurOnlyMode -> rawAlpha.coerceIn(0.64f, 0.90f)
-        !glassOn -> rawAlpha.coerceIn(0.82f, 0.96f)
+        !glassOn && blurOnlyMode -> rawAlpha.coerceIn(0.30f, 0.90f)
+        !glassOn -> rawAlpha.coerceIn(0.28f, 0.96f)
         else -> rawAlpha.coerceIn(0.08f, 0.88f)
     }
 
@@ -718,7 +720,7 @@ fun HeikaLiquidGlassBox(
                                 tint = HazeTint(hazeSpecularTint),
                                 blurRadius = resolvedBlur.coerceAtLeast(0.5.dp),
                                 noiseFactor = 0f,
-                                fallbackTint = HazeTint(baseColor.copy(alpha = if (dark) 0.88f else 0.94f)),
+                                fallbackTint = HazeTint(baseColor.copy(alpha = effectiveAlpha)),
                             ),
                         ),
                 )

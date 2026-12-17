@@ -7,10 +7,10 @@ const android = "android-native/app/src/main/java/com/heika/nativeapp";
 
 test("头图页面内容延伸到状态栏后方，顶栏控件保留原位", async () => {
   const app = await read(`${android}/ui/HeikaNativeApp.kt`);
-  assert.match(app, /immersiveTopRoutes/);
-  assert.match(app, /"profile"/);
-  assert.match(app, /postDetailRoute/);
-  assert.match(app, /WindowInsetsSides\.Horizontal else WindowInsetsSides\.Top \+ WindowInsetsSides\.Horizontal/);
+  // 方案C：外壳不再按路由切换顶部安全区，所有页面统一延伸到状态栏后面，
+  // 转场期间整页布局不会跳动；各页面自己用 statusBarsPadding/statusBarTop 处理留白。
+  assert.doesNotMatch(app, /immersiveTopRoutes/);
+  assert.match(app, /val pageSides = WindowInsetsSides\.Horizontal/);
 
   const profile = await read(`${android}/feature/profile/ProfileScreen.kt`);
   assert.match(profile, /height\(280\.dp \+ statusBarTop \+ coverPullDp\)/);

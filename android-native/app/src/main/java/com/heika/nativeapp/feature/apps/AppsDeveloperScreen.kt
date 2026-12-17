@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -72,7 +73,7 @@ fun AppsDeveloperScreen(
 
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().statusBarsPadding()
             .background(p.bg),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

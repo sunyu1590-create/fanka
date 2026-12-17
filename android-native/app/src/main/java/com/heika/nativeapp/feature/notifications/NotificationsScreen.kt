@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.notifications
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
@@ -248,7 +249,7 @@ fun NotificationsScreen(
     LaunchedEffect(Unit) { viewModel.load() }
     val hazeState = rememberHazeState()
 
-    Column(Modifier.fillMaxSize().hazeSource(hazeState)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().hazeSource(hazeState)) {
         BackHeader("通知中心", onBack, hazeState = hazeState) {
             HeikaLiquidGlassIconButton(onClick = { if (!state.refreshing) viewModel.load(force = true) }, hazeState = hazeState, size = 38.dp) {
                 Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))

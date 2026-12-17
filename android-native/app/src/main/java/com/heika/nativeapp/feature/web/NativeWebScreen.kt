@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.web
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
@@ -135,7 +136,7 @@ fun NativeWebScreen(
         callback?.onReceiveValue(uris)
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         if (showHeader) BackHeader(title, onBack)
         Box(Modifier.fillMaxSize()) {
             AndroidView(

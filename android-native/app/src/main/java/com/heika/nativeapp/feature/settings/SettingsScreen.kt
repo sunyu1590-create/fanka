@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.settings
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -361,7 +362,7 @@ fun SettingsScreen(
     val searchHits = remember(trimmedQuery, adminAccess) {
         if (trimmedQuery.isBlank()) emptyList() else searchSettings(trimmedQuery, adminAccess == true)
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         BackHeader("设置", onBack)
         SettingsSearchField(query = query, onQueryChange = { query = it.take(24) })
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 110.dp)) {
@@ -631,7 +632,7 @@ fun SettingsDetailScreen(
         else -> "设置"
     }
     CompositionLocalProvider(LocalSettingsHighlight provides focusQuery.takeIf { it.isNotBlank() }) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         BackHeader(title, onBack)
         if (focusQuery.isNotBlank()) {
             Text(

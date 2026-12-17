@@ -91,9 +91,11 @@ test("安卓 AI 入口随内容滚动，详情页顶栏实心且无图不占位"
   // 顶部紧凑双行：分类行 + 固定搜索/筛选按钮
   assert.match(discovery, /contentDescription = "搜索"/);
   assert.match(discovery, /HeikaIcons\.Sparkles/);
-  // 阅读系统 2.0：顶栏改为实心纯色条，删掉会一路淡到封面和正文上的垂直渐变
-  assert.doesNotMatch(detail, /Brush\.verticalGradient/);
+  // 阅读系统 2.0：顶栏改为实心纯色条，删掉会一路淡到封面和正文上的垂直渐变；
+  // 头图顶部的「渲染补偿」是唯一允许的渐变层（HeroImageBackdrop），用于模糊延伸铺底。
   assert.doesNotMatch(detail, /headerFade/);
+  assert.match(detail, /HeroImageBackdrop/);
+  assert.match(detail, /Brush\.verticalGradient\(\s*\n?\s*0f to Color\.Black\.copy\(alpha = 0\.50f\)/);
   assert.match(chrome, /HeikaLiquidGlassBox\(/);
   assert.match(detail, /ReadingTopBar\(/);
   // 进度线挂在顶栏下方，只有长文显示

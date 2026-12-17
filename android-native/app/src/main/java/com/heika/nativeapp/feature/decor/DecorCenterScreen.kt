@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.decor
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -107,7 +108,7 @@ fun DecorCenterScreen(
         if (mineSection == "submissions") viewModel.load("mine")
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         BackHeader(
             title = "装扮中心",
             onBack = onBack,

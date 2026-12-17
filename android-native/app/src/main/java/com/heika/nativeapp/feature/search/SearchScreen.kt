@@ -2,6 +2,7 @@
 
 package com.heika.nativeapp.feature.search
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import com.heika.nativeapp.ui.HeikaIcons
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -109,7 +110,7 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

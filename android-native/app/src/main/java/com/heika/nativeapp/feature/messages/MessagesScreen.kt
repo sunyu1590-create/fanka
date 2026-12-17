@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.messages
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -227,7 +228,7 @@ fun MessagesScreen(
             .filterNot { it in hiddenChatImages }
             .distinct()
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         chatImagePreview?.let { previewUrl ->
             val previewUrls = if (chatImageUrls.isEmpty()) listOf(previewUrl) else chatImageUrls
             val previewIndex = previewUrls.indexOf(previewUrl).coerceAtLeast(0)
@@ -280,7 +281,7 @@ fun MessagesScreen(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("消息", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp)
-                    val unreadCount = state.conversations.sumOf { it.unread }
+                    val unreadCount = state.conversations.sumOf { it.unread } + state.notificationUnread
                     Text(
                         if (unreadCount > 0) "$unreadCount 条未读消息" else "私信与官方通知",
                         color = if (unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -295,8 +296,14 @@ fun MessagesScreen(
                         Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
                     }
                 }
-                HeikaLiquidGlassIconButton(onClick = onNotifications, hazeState = hazeState, size = 36.dp) {
-                    Icon(HeikaIcons.Notifications, "通知", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                Box {
+                    HeikaLiquidGlassIconButton(onClick = onNotifications, hazeState = hazeState, size = 36.dp) {
+                        Icon(HeikaIcons.Notifications, "通知", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                    }
+                    // 系统通知有未读时铃铛亮红点：与消息列表「系统通知」入口行同一份数据。
+                    if (state.notificationUnread > 0) {
+                        Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
+                    }
                 }
                 HeikaLiquidGlassIconButton(onClick = { viewModel.load() }, hazeState = hazeState, size = 36.dp) {
                     Icon(HeikaIcons.Retry, "刷新消息", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(17.dp))
@@ -348,7 +355,7 @@ fun MessagesScreen(
                         }
                     }
                 }
-                val unreadCount = state.conversations.sumOf { it.unread }
+                val unreadCount = state.conversations.sumOf { it.unread } + state.notificationUnread
                 val tabLabels = remember(unreadCount) {
                     listOf("全部消息", if (unreadCount > 0) "未读 $unreadCount" else "未读", "找人")
                 }
@@ -437,7 +444,10 @@ fun MessagesScreen(
                             (!unreadOnly || item.unread > 0 || item.manualUnread) &&
                                 (query.isEmpty() || item.peer.name.lowercase().contains(query) || item.latest.lowercase().contains(query))
                         }.distinctBy { it.id }
-                        if (conversations.isEmpty()) {
+                        // 「系统通知」固定入口：官方公告的未读并入未读 tab；
+                        // 未读 tab 里没有未读时隐藏，其余情况都显示，点击进通知中心。
+                        val showSystemRow = query.isEmpty() && (!unreadOnly || state.notificationUnread > 0)
+                        if (conversations.isEmpty() && !showSystemRow) {
                             item(key = "filtered-empty") {
                                 Column(
                                     Modifier.fillMaxWidth().padding(top = 24.dp)
@@ -453,6 +463,17 @@ fun MessagesScreen(
                                 }
                             }
                         } else {
+                            if (showSystemRow) {
+                                item(key = "system-notifications") {
+                                    Box(Modifier.animateItem()) {
+                                        SystemNotificationRow(
+                                            unread = state.notificationUnread,
+                                            latestTitle = state.notificationLatestTitle,
+                                            onClick = onNotifications,
+                                        )
+                                    }
+                                }
+                            }
                             items(conversations, key = { it.id }) { item ->
                                 Box(Modifier.animateItem()) {
                                     ConversationRow(item, onClick = { viewModel.openConversation(item) }, onLongClick = { conversationActionTarget = item })
@@ -1763,6 +1784,66 @@ private fun ConversationRow(item: NativeConversation, onClick: () -> Unit, onLon
         thickness = 0.5.dp,
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
     )
+    }
+}
+
+/**
+ * 「系统通知」固定入口行：官方公告并入消息列表，未读数与铃铛红点同源。
+ * 点击进入通知中心（[onClick]）。
+ */
+@Composable
+private fun SystemNotificationRow(
+    unread: Int,
+    latestTitle: String?,
+    onClick: () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 70.dp)
+                .clip(cardShape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(HeikaIcons.Notifications, "系统通知", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "系统通知",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 14.5.sp,
+                    fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                )
+                Text(
+                    latestTitle?.takeIf { it.isNotBlank() } ?: "官方公告与系统提醒",
+                    color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 16.sp,
+                )
+            }
+            if (unread > 0) Text(
+                unread.coerceAtMost(99).toString(),
+                Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 6.5.dp, vertical = 2.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 11.sp,
+            )
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 68.dp, end = 10.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        )
     }
 }
 

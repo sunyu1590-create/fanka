@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.messages
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -685,7 +686,7 @@ fun ChatBackgroundSettingsScreen(
     val peerBubbleBg = if (customActive) previewPalette.panel.copy(alpha = 0.86f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
     val peerBubbleFg = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface
     val timeColor = if (customActive) previewPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         ChatSubHeader("聊天背景", onBack)
         LazyColumn(
             Modifier.weight(1f),

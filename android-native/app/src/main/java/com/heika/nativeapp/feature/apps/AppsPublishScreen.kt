@@ -125,7 +125,7 @@ fun AppsPublishScreen(
 
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().statusBarsPadding()
             .background(p.bg),
     ) {
         if (state.loading) {

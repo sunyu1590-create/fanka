@@ -141,7 +141,7 @@ fun AppsHomeScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().statusBarsPadding()
             .background(p.bg),
     ) {
         // 顶部固定液态玻璃壳（不随内容滚动）

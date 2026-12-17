@@ -121,6 +121,8 @@ fun BrandHeader(
                 shape = CircleShape,
                 contentPadding = PaddingValues(horizontal = 13.dp),
                 contentAlignment = Alignment.Center,
+                // 与分段条同一套通透配方：保留液态玻璃质感，不做实心底。
+                tintAlpha = if (LocalHeikaDark.current) 0.26f else 0.44f,
                 refractionHeight = 7.dp,
                 refractionAmount = 9.dp,
                 dispersionAmount = 1.2.dp,
@@ -753,6 +755,9 @@ fun HeikaLiquidSegmentedBar(
         shape = outerShape,
         contentPadding = PaddingValues(innerPad),
         glassColor = glassBg,
+        // 外框不作实底：tint 压到通透，液态玻璃的模糊/折射/描边保留，
+        // 底下的封面能透出来，只有选中的滑块承担底色。
+        tintAlpha = if (dark) 0.24f else 0.42f,
         refractionHeight = 7.dp,
         refractionAmount = 9.dp,
         dispersionAmount = 1.4.dp,

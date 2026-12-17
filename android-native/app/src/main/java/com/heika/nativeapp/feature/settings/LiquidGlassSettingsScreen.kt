@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.settings
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -106,7 +107,7 @@ fun LiquidGlassSettingsScreen(
     val stretchX = (if (draggingSample) 1f + (abs(dragVelocity) * 0.014f).coerceIn(0f, 0.14f) * jelly else 1f) * pressScale
     val squishY = (if (draggingSample) 1f - (abs(dragVelocity) * 0.008f).coerceIn(0f, 0.09f) * jelly else 1f) * pressScale
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         BackHeader(
             "液态玻璃效果",
             onBack,

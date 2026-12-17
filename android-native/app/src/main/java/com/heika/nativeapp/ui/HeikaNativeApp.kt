@@ -369,16 +369,12 @@ fun HeikaNativeApp(
                 openDestination(post.destination())
             }
         }
-        // 带头图 / 封面的页面（个人主页、他人主页、文章详情、合集详情）允许内容延伸到状态栏后面，
-        // 由页面内部把顶栏按钮按 statusBarsPadding 还原到原位，避免图片被顶部黑条截断；
-        // 其余页面继续由壳层统一扣掉状态栏，保证普通顶栏不被遮挡。
+        // 方案C：所有页面内容都延伸到状态栏后面，外壳不再按路由切换顶部安全区，
+        // 转场期间整页布局不会向上/向下跳动；各页面自己用 statusBarsPadding/statusBarTop 处理顶部留白
+        // （普通页面顶栏下移状态栏高度，头图页从 0 开始由页面内部铺满）。
         var transitionScale by remember { mutableFloatStateOf(1f) }
         var transitionBlurDp by remember { mutableFloatStateOf(0f) }
-        val navEntry by nav.currentBackStackEntryAsState()
-        val currentRoute = navEntry?.destination?.route
-        val immersiveTopRoutes = remember { setOf("profile", "user/{userId}", "collection/{seriesId}", postDetailRoute) }
-        val underStatusBar = currentRoute in immersiveTopRoutes
-        val pageSides = if (underStatusBar) WindowInsetsSides.Horizontal else WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+        val pageSides = WindowInsetsSides.Horizontal
         Box(
             Modifier.fillMaxSize()
                 .heikaAmbientBackground()
@@ -1296,7 +1292,7 @@ fun HeikaNativeApp(
                     route = "destination-error?message={message}",
                     arguments = listOf(navArgument("message") { type = NavType.StringType; defaultValue = "目标页面无法打开" }),
                 ) { entry ->
-                    Column(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
+                    Column(Modifier.fillMaxSize().statusBarsPadding().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
                         BackHeader("页面无法打开", { nav.popBackStack() })
                         androidx.compose.material3.Text(
                             entry.arguments?.getString("message") ?: "目标页面无法打开",

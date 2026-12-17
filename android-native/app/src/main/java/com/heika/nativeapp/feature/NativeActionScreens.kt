@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -50,7 +51,7 @@ fun FeedbackScreen(onBack: () -> Unit, onLogin: () -> Unit, viewModel: NativeAct
     val state by viewModel.state.collectAsStateWithLifecycle()
     var category by remember { mutableStateOf("suggestion") }
     var message by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         BackHeader("意见反馈", onBack)
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Text("告诉我们你遇到的问题或希望改进的地方。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -122,7 +123,7 @@ fun MembershipScreen(onBack: () -> Unit, onLogin: () -> Unit, onAbout: () -> Uni
     val currentAllowance = state.membershipData?.optInt("dailyAllowance") ?: selected.quota
     val remainingAllowance = state.membershipData?.optInt("remaining") ?: currentAllowance
     val expiresAt = state.membershipData?.optString("expiresAt")?.takeIf { it.isNotBlank() && it != "null" }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         val memberDark = com.heika.nativeapp.ui.LocalHeikaDark.current
         val memberBlue = if (memberDark) com.heika.nativeapp.ui.HeikaAppleGlass.DarkBlue else com.heika.nativeapp.ui.HeikaAppleGlass.LightBlue
         Row(
@@ -256,7 +257,7 @@ fun MembershipRedeemScreen(onBack: () -> Unit, onLogin: () -> Unit, viewModel: N
     var code by remember { mutableStateOf("") }
     val preview = state.redeemPreview
     val result = state.redeemResult
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         BackHeader("兑换会员", onBack)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {

@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.settings
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -92,7 +93,7 @@ fun NetworkDiagnosticScreen(
         SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(Date(diag.lastCheckedAt))
     } else "检测中"
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         BackHeader("网络环境检测", onBack)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),

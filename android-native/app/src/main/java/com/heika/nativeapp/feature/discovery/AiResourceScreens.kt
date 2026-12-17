@@ -5,6 +5,7 @@
 
 package com.heika.nativeapp.feature.discovery
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.compose.foundation.background
@@ -78,7 +79,7 @@ fun AiResourceCenterScreen(
     viewModel: AiResourceCatalogViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         AiResourceHeader("AI 资源中心", onBack, onSearch)
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp)) {
             Text("按类型探索 AI 资源。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -156,7 +157,7 @@ fun AiResourceResultsScreen(
     val currentType = typeState.items.firstOrNull { it.id == initialType }
     val title = if (isSearch) "搜索 AI 资源" else currentType?.label ?: resourceTypePresentation(initialType.orEmpty()).second
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         AiResourceHeader(title, onBack, if (isSearch) null else onSearch)
         if (isSearch) {
             OutlinedTextField(

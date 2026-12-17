@@ -50,7 +50,7 @@ test("本地自动保留设置、液态玻璃 Beta 2.3 Vision 与加载进度", 
   const settings = await read(`${android}/feature/settings/SettingsScreen.kt`);
   assert.match(settings, /私聊图片与文件自动保留/);
   assert.match(settings, /Beta 2\.3 Vision/);
-  assert.match(settings, /Column\(Modifier\.fillMaxSize\(\)\.background\(MaterialTheme\.colorScheme\.background\)\)/);
+  assert.match(settings, /Column\(Modifier\.fillMaxSize\(\)\.statusBarsPadding\(\)\.background\(MaterialTheme\.colorScheme\.background\)\)/);
   const glass = await read(`${android}/ui/LiquidGlass.kt`);
   assert.match(glass, /Vision\(/);
   assert.match(glass, /refractionStrength = 1\.35f/);

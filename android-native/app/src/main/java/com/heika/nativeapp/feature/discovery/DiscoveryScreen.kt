@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.discovery
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.util.Log
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -168,7 +169,7 @@ fun DiscoveryScreen(
     val tags = if (filter.channel == "community") state.communityTags else state.aiTags
     var extraFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var categoryExpanded by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         BrandHeader(
             onSearch = onSearch,
             onNotifications = onNotifications,
