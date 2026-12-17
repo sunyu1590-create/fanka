@@ -67,6 +67,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.Button
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -916,12 +918,16 @@ internal fun FeedGrid(
             Text("广告暂时无法加载", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
         }
         items(
-            count = posts.itemCount,
+            count = if (!loggedIn) minOf(posts.itemCount, GUEST_EXPLORE_LIMIT) else posts.itemCount,
             key = posts.itemKey { it.cloudId },
             contentType = { "feed-card" },
         ) { index ->
             val post = posts[index] ?: return@items
             FeedCard(post, onClick = { onPost(post) }, hazeState = hazeState, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
+        }
+        // 游客探索页只放行前 8 张，后面换成登录墙（与网页端口径一致）。
+        if (!loggedIn && posts.itemCount > 0) item(span = StaggeredGridItemSpan.FullLine) {
+            GuestDiscoverWall(onLogin = onLogin)
         }
         when {
             posts.loadState.refresh is LoadState.Loading && posts.itemCount == 0 -> item(span = StaggeredGridItemSpan.FullLine) {
@@ -944,6 +950,33 @@ internal fun FeedGrid(
                     onRetry = if (noCuratedAi) ({ onSortChange("最新") }) else posts::refresh,
                 )
             }
+        }
+    }
+}
+
+/** 游客（未登录）在探索页可见的内容数量，与服务端裁剪口径一致。 */
+internal const val GUEST_EXPLORE_LIMIT = 8
+
+/** 游客探索页的登录墙卡片。 */
+@Composable
+internal fun GuestDiscoverWall(onLogin: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("登录后继续浏览", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "游客可浏览前 8 张内容。登录后解锁全部发现内容，并同步你的收藏与关注。",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            textAlign = TextAlign.Center,
+        )
+        Button(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp)) {
+            Text("登录")
         }
     }
 }

@@ -1,0 +1,68 @@
+/* 用户协议 / 隐私政策 */
+
+.legal-page { min-height: 100svh; padding: 0 16px 64px; }
+.legal-shell { width: min(100%, 720px); margin: 0 auto; }
+
+.legal-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 18px 0 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+.legal-back:hover { color: var(--ink); }
+
+.legal-head { padding: 16px 0 18px; }
+.legal-eyebrow { color: var(--action); font-size: 10px; font-weight: 700; letter-spacing: .18em; }
+.legal-head h1 { margin: 8px 0 8px; color: var(--ink); font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+.legal-meta { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
+
+.legal-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--glass-solid-bg) 88%, transparent);
+}
+.legal-toc a {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: color-mix(in srgb, var(--ink) 78%, transparent);
+  font-size: 11.5px;
+  text-decoration: none;
+}
+.legal-toc a:hover { background: color-mix(in srgb, var(--action) 14%, transparent); color: var(--action); }
+
+.legal-body {
+  padding: 22px 18px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--glass-solid-bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+}
+.legal-section { scroll-margin-top: 20px; }
+.legal-section + .legal-section { margin-top: 22px; padding-top: 20px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.legal-section h2 { margin: 0 0 10px; color: var(--ink); font-size: 15.5px; font-weight: 660; letter-spacing: -.01em; }
+.legal-section p { margin: 0 0 9px; color: color-mix(in srgb, var(--ink) 80%, transparent); font-size: 13px; line-height: 1.85; }
+.legal-point { position: relative; padding-left: 15px; }
+.legal-point::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 11px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--action) 70%, transparent);
+}
+
+.legal-foot { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 18px 2px 0; }
+.legal-foot-link { color: var(--action); font-size: 12.5px; text-decoration: none; }
+.legal-foot-link:hover { text-decoration: underline; }

@@ -62,6 +62,13 @@ fun AnnouncementHost() {
         val prefs = context.getSharedPreferences("heika-announcement", Context.MODE_PRIVATE)
         if (prefs.getInt("seen_version", 0) == version) return@LaunchedEffect
         val category = data.optString("category").takeIf { it in setOf("official", "network", "event", "maintenance", "warning") } ?: "official"
+        // 受众：all 全域 / logged_in 仅登录用户 / guest 仅游客
+        val audience = data.optString("audience").takeIf { it in setOf("all", "logged_in", "guest") } ?: "all"
+        val loggedIn = (context.applicationContext as? HeikaApplication)?.authRepository?.let { repo ->
+            runCatching { repo.restore() != null }.getOrDefault(false)
+        } ?: false
+        if (audience == "logged_in" && !loggedIn) return@LaunchedEffect
+        if (audience == "guest" && loggedIn) return@LaunchedEffect
         item = AnnouncementUi(title, body, version, category)
     }
 

@@ -74,6 +74,8 @@ fun AccountScreen(
     onSignedIn: () -> Unit,
     helpLauncher: (() -> Unit)? = null,
     onOpenSignupWeb: (() -> Unit)? = null,
+    /** 打开协议页面：terms 用户协议 / privacy 隐私政策。 */
+    legalLauncher: ((String) -> Unit)? = null,
     viewModel: AccountViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -136,6 +138,8 @@ fun AccountScreen(
     // 密码最后一个字符若还停在输入法的组合状态里，直接读 value 会拿到缺一位的密码，
     // 服务端于是回 invalid_credentials —— 表现为"明明输对了却说密码不正确，且时好时坏"。
     var pendingSubmit by remember { mutableStateOf(false) }
+    // 强制勾选协议：未勾选不允许提交登录。
+    var termsAgreed by rememberSaveable { mutableStateOf(false) }
     val latestEmail by rememberUpdatedState(email)
     val latestPassword by rememberUpdatedState(password)
     val latestConfirmation by rememberUpdatedState(confirmation)
@@ -149,6 +153,10 @@ fun AccountScreen(
         withFrameNanos { }
         withFrameNanos { }
         pendingSubmit = false
+        if (!termsAgreed) {
+            viewModel.reportError("请先阅读并同意《用户协议》与《隐私政策》")
+            return@LaunchedEffect
+        }
         when (latestFlow) {
             AccountFlow.LOGIN -> viewModel.signIn(latestEmail, latestPassword)
             AccountFlow.SIGN_UP -> onOpenSignupWeb?.invoke()
@@ -254,7 +262,7 @@ fun AccountScreen(
                             else -> if (addingAccount) "登录其他账号" else "登录"
                         },
                         color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 27.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(

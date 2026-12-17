@@ -35,11 +35,18 @@ export async function POST(req: NextRequest) {
     if (body.category !== undefined && !ANNOUNCEMENT_CATEGORIES.includes(body.category as typeof ANNOUNCEMENT_CATEGORIES[number])) {
       throw new ApiError(400, "公告类型无效");
     }
+    const audience = body.audience === undefined
+      ? undefined
+      : (["all", "logged_in", "guest"] as const).includes(body.audience as "all" | "logged_in" | "guest")
+        ? (body.audience as "all" | "logged_in" | "guest")
+        : undefined;
+    if (body.audience !== undefined && !audience) throw new ApiError(400, "公告受众无效");
     const { data, error } = await db.rpc("announcement_save", {
       p_title: title,
       p_body: text,
       p_active: body.active === true,
-      ...(category ? { p_category: category } : {}),
+      p_category: category ?? "official",
+      p_audience: audience ?? "all",
     });
     mapError(error);
     return data ? { ...data, category: announcementCategory(data.category) } : null;

@@ -338,3 +338,30 @@
 }
 .auth-fold-toggle small { color: var(--muted); font-size: 10.5px; }
 .auth-fold-toggle span { margin-left: auto; color: var(--action); font-size: 11.5px; }
+
+/* 登录页精简：去掉重复品牌标识、压缩标题区、加入协议勾选 */
+.auth-logo { display: none; }
+.auth-top { margin-bottom: 18px; }
+.auth-heading { gap: 6px; margin-bottom: 18px; }
+.auth-heading h1 { font-size: 24px; font-weight: 640; }
+.auth-lead { font-size: 12.5px; line-height: 1.6; }
+.auth-agree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.auth-agree-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.auth-agree-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--action);
+  cursor: pointer;
+}
+.auth-agree a { color: var(--action); text-decoration: none; }
+.auth-agree a:hover { text-decoration: underline; }
+.auth-footnote { font-size: 11px; line-height: 1.6; }

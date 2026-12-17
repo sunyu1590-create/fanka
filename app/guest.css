@@ -1,0 +1,169 @@
+/* 游客（未登录）体验：登录墙、探索页登录墙卡片、详情页悬浮提示条 */
+
+.login-wall-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgba(6, 6, 8, .66);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.login-wall {
+  position: relative;
+  width: min(100%, 340px);
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 26px 22px 20px;
+  border: 1px solid color-mix(in srgb, #e8b464 22%, var(--line));
+  border-radius: 22px;
+  background:
+    radial-gradient(120% 90% at 82% 0%, color-mix(in srgb, #e8b464 12%, transparent) 0%, transparent 56%),
+    color-mix(in srgb, var(--glass-solid-bg) 97%, transparent);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, .42);
+  text-align: center;
+}
+.login-wall-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.login-wall-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, #e8b464 34%, transparent);
+  background: color-mix(in srgb, #e8b464 14%, transparent);
+  color: #e8b464;
+}
+.login-wall-title { margin: 2px 0 0; color: var(--ink); font-size: 17px; font-weight: 680; letter-spacing: -.01em; }
+.login-wall-desc { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+.login-wall-actions { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.login-wall-primary {
+  min-height: 40px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.login-wall-secondary {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.login-wall-ghost { padding: 4px 6px; border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+
+/* 探索页登录墙卡片 */
+.guest-discover-wall {
+  display: grid;
+  gap: 9px;
+  justify-items: center;
+  margin: 18px 0 8px;
+  padding: 26px 20px 22px;
+  border: 1px solid color-mix(in srgb, #e8b464 20%, var(--line));
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 100% at 50% 0%, color-mix(in srgb, #e8b464 10%, transparent) 0%, transparent 60%),
+    color-mix(in srgb, var(--surface) 62%, transparent);
+  text-align: center;
+}
+.guest-discover-wall-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  border: 1px solid color-mix(in srgb, #e8b464 32%, transparent);
+  background: color-mix(in srgb, #e8b464 12%, transparent);
+  color: #e8b464;
+}
+.guest-discover-wall h3 { margin: 0; color: var(--ink); font-size: 16px; font-weight: 660; }
+.guest-discover-wall p { margin: 0; max-width: 34ch; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+.guest-discover-wall-actions { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.guest-wall-primary {
+  min-height: 40px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.guest-wall-secondary {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* 详情页悬浮登录提示条 */
+.guest-detail-hint {
+  position: sticky;
+  top: 8px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 9px 10px 9px 13px;
+  border: 1px solid color-mix(in srgb, #e8b464 26%, var(--line));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--glass-solid-bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .24);
+}
+.guest-detail-hint-copy { flex: 1; min-width: 0; color: color-mix(in srgb, var(--ink) 82%, transparent); font-size: 12px; }
+.guest-detail-hint-login {
+  flex: none;
+  min-height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.guest-detail-hint-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}

@@ -194,6 +194,7 @@ export default function Messages({
     [profile, setProfile] = useState<Profile | null>(null),
     [pendingUploads, setPendingUploads] = useState<Record<string, PendingUpload>>({}),
     [signupStep, setSignupStep] = useState<"email" | "code" | "profile">("email"),
+    [agreedTerms, setAgreedTerms] = useState(false),
     [signupTicket, setSignupTicket] = useState(""),
     [captchaOpen, setCaptchaOpen] = useState(false),
     [phoneOpen, setPhoneOpen] = useState(false);
@@ -615,6 +616,11 @@ export default function Messages({
   const auth = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!db || busy) return;
+    // 强制勾选协议：未同意不提交，直接在表单上方给出提示。
+    if (!agreedTerms) {
+      setError("请先阅读并同意《用户协议》与《隐私政策》");
+      return;
+    }
     setBusy(true); setError(""); setAuthMessage("");
     try {
       if (authView === "signup") {
@@ -1470,7 +1476,6 @@ export default function Messages({
       <section className="page auth-page" aria-label="账号">
         <div className="auth-shell">
           <header className="auth-top">
-            <span className="auth-logo">黑卡</span>
             {onExitAuth && (
               <button type="button" className="auth-exit" onClick={onExitAuth}>返回首页</button>
             )}
@@ -1487,6 +1492,15 @@ export default function Messages({
             )}
             <h1>{title}</h1>
             <p className="auth-lead">{lead}</p>
+            <div className="auth-agree">
+              <label className="auth-agree-check">
+                <input type="checkbox" checked={agreedTerms} onChange={(event) => setAgreedTerms(event.target.checked)} />
+                <span>我已阅读并同意</span>
+              </label>
+              <a href="/legal/terms" target="_blank" rel="noreferrer">《用户协议》</a>
+              <span>与</span>
+              <a href="/legal/privacy" target="_blank" rel="noreferrer">《隐私政策》</a>
+            </div>
           </div>
           <form className="account-form auth-form" onSubmit={(e) => void auth(e)} autoComplete="on">
             {authView === "signup" && signupStep === "email" && (
@@ -1678,7 +1692,7 @@ export default function Messages({
             )}
           </form>
           <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
-          <p className="auth-footnote">登录即表示遵守黑卡社区规范</p>
+          <p className="auth-footnote">登录即表示你已阅读并同意《用户协议》与《隐私政策》</p>
         </div>
         {captchaOpen && (
           <div className="captcha-backdrop" role="dialog" aria-modal="true" aria-label="人机验证">

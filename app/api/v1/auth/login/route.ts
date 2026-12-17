@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, config, jsonBody, respond } from "@/lib/server/api";
 import { tryNormalizePhone } from "@/lib/server/phone";
+import { assertLoginNotLocked, clearLoginFailures, recordLoginFailure } from "@/lib/server/guest-rate";
 
 /**
  * 统一登录入口：支持「邮箱 + 密码」与「手机号 + 密码」。
@@ -11,6 +12,8 @@ import { tryNormalizePhone } from "@/lib/server/phone";
  */
 export async function POST(req: NextRequest) {
   return respond(async () => {
+    // 防撞库：锁定期内直接拒绝，失败次数超阈值后锁定 15 分钟。
+    assertLoginNotLocked(req);
     const body = await jsonBody(req);
     const identifier = typeof body.identifier === "string" ? body.identifier.trim() : "";
     const password = typeof body.password === "string" ? body.password : "";
@@ -38,7 +41,12 @@ export async function POST(req: NextRequest) {
     const { url, key } = config();
     const anon = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await anon.auth.signInWithPassword({ email, password });
-    if (error || !data.session) throw new ApiError(401, "账号或密码不正确");
+    if (error || !data.session) {
+      // 密码错误计数：超阈值即锁定，防暴力破解
+      recordLoginFailure(req);
+      throw new ApiError(401, "账号或密码不正确");
+    }
+    clearLoginFailures(req);
     return data.session as unknown as Record<string, unknown>;
   });
 }

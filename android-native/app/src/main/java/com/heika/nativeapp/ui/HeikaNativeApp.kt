@@ -1300,6 +1300,38 @@ fun HeikaNativeApp(
                         helpLauncher = { nav.navigate("help-register") },
                         // 注册统一走网页版：邮箱验证、人机验证与密码设置都在网页完成
                         onOpenSignupWeb = { nav.navigate("signup-web") },
+                        // 用户协议与隐私政策：打开网页版同一份文本，保证两端一致
+                        legalLauncher = { kind ->
+                            nav.navigate(if (kind == "privacy") "legal-privacy" else "legal-terms")
+                        },
+                    )
+                }
+                composable("legal-terms") {
+                    val webViewModel: WebContainerViewModel = hiltViewModel()
+                    val webState by webViewModel.state.collectAsState()
+                    NativeWebScreen(
+                        title = "用户协议",
+                        path = "/legal/terms?app=1",
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
+                    )
+                }
+                composable("legal-privacy") {
+                    val webViewModel: WebContainerViewModel = hiltViewModel()
+                    val webState by webViewModel.state.collectAsState()
+                    NativeWebScreen(
+                        title = "隐私政策",
+                        path = "/legal/privacy?app=1",
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
                     )
                 }
                 composable("signup-web") {

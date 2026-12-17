@@ -8,9 +8,12 @@ import {
 } from "@/lib/server/api";
 import { attachAuthorBadges, libraryFields, libraryFeedFields, presentMany, presentFeedMany, type LibraryRow } from "@/lib/server/library";
 import { cardRarityTier } from "@/lib/progression";
+import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
+import { enforceGuestFlipQuota, guestDailyFlipQuota } from "@/lib/server/guest-flip-quota";
 export async function GET(req: NextRequest) {
   const response = await respond(async () => {
     const { db, user } = await context(req, false);
+    if (!user) enforceGuestTotal(req);
     if (req.nextUrl.searchParams.get("mode") !== "discover") {
       const { data, error } = await db
         .from("posts")
@@ -22,7 +25,9 @@ export async function GET(req: NextRequest) {
       dbError(error);
       return data!.map((row) => ({ id: Number(row.client_id) }));
     }
-    const limit = Math.max(1, Math.min(24, Number(req.nextUrl.searchParams.get("limit")) || 24));
+    const requestedLimit = Math.max(1, Math.min(24, Number(req.nextUrl.searchParams.get("limit")) || 24));
+    // 游客探索页只放行前 8 张，其余交给登录墙；登录用户不受限。
+    const limit = user ? requestedLimit : Math.min(requestedLimit, guestDailyFlipQuota.exploreCards);
     const tag = (req.nextUrl.searchParams.get("tag") || "").trim().slice(0, 24);
     const followingOnly = req.nextUrl.searchParams.get("following") === "1";
     const cursorCreatedAt = req.nextUrl.searchParams.get("cursorCreatedAt");
@@ -133,8 +138,13 @@ export async function GET(req: NextRequest) {
 }
 export async function POST(req: NextRequest) {
   return respond(async () => {
-    const { db } = await context(req, false);
+    const { db, user } = await context(req, false);
     const body = await jsonBody(req);
+    // 游客翻卡：限流 + 每日配额（服务端强制，清缓存也绕不过）
+    if (!user) {
+      enforceGuestTotal(req);
+      enforceGuestRate(req, "flip");
+    }
     if (Array.isArray(body.ids)) {
       const ids = [...new Set(body.ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
       if (!ids.length) return { items: [] };
@@ -176,6 +186,8 @@ export async function POST(req: NextRequest) {
     }
     const id = Number(body.id);
     if (!Number.isSafeInteger(id)) throw new ApiError(400, "卡片无效");
+    // 游客翻卡配额：超额的直接拒绝，并提示登录解锁
+    if (!user) await enforceGuestFlipQuota(req);
     const { data, error } = await db
       .from("posts")
       .select(libraryFields)

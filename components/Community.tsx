@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import AppLoginGate from "./AppLoginGate";
+import LoginWall from "./LoginWall";
 import HomeBannerCarousel from "./HomeBannerCarousel";
 import AdSlot from "./AdSlot";
 import ReadingBackgroundPanel from "./ReadingBackgroundPanel";
@@ -377,6 +378,9 @@ function drawLuckyBonus() {
   if (roll < 0.166) return 2;
   return 0;
 }
+/** 游客（未登录）在探索页可见的内容数量，与服务端裁剪口径一致。 */
+const GUEST_EXPLORE_LIMIT = 8;
+
 /** APP 内嵌模式：原生容器带 app=1 打开，网页只渲染业务内容。 */
 function isAppEmbed() {
   if (typeof window === "undefined") return false;
@@ -702,6 +706,10 @@ export default function Community({
   const [topicEvents, setTopicEvents] = useState<TopicEvent[]>([]);
   const [appDownloadUrl, setAppDownloadUrl] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<{ title: string; body: string; version: number; category: AnnouncementCategory } | null>(null);
+  // 公告受众：all 全域 / logged_in 仅登录用户 / guest 仅游客。
+  // 游客受限操作统一走登录墙；详情页用一条可关闭的悬浮提示条。
+  const [loginWall, setLoginWall] = useState<{ title: string; description: string } | null>(null);
+  const [detailHintClosed, setDetailHintClosed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -710,6 +718,11 @@ export default function Community({
         const payload = await response.json();
         const data = payload?.data;
         if (!data || typeof data.version !== "number") return;
+        // 受众过滤：仅登录 / 仅游客的公告按当前登录态决定是否弹出。
+        const audience = ["all", "logged_in", "guest"].includes(String(data.audience)) ? String(data.audience) : "all";
+        const loggedIn = Boolean(accountId);
+        if (audience === "logged_in" && !loggedIn) return;
+        if (audience === "guest" && loggedIn) return;
         let seen: string | null = null;
         try { seen = localStorage.getItem("heika-announcement-version"); } catch { /* 隐私模式下忽略 */ }
         if (String(data.version) === seen) return;
@@ -717,7 +730,7 @@ export default function Community({
       } catch { /* 公告拉取失败不影响主流程 */ }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [accountId]);
   const dismissAnnouncement = () => {
     if (announcement) {
       try { localStorage.setItem("heika-announcement-version", String(announcement.version)); } catch { /* 忽略 */ }
@@ -992,6 +1005,11 @@ export default function Community({
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     noticeTimer.current = window.setTimeout(() => dismissNoticeRef.current(), 6500);
   }, []);
+  /** 未登录用户触发受限操作：统一弹登录墙（替代零散的 toast）。 */
+  const promptLogin = useCallback((title = "登录后继续", description = "登录即可同步收藏、消息与个人资料。") => {
+    setLoginWall({ title, description });
+  }, []);
+
   const toast = useCallback((msg: string, options: NoticeOptions = {}) => {
     const body = userMessage(msg).trim();
     if (!body) return;
@@ -1788,7 +1806,8 @@ export default function Community({
     publicFeedLoading.current = true;
     setFeedLoading(true);
     setFeedError("");
-    const params = new URLSearchParams({ mode: "discover", limit: "24" });
+    // 游客探索页只放行前 8 张，登录后放开全部。
+    const params = new URLSearchParams({ mode: "discover", limit: accountId ? "24" : "8" });
     if (requestedTag !== "全部") params.set("tag", requestedTag);
     if (sort === "关注") params.set("following", "1");
     if (!reset && feedCursor.current) {
@@ -1846,7 +1865,7 @@ export default function Community({
         setFeedLoading(false);
       }
     }
-  }, [category, sort, state.interests, state.viewed, state.ratings, communityRatings]);
+  }, [category, sort, state.interests, state.viewed, state.ratings, communityRatings, accountId]);
   useEffect(() => {
     if (!ready) return;
     let active = true;
@@ -1917,7 +1936,7 @@ export default function Community({
     } catch (error) { toast(error instanceof Error ? error.message : "合集创建失败"); }
   };
   const joinTopicEvent = async (event: TopicEvent) => {
-    if (!accountId) { toast("登录后可以参加话题共创"); return; }
+    if (!accountId) { promptLogin("登录后可以参加话题共创", "共创话题需要登录账号，登录后即可提交内容。"); return; }
     try {
       const result = await cloudRequest("/api/v1/topic-events", { eventId: event.id }) as { joined: boolean };
       setTopicEvents((items) => items.map((item) => item.id === event.id ? { ...item, joined: result.joined, participantCount: Math.max(0, item.participantCount + (result.joined ? 1 : -1)) } : item));
@@ -2030,8 +2049,7 @@ export default function Community({
   };
   const updateBookmarkVisibility = async (value: boolean) => {
     if (!accountId) {
-      toast("登录后可管理收藏公开状态");
-      setTab("messages");
+      promptLogin("登录后可管理收藏公开状态", "把收藏设为公开或私密需要登录账号。");
       return;
     }
     const previous = publicBookmarks;
@@ -2052,7 +2070,7 @@ export default function Community({
   const saveBookmarkCollection = async () => {
     const name = newCollectionName.trim();
     if (!name) return;
-    if (!accountId) { toast("登录后可以整理收藏夹"); return; }
+    if (!accountId) { promptLogin("登录后可以整理收藏夹", "整理收藏夹需要登录账号。"); return; }
     try {
       const data = await cloudRequest("/api/v1/bookmark-collections", { action: "create", name });
       setBookmarkCollections((current) => [...current, data]);
@@ -2282,7 +2300,7 @@ export default function Community({
   };
   const submitContentReport = async () => {
     if (reportSubmitting) return;
-    if (!accountId) return toast("登录后可以举报内容");
+    if (!accountId) { promptLogin("登录后可以举报内容", "举报需要登录账号，登录后可以提交违规反馈。"); return; }
     if ((!reportPostId && !reportCommentId) || !reportReason) return toast("请选择举报原因");
     setReportSubmitting(true);
     try {
@@ -2373,6 +2391,8 @@ export default function Community({
       return;
     }
     if (source) detailSource.current = source;
+    // 每次打开详情都重新显示登录提示条（关闭状态按本次浏览会话计）。
+    setDetailHintClosed(false);
     if (
       transitionBusy.current ||
       detail !== null ||
@@ -2907,7 +2927,7 @@ export default function Community({
       return;
     }
     if (!accountId && opened.length >= dailyAllowance) {
-      toast(`今天的 ${dailyAllowance} 张卡片已经选完，已解锁内容仍可查看。`);
+      promptLogin(`今天的 ${dailyAllowance} 张卡片已经看完`, "登录后可以无限翻卡，并同步你的收藏与发现偏好。");
       return;
     }
     setViewerFlipped(false);
@@ -2927,7 +2947,7 @@ export default function Community({
     const unlocked = candidates.filter((candidate) => opened.includes(candidate.id) && Boolean(state.revealed[candidate.id]));
     const pool = opened.length < dailyAllowance || accountId ? [...available, ...unlocked] : unlocked;
     if (!pool.length) {
-      toast(`今天的 ${dailyAllowance} 张卡片已经选完，已解锁内容仍可查看。`);
+      promptLogin(`今天的 ${dailyAllowance} 张卡片已经看完`, "登录后可以无限翻卡，并同步你的收藏与发现偏好。");
       return;
     }
     const assigned = candidates.find((candidate, candidatePosition) =>
@@ -2949,7 +2969,7 @@ export default function Community({
       used = state.opened[today] || [],
       scrollBefore = window.scrollY;
     if (!accountId && used.length >= dailyAllowance && !used.includes(id)) {
-      toast(`今天的 ${dailyAllowance} 张卡片已经选完，已解锁内容仍可查看。`);
+      promptLogin(`今天的 ${dailyAllowance} 张卡片已经看完`, "登录后可以无限翻卡，并同步你的收藏与发现偏好。");
       closeViewer();
       return;
     }
@@ -3156,8 +3176,7 @@ export default function Community({
     const value = draft.trim();
     if (!detail || !value || commentSending) return;
     if (!accountId) {
-      toast("登录后可发表评论");
-      setTab("messages");
+      promptLogin("登录后可发表评论", "评论需要登录账号，登录后可以参与讨论。");
       return;
     }
     // 幂等键：失败重试复用同一个 client_nonce，服务端最多接受一次，避免重复评论。
@@ -3290,7 +3309,7 @@ export default function Community({
     requestAnimationFrame(() => commentInputRef.current?.focus());
   };
   const toggleCommentLike = async (comment: Comment) => {
-    if (!accountId) { toast("登录后可点赞"); return; }
+    if (!accountId) { promptLogin("登录后可点赞", "点赞需要登录账号，登录后可以同步到个人主页。"); return; }
     if (!comment.cloudId || commentLikeBusy.current.has(comment.id)) return;
     commentLikeBusy.current.add(comment.id);
     const nextLiked = !comment.liked;
@@ -4247,7 +4266,7 @@ export default function Community({
   };
   const retryComposerImage = async (imageId: string) => {
     const image = composerImages.find((item) => item.id === imageId);
-    if (!accountId) return toast("登录后可重试图片上传");
+    if (!accountId) { promptLogin("登录后可上传图片", "图片上传需要登录账号。"); return; }
     if (!image?.file) return toast("本机图片文件未恢复，请点击图片重新替换");
     if (draftMediaBusy.current.has(imageId)) return;
     draftMediaBusy.current.add(imageId);
@@ -4547,7 +4566,7 @@ export default function Community({
   const createTopic = async () => {
     const name = topicSearch.trim().replace(/^#+/, "");
     if (!name) return;
-    if (!accountId) return toast("登录后可以创建自定义话题");
+    if (!accountId) { promptLogin("登录后可以创建自定义话题", "创建话题需要登录账号。"); return; }
     if (writeTopics.length >= 5) return toast("最多选择 5 个话题");
     setCreatingTopic(true);
     try {
@@ -4571,7 +4590,7 @@ export default function Community({
     finally { setCreatingTopic(false); }
   };
   const generateAiWorkbench = async () => {
-    if (!accountId) { toast("登录后可以使用 AI 创作工作台"); return; }
+    if (!accountId) { promptLogin("登录后可以使用 AI 创作工作台", "AI 创作会消耗账号额度，登录后即可使用。"); return; }
     const prompt = aiWorkbenchPrompt.trim();
     setAiWorkbenchBusy(true); setAiWorkbenchOutput(""); setAiResultApplied(false);
     try {
@@ -4823,7 +4842,8 @@ export default function Community({
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries[0]?.isIntersecting) return;
-        if (tab === "discover" && page >= filtered.length) void loadPublicFeed(feedPage + 1, false, category);
+        // 游客探索页到 8 张为止，不再请求更多（后面交给登录墙）。
+      if (tab === "discover" && page >= filtered.length && accountId) void loadPublicFeed(feedPage + 1, false, category);
         else setPage((n) => Math.min(n + 12, total));
       },
       { rootMargin: "400px" },
@@ -5122,12 +5142,22 @@ export default function Community({
       ) : (
         <div className="empty">{sort === "关注" ? accountId ? "还没有关注创作者，去搜索用户并打开主页关注他们。" : "登录后关注喜欢的创作者，这里会汇集他们的更新。" : "这里暂时没有内容，试试其他话题。"}</div>
       )}
-      {(items.length < filtered.length || (tab === "discover" && feedHasMore)) && (
+      {tab === "discover" && !accountId && list.length > 0 ? (
+        <div className="guest-discover-wall">
+          <span className="guest-discover-wall-icon"><ShieldCheck size={17} /></span>
+          <h3>登录后继续浏览</h3>
+          <p>游客可浏览前 {GUEST_EXPLORE_LIMIT} 张内容。登录后解锁全部发现内容，并同步你的收藏与关注。</p>
+          <div className="guest-discover-wall-actions">
+            <button type="button" className="guest-wall-primary" onClick={() => setTab("messages")}>登录</button>
+            <button type="button" className="guest-wall-secondary" onClick={() => promptLogin("注册后即可解锁全部内容", "创建账号只需要邮箱和一步人机验证。")}>注册新账号</button>
+          </div>
+        </div>
+      ) : (items.length < filtered.length || (tab === "discover" && feedHasMore)) ? (
         <div ref={loadMoreRef} className="feed-sentinel">
           <span>{feedLoading ? "正在加载发现内容…" : "正在发现更多内容…"}</span>
           <button disabled={feedLoading} onClick={() => tab === "discover" && page >= filtered.length ? void loadPublicFeed(feedPage + 1, false, category) : setPage((n) => n + 12)}>加载更多</button>
         </div>
-      )}
+      ) : null}
     </>
   );
 
@@ -7139,6 +7169,13 @@ export default function Community({
                       </div>
                     </nav>
                     <div className="detail-main">
+                    {!accountId && !detailHintClosed ? (
+                      <div className="guest-detail-hint" role="status">
+                        <span className="guest-detail-hint-copy">登录后可以收藏、评论与关注作者</span>
+                        <button type="button" className="guest-detail-hint-login" onClick={() => setTab("messages")}>登录</button>
+                        <button type="button" className="guest-detail-hint-close" aria-label="关闭提示" onClick={() => setDetailHintClosed(true)}>×</button>
+                      </div>
+                    ) : null}
                     <div className="detail-article-column" id="detail-article">
                     {detailImages.length > 0 && (
                       <div className="detail-gallery" aria-busy={imageLoading} onPointerDown={(event) => {
@@ -7969,6 +8006,14 @@ export default function Community({
           <button type="button" className="primary-button full" onClick={dismissAnnouncement}>我知道了</button>
         </div>
       </div>}
+      <LoginWall
+        open={Boolean(loginWall)}
+        title={loginWall?.title}
+        description={loginWall?.description}
+        onClose={() => setLoginWall(null)}
+        onLogin={() => { setLoginWall(null); setTab("messages"); }}
+        onRegister={() => { setLoginWall(null); setTab("messages"); }}
+      />
     </main>
   );
   // PageLayoutRegistry：页面级布局意图（默认不显示附加侧栏，仅授权一级页面开启简报/流行）

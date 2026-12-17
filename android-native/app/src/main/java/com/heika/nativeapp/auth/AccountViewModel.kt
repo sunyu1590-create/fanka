@@ -158,4 +158,7 @@ class AccountViewModel @Inject constructor(
     }
 
     private fun showError(message: String) = mutableState.update { it.copy(error = message, message = null) }
+
+    /** 供界面直接提示（如未勾选协议）。 */
+    fun reportError(message: String) = showError(message)
 }

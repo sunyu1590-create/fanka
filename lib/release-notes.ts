@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.72",
+    date: "2026.12.17",
+    notes: [
+      { category: "体验优化", text: "未登录用户现在有明确边界：每天可翻 5 张卡、探索页可看 8 张内容，超出部分出现登录引导；帖子详情顶部增加可关闭的登录提示条。" },
+      { category: "安全优化", text: "新增游客限流与每日配额（按 IP 与设备指纹计量），登录接口加入防撞库：短时间多次失败将临时锁定。" },
+      { category: "新功能", text: "弹窗公告新增受众设置：可选择对全体用户、仅登录用户或仅未登录访客展示。" },
+      { category: "体验优化", text: "登录页精简并加入《用户协议》《隐私政策》正式文本，需勾选同意后才能登录或注册。" },
+    ],
+  },
+  {
     version: "2.78.71",
     date: "2026.12.17",
     notes: [

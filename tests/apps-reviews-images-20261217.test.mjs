@@ -69,8 +69,8 @@ test("安卓详情页滚动不触发整页重组，版本号已同步", async ()
   assert.match(detail, /computeProgress/);
   assert.match(detail, /snapshotFlow \{ computeProgress\(\) \}/);
   assert.match(chrome, /progress\(\)\.coerceIn/);
-  assert.match(await read("package.json"), /"version": "2\.78\.71"/);
-  assert.match(gradle, /versionCode = 166/);
-  assert.match(gradle, /versionName = "2.40.31"/);
-  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.71"/);
+  assert.match(await read("package.json"), /"version": "2\.78\.72"/);
+  assert.match(gradle, /versionCode = 167/);
+  assert.match(gradle, /versionName = "2.40.32"/);
+  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.72"/);
 });
