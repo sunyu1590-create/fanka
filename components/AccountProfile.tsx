@@ -190,7 +190,6 @@ export default function AccountProfile({
       <header className="pf-modal-head">
         <span className="pf-eyebrow">PROFILE</span>
         <h2>编辑个人资料</h2>
-        <p>更新你希望其他探索者看到的信息。</p>
       </header>
     )}
 
@@ -229,7 +228,6 @@ export default function AccountProfile({
         <span className="pf-index">01</span>
         <div>
           <h3 id="account-profile-images-title">头像与封面</h3>
-          <p>选图后进入裁剪或取景，确认前不会改动已保存的资料。</p>
         </div>
       </div>
       <div className="pf-media-grid">
@@ -309,7 +307,6 @@ export default function AccountProfile({
         <span className="pf-index">02</span>
         <div>
           <h3 id="account-profile-name-title">昵称与签名</h3>
-          <p>会展示在你的公开主页、评论区与私聊中。</p>
         </div>
       </div>
       <div className="pf-fields">
@@ -337,7 +334,7 @@ export default function AccountProfile({
           <span className="pf-index">03</span>
           <span>
             <h3 id="account-profile-more-title">更多资料</h3>
-            <p>性别、MBTI、生日、爱好与公开范围</p>
+            <p>性别 · MBTI · 生日 · 爱好</p>
           </span>
         </span>
         <span className="pf-fold-cue">{moreOpen ? "收起" : "展开"} <ChevronDown size={16} /></span>

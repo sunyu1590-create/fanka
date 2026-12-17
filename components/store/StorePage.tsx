@@ -971,7 +971,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
         {!loading && homeCategory === "all" && recommendations.length > 0 && (
           <section className="store-recommendations" aria-label={accountId ? "为你推荐" : "近期上新"}>
             <header className="store-section-head">
-              <div><h2>{accountId ? "为你推荐" : "近期上新"}</h2><p>{accountId ? "根据你的商品收藏与近期内容偏好整理" : "从近期上架的商品中挑选"}</p></div>
+              <div><h2>{accountId ? "为你推荐" : "近期上新"}</h2></div>
             </header>
             <div className="store-grid">
               {recommendations.map((product) => <ProductCard key={product.id} product={product} categoryName={product.categoryId ? categoryName.get(product.categoryId) : undefined} onOpen={() => go({ view: "product", id: product.id })} />)}

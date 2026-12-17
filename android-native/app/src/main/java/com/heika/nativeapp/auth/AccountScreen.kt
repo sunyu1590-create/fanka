@@ -351,6 +351,43 @@ fun AccountScreen(
                             fontSize = 12.sp,
                         )
                     }
+                    // 协议勾选：必须真实可见可点，否则用户无法通过登录校验。
+                    if (flow != AccountFlow.SIGN_UP) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = termsAgreed,
+                                onCheckedChange = { termsAgreed = it },
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { termsAgreed = !termsAgreed },
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "我已阅读并同意",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "《用户协议》",
+                                        Modifier.clickable { legalLauncher?.invoke("terms") }.padding(vertical = 2.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 12.sp,
+                                    )
+                                    Text("与", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                                    Text(
+                                        "《隐私政策》",
+                                        Modifier.clickable { legalLauncher?.invoke("privacy") }.padding(vertical = 2.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     state.error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if (flow == AccountFlow.LOGIN) {

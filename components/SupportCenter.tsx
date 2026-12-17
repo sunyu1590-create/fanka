@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Bot, ChevronDown, Clock3, Headphones, MessageSquare, RotateCcw, Search, Send, ShieldAlert } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, Clock3, Headphones, MessageSquare, RotateCcw, Search, Send, ShieldAlert } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 import AppealCenter from "./AppealCenter";
@@ -56,6 +56,8 @@ const QUICK_ASKS = [
 const SECTION_IDS = [
   { id: "support-guide", label: "自助答疑" },
   { id: "support-chat", label: "AI 客服" },
+  { id: "support-self-service", label: "快捷自助" },
+  { id: "support-timeline", label: "黑卡动态" },
   { id: "support-ticket", label: "人工客服" },
   { id: "support-appeal", label: "申诉与反馈" },
 ];
@@ -80,6 +82,14 @@ export default function SupportCenter() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [accountId, setAccountId] = useState<string | null>(null);
+  const [faqFeedback, setFaqFeedback] = useState<Record<string, "up" | "down">>({});
+  const [routeHint, setRouteHint] = useState<{ category: string; matched: { id: string; question: string; answer: string }[] } | null>(null);
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [ratingDraft, setRatingDraft] = useState<Record<string, number>>({});
+  const [exportKind, setExportKind] = useState("all");
+  const [exportList, setExportList] = useState<{ id: string; kind: string; status: string; created_at: string }[]>([]);
+  const [timeline, setTimeline] = useState<{ kind: string; ref_id: string; title: string; excerpt: string; category: string; published_at: string }[]>([]);
+  const [selfServiceBusy, setSelfServiceBusy] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const loadFaqs = useCallback(async () => {
@@ -96,6 +106,18 @@ export default function SupportCenter() {
     }
   }, []);
 
+  const loadTimeline = useCallback(async () => {
+    try {
+      const response = await fetch("/api/v1/support?mode=timeline", { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) return;
+      const data = (payload.data || payload) as { items?: typeof timeline };
+      setTimeline(Array.isArray(data.items) ? data.items : []);
+    } catch {
+      setTimeline([]);
+    }
+  }, []);
+
   const loadTickets = useCallback(async () => {
     try {
       const data = await cloudRequest("/api/v1/support?mode=tickets") as { items?: Ticket[] };
@@ -105,7 +127,19 @@ export default function SupportCenter() {
     }
   }, []);
 
-  useEffect(() => { void loadFaqs(); void loadTickets(); }, [loadFaqs, loadTickets]);
+  useEffect(() => { void loadFaqs(); void loadTickets(); void loadTimeline(); }, [loadFaqs, loadTickets, loadTimeline]);
+
+  // FAQ 深链：/?support?faq=<问题 id> 直接定位并展开对应问答。
+  useEffect(() => {
+    if (!faqs.length) return;
+    const target = new URLSearchParams(window.location.search).get("faq");
+    if (!target) return;
+    const node = document.querySelector(`[data-faq-id="${CSS.escape(target)}"]`);
+    if (!node) return;
+    const details = node.querySelector("details");
+    if (details) details.setAttribute("open", "");
+    node.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [faqs]);
 
   // 申诉中心需要账号上下文：游客也能看到入口，登录后才会拉取自己的申诉记录。
   useEffect(() => {
@@ -149,6 +183,95 @@ export default function SupportCenter() {
     setChatTurns([]);
     setChatReply(null);
     setError("");
+  };
+
+  const rateFaq = async (faqId: string, helpful: boolean) => {
+    if (!accountId) return;
+    setFaqFeedback((current) => ({ ...current, [faqId]: helpful ? "up" : "down" }));
+    try {
+      await cloudRequest("/api/v1/support", { action: "faq.feedback", faqId, helpful });
+    } catch {
+      setFaqFeedback((current) => {
+        const next = { ...current };
+        delete next[faqId];
+        return next;
+      });
+    }
+  };
+
+  // 智能路由：标题与正文变化时预判类型并推荐可能相关的问答。
+  const routeTicket = useCallback(async () => {
+    const subject = newSubject.trim();
+    const content = newContent.trim();
+    if (subject.length < 2 && content.length < 4) return;
+    try {
+      const data = await cloudRequest("/api/v1/support", { action: "route", subject, content }) as {
+        category?: string;
+        matched?: { id: string; question: string; answer: string }[];
+      };
+      if (data?.category) setNewCategory(data.category);
+      setRouteHint({ category: data?.category || "general", matched: data?.matched || [] });
+    } catch {
+      // 路由失败不打扰用户，手工选类型即可。
+    }
+  }, [newSubject, newContent]);
+
+  // AI 转人工：把整段对话带给客服，避免重复描述。
+  const handoffToHuman = async () => {
+    if (!chatTurns.length || handoffBusy) return;
+    setHandoffBusy(true);
+    setError("");
+    try {
+      const data = await cloudRequest("/api/v1/support", { action: "chat.handoff", messages: chatTurns }) as { ticket?: { id: string } };
+      setNotice("已转人工客服，完整对话已附在工单里，我们会在 24 小时内联系你。");
+      setChatTurns([]);
+      setChatReply(null);
+      await loadTickets();
+      if (data?.ticket?.id) await openTicket(data.ticket.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "转人工失败");
+    } finally { setHandoffBusy(false); }
+  };
+
+  // 快捷自助操作：常见动作直接就地完成，不用提交工单。
+  const runSelfService = async (action: string) => {
+    setSelfServiceBusy(action);
+    setError("");
+    try {
+      if (action === "cache") {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter((key) => key.startsWith("heika")).map((key) => caches.delete(key)));
+        setNotice("离线缓存已清理。");
+        return;
+      }
+      if (action === "redeem") {
+        window.location.href = "/membership/redeem";
+        return;
+      }
+      if (action === "reset") {
+        window.location.href = "/?auth=reset";
+        return;
+      }
+      if (action === "export") {
+        await cloudRequest("/api/v1/membership/benefits", { action: "export.request", kind: exportKind });
+        const data = await cloudRequest("/api/v1/membership/benefits?mode=exports") as { items?: typeof exportList };
+        setExportList(data?.items || []);
+        setNotice("导出请求已提交，我们会在邮件里发送结果。");
+        return;
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "操作失败");
+    } finally { setSelfServiceBusy(""); }
+  };
+
+  const rateTicket = async (id: string, rating: number) => {
+    setRatingDraft((current) => ({ ...current, [id]: rating }));
+    try {
+      await cloudRequest("/api/v1/support", { action: "rate", ticketId: id, rating });
+      setNotice("感谢你的评价。低于 3 分的工单会自动提级给管理员处理。");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "评价提交失败");
+    }
   };
 
   const openTicket = async (id: string) => {
@@ -269,9 +392,26 @@ export default function SupportCenter() {
                   <h3>{section.category.label}</h3>
                   <div className="support-faq-list">
                     {section.items.map((faq) => (
-                      <details key={faq.id} className="support-faq-item">
+                      <details key={faq.id} className="support-faq-item" data-faq-id={faq.id}>
                         <summary><span>{faq.question}</span><ChevronDown size={15} /></summary>
                         <p>{faq.answer}</p>
+                        <div className="support-faq-feedback">
+                          <span>这条回答解决了吗</span>
+                          <button
+                            type="button"
+                            className={faqFeedback[faq.id] === "up" ? "is-active" : ""}
+                            onClick={() => void rateFaq(faq.id, true)}
+                            disabled={!accountId || faqFeedback[faq.id] === "up"}
+                            aria-label="有帮助"
+                          >有帮助</button>
+                          <button
+                            type="button"
+                            className={faqFeedback[faq.id] === "down" ? "is-active" : ""}
+                            onClick={() => void rateFaq(faq.id, false)}
+                            disabled={!accountId || faqFeedback[faq.id] === "down"}
+                            aria-label="没帮助"
+                          >没帮助</button>
+                        </div>
                       </details>
                     ))}
                   </div>
@@ -338,6 +478,13 @@ export default function SupportCenter() {
             {chatReply?.quotaLimited ? <p className="support-chat-notice">提问太频繁，先给你官方资料里的答案，稍后再继续聊。</p> : null}
             {chatReply?.modelUnavailable ? <p className="support-chat-notice">智能回复暂时不可用，下面是官方资料里的原始答案。</p> : null}
 
+            {chatTurns.length ? (
+              <button type="button" className="support-chat-handoff" disabled={handoffBusy} onClick={() => void handoffToHuman()}>
+                {handoffBusy ? "转接中…" : "转人工客服"}
+                <ArrowUpRight size={14} />
+              </button>
+            ) : null}
+
             <div className="support-chat-input">
               <textarea
                 value={chatInput}
@@ -357,6 +504,82 @@ export default function SupportCenter() {
           </div>
         </section>
 
+        <section className="support-section" id="support-timeline" aria-label="黑卡动态">
+          <div className="support-section-head">
+            <h2>黑卡动态</h2>
+            <span>{timeline.length} 条</span>
+          </div>
+          {timeline.length ? (
+            <ol className="support-timeline">
+              {timeline.map((item) => (
+                <li key={`${item.kind}-${item.ref_id}`}>
+                  <span className="support-timeline-kind">{item.kind === "notice" ? "要闻" : "公告"}</span>
+                  <div>
+                    <strong>{item.title}</strong>
+                    {item.excerpt ? <p>{item.excerpt}</p> : null}
+                  </div>
+                  <time dateTime={item.published_at}>{new Date(item.published_at).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}</time>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="support-empty">暂无动态。</p>
+          )}
+        </section>
+
+        <section className="support-section" id="support-self-service" aria-label="快捷自助">
+          <div className="support-section-head">
+            <h2>快捷自助</h2>
+            <span>不用等客服</span>
+          </div>
+          <div className="support-self-service-grid">
+            <button type="button" onClick={() => void runSelfService("reset")} disabled={Boolean(selfServiceBusy)}>
+              <strong>重置密码</strong>
+              <small>通过邮箱验证码设置新密码</small>
+            </button>
+            <button type="button" onClick={() => void runSelfService("redeem")} disabled={Boolean(selfServiceBusy)}>
+              <strong>兑换会员</strong>
+              <small>输入激活码立即开通</small>
+            </button>
+            <button type="button" onClick={() => void runSelfService("cache")} disabled={Boolean(selfServiceBusy)}>
+              <strong>清理缓存</strong>
+              <small>释放离线页面与图片空间</small>
+            </button>
+            <div className="support-self-service-export">
+              <strong>导出我的数据</strong>
+              <small>作品、收藏、探索记录与消息</small>
+              <div>
+                <ChoiceSelect
+                  label="导出内容"
+                  value={exportKind}
+                  onChange={setExportKind}
+                  options={[
+                    { value: "all", label: "全部" },
+                    { value: "posts", label: "作品" },
+                    { value: "bookmarks", label: "收藏" },
+                    { value: "exploration", label: "探索记录" },
+                    { value: "messages", label: "消息" },
+                  ]}
+                />
+                <button type="button" onClick={() => void runSelfService("export")} disabled={Boolean(selfServiceBusy) || !accountId}>
+                  {selfServiceBusy === "export" ? "提交中…" : "提交导出"}
+                </button>
+              </div>
+            </div>
+          </div>
+          {exportList.length ? (
+            <ul className="support-export-list">
+              {exportList.map((item) => (
+                <li key={item.id}>
+                  <span>{item.kind === "all" ? "全部数据" : item.kind}</span>
+                  <em>{item.status === "done" ? "已完成" : item.status === "processing" ? "处理中" : item.status === "rejected" ? "已拒绝" : "排队中"}</em>
+                  <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString("zh-CN")}</time>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+
         <section className="support-section" id="support-ticket" aria-label="人工客服">
           <div className="support-section-head">
             <h2>人工客服</h2>
@@ -371,7 +594,18 @@ export default function SupportCenter() {
             <div className="support-ticket-form">
               <label><span>问题类型</span><ChoiceSelect label="问题类型" value={newCategory} onChange={setNewCategory} options={TICKET_CATEGORIES} /></label>
               <label><span>标题</span><input value={newSubject} onChange={(event) => setNewSubject(event.target.value)} placeholder="一句话说明问题" /></label>
-              <label><span>情况说明</span><textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} rows={5} placeholder="请描述发生了什么、你期望怎么处理（至少 10 个字）" /></label>
+              <label><span>情况说明</span><textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} rows={5} placeholder="请描述发生了什么、你期望怎么处理（至少 10 个字）" onBlur={() => void routeTicket()} /></label>
+              {routeHint?.matched.length ? (
+                <div className="support-route-hint">
+                  <strong>可能和这些有关</strong>
+                  {routeHint.matched.slice(0, 2).map((item) => (
+                    <details key={item.id}>
+                      <summary>{item.question}</summary>
+                      <p>{item.answer}</p>
+                    </details>
+                  ))}
+                </div>
+              ) : null}
               {error ? <p className="support-error" role="alert">{error}</p> : null}
               {notice ? <p className="support-notice">{notice}</p> : null}
               <button type="button" className="support-submit" disabled={busy || newSubject.trim().length < 4 || newContent.trim().length < 10} onClick={() => void createTicket()}>{busy ? "提交中…" : "提交工单"}</button>
@@ -379,7 +613,8 @@ export default function SupportCenter() {
           </div>
 
           <div className="support-ticket-list">
-            <h3>我的工单</h3>
+            <h3>我的问题</h3>
+            <span className="support-ticket-count">{tickets.length} 条记录</span>
             {tickets.length ? tickets.map((ticket) => (
               <div key={ticket.id} className={`support-ticket-item status-${ticket.status}${activeTicket?.id === ticket.id ? " is-active" : ""}`}>
                 <button type="button" onClick={() => void openTicket(ticket.id)}>
@@ -399,6 +634,22 @@ export default function SupportCenter() {
                       <div className="support-ticket-reply">
                         <textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} rows={3} placeholder="补充说明或回复客服" />
                         <button type="button" disabled={busy || !newContent.trim()} onClick={() => void reply()}>发送</button>
+                      </div>
+                    ) : null}
+                    {ticket.status === "resolved" ? (
+                      <div className="support-ticket-rating">
+                        <span>这次处理得怎么样</span>
+                        <div>
+                          {[1, 2, 3, 4, 5].map((score) => (
+                            <button
+                              key={score}
+                              type="button"
+                              className={(ratingDraft[ticket.id] ?? 0) >= score ? "is-active" : ""}
+                              onClick={() => void rateTicket(ticket.id, score)}
+                              aria-label={`${score} 分`}
+                            >{score}</button>
+                          ))}
+                        </div>
                       </div>
                     ) : null}
                   </div>

@@ -81,7 +81,7 @@ export default function AppealCenter({ accountId, onLogin, onNotice }: { account
   const rejectedTargets = targets.filter((target) => target.rejection);
   const selectable = targets;
   return <section className="appeal-center" aria-label="申诉中心">
-    <div className="appeal-center-heading"><span><AlertCircle size={17}/></span><div><strong>申诉中心</strong><small>对 AI 质量驳回提交人工复核，或按驳回意见与范文修改后重提</small></div></div>
+    <div className="appeal-center-heading"><span><AlertCircle size={17}/></span><div><strong>申诉中心</strong></div></div>
 
     {rejectedTargets.length > 0 && <div className="appeal-rejected-list">
       {rejectedTargets.map((target) => {

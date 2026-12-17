@@ -52,7 +52,6 @@ export default function MembershipOrdersPage() {
     <Link href="/membership" className="membership-route-back"><ArrowLeft size={17}/>会员与支持</Link>
     <header className="membership-orders-heading">
       <h1><ReceiptText size={24}/>订单记录</h1>
-      <p>爱发电订单与卡密兑换记录，按时间倒序展示。</p>
     </header>
 
     {state === "loading" && <p className="membership-auth-state">正在读取订单记录…</p>}

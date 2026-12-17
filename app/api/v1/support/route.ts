@@ -55,6 +55,17 @@ export async function GET(req: NextRequest) {
       };
     }
 
+    // 黑卡动态时间线：公告与要闻按时间合并。
+    if (mode === "timeline") {
+      const admin = adminClient();
+      const { data } = await admin
+        .from("heika_timeline")
+        .select("kind,ref_id,title,excerpt,category,published_at")
+        .order("published_at", { ascending: false })
+        .limit(30);
+      return { items: data || [] };
+    }
+
     if (mode === "tickets") {
       if (!user) return { items: [] };
       const { data, error } = await db
@@ -97,6 +108,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { db, user } = await context(req, true);
+    const admin = adminClient();
 
     if (action === "create") {
       const subject = String(body.subject || "").trim();
@@ -160,8 +172,72 @@ export async function POST(req: NextRequest) {
       if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new ApiError(400, "评分无效");
       const { data: ticket } = await db.from("support_tickets").select("id,user_id").eq("id", ticketId).maybeSingle();
       if (!ticket || ticket.user_id !== user!.id) throw new ApiError(404, "工单不存在");
-      await db.from("support_tickets").update({ rating }).eq("id", ticketId);
+      await db.from("support_tickets").update({ rating, rating_note: String(body.note || "").trim().slice(0, 500) || null }).eq("id", ticketId);
+      // 低分工单自动提级：客服工作台按 priority 排序，优先处理。
+      if (rating <= 2) {
+        await db.from("support_tickets").update({ priority: 5 }).eq("id", ticketId);
+      }
       return { ok: true };
+    }
+
+    // FAQ 有帮助/没帮助反馈：命中数据直接反哺 FAQ 排序。
+    if (action === "faq.feedback") {
+      const faqId = String(body.faqId || "");
+      const helpful = body.helpful === true;
+      if (!faqId) throw new ApiError(400, "缺少问题 ID");
+      const { error } = await admin.from("support_faq_feedback").insert({ faq_id: faqId, user_id: user!.id, helpful });
+      dbError(error);
+      // 计数走 RPC 增量更新，避免读改写竞态。
+      await admin.rpc("apply_faq_feedback", { p_faq_id: faqId, p_helpful: helpful });
+      return { ok: true };
+    }
+
+    // 智能路由：按问题描述预判类型并附上相关 FAQ，减少无效工单。
+    if (action === "route") {
+      const subject = String(body.subject || "").trim();
+      const content = String(body.content || "").trim();
+      const text = `${subject} ${content}`.trim();
+      if (!text) throw new ApiError(400, "请先描述问题");
+      const admin = adminClient();
+      const { data: faqs } = await admin.from("support_faqs").select("id,question,answer,category").eq("active", true).limit(200);
+      const matched = matchFaqMultiTurn(text, [], faqs || [], 4);
+      const category = inferTicketCategory(text);
+      return {
+        category,
+        matched: matched.map((item) => ({ id: item.row.id, question: item.row.question, answer: item.row.answer })),
+        relatedFaqIds: matched.map((item) => item.row.id),
+      };
+    }
+
+    // AI 转人工：把完整对话作为工单正文附带，客服接手时能看到上下文。
+    if (action === "chat.handoff") {
+      const transcript = Array.isArray(body.messages) ? body.messages : [];
+      const subject = String(body.subject || "").trim();
+      const lines = transcript
+        .flatMap((entry: unknown) => {
+          if (!entry || typeof entry !== "object") return [];
+          const item = entry as Record<string, unknown>;
+          if (item.role !== "user" && item.role !== "assistant") return [];
+          const content = typeof item.content === "string" ? item.content.trim().slice(0, 2000) : "";
+          return content ? [`${item.role === "user" ? "用户" : "客服"}：${content}`] : [];
+        })
+        .join("\n");
+      if (!lines) throw new ApiError(400, "没有可转交的对话");
+      const title = (subject || lines.split("\n")[0] || "AI 客服转人工").slice(0, 100);
+      const { data: ticket, error } = await db
+        .from("support_tickets")
+        .insert({ user_id: user!.id, category: "general", subject: title, faq_hits: Number(body.faqHits || 0), status: "open", priority: 3 })
+        .select("id,subject,status,created_at")
+        .single();
+      dbError(error);
+      if (!ticket) throw new ApiError(503, "转人工失败，请稍后重试");
+      await db.from("support_ticket_messages").insert({
+        ticket_id: ticket.id,
+        author_id: user!.id,
+        is_staff: false,
+        body: `由 AI 客服转人工，以下是完整对话：\n${lines}`.slice(0, 5000),
+      });
+      return { ticket };
     }
 
     throw new ApiError(400, "操作无效");
@@ -292,4 +368,20 @@ async function chat(
       modelUnavailable: true,
     };
   }
+}
+
+/** 按关键词预判工单类型：命中即归类，猜错也能在表单里手动改。 */
+function inferTicketCategory(text: string) {
+  const rules: [string, string][] = [
+    ["account", "账号|登录|注册|密码|验证码|邮箱|手机号|绑定|注销|封禁|限制|申诉"],
+    ["content", "作品|发布|审核|下架|驳回|评论|举报|违规|内容|标题|封面"],
+    ["payment", "付款|订单|退款|赞赏|支付|发票|打赏|到账|卡密|激活码|兑换"],
+    ["membership", "会员|Pro|Plus|额度|翻卡|存储|广告|要闻|权益|到期|续费"],
+    ["student", "学生|学号|学校|见面活动|答题|赠|认证"],
+    ["suggestion", "建议|希望|能不能|可以加|想要|功能|优化|体验"],
+  ];
+  for (const [category, pattern] of rules) {
+    if (new RegExp(pattern, "i").test(text)) return category;
+  }
+  return "general";
 }

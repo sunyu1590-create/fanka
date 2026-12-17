@@ -672,3 +672,104 @@
 .membership-extras-notice-copy strong { color: var(--ink); font-size: 12.5px; }
 .membership-extras-notice-copy small { color: var(--muted); font-size: 11.5px; }
 .membership-extras-tip { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: 11.5px; }
+
+/* 会员权益面板 */
+.member-benefits-panel { margin-top: 22px; }
+.member-benefits-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.member-benefits-head h3 { margin: 0; color: var(--ink); font-size: 15px; font-weight: 640; }
+.member-benefits-head > span { color: var(--muted); font-size: 11.5px; }
+.member-benefits-head > button { padding: 3px 10px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: var(--ink); font-size: 11.5px; cursor: pointer; }
+.member-benefits-skeleton { display: grid; gap: 9px; }
+.member-benefits-skeleton i { display: block; height: 58px; border-radius: 13px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.member-benefits-empty { margin: 0; padding: 14px; border-radius: 13px; background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--muted); font-size: 12.5px; }
+
+.member-benefits-usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.member-benefits-usage-item { display: grid; gap: 3px; padding: 12px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 13px; background: color-mix(in srgb, var(--surface) 58%, transparent); }
+.member-benefits-usage-item > span { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; }
+.member-benefits-usage-item strong { color: var(--ink); font-size: 17px; font-weight: 660; }
+.member-benefits-usage-item small { color: var(--muted); font-size: 11px; }
+
+.member-benefits-groups { display: grid; gap: 14px; }
+.member-benefits-group h4 { margin: 0 0 8px; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; }
+.member-benefits-group ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.member-benefits-group li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 9px; align-items: start; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--line) 74%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.member-benefits-group li.is-unlocked { border-color: color-mix(in srgb, var(--action) 26%, var(--line)); background: color-mix(in srgb, var(--action) 6%, transparent); }
+.member-benefits-mark { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); }
+.member-benefits-group li.is-unlocked .member-benefits-mark { background: color-mix(in srgb, var(--action) 16%, transparent); color: color-mix(in srgb, var(--action) 88%, var(--ink)); }
+.member-benefits-copy { display: grid; gap: 2px; min-width: 0; }
+.member-benefits-copy strong { color: var(--ink); font-size: 12.5px; }
+.member-benefits-copy small { color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+.member-benefits-tier { flex: none; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+.member-benefits-group li.is-unlocked .member-benefits-tier { background: color-mix(in srgb, var(--action) 14%, transparent); color: color-mix(in srgb, var(--action) 88%, var(--ink)); }
+
+.member-benefits-flags { margin-top: 16px; }
+.member-benefits-flags h4 { margin: 0 0 8px; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; }
+.member-benefits-flags ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.member-benefits-flags li { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--action) 8%, transparent); }
+.member-benefits-flags strong { color: var(--ink); font-size: 12.5px; }
+.member-benefits-flags small { color: var(--muted); font-size: 11.5px; }
+
+.member-benefits-cta { display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 12px 13px; border: 1px dashed color-mix(in srgb, var(--line) 90%, transparent); border-radius: 13px; color: var(--muted); }
+.member-benefits-cta p { flex: 1; margin: 0; font-size: 12px; line-height: 1.6; }
+.member-benefits-cta button { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer; }
+
+/* 客服：FAQ 反馈 / 智能路由 / 转人工 / 快捷自助 / 评价 */
+.support-faq-feedback { display: flex; align-items: center; gap: 7px; padding: 0 13px 11px; }
+.support-faq-feedback span { color: var(--muted); font-size: 11px; }
+.support-faq-feedback button { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.support-faq-feedback button.is-active { border-color: color-mix(in srgb, var(--action) 50%, transparent); background: color-mix(in srgb, var(--action) 12%, transparent); color: var(--ink); }
+.support-faq-feedback button:disabled { opacity: .55; cursor: not-allowed; }
+
+.support-route-hint { display: grid; gap: 6px; padding: 11px 12px; border-radius: 12px; background: color-mix(in srgb, var(--action) 8%, transparent); }
+.support-route-hint strong { color: var(--ink); font-size: 12px; }
+.support-route-hint details summary { color: var(--muted); font-size: 11.5px; cursor: pointer; list-style: none; }
+.support-route-hint details summary::-webkit-details-marker { display: none; }
+.support-route-hint details p { margin: 4px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.7; }
+
+.support-chat-handoff { justify-self: start; display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; min-height: 36px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--action) 40%, var(--line)); border-radius: 11px; background: color-mix(in srgb, var(--action) 10%, transparent); color: color-mix(in srgb, var(--action) 88%, var(--ink)); font-size: 12px; font-weight: 600; cursor: pointer; }
+.support-chat-handoff:disabled { opacity: .55; cursor: not-allowed; }
+
+.support-self-service-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.support-self-service-grid > button { display: grid; gap: 3px; padding: 13px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 13px; background: color-mix(in srgb, var(--surface) 58%, transparent); text-align: left; cursor: pointer; }
+.support-self-service-grid > button:hover { border-color: color-mix(in srgb, var(--action) 34%, var(--line)); }
+.support-self-service-grid > button:disabled { opacity: .55; cursor: not-allowed; }
+.support-self-service-grid strong { color: var(--ink); font-size: 13px; }
+.support-self-service-grid small { color: var(--muted); font-size: 11.5px; }
+.support-self-service-export { display: grid; gap: 5px; padding: 13px; border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 13px; background: color-mix(in srgb, var(--surface) 58%, transparent); }
+.support-self-service-export strong { color: var(--ink); font-size: 13px; }
+.support-self-service-export small { color: var(--muted); font-size: 11.5px; }
+.support-self-service-export > div { display: flex; gap: 7px; align-items: center; margin-top: 4px; }
+.support-self-service-export > div > button { flex: none; min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer; }
+.support-self-service-export > div > button:disabled { opacity: .55; cursor: not-allowed; }
+.support-export-list { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.support-export-list li { display: flex; align-items: center; gap: 9px; padding: 8px 11px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 4%, transparent); font-size: 11.5px; }
+.support-export-list span { flex: 1; color: var(--ink); }
+.support-export-list em { color: var(--muted); font-style: normal; }
+.support-export-list time { color: var(--muted); }
+
+.support-ticket-rating { display: flex; align-items: center; gap: 9px; margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.support-ticket-rating span { color: var(--muted); font-size: 11.5px; }
+.support-ticket-rating > div { display: flex; gap: 4px; }
+.support-ticket-rating button { width: 28px; height: 26px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 11.5px; cursor: pointer; }
+.support-ticket-rating button.is-active { border-color: color-mix(in srgb, var(--action) 50%, transparent); background: color-mix(in srgb, var(--action) 14%, transparent); color: var(--ink); }
+
+.support-timeline { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.support-timeline li { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 11px 12px; border: 1px solid color-mix(in srgb, var(--line) 74%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.support-timeline-kind { padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--action) 13%, transparent); color: color-mix(in srgb, var(--action) 88%, var(--ink)); font-size: 10.5px; text-align: center; }
+.support-timeline li > div { display: grid; gap: 2px; min-width: 0; }
+.support-timeline strong { color: var(--ink); font-size: 12.5px; }
+.support-timeline p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+.support-timeline time { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+
+.member-benefits-act { justify-self: start; margin-top: 5px; min-height: 30px; padding: 0 11px; border: 1px solid color-mix(in srgb, var(--action) 40%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--action) 11%, transparent); color: color-mix(in srgb, var(--action) 88%, var(--ink)); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.member-benefits-act:disabled { opacity: .55; cursor: not-allowed; }
+.member-benefits-toggles { display: grid; gap: 8px; margin-top: 14px; }
+.member-benefits-toggle-row { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid color-mix(in srgb, var(--line) 78%, transparent); border-radius: 12px; }
+.member-benefits-toggle-row > div { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.member-benefits-toggle-row strong { color: var(--ink); font-size: 12.5px; }
+.member-benefits-toggle-row small { color: var(--muted); font-size: 11px; }
+.member-benefits-toggle-row button { flex: none; min-height: 32px; padding: 0 13px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: var(--ink); font-size: 11.5px; cursor: pointer; }
+.member-benefits-toggle-row button:disabled { opacity: .55; cursor: not-allowed; }
+
+.support-ticket-list { position: relative; }
+.support-ticket-count { position: absolute; right: 0; top: 0; color: var(--muted); font-size: 11.5px; }

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronDown, CircleHelp, Clock3, HeartHandshake, RefreshCw, TicketCheck } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import type { MembershipTier } from "@/lib/membership-plans";
-import { DM_FILE_LIMIT_MB, DM_RETENTION_DAYS, DM_RETENTION_NOTE } from "@/lib/dm-files";
+import { DM_FILE_LIMIT_MB, DM_RETENTION_DAYS } from "@/lib/dm-files";
+import MemberBenefitsPanel from "./MemberBenefitsPanel";
 
 type Plan = { tier: MembershipTier; name: string; daily_flip_allowance: number; daily_attachment_allowance: number; price_cents: number; list_price_cents?: number | null; discount_percent?: number | null; discount_note?: string | null; currency: string; duration_days: number | null; benefits: string[]; active: boolean };
 type SponsorCode = { id: string; channel: "wechat" | "alipay"; title: string; description?: string | null; image_url: string; amount_hint?: string | null };
@@ -103,7 +104,7 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
 
   return <div className="heika-membership membership-enhanced" data-tier={currentTier}>
     <header className="heika-membership-heading">
-      <div><h2>会员与支持</h2><p>探索未知，发现更多。</p></div>
+      <div><h2>会员与支持</h2></div>
       <Link href="/membership/redeem" className="heika-membership-redeem-link"><TicketCheck size={16}/>兑换会员</Link>
     </header>
 
@@ -121,7 +122,7 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
     </section>
 
     <section className="heika-membership-plans" id="heika-membership-plans">
-      <div className="heika-membership-section-title"><div><h3>选择探索方案</h3></div><small>会员权益与每日额度由账号服务端核验</small></div>
+      <div className="heika-membership-section-title"><div><h3>选择探索方案</h3></div></div>
       <div className="heika-membership-plan-grid" role="group" aria-label="会员方案">
         {plans.map((plan) => <button type="button" key={plan.tier} className={`heika-membership-plan tier-${plan.tier}${selected === plan.tier ? " selected" : ""}${currentTier === plan.tier ? " current" : ""}`} aria-pressed={selected === plan.tier} onClick={() => { setSelected(plan.tier); setSupportPlanConfirm(false); }}>
           <span className="heika-membership-plan-top"><strong>{plan.name}</strong>{currentTier === plan.tier && <em>当前方案</em>}</span>
@@ -141,7 +142,7 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
     </section>
 
     <section className="heika-membership-upgrade" aria-label="会员权益升级">
-      <div className="heika-membership-section-title"><div><h3>会员权益总览</h3><em className="heika-membership-new-badge">权益升级</em></div><small>{DM_RETENTION_NOTE}；作品内容永久保留</small></div>
+      <div className="heika-membership-section-title"><div><h3>会员权益总览</h3><em className="heika-membership-new-badge">权益升级</em></div></div>
       <div className="heika-membership-table-wrap">
         <table className="heika-membership-table">
           <thead><tr><th>权益</th><th className={currentTier === "free" ? "is-current" : ""}>Free</th><th className={currentTier === "plus" ? "is-current" : ""}>Plus</th><th className={currentTier === "pro" ? "is-current" : ""}>Pro</th></tr></thead>
@@ -161,6 +162,7 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
           </tbody>
         </table>
       </div>
+      <MemberBenefitsPanel onOpenMembership={() => document.getElementById("heika-membership-plans")?.scrollIntoView({ behavior: "smooth", block: "start" })} />
       <div className="heika-membership-upgrade-notes">
         <p><b>私聊到期规则</b>：按发送时发送者等级锁定保留天数，到期自动清理服务端文件并在聊天中保留「已过期」占位；升级或续费会自动延长未过期的私聊内容，降级不缩短已发出的保留期。</p>
         <p><b>本地保留</b>：手机端可在「设置 → 存储与缓存」开启私聊图片与文件自动保留，默认上限 1 GB（可调 100 MB – 2 GB），线上过期后仍可查看本机副本。</p>
@@ -171,7 +173,6 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
     <section className="heika-membership-sponsor" aria-label="赞赏与支持">
       <div className="heika-membership-section-title">
         <div><h3>赞赏码支持</h3><em className="heika-membership-new-badge">新增</em></div>
-        <small>扫码即可自愿支持；赞赏不会改变账号权益，权益通过激活码兑换</small>
       </div>
       {sponsorCodes.length ? (
         <div className="heika-membership-sponsor-grid">
@@ -195,7 +196,6 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
     <section className="heika-membership-wall" aria-label="支持者名录">
       <div className="heika-membership-section-title">
         <div><h3>支持者名录</h3></div>
-        <small>感谢每一位让黑卡继续生长的人</small>
       </div>
       {sponsorWall.length ? (
         <ul className="heika-membership-wall-list">
@@ -216,7 +216,6 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
     <section className="heika-membership-student" aria-label="学生见面活动">
       <div className="heika-membership-section-title">
         <div><h3>AI 见面活动 · 学生专享</h3><em className="heika-membership-new-badge">赠 3 个月 Pro</em></div>
-        <small>在读大学生专属：答对题就能拿到会员</small>
       </div>
       <ol className="heika-membership-student-flow">
         <li><span className="heika-membership-student-step">1</span><div><b>答题</b><span>21 道 AI 与黑卡相关题目，正确率 80% 即通过（每账号共 3 次机会）</span></div></li>

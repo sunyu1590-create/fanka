@@ -49,10 +49,10 @@ test("网页端图片编辑器具备裁剪、旋转、滤镜、调节与标注",
   assert.match(editor, /ctx\.filter = filterString/);
 });
 
-test("版本号已同步到 2.78.73 / 2.40.33", async () => {
-  assert.match(await read("package.json"), /"version": "2\.78\.73"/);
+test("版本号已同步到 2.78.74 / 2.40.34", async () => {
+  assert.match(await read("package.json"), /"version": "2\.78\.74"/);
   const gradle = await read("android-native/app/build.gradle.kts");
-  assert.match(gradle, /versionCode = 168/);
-  assert.match(gradle, /versionName = "2.40.33"/);
-  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.73"/);
+  assert.match(gradle, /versionCode = 169/);
+  assert.match(gradle, /versionName = "2.40.34"/);
+  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.74"/);
 });

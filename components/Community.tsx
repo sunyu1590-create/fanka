@@ -6062,7 +6062,6 @@ export default function Community({
             <div className="today-heading">
               <div>
                 <h1>精选</h1>
-                <p className="lead">轻触菱面 · 翻开今日黑卡</p>
               </div>
             </div>
           ) : (
@@ -6359,7 +6358,7 @@ export default function Community({
       {tab === "settings" && settingsDetail !== null && settingsDetail !== "networkCheck" && (
         <section key={settingsDetail} className={`page settings-page settings-detail-page${settingsDetail === "membership" ? " membership-settings-page" : ""}`}>
           <button className="back settings-back" onClick={closeSettingsDetail}><ArrowLeft size={18} /> {settingsReturnTab === "mine" ? "我的" : "设置"}</button>
-          {settingsDetail !== "membership" && <><h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",readingBg:"阅读背景",chatBg:"聊天背景",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1>{settingsDetail !== "curatedPlayback" && <p className="lead">{settingsDetail === "profile" ? "完善公开资料，让其他探索者更好地认识你。" : settingsDetail === "interests" ? "选择感兴趣的方向，帮助黑卡整理每日探索内容。" : settingsDetail === "security" ? "管理笔记可见范围、私聊接收范围、黑名单和账号安全。" : settingsDetail === "progression" ? "翻开卡片、认真评分，积累经验解锁探索者等级奖励。" : settingsDetail === "certification" ? "查看已获得的认证标识，兑换管理员发放的认证码。" : "预览效果并选择偏好，设置会自动保存。"}</p>}</>}
+          {settingsDetail !== "membership" && <h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",readingBg:"阅读背景",chatBg:"聊天背景",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1>}
           {settingsDetail === "progression" && (() => {
             const progress = experienceProgress(experienceSummary.total);
             return <div className="experience-page-content">
@@ -6476,14 +6475,12 @@ export default function Community({
           <button type="button" className="primary-button full" onClick={() => { adminEntryPending.current = true; setTab("messages"); }}>
             <ShieldCheck size={17} /> 使用管理员账号登录
           </button>
-          <p className="lead" style={{ marginTop: 12 }}>登录成功后会自动回到这里；普通账号无法查看任何后台数据。</p>
         </section>
       )}
       {tab === "about" && <AboutHeika onBack={closeAboutPage} onFeedback={openFeedbackFromAbout} />}
       {tab === "debug" && (
         <section className="page debug-page">
           <h1>调试模式<span className="red-dot">.</span></h1>
-          <p className="lead">一键清空个人偏好、翻卡与收藏状态，重新开始新人引导。</p>
           <button className="debug-admin-entry" onClick={() => {
             if (accountId) {
               if (isStaff) { setTab("moderation"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); }
@@ -6866,7 +6863,6 @@ export default function Community({
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
           }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>
           <h1>创作者中心<span className="red-dot">.</span></h1>
-          <p className="lead">查看公开内容表现与本周成长任务。</p>
           <section className="creator-center" aria-label="创作者数据与成长任务">
             <div className="creator-center-heading"><div><h2>创作数据</h2></div><span>{creatorCenter?.weekStart ? `本周任务 · ${creatorCenter.weekStart}` : "数据仅统计已公开内容"}</span></div>
             {!accountId ? <div className="empty">登录后查看创作数据并领取每周经验。</div> : creatorCenterLoading && !creatorCenter ? <div className="creator-center-loading">正在汇总创作数据…</div> : <>
@@ -6885,7 +6881,6 @@ export default function Community({
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
           }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>
           <h1>作品管理<span className="red-dot">.</span></h1>
-          <p className="lead">整理系列、查看内容状态并管理草稿。</p>
           <div className="series-manager"><div className="series-manager-heading"><strong>作品合集</strong><span>连载、教程与资源合集，章节可排序</span></div><div className="series-create-form"><input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/><input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/><input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/><div className="series-create-row"><ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/><ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/></div><button type="button" disabled={!accountId || seriesName.trim().length < 2} onClick={() => void createPostSeries()}><Plus size={15}/>新建</button></div>{creatorSeries.length > 0 && <div className="series-list">{creatorSeries.map((series) => <button type="button" className={selectedSeriesId === series.id ? "active" : ""} key={series.id} onClick={() => setSelectedSeriesId((current) => current === series.id ? "" : series.id)}><strong>{series.title}</strong><span>{series.description || "持续更新中"}</span><small>{series.postCount || 0} 篇</small><em className="series-manage-link" role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); openCollection(series.id); }} onKeyDown={(event) => { if (event.key === "Enter") { event.stopPropagation(); openCollection(series.id); } }}>管理</em></button>)}</div>}</div>
           <div className="section-head"><h2>作品列表</h2><span>{visibleOwnPosts.length} 项</span></div>
           {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}

@@ -224,3 +224,118 @@ test("APP 端：会员中心与客服中心都跳网页版", () => {
   assert.match(settings, /客服中心/);
   assert.match(settings, /onSupport/);
 });
+
+test("会员权益全集：服务端核验 + 额度 + 翻倍卡 + 全部权益入口", () => {
+  const migration = read("supabase/migrations/20261217200000_member_benefits_and_support_v3.sql");
+  // 权益清单表
+  assert.match(migration, /create table if not exists public\.member_benefits/);
+  // 15 项权益全部落库
+  for (const key of [
+    "ai_credits", "priority_publish", "pinned_works", "creator_analytics", "draft_history",
+    "flip_boost", "long_report", "early_access", "silent_flip", "priority_dm",
+    "collection_limit", "exclusive_badge", "priority_support", "priority_appeal", "priority_export",
+  ]) {
+    assert.match(migration, new RegExp(`'${key}'`));
+  }
+  // 额度与并发安全
+  assert.match(migration, /consume_member_ai_credit/);
+  assert.match(migration, /pg_advisory_xact_lock/);
+  assert.match(migration, /create table if not exists public\.member_ai_credit_grants/);
+  // 翻倍卡接入额度计算
+  assert.match(migration, /create table if not exists public\.member_flip_boosts/);
+  assert.match(migration, /v_base := v_base \* 2/);
+  // 草稿版本、主页固定、灰度、合集协作、专属徽章
+  assert.match(migration, /create table if not exists public\.post_draft_versions/);
+  assert.match(migration, /pinned_post_ids/);
+  assert.match(migration, /create table if not exists public\.feature_flags/);
+  assert.match(migration, /create table if not exists public\.post_series_collaborators/);
+  assert.match(migration, /member_badge/);
+  // 客服优先与申诉绿色通道、导出队列
+  assert.match(migration, /create table if not exists public\.data_export_requests/);
+  assert.match(migration, /priority smallint not null default 0/);
+
+  // 服务端解析器：客户端传入的等级不可信
+  const resolver = read("lib/server/member-benefits.ts");
+  assert.match(resolver, /export async function resolveMemberBenefits/);
+  assert.match(resolver, /get_my_membership_status|membership_tier/);
+  assert.doesNotMatch(resolver, /body\.|req\.searchParams/);
+
+  // 接口与前端
+  const route = read("app/api/v1/membership/benefits/route.ts");
+  assert.match(route, /action === "flip_boost"/);
+  assert.match(route, /action === "pins.save"/);
+  assert.match(route, /action === "draft.save"/);
+  assert.match(route, /action === "export.request"/);
+  const panel = read("components/MemberBenefitsPanel.tsx");
+  assert.match(panel, /会员权益/);
+  assert.match(panel, /AI 创作额度/);
+  assert.match(panel, /每日翻倍卡/);
+  assert.match(panel, /抢先体验/);
+  // 会员中心接入
+  const center = read("components/MembershipCenter.tsx");
+  assert.match(center, /MemberBenefitsPanel/);
+});
+
+test("帮助中心增强：FAQ 反馈 / 智能路由 / 转人工 / 评价 / 自助操作 / 时间线", () => {
+  const route = read("app/api/v1/support/route.ts");
+  assert.match(route, /action === "faq.feedback"/);
+  assert.match(route, /action === "route"/);
+  assert.match(route, /action === "chat.handoff"/);
+  assert.match(route, /inferTicketCategory/);
+  assert.match(route, /mode === "timeline"/);
+
+  const page = read("components/SupportCenter.tsx");
+  assert.match(page, /support-faq-feedback/);
+  assert.match(page, /support-route-hint/);
+  assert.match(page, /support-chat-handoff/);
+  assert.match(page, /support-ticket-rating/);
+  assert.match(page, /support-self-service-grid/);
+  assert.match(page, /support-timeline/);
+  assert.match(page, /data-faq-id/);
+  assert.match(page, /我的问题/);
+
+  const migration = read("supabase/migrations/20261217200000_member_benefits_and_support_v3.sql");
+  assert.match(migration, /create table if not exists public\.support_faq_feedback/);
+  assert.match(migration, /apply_faq_feedback/);
+  assert.match(migration, /helpful_count/);
+  assert.match(migration, /rating_note/);
+  assert.match(migration, /create or replace view public\.heika_timeline/);
+});
+
+test("APP 登录页：协议勾选框必须真实可见可点", () => {
+  const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
+  // 勾选框必须被渲染，而不是只有校验状态
+  assert.match(screen, /Checkbox\(\s*checked = termsAgreed/);
+  assert.match(screen, /onCheckedChange = \{ termsAgreed = it \}/);
+  // 协议链接可点
+  assert.match(screen, /legalLauncher\?\.invoke\("terms"\)/);
+  assert.match(screen, /legalLauncher\?\.invoke\("privacy"\)/);
+  // 勾选框要出现在同一表单的错误提示之前，用户能先看到再提交
+  const checkIndex = screen.indexOf("checked = termsAgreed");
+  const formErrorIndex = screen.indexOf('Text("请确认邮箱是否正确，密码区分大小写。"');
+  assert.ok(checkIndex > 0 && formErrorIndex > 0, "勾选框与表单错误提示都要存在");
+  assert.ok(checkIndex < formErrorIndex, "勾选框必须渲染在错误提示之前");
+});
+
+test("网页端：删除标题下的冗余解释，解释回归标题本身", () => {
+  const center = read("components/MembershipCenter.tsx");
+  assert.doesNotMatch(center, /会员权益与每日额度由账号服务端核验/);
+  assert.doesNotMatch(center, /探索未知，发现更多/);
+  assert.doesNotMatch(center, /感谢每一位让黑卡继续生长的人/);
+  assert.doesNotMatch(center, /在读大学生专属：答对题就能拿到会员/);
+  assert.doesNotMatch(center, /扫码即可自愿支持/);
+
+  const community = read("components/Community.tsx");
+  assert.doesNotMatch(community, /轻触菱面 · 翻开今日黑卡/);
+  assert.doesNotMatch(community, /完善公开资料，让其他探索者更好地认识你/);
+  assert.doesNotMatch(community, /预览效果并选择偏好，设置会自动保存/);
+  assert.doesNotMatch(community, /查看公开内容表现与本周成长任务/);
+  assert.doesNotMatch(community, /整理系列、查看内容状态并管理草稿/);
+  assert.doesNotMatch(community, /一键清空个人偏好、翻卡与收藏状态/);
+
+  const appeal = read("components/AppealCenter.tsx");
+  assert.doesNotMatch(appeal, /对 AI 质量驳回提交人工复核/);
+
+  const shared = read("components/SharedCollection.tsx");
+  assert.doesNotMatch(shared, /一组值得再次打开的灵感/);
+});
