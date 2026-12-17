@@ -148,22 +148,29 @@ export async function createCaptchaChallenge(purpose: string, ip?: string | null
   };
 }
 
-/** 轨迹是否像真人拖动：点数足够、耗时足够、存在方向变化。 */
+/**
+ * 轨迹是否像真人拖动。
+ *
+ * 判定口径（刻意保守，避免误伤匀速直线的真人）：
+ * - 采样点数量足够（脚本常常只提交一个落点）
+ * - 拖动耗时足够（瞬移式脚本做不到）
+ * - 不存在「单步吃掉大部分位移」的瞬移（真人拖动是连续的小步）
+ */
 export function isPlausibleTrace(trace: CaptchaTracePoint[]) {
   if (!Array.isArray(trace) || trace.length < CAPTCHA_MIN_TRACE_POINTS) return false;
   const first = trace[0];
   const last = trace[trace.length - 1];
   const duration = Number(last?.t ?? 0) - Number(first?.t ?? 0);
   if (!Number.isFinite(duration) || duration < CAPTCHA_MIN_TRACE_MS) return false;
-  let directionChanges = 0;
+  let maxJump = 0;
   for (let index = 1; index < trace.length; index += 1) {
-    const delta = Number(trace[index].x ?? 0) - Number(trace[index - 1].x ?? 0);
-    if (Math.abs(delta) > 0.004) {
-      const prev = Number(trace[index - 1].x ?? 0) - Number(trace[index - 2]?.x ?? Number(trace[index - 1].x ?? 0));
-      if (prev !== 0 && Math.sign(delta) !== Math.sign(prev)) directionChanges += 1;
-    }
+    const jump = Math.abs(Number(trace[index].x ?? 0) - Number(trace[index - 1].x ?? 0));
+    if (jump > maxJump) maxJump = jump;
   }
-  return directionChanges >= 1;
+  const total = Math.abs(Number(last?.x ?? 0) - Number(first?.x ?? 0));
+  // 单步位移占总位移的 60% 以上，判定为瞬移
+  if (total > 0.02 && maxJump / total > 0.6) return false;
+  return true;
 }
 
 /** 校验拼图答案，签发一次性 ticket。 */

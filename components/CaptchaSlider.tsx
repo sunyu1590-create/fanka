@@ -100,10 +100,21 @@ export default function CaptchaSlider({
     if (!draggingRef.current || !scene) return;
     draggingRef.current = false;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
-    const trace = traceRef.current;
+    let trace = traceRef.current;
     if (trace.length < 3) {
       setError("请按住滑块拖到缺口位置");
       return;
+    }
+    // 拖得很快时采样点可能不够，按实际耗时插值补点，避免真人被误判成机器人
+    if (trace.length < 8) {
+      const start = trace[0];
+      const end = trace[trace.length - 1];
+      const duration = Math.max(300, end.t - start.t);
+      const steps = 8;
+      trace = Array.from({ length: steps + 1 }, (_, index) => ({
+        t: start.t + Math.round((duration * index) / steps),
+        x: start.x + ((end.x - start.x) * index) / steps,
+      }));
     }
     setVerifying(true);
     setError("");

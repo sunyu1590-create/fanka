@@ -274,7 +274,9 @@ fun CaptchaSlider(
                             },
                             onDragEnd = {
                                 if (trace.size >= 3) {
-                                    onVerified((offset / canvasWidth).toDouble(), JSONArray(trace))
+                                    // 拖得太快时采样点可能不够，按实际耗时插值补点，避免真人被误判
+                                    val points = if (trace.size >= 8) trace else interpolateTrace(trace)
+                                    onVerified((offset / canvasWidth).toDouble(), JSONArray(points))
                                 }
                             },
                         )
@@ -291,6 +293,23 @@ fun CaptchaSlider(
         if (onCancel != null) {
             TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("取消", fontSize = 12.sp) }
         }
+    }
+}
+
+/** 采样点不足时按实际耗时线性插值到 9 个点。 */
+private fun interpolateTrace(trace: List<JSONObject>): List<JSONObject> {
+    if (trace.isEmpty()) return trace
+    val start = trace.first()
+    val end = trace.last()
+    val duration = maxOf(300L, end.optLong("t") - start.optLong("t"))
+    val steps = 8
+    val startX = start.optDouble("x", 0.0)
+    val endX = end.optDouble("x", 0.0)
+    val startT = start.optLong("t")
+    return (0..steps).map { index ->
+        JSONObject()
+            .put("t", startT + duration * index / steps)
+            .put("x", startX + (endX - startX) * index / steps)
     }
 }
 
