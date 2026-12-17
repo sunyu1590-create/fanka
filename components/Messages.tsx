@@ -1622,7 +1622,11 @@ export default function Messages({
                 type="button"
                 className="auth-submit"
                 disabled={!db || busy || !email.trim()}
-                onClick={() => { setError(""); setCaptchaOpen(true); }}
+                onClick={() => {
+                  // 注册第 1 步同样要求先同意协议。
+                  if (!agreedTerms) { setError("请先阅读并同意《用户协议》与《隐私政策》"); return; }
+                  setError(""); setCaptchaOpen(true);
+                }}
               >
                 {busy ? "请稍候" : "发送验证码"}
               </button>
