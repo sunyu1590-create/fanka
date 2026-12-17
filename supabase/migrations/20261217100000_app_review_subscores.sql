@@ -35,6 +35,11 @@ set
 where body ~ '^\[v[^\]]*流畅[1-5]\s*/\s*颜值[1-5]\s*/\s*性价比[1-5]\]'
   and (smoothness is null or design_score is null or value_score is null);
 
+-- 正文只有前缀的历史数据剥离后不满足「至少 2 字」约束，补一句等价说明。
 update public.app_reviews
-set body = btrim(regexp_replace(body, '^\[v[^\]]*?·\s*流畅[1-5]\s*/\s*颜值[1-5]\s*/\s*性价比[1-5]\]\s*', ''))
+set body = case
+    when btrim(regexp_replace(body, '^\[v[^\]]*?·\s*流畅[1-5]\s*/\s*颜值[1-5]\s*/\s*性价比[1-5]\]\s*', '')) = ''
+      then '仅评分，未填写文字评价'
+    else btrim(regexp_replace(body, '^\[v[^\]]*?·\s*流畅[1-5]\s*/\s*颜值[1-5]\s*/\s*性价比[1-5]\]\s*', ''))
+  end
 where body ~ '^\[v[^\]]*?·\s*流畅[1-5]\s*/\s*颜值[1-5]\s*/\s*性价比[1-5]\]';
