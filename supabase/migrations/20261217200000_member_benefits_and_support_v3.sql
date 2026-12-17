@@ -233,17 +233,17 @@ grant insert, delete on public.post_series_collaborators to authenticated;
 drop policy if exists post_series_collaborators_read on public.post_series_collaborators;
 create policy post_series_collaborators_read on public.post_series_collaborators for select to authenticated
   using (user_id = (select auth.uid()) or exists (
-    select 1 from public.post_series s where s.id = series_id and s.author_id = (select auth.uid())
+    select 1 from public.post_series s where s.id = series_id and s.creator_id = (select auth.uid())
   ));
 drop policy if exists post_series_collaborators_insert on public.post_series_collaborators;
 create policy post_series_collaborators_insert on public.post_series_collaborators for insert to authenticated
   with check (exists (
-    select 1 from public.post_series s where s.id = series_id and s.author_id = (select auth.uid())
+    select 1 from public.post_series s where s.id = series_id and s.creator_id = (select auth.uid())
   ));
 drop policy if exists post_series_collaborators_delete on public.post_series_collaborators;
 create policy post_series_collaborators_delete on public.post_series_collaborators for delete to authenticated
   using (user_id = (select auth.uid()) or exists (
-    select 1 from public.post_series s where s.id = series_id and s.author_id = (select auth.uid())
+    select 1 from public.post_series s where s.id = series_id and s.creator_id = (select auth.uid())
   ));
 
 -- ==================================================================

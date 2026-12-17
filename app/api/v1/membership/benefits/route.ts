@@ -70,9 +70,9 @@ export async function GET(req: NextRequest) {
     if (mode === "series") {
       const { data } = await admin
         .from("post_series")
-        .select("id,title,description,cover_url,author_id,member_limit,allows_collaborators")
-        .eq("author_id", user.id)
-        .order("updated_at", { ascending: false })
+        .select("id,title,description,creator_id,member_limit,allows_collaborators")
+        .eq("creator_id", user.id)
+        .order("created_at", { ascending: false })
         .limit(50);
       return { items: data || [], memberLimit: benefits.benefits.find((item) => item.key === "collection_limit")?.limit ?? 100 };
     }
@@ -176,8 +176,8 @@ export async function POST(req: NextRequest) {
       const seriesId = String(body.seriesId || "");
       const targetUser = String(body.userId || "");
       if (!seriesId || !targetUser) throw new ApiError(400, "缺少合集或用户");
-      const { data: series } = await admin.from("post_series").select("id,author_id,allows_collaborators").eq("id", seriesId).maybeSingle();
-      if (!series || series.author_id !== user!.id) throw new ApiError(403, "只有合集作者可以添加协作者");
+      const { data: series } = await admin.from("post_series").select("id,creator_id,allows_collaborators").eq("id", seriesId).maybeSingle();
+      if (!series || series.creator_id !== user!.id) throw new ApiError(403, "只有合集作者可以添加协作者");
       if (!series.allows_collaborators) {
         const allowed = benefits.benefits.find((item) => item.key === "collection_limit")?.unlocked;
         if (!allowed) throw new ApiError(403, "多人协作编辑是 Pro 会员权益");
