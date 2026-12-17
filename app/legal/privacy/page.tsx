@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import "./legal.css";
+import "../legal.css";
 
 export const metadata: Metadata = {
   title: "隐私政策 · 黑卡 HEIKA",
