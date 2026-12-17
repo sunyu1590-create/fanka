@@ -1,6 +1,6 @@
 "use client";
 
-import { DM_ALLOWED_ACCEPT, DM_RETENTION_NOTE } from "@/lib/dm-files";
+import { DM_RETENTION_NOTE } from "@/lib/dm-files";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudFetch } from "@/lib/cloud";
 import {
@@ -144,7 +144,7 @@ export default function ChatComposerTools({
         onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void onImage(file, false); onClose(); }} />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden
         onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void onImage(file, true); onClose(); }} />
-      <input ref={fileRef} type="file" hidden accept={DM_ALLOWED_ACCEPT}
+      <input ref={fileRef} type="file" hidden accept={""}
         onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void onFile(file); onClose(); }} />
 
       {!picker ? (

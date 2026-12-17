@@ -12,7 +12,7 @@ import RecoveryCodesPage from "./RecoveryCodesPage";
 import InvitationWelcomePage, { type InvitationWelcome } from "./InvitationWelcomePage";
 import type { NoticeOptions } from "./NoticeBanner";
 import { compressUploadImage } from "@/lib/image-compression";
-import { DM_ALLOWED_EXTENSIONS, DM_EXPIRED_TEXT, DM_IMAGE_EXPIRED_TEXT, DM_RETENTION_NOTE, daysUntil, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
+import { DM_EXPIRED_TEXT, DM_IMAGE_EXPIRED_TEXT, DM_RETENTION_NOTE, daysUntil, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes, type DmFileKind } from "@/lib/dm-files";
 import { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
 import { chatApi, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
 import { guardedExternalHref, updateClientSafetyPrefs } from "@/lib/safety-prefs-client";
@@ -979,10 +979,7 @@ export default function Messages({
     if (!active) return;
     setBusy(true);
     try {
-      const ext = dmFileExtension(file.name);
-      if (!DM_ALLOWED_EXTENSIONS.includes(ext as (typeof DM_ALLOWED_EXTENSIONS)[number])) {
-        throw new Error("目前仅支持发送图片、PDF 和 Word 文档");
-      }
+      // 全类型开放：任意后缀均可发送，仅保留大小上限（服务端按会员等级校验）。
       const uploaded = await uploadChatFile(active.id, file, file.name);
       if (uploaded.kind === "image") {
         const row = await chatApi.sendImage(active.id, uploaded.path, crypto.randomUUID(), "[图片]");
@@ -1779,8 +1776,9 @@ export default function Messages({
                             ? (m.metadata as { file?: { path?: string | null; name?: string; size?: number; mime?: string; kind?: string; label?: string; expired?: boolean; expiresAt?: string } }).file
                             : null;
                           const expired = Boolean(m.media_expired_at || file?.expired);
-                          const kind = (file?.kind || dmKindFromName(file?.name || "", file?.mime || "")) as "image" | "pdf" | "word" | "file";
+                          const kind = (file?.kind || dmKindFromName(file?.name || "", file?.mime || "")) as DmFileKind;
                           const label = file?.label || dmKindLabel(kind);
+                          const kindBadge = (value: DmFileKind) => value === "image" ? "IMG" : value === "video" ? "VID" : value === "audio" ? "AUD" : value === "pdf" ? "PDF" : value === "word" ? "DOC" : value === "archive" ? "ZIP" : "FILE";
                           const fileName = file?.name || "文件";
                           const badge = expired ? "" : (() => {
                             const expires = m.media_expires_at || file?.expiresAt;
@@ -1792,7 +1790,7 @@ export default function Messages({
                             if (!expired && !file) return null;
                             return (
                               <div className={`chat-file-card is-expired kind-${kind}`}>
-                                <span className={`chat-file-icon kind-${kind}`}>{kind === "pdf" ? "PDF" : kind === "word" ? "DOC" : kind === "image" ? "IMG" : "FILE"}</span>
+                                <span className={`chat-file-icon kind-${kind}`}>{kindBadge(kind)}</span>
                                 <span className="chat-file-copy">
                                   <strong>{fileName}</strong>
                                   <small>{kind === "image" ? DM_IMAGE_EXPIRED_TEXT : DM_EXPIRED_TEXT} · {label}{m.media_expired_at ? ` · ${new Date(m.media_expired_at).toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}` : ""}</small>
@@ -1802,7 +1800,7 @@ export default function Messages({
                           }
                           return (
                             <div className={`chat-file-card kind-${kind}`}>
-                              <span className={`chat-file-icon kind-${kind}`}>{kind === "pdf" ? "PDF" : kind === "word" ? "DOC" : kind === "image" ? "IMG" : "FILE"}</span>
+                              <span className={`chat-file-icon kind-${kind}`}>{kindBadge(kind)}</span>
                               <span className="chat-file-copy">
                                 <strong>{fileName}</strong>
                                 <small>{label} · {formatDmBytes(Number(file.size) || 0)} · {badge}</small>

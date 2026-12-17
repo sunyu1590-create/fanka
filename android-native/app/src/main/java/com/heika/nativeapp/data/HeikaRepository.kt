@@ -1656,8 +1656,13 @@ class HeikaRepository @Inject constructor(
     }
 
     /** 聊天图片沿用统一上传接口，服务端会按会员等级限制大小并写入保留期。 */
-    suspend fun uploadChatImage(conversationId: String, fileName: String, mimeType: String, bytes: ByteArray): JSONObject =
-        uploadChatFile(conversationId, fileName, mimeType, bytes)
+    suspend fun uploadChatImage(
+        conversationId: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        onProgress: (Int) -> Unit = {},
+    ): JSONObject = uploadChatFile(conversationId, fileName, mimeType, bytes, onProgress)
 
     suspend fun sendChatImage(conversationId: String, path: String, nonce: String, content: String = "[图片]"): JSONObject =
         messageAction(

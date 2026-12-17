@@ -1,21 +1,19 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { AtSign, Bell, BookOpenText, Bookmark, CheckCheck, ChevronRight, Hash, Heart, MessageCircle, RefreshCw, Reply, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { AtSign, Bell, BookOpenText, Bookmark, CheckCheck, ChevronRight, Hash, Heart, MessageCircle, Reply, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { guardedHref } from "./MarkdownContent";
 import type { Post } from "@/lib/content";
 
 type NotificationType = "creator_post" | "topic_post" | "series_post" | "comment" | "reply" | "mention" | "moderation" | "system_announcement" | "help_resolved" | "help_expiring_24h" | "help_expiring_2h" | "help_expired" | "post_rejected" | "appeal_result" | "app_linked" | "like" | "bookmark";
 type Item = { id: string; notification_type: NotificationType; title: string; body?: string | null; image_url?: string | null; action_label?: string | null; action_url?: string | null; created_at: string; read_at: string | null; post_id: string | null; actor: { nickname: string; avatar_url?: string | null } | null; post: Post | null };
-type FilterKey = "all" | "social" | "system" | "moderation" | "unread";
+type FilterKey = "all" | "unread" | "social";
 
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: "all", label: "全部" },
-  { key: "social", label: "互动" },
-  { key: "system", label: "官方公告" },
-  { key: "moderation", label: "审核" },
   { key: "unread", label: "未读" },
+  { key: "social", label: "互动" },
 ];
 
 const SOCIAL_TYPES = new Set(["creator_post", "topic_post", "series_post", "comment", "reply", "mention", "like", "bookmark", "app_linked"]);
@@ -24,8 +22,6 @@ const MODERATION_TYPES = new Set(["moderation", "post_rejected", "appeal_result"
 function inFilter(item: Item, filter: FilterKey) {
   if (filter === "all") return true;
   if (filter === "unread") return !item.read_at;
-  if (filter === "system") return item.notification_type === "system_announcement";
-  if (filter === "moderation") return MODERATION_TYPES.has(item.notification_type);
   return SOCIAL_TYPES.has(item.notification_type);
 }
 
@@ -97,7 +93,6 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
   const [unread, setUnread] = useState(0);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -106,7 +101,7 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
   const load = useCallback(async (nextPage = 1, append = false) => {
     if (!accountId) { setItems([]); setUnread(0); setTotal(0); setLoading(false); return; }
     if (append) setLoadingMore(true);
-    else { setRefreshing(true); if (!items.length) setLoading(true); }
+    else if (!items.length) setLoading(true);
     setError("");
     try {
       const response = await cloudFetch(`/api/v1/notifications?page=${nextPage}&limit=20`, { cache: "no-store" });
@@ -119,7 +114,7 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "通知加载失败");
     } finally {
-      setLoading(false); setRefreshing(false); setLoadingMore(false);
+      setLoading(false); setLoadingMore(false);
     }
   }, [accountId, items.length]);
 
@@ -128,8 +123,6 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
   const counts = useMemo(() => ({
     all: items.length,
     social: items.filter((item) => inFilter(item, "social")).length,
-    system: items.filter((item) => inFilter(item, "system")).length,
-    moderation: items.filter((item) => inFilter(item, "moderation")).length,
     unread: items.filter((item) => !item.read_at).length,
   }), [items]);
 
@@ -197,25 +190,19 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
 
   return (
     <section className="notification-center-page nc-page">
-      <header className="nc-head">
-        <div className="nc-head-copy">
-          <span className="nc-eyebrow">站内消息</span>
-          <h1>通知中心</h1>
-          <p>{unread > 0 ? `${unread} 条未读` : "全部已读"}<i />共 {total || items.length} 条通知</p>
+      <header className="nc-head-compact">
+        <div className="nc-title-row">
+          <h1>通知</h1>
+          {unread > 0 ? <span className="nc-unread-pill">{unread} 条未读</span> : <span className="nc-allread-pill">全部已读</span>}
         </div>
-        <div className="nc-head-actions">
-          <button type="button" className="nc-icon-button" aria-label="刷新通知" disabled={refreshing || loading} onClick={() => void load(1, false)}>
-            <RefreshCw size={16} className={refreshing ? "nc-spin" : ""} />
-          </button>
-          {unread > 0 && <button type="button" className="nc-readall" onClick={() => void markAll()}><CheckCheck size={15} />全部已读</button>}
-        </div>
+        {unread > 0 && <button type="button" className="nc-readall" onClick={() => void markAll()}><CheckCheck size={14} />全部已读</button>}
       </header>
 
       <div className="nc-tabs" role="tablist" aria-label="通知分类">
         {FILTERS.map((entry) => (
           <button key={entry.key} type="button" role="tab" aria-selected={filter === entry.key} className={`nc-tab${filter === entry.key ? " active" : ""}`} onClick={() => setFilter(entry.key)}>
             {entry.label}
-            {entry.key === "unread" ? (counts.unread > 0 ? <em>{counts.unread}</em> : null) : (counts[entry.key] ? <em>{counts[entry.key]}</em> : null)}
+            {entry.key === "unread" && counts.unread > 0 ? <em>{counts.unread}</em> : null}
           </button>
         ))}
       </div>
@@ -233,30 +220,29 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
       ) : (
         <div className="nc-groups">
           {error && <div className="nc-inline-error">{error}</div>}
-          {grouped.map((group) => (
-            <section className="nc-group" key={group.label}>
-              <h3 className="nc-group-label">{group.label}</h3>
-              <div className="nc-list">
-                {group.rows.map((item) => (
-                  <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
-                    <span className="nc-icon">{item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
-                    <span className="nc-copy">
-                      <span className="nc-row-meta">
-                        <strong>{actorLabel(item)}</strong>
-                        <em className="nc-tag">{typeLabel(item.notification_type)}</em>
-                        <time>{timeLabel(item.created_at)}</time>
-                      </span>
-                      <span className="nc-title">{item.title}</span>
-                      {item.notification_type === "system_announcement" && item.body && <span className="nc-excerpt">{item.body}</span>}
-                      {item.post?.title && <span className="nc-ref">《{item.post.title}》</span>}
-                    </span>
-                    {!item.read_at && <i className="nc-dot" aria-label="未读" />}
-                    <ChevronRight size={16} className="nc-arrow" />
-                  </button>
-                ))}
-              </div>
-            </section>
+          {grouped.map((group, index) => (
+            <div className="nc-divider" key={group.label}>
+              <span>{index === 0 ? "" : group.label}</span>
+            </div>
           ))}
+          <div className="nc-list">
+            {filtered.map((item) => (
+              <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
+                <span className="nc-icon">{item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
+                <span className="nc-copy">
+                  <span className="nc-row-meta">
+                    <strong>{actorLabel(item)}</strong>
+                    <em className="nc-tag">{typeLabel(item.notification_type)}</em>
+                    <time>{timeLabel(item.created_at)}</time>
+                  </span>
+                  <span className="nc-title">{item.title}</span>
+                  {item.notification_type === "system_announcement" && item.body && <span className="nc-excerpt">{item.body}</span>}
+                  {item.post?.title && <span className="nc-ref">《{item.post.title}》</span>}
+                </span>
+                {!item.read_at && <i className="nc-dot" aria-label="未读" />}
+              </button>
+            ))}
+          </div>
           {hasMore && <button type="button" className="nc-loadmore" disabled={loadingMore} onClick={() => void load(Math.ceil(items.length / 20) + 1, true)}>{loadingMore ? "正在加载…" : "加载更多通知"}</button>}
         </div>
       )}

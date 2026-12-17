@@ -633,6 +633,9 @@
 .chat-file-card.kind-word .chat-file-icon { background: rgba(59, 130, 246, 0.14); color: #3b82f6; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; }
 .chat-file-card.kind-image .chat-file-icon { background: rgba(16, 185, 129, 0.14); color: #10b981; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; }
 .chat-file-card.kind-file .chat-file-icon { font-size: 10px; font-weight: 800; }
+.chat-file-card.kind-video .chat-file-icon { background: rgba(168, 85, 247, 0.16); color: #a855f7; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; }
+.chat-file-card.kind-audio .chat-file-icon { background: rgba(14, 165, 233, 0.16); color: #0ea5e9; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; }
+.chat-file-card.kind-archive .chat-file-icon { background: rgba(245, 158, 11, 0.16); color: #f59e0b; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; }
 .chat-file-card.is-expired { opacity: 0.72; filter: saturate(0.6); }
 .chat-file-card.is-expired .chat-file-copy strong { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
 .chat-image-wrap { position: relative; display: inline-block; max-width: 100%; }

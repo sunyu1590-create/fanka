@@ -10671,6 +10671,45 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   .nc-modal { padding: 22px 18px 18px; border-radius: 22px !important; }
 }
 
+/* ---------- 通知中心 2.0：精简层级 + 固态玻璃 ---------- */
+.nc-head-compact { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 0 14px; }
+.nc-title-row { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.nc-title-row h1 { margin: 0; font-size: 19px; line-height: 1.2; letter-spacing: -.02em; color: var(--ink); }
+.nc-unread-pill, .nc-allread-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 650; }
+.nc-unread-pill { border: 1px solid color-mix(in srgb, var(--action) 36%, transparent); background: color-mix(in srgb, var(--action) 13%, transparent); color: var(--action); }
+.nc-allread-pill { border: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--muted); font-weight: 550; }
+.nc-head-compact .nc-readall { height: 32px; padding: 0 12px; font-size: 11.5px; border-radius: 11px; }
+.nc-tabs { gap: 7px; margin-bottom: 12px; }
+.nc-tab { height: 31px; padding: 0 12px; font-size: 11.5px; border-radius: 999px; background: var(--glass-solid-bg); border-color: var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
+.nc-tab.active { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.nc-tab.active em { opacity: .75; }
+.nc-groups { gap: 0; }
+.nc-divider { display: flex; align-items: center; gap: 10px; margin: 13px 2px 9px; color: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; }
+.nc-divider::before, .nc-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.nc-divider:first-child { margin-top: 2px; }
+.nc-divider:first-child::before { display: none; }
+.nc-divider span { flex: none; }
+.nc-list { display: grid; gap: 8px; }
+.nc-card { grid-template-columns: auto minmax(0, 1fr); gap: 11px; padding: 12px 13px; border-radius: 15px !important; background: var(--glass-solid-bg); border-color: var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
+.nc-card.is-unread { border-color: color-mix(in srgb, var(--action) 30%, var(--glass-solid-border)); }
+.nc-icon { width: 34px; height: 34px; border-radius: 11px; border: 0; background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--muted); }
+.nc-icon, .nc-icon img { display: block; }
+.nc-icon svg { width: 15px; height: 15px; }
+.nc-copy { gap: 3px; }
+.nc-row-meta { gap: 6px; font-size: 10px; }
+.nc-tag { padding: 1px 6px; font-size: 9px; }
+.nc-title { font-size: 13px; }
+.nc-dot { top: 14px; right: 12px; width: 6px; height: 6px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 14%, transparent); }
+.nc-loadmore { border-radius: 13px; background: var(--glass-solid-bg); border-color: var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
+.nc-empty { border-radius: 16px; }
+.nc-skeleton { border-radius: 15px; }
+.nc-skeleton i { width: 34px; height: 34px; border-radius: 11px; }
+@media (max-width: 640px) {
+  .nc-head-compact { margin-bottom: 12px; }
+  .nc-card { padding: 11px 11px; gap: 10px; }
+}
+
+
 /* ---------- 路由级骨架屏（PageSkeleton） ---------- */
 .hsk-page {
   box-sizing: border-box;

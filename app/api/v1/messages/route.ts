@@ -9,7 +9,7 @@ import { scanOutgoing } from "@/lib/server/trust/secrets";
 import { isRiskCategoryEnabled, loadSafetyPrefs } from "@/lib/server/trust/prefs";
 import type { SafetyPrefs } from "@/lib/server/trust/types";
 import { maybeCleanupExpiredDmMedia, resolveDmSenderPolicy } from "@/lib/server/dm-retention";
-import { DM_ALLOWED_EXTENSIONS, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
+import { dmKindFromName, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
 
 type Conversation = { id: string; user_a: string; user_b: string; created_at: string };
 
@@ -647,9 +647,9 @@ export async function POST(req: NextRequest) {
     // ---- 文件消息（图片 / PDF / Word；统一走 /api/v1/messages/upload 上传）----
     if (action === "send_file") {
       const path = typeof body.path === "string" ? body.path : "";
-      const ext = dmFileExtension(path);
-      const pattern = new RegExp(`^${conversation!.id}/${me}/[0-9a-f-]{36}\\.(?:${DM_ALLOWED_EXTENSIONS.join("|")})$`, "i");
-      if (!pattern.test(path) || !DM_ALLOWED_EXTENSIONS.includes(ext as (typeof DM_ALLOWED_EXTENSIONS)[number])) {
+      // 全类型开放：路径校验放宽为任意 1-8 位字母数字后缀（仍限定本人会话目录下的 UUID 文件名）。
+      const pattern = new RegExp(`^${conversation!.id}/${me}/[0-9a-f-]{36}\\.[a-z0-9]{1,8}$`, "i");
+      if (!pattern.test(path)) {
         throw new ApiError(400, "文件路径无效，请重新上传");
       }
       const peer = peerOf(conversation!, me);

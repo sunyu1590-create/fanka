@@ -248,6 +248,8 @@ data class MessagesState(
     val pickerNonces: Map<String, String> = emptyMap(),
     val scanPrompt: ScanPrompt? = null,
     val uploading: Boolean = false,
+    val uploadProgress: Int = 0,
+    val uploadLabel: String? = null,
     val localKeepVersion: Int = 0,
     // 系统通知（官方公告）未读摘要：并入消息页未读统计，入口行也用它做副标题。
     val notificationUnread: Int = 0,
@@ -378,9 +380,9 @@ class MessagesViewModel @Inject constructor(
         }
     }
 
-    fun refreshActive() = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun refreshActive(force: Boolean = false) = viewModelScope.launch(HeikaCoroutineGuard) {
         val id = mutableState.value.activeId ?: return@launch
-        loadConversation(id)
+        loadConversation(id, forceRefresh = force)
         loadActiveSettings(id)
     }
 
@@ -421,7 +423,7 @@ class MessagesViewModel @Inject constructor(
         pollingJob = viewModelScope.launch(HeikaCoroutineGuard) {
             while (true) {
                 val active = mutableState.value.activeId
-                if (active == null) load() else refreshActive()
+                if (active == null) load() else refreshActive(force = true)
                 delay(if (active == null) 20_000 else 12_000)
             }
         }
@@ -429,32 +431,56 @@ class MessagesViewModel @Inject constructor(
 
     fun stopForegroundSync() { pollingJob?.cancel(); pollingJob = null }
 
-    private suspend fun loadConversation(id: String) {
+    private suspend fun loadConversation(id: String, forceRefresh: Boolean = false) {
         // 慢网络下会话请求会排队，这里用循环而不是递归重试，
         // 避免 generation 连续变化时堆栈无限增长导致崩溃。
         var target: String? = id
         var hops = 0
         while (target != null && hops < 3) {
             hops++
-            target = loadConversationOnce(target)
+            target = loadConversationOnce(target, forceRefresh)
         }
     }
 
-    private suspend fun loadConversationOnce(id: String): String? {
+    private suspend fun loadConversationOnce(id: String, forceRefresh: Boolean = false): String? {
         if (!conversationMutex.tryLock()) { pendingConversationId = id; return null }
         val requestGeneration = conversationGeneration
         val requestUserId = mutableState.value.userId
         try {
-            // Cold start: show the account-isolated cache first, then reconcile with the server.
-            if (mutableState.value.messages.none { it.conversationId == id } && requestUserId != null) {
+            // Cache-first：本地缓存命中（非空）就直接渲染并结束，不再请求云端，
+            // 避免打开私聊时并发拉取大量消息与图片导致卡顿；只有缓存为空或用户
+            // 主动下拉刷新 / 发送消息后才走网络。
+            var hasCached = false
+            if (requestUserId != null) {
                 val cached = runCatching { repository.cachedConversation(requestUserId, id) }.getOrNull()
                 if (cached != null && requestGeneration == conversationGeneration && mutableState.value.activeId == id) {
                     val cachedRows = parseMessages(cached)
-                    mutableState.update { state ->
-                        if (state.activeId != id || state.messages.any { it.conversationId == id }) state
-                        else state.copy(messages = cachedRows.sortedBy { it.createdAt }, loading = false)
+                    if (cachedRows.isNotEmpty()) {
+                        hasCached = true
+                        mutableState.update { state ->
+                            if (state.activeId != id || state.messages.any { it.conversationId == id }) state
+                            else state.copy(messages = cachedRows.sortedBy { it.createdAt }, loading = false, error = null)
+                        }
+                        // 打开即读：仅上报已读回执，不触发消息拉取。
+                        val userId = requestUserId
+                        if (mutableState.value.messages.any { it.conversationId == id && it.senderId != userId }) {
+                            runCatching { repository.markConversationRead(id) }
+                                .onSuccess {
+                                    mutableState.update { state ->
+                                        if (state.activeId != id) state else state.copy(conversations = state.conversations.map { row ->
+                                            if (row.id == id) row.copy(unread = 0, manualUnread = false) else row
+                                        })
+                                    }
+                                }
+                                .onFailure { retryReadFor = id }
+                        }
+                        if (!forceRefresh) return null
                     }
                 }
+            }
+            if (hasCached && !forceRefresh) return null
+            if (!forceRefresh) {
+                // 缓存为空才请求云端；保留原有服务端对账路径（发送后与下拉刷新走 force 分支）。
             }
             runCatching { repository.conversation(id) }.onSuccess { data ->
                 if (requestGeneration != conversationGeneration || mutableState.value.activeId != id || mutableState.value.userId != requestUserId) return@onSuccess
@@ -778,7 +804,7 @@ class MessagesViewModel @Inject constructor(
             }
         }
         mutableState.update { it.copy(uploading = false) }
-        loadConversation(id)
+        loadConversation(id, forceRefresh = true)
         load()
     }
 
@@ -786,17 +812,19 @@ class MessagesViewModel @Inject constructor(
         val current = mutableState.value
         val id = current.activeId ?: return@launch
         if (current.uploading) return@launch
-        mutableState.update { it.copy(uploading = true, error = null) }
+        mutableState.update { it.copy(uploading = true, uploadProgress = 0, uploadLabel = if (camera) "[拍摄]" else "[图片]", error = null) }
         runCatching {
-            val uploaded = repository.uploadChatImage(id, fileName, mimeType, bytes)
+            val uploaded = repository.uploadChatImage(id, fileName, mimeType, bytes) { progress ->
+                mutableState.update { it.copy(uploadProgress = progress) }
+            }
             repository.sendChatImage(id, uploaded.optString("path"), UUID.randomUUID().toString(), if (camera) "[拍摄]" else "[图片]")
         }.onSuccess { data ->
             parseMessage(data)?.let { message ->
                 mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
             }
-            loadConversation(id)
+            loadConversation(id, forceRefresh = true)
         }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "图片发送失败") } }
-        mutableState.update { it.copy(uploading = false) }
+        mutableState.update { it.copy(uploading = false, uploadProgress = 0, uploadLabel = null) }
     }
 
     /** 私聊文件下载：优先使用本机保留副本，其次按消息换取签名地址（历史附件仍走旧接口）。 */
@@ -821,14 +849,12 @@ class MessagesViewModel @Inject constructor(
         val current = mutableState.value
         val id = current.activeId ?: return@launch
         if (current.uploading) return@launch
-        val ext = fileName.substringAfterLast('.', "").lowercase()
-        if (ext !in setOf("jpg", "jpeg", "png", "webp", "gif", "pdf", "doc", "docx")) {
-            mutableState.update { it.copy(error = "目前仅支持发送图片、PDF 和 Word 文档") }
-            return@launch
-        }
-        mutableState.update { it.copy(uploading = true, error = null) }
+        // 全类型开放：任意后缀均可发送，仅保留会员等级大小上限（服务端校验）。
+        mutableState.update { it.copy(uploading = true, uploadProgress = 0, uploadLabel = fileName, error = null) }
         runCatching {
-            val uploaded = repository.uploadChatFile(id, fileName, mimeType, bytes)
+            val uploaded = repository.uploadChatFile(id, fileName, mimeType, bytes) { progress ->
+                mutableState.update { it.copy(uploadProgress = progress) }
+            }
             val path = uploaded.optString("path")
             val kind = uploaded.optString("kind")
             if (kind == "image") {
@@ -840,10 +866,10 @@ class MessagesViewModel @Inject constructor(
             parseMessage(data)?.let { message ->
                 mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
             }
-            loadConversation(id)
+            loadConversation(id, forceRefresh = true)
             load()
         }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "文件发送失败") } }
-        mutableState.update { it.copy(uploading = false) }
+        mutableState.update { it.copy(uploading = false, uploadProgress = 0, uploadLabel = null) }
     }
 
     /** 按设置自动把私聊图片/文件保留到本机，服务端过期后仍可查看。 */
@@ -927,7 +953,7 @@ class MessagesViewModel @Inject constructor(
                 s.copy(messages = merged, draft = if (s.draft.trim() == text) "" else s.draft, sending = false,
                     replyTo = null, pendingMessages = s.pendingMessages.filterNot { p -> p.nonce == nonce })
             }
-            loadConversation(id); load()
+            loadConversation(id, forceRefresh = true); load()
         }.onFailure { error ->
             mutableState.update { s ->
                 s.copy(sending = false, pendingMessages = s.pendingMessages.map { p ->

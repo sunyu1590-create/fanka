@@ -64,13 +64,14 @@ test("v16 #10/#12: Pull-to-refresh on Home/Messages/Profile & MessagesScreen qui
   assert.match(prof, /refreshPullThreshold/);
 });
 
-test("v16 #11: Native EditProfileNativeScreen with gesture cover cropper wired in HeikaNativeApp", () => {
+test("v16 #11: 编辑资料统一直达网页全屏编辑页（旧深链兼容）", () => {
   const edit = read("android-native/app/src/main/java/com/heika/nativeapp/feature/profile/EditProfileNativeScreen.kt");
   const app = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaNativeApp.kt");
   assert.match(edit, /decodeSampledOrientedBitmap/);
   assert.match(edit, /detectTransformGestures/);
-  assert.match(app, /EditProfileNativeScreen/);
+  assert.match(app, /onEditProfile = \{ nav\.navigate\("edit-profile-web"\) \}/);
   assert.match(app, /composable\("edit-profile-web"\)/);
+  assert.match(app, /兼容旧深链：编辑资料统一直达网页全屏编辑页/);
 });
 
 test("v16 #13: Web custom reading background module & panel wired into Community.tsx", () => {

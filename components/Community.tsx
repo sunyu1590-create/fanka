@@ -7583,17 +7583,6 @@ export default function Community({
                   保存兴趣 · 已选 {state.interests.length} 个
                 </button>
               </>
-            ) : modal === "profile" ? (
-              <AccountProfile
-                name={state.name}
-                bio={state.bio}
-                avatar={state.avatar}
-                details={state.profileDetails}
-                onSave={(name, bio, avatar, profileDetails) =>
-                  update((s) => ({ ...s, name, bio, avatar, profileDetails }))
-                }
-                onClose={() => setModal(null)}
-              />
             ) : modal === "notifications" ? (
               <>
                 <div className="eyebrow">偏好设置</div>

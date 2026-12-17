@@ -533,7 +533,7 @@ fun HeikaNativeApp(
                         onMembership = { openDestination(HeikaDestination.Membership) },
                         onMessage = { id -> openDestination(HeikaDestination.StartConversation(id)) },
                         onLogin = { nav.navigate("account") },
-                        onEditProfile = { nav.navigate("edit-profile") },
+                        onEditProfile = { nav.navigate("edit-profile-web") },
                         // 今日任务进原生二级页（需求 7），探索中心也进原生页
                         onExplore = { nav.navigate("web/explore-center") },
                         onDailyTasks = { nav.navigate("exploration/tasks") },
@@ -1107,7 +1107,7 @@ fun HeikaNativeApp(
                         focusQuery = entry.arguments?.getString("focus").orEmpty(),
                         onBack = { nav.popBackStack() },
                         onAccount = { nav.navigate("account") },
-                        onEditProfile = { nav.navigate("edit-profile") },
+                        onEditProfile = { nav.navigate("edit-profile-web") },
                         onMembership = { openDestination(HeikaDestination.Membership) },
                         onAbout = { nav.navigate("about") },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
@@ -1115,22 +1115,27 @@ fun HeikaNativeApp(
                     )
                 }
                 composable("edit-profile") {
+                    // 兼容旧深链：编辑资料统一直达网页全屏编辑页（与 edit-profile-web 同一实现），
+                    // 不再进入内容受限的原生简版编辑页。
+                    val webViewModel: WebContainerViewModel = hiltViewModel()
+                    val webState by webViewModel.state.collectAsState()
                     val currentEntry by nav.currentBackStackEntryAsState()
                     val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
-                    val profileState by profileViewModel.state.collectAsState()
-                    val p = profileState.profile
-                    com.heika.nativeapp.feature.profile.EditProfileNativeScreen(
-                        initialNickname = p?.nickname.orEmpty(),
-                        initialBio = p?.bio.orEmpty(),
-                        initialAvatar = p?.avatar,
-                        initialCover = p?.cover,
-                        initialFocusX = p?.coverMeta?.focusX ?: 50f,
-                        initialFocusY = p?.coverMeta?.focusY ?: 50f,
-                        initialZoom = p?.coverMeta?.zoom ?: 1f,
+                    NativeWebScreen(
+                        title = "编辑个人资料",
+                        path = "/?app=1&mine=profile&requireAuth=1",
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
                         onBack = { nav.popBackStack() },
-                        onOpenWebEditor = { nav.navigate("edit-profile-web") },
-                        onSaved = { profileViewModel.load(null, force = true) },
+                        onEvent = { type, _ ->
+                            when (type) {
+                                "profile-updated" -> profileViewModel.load(null, force = true)
+                                "close" -> nav.popBackStack()
+                            }
+                        },
                     )
                 }
                 composable("edit-profile-web") {

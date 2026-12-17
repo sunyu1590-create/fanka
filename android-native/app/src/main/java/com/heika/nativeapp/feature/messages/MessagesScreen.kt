@@ -289,14 +289,6 @@ fun MessagesScreen(
                     )
                 }
                 Box {
-                    HeikaLiquidGlassIconButton(onClick = { overlay = ChatOverlay.Requests }, hazeState = hazeState, size = 36.dp) {
-                        Icon(HeikaIcons.UserSearch, "消息请求", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
-                    }
-                    if (state.pendingRequestCount > 0) {
-                        Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
-                    }
-                }
-                Box {
                     HeikaLiquidGlassIconButton(onClick = onNotifications, hazeState = hazeState, size = 36.dp) {
                         Icon(HeikaIcons.Notifications, "通知", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                     }
@@ -305,8 +297,37 @@ fun MessagesScreen(
                         Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
                     }
                 }
-                HeikaLiquidGlassIconButton(onClick = { viewModel.load() }, hazeState = hazeState, size = 36.dp) {
-                    Icon(HeikaIcons.Retry, "刷新消息", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(17.dp))
+                // 精简顶栏：消息请求 / 刷新 / 聊天设置收进一个「更多」菜单，减少顶部按钮密度。
+                var moreMenuOpen by remember { mutableStateOf(false) }
+                Box {
+                    HeikaLiquidGlassIconButton(onClick = { moreMenuOpen = true }, hazeState = hazeState, size = 36.dp) {
+                        Icon(HeikaIcons.More, "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                    }
+                    if (state.pendingRequestCount > 0 || state.notificationUnread > 0) {
+                        Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = moreMenuOpen,
+                        onDismissRequest = { moreMenuOpen = false },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        @androidx.compose.runtime.Composable
+                        fun menuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                        Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onBackground)
+                                        Text(label, fontSize = 13.sp)
+                                    }
+                                },
+                                onClick = onClick,
+                            )
+                        }
+                        menuRow(HeikaIcons.UserSearch, "消息请求${if (state.pendingRequestCount > 0) " · ${state.pendingRequestCount} 条待处理" else ""}") { moreMenuOpen = false; overlay = ChatOverlay.Requests }
+                        menuRow(HeikaIcons.Retry, "刷新消息") { moreMenuOpen = false; viewModel.load() }
+                        menuRow(HeikaIcons.Settings, "聊天设置") { moreMenuOpen = false; overlay = ChatOverlay.Settings }
+                    }
                 }
             }
             if (state.error?.contains("登录") == true) {
@@ -699,7 +720,11 @@ fun MessagesScreen(
             }
             val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                 if (uri != null) {
-                    readUri(context, uri, 30L * 1024 * 1024)?.let { (bytes, mime, name) ->
+                    val picked = readUri(context, uri, 50L * 1024 * 1024)
+                    if (picked == null) {
+                        viewModel.reportError("文件读取失败，或超过当前会员等级大小上限（免费 20MB · Plus 30MB · Pro 50MB）")
+                    } else {
+                        val (bytes, mime, name) = picked
                         viewModel.sendFileBytes(bytes, mime, name)
                     }
                 }
@@ -741,6 +766,35 @@ fun MessagesScreen(
                 ) {
                     listOf("😀", "😄", "😂", "😊", "😍", "🤔", "😮", "😢", "👍", "🙏", "❤️", "🔥", "✨", "🎉", "✅", "📌").forEach { emoji ->
                         Text(emoji, Modifier.clip(RoundedCornerShape(7.dp)).clickable { viewModel.setDraft((state.draft + emoji).take(2000)); emojiOpen = false }.padding(6.dp), fontSize = 18.sp)
+                    }
+                }
+            }
+            // 上传进度条：发送图片/文件时在输入栏上方显示，完成后自动消失。
+            if (state.uploading && state.uploadLabel != null) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (state.uploadProgress >= 100) "发送中…" else "正在发送 ${state.uploadLabel}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("${state.uploadProgress.coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth(state.uploadProgress.coerceIn(0, 100) / 100f).height(3.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
                     }
                 }
             }
@@ -1504,10 +1558,17 @@ private fun MessageBubble(
                     } else {
                         Box(contentAlignment = Alignment.TopEnd) {
                             AsyncImage(
-                                model = imageUrl,
+                                model = coil3.request.ImageRequest.Builder(localContext)
+                                    .data(imageUrl)
+                                    // 聊天气泡显示上限约 210dp，限尺寸解码避免原图全尺寸占用内存与带宽。
+                                    .size(630, 780)
+                                    .memoryCacheKey("chat-img:${message.id}")
+                                    .diskCacheKey("chat-img:${message.id}")
+                                    .build(),
                                 contentDescription = "聊天图片",
                                 contentScale = ContentScale.Crop,
                                 onError = { imageFailed = true },
+                                imageLoader = com.heika.nativeapp.ui.LocalHeikaImageLoader.current,
                                 modifier = imageModifier.widthIn(min = 120.dp, max = 210.dp).heightIn(min = 96.dp, max = 260.dp),
                             )
                             chatRetentionBadge(message.mediaExpiresAt)?.let { badge ->
@@ -1541,16 +1602,31 @@ private fun MessageBubble(
                     val kind = file.optString("kind").ifBlank {
                         when (ext) {
                             "jpg", "jpeg", "png", "webp", "gif" -> "image"
+                            "mp4", "mov", "avi", "mkv", "webm", "m4v", "flv", "wmv" -> "video"
+                            "mp3", "wav", "ogg", "m4a", "flac", "aac", "amr", "wma" -> "audio"
                             "pdf" -> "pdf"
                             "doc", "docx" -> "word"
+                            "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "apk", "ipa" -> "archive"
                             else -> "file"
                         }
                     }
                     val label = file.optString("label").ifBlank {
-                        when (kind) { "pdf" -> "PDF"; "word" -> "Word"; "image" -> "图片"; else -> "文件" }
+                        when (kind) {
+                            "pdf" -> "PDF"; "word" -> "Word"; "image" -> "图片"
+                            "video" -> "视频"; "audio" -> "音频"; "archive" -> "压缩包"
+                            else -> "文件"
+                        }
                     }
-                    val badgeColor = when (kind) { "pdf" -> Color(0xFFEF4444); "word" -> Color(0xFF3B82F6); "image" -> Color(0xFF10B981); else -> MaterialTheme.colorScheme.primary }
-                    val badgeLetter = when (kind) { "pdf" -> "PDF"; "word" -> "DOC"; "image" -> "IMG"; else -> "FILE" }
+                    val badgeColor = when (kind) {
+                        "pdf" -> Color(0xFFEF4444); "word" -> Color(0xFF3B82F6); "image" -> Color(0xFF10B981)
+                        "video" -> Color(0xFFA855F7); "audio" -> Color(0xFF0EA5E9); "archive" -> Color(0xFFF59E0B)
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    val badgeLetter = when (kind) {
+                        "pdf" -> "PDF"; "word" -> "DOC"; "image" -> "IMG"
+                        "video" -> "VID"; "audio" -> "AUD"; "archive" -> "ZIP"
+                        else -> "FILE"
+                    }
                     val sizeLabel = when {
                         bytes >= 1024 * 1024 -> String.format("%.1f MB", bytes / 1024.0 / 1024.0)
                         bytes >= 1024 -> String.format("%.1f KB", bytes / 1024.0)

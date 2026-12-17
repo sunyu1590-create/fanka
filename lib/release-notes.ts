@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.68",
+    date: "2026.12.17",
+    notes: [
+      { category: "新功能", text: "私聊文件发送全面开放：任意后缀均可发送，新增视频/音频/压缩包等类型卡片与彩色徽标，网页端与 APP 端同步。" },
+      { category: "体验优化", text: "通知中心精简：头部压成一行、筛选收敛为全部/未读/互动、卡片瘦身并改用固态玻璃，日期改为细分割线。" },
+      { category: "体验优化", text: "APP 消息页顶栏精简：消息请求/刷新/聊天设置收进「更多」菜单；APP 编辑资料统一直达网页全屏编辑页，告别内容受限的简版胶囊页。" },
+      { category: "体验优化", text: "APP 私聊打开提速：本地缓存优先直接渲染，不再每次强制拉云端；聊天图片缓存键改用消息 ID，签名地址变化不再导致图片反复下载。" },
+      { category: "体验优化", text: "发送图片/文件时在输入栏上方显示实时上传进度条，APP 端同款。" },
+    ],
+  },
+  {
     version: "2.78.67",
     date: "2026.12.17",
     notes: [

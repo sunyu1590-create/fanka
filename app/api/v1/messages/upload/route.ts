@@ -5,7 +5,9 @@ import { adminClient } from "@/lib/server/admin-client";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { resolveDmSenderPolicy } from "@/lib/server/dm-retention";
-import { dmFileExtension, dmKindFromName, DM_ALLOWED_EXTENSIONS, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
+import { dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
+
+const KNOWN_SIGNATURE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "pdf", "doc", "docx"]);
 
 const MIME_BY_EXT: Record<string, string> = {
   jpg: "image/jpeg",
@@ -13,9 +15,35 @@ const MIME_BY_EXT: Record<string, string> = {
   png: "image/png",
   webp: "image/webp",
   gif: "image/gif",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
   pdf: "application/pdf",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain",
+  md: "text/markdown",
+  csv: "text/csv",
+  json: "application/json",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  mkv: "video/x-matroska",
+  avi: "video/x-msvideo",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  m4a: "audio/mp4",
+  flac: "audio/flac",
+  zip: "application/zip",
+  rar: "application/vnd.rar",
+  "7z": "application/x-7z-compressed",
+  tar: "application/x-tar",
+  gz: "application/gzip",
+  apk: "application/vnd.android.package-archive",
 };
 
 function asciiAt(bytes: Uint8Array, offset: number, length: number) {
@@ -52,9 +80,8 @@ export async function POST(req: NextRequest) {
 
     const originalName = safeDisplayName(String(form.get("name") || file.name || "文件"));
     const ext = dmFileExtension(originalName);
-    if (!DM_ALLOWED_EXTENSIONS.includes(ext as (typeof DM_ALLOWED_EXTENSIONS)[number])) {
-      throw new ApiError(400, "目前仅支持发送图片、PDF 和 Word 文档");
-    }
+    // 全类型开放：任意后缀均可发送，仅保留大小上限与保留期策略。
+    if (!ext) throw new ApiError(400, "文件缺少扩展名，无法上传");
     const kind = dmKindFromName(originalName, file.type);
     const mime = MIME_BY_EXT[ext] || file.type || "application/octet-stream";
 
@@ -65,7 +92,10 @@ export async function POST(req: NextRequest) {
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!looksLikeFile(bytes, ext)) {
-      throw new ApiError(400, "文件内容与格式不一致，请重新选择");
+      // 未知签名格式的文件放行（任意后缀策略），仅拦截明确对不上的已知格式。
+      if (KNOWN_SIGNATURE_EXTENSIONS.has(ext)) {
+        throw new ApiError(400, "文件内容与格式不一致，请重新选择");
+      }
     }
 
     const db = adminClient();
