@@ -43,6 +43,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(158, "2026.12.17", listOf("修复私聊图片/文件被误判为已过期；图片查看器改为后台加载并显示真实加载进度；发现页筛选条随内容滚动、回到顶部才显示")),
     NativeRelease(157, "2026.12.17", listOf(
         "私聊支持发送图片、PDF、Word，识别文件类型并适配图标；按等级限制单文件 20 / 30 / 50 MB。",
         "私聊图片与文件按等级保留 7 / 16 / 30 天，到期自动清理服务端文件并显示过期占位；作品永久保留。",

@@ -676,7 +676,7 @@ class MessagesViewModel @Inject constructor(
                             if (id.isBlank() || type.isBlank()) null else ChatPickerItem(
                                 id = id, type = type, title = row.optString("title").ifBlank { "未命名内容" },
                                 subtitle = listOf(row.optString("author"), row.optString("meta")).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null },
-                                cover = row.optString("cover").takeIf(String::isNotBlank),
+                                cover = row.optNullableString("cover"),
                             )
                         }
                     } ?: emptyList()
@@ -1167,10 +1167,10 @@ class MessagesViewModel @Inject constructor(
                         row.optString("id"), row.optString("conversation_id"), row.optString("sender_id"),
                         row.optString("body"), row.optString("created_at"),
                         row.optString("message_type").ifBlank { "text" },
-                        row.optString("media_path").takeIf(String::isNotBlank),
-                        row.optString("safety_flag").takeIf(String::isNotBlank),
+                        row.optNullableString("media_path"),
+                        row.optNullableString("safety_flag"),
                         row.optString("peer_name").ifBlank { "探索者" },
-                        row.optString("peer_avatar").takeIf(String::isNotBlank),
+                        row.optNullableString("peer_avatar"),
                     )
                 }.filter { it.id.isNotBlank() }
                 mutableState.update { it.copy(searchResults = hits, searchingMessages = false) }
@@ -1189,9 +1189,9 @@ class MessagesViewModel @Inject constructor(
                     ChatMediaItem(
                         row.optString("id"), row.optString("sender_id"), row.optString("body"), row.optString("created_at"),
                         row.optString("message_type").ifBlank { "text" },
-                        row.optString("media_path").takeIf(String::isNotBlank),
+                        row.optNullableString("media_path"),
                         parseMetadata(row.opt("metadata")),
-                        row.optString("url").takeIf(String::isNotBlank),
+                        row.optNullableString("url"),
                     )
                 }.filter { it.id.isNotBlank() }
                 mutableState.update { it.copy(mediaItems = items, loadingMedia = false) }
@@ -1245,7 +1245,7 @@ class MessagesViewModel @Inject constructor(
                     ChatFavorite(
                         row.optString("message_id"), row.optString("favorited_at"),
                         row.optJSONObject("message")?.let(::parseMessage),
-                        row.optString("peer_id").takeIf(String::isNotBlank),
+                        row.optNullableString("peer_id"),
                         row.optBoolean("unavailable"),
                     )
                 }.filter { it.messageId.isNotBlank() }
@@ -1320,7 +1320,7 @@ class MessagesViewModel @Inject constructor(
     private fun parsePeer(json: JSONObject) = NativePeer(
         json.optString("id"),
         json.optString("nickname").ifBlank { "探索者" },
-        json.optString("avatar_url").takeIf(String::isNotBlank),
+        json.optNullableString("avatar_url"),
         json.optString("bio"),
         json.optJSONArray("badges").jsonObjects().map { row -> NativeBadge(row.optString("id"), row.optString("label"), row.optString("description"), row.optString("color")) },
     )
@@ -1330,11 +1330,11 @@ class MessagesViewModel @Inject constructor(
         NativeConversation(
             row.optString("conversation_id"), peer, row.optString("latest_body"), row.optInt("unread"), row.optString("created_at"),
             pinned = row.optBoolean("pinned"),
-            pinnedAt = row.optString("pinned_at").takeIf(String::isNotBlank),
+            pinnedAt = row.optNullableString("pinned_at"),
             muted = row.optBoolean("muted"),
             manualUnread = row.optBoolean("manual_unread"),
             latestType = row.optString("latest_type").ifBlank { "text" },
-            latestSafety = row.optString("latest_safety").takeIf(String::isNotBlank),
+            latestSafety = row.optNullableString("latest_safety"),
         )
     }.filter { it.id.isNotBlank() }.distinctBy { it.id }.sortedWith(
         compareByDescending<NativeConversation> { it.pinned }
@@ -1355,23 +1355,23 @@ class MessagesViewModel @Inject constructor(
             body = row.optString("body"),
             createdAt = row.optString("created_at"),
             messageType = row.optString("message_type").ifBlank { "text" },
-            mediaPath = row.optString("media_path").takeIf(String::isNotBlank),
-            mediaUrl = row.optString("media_url").takeIf(String::isNotBlank),
-            mediaExpiresAt = row.optString("media_expires_at").takeIf(String::isNotBlank),
-            mediaExpiredAt = row.optString("media_expired_at").takeIf(String::isNotBlank),
-            mediaKind = row.optString("media_kind").takeIf(String::isNotBlank),
-            replyTo = row.optString("reply_to").takeIf(String::isNotBlank),
-            editedAt = row.optString("edited_at").takeIf(String::isNotBlank),
+            mediaPath = row.optNullableString("media_path"),
+            mediaUrl = row.optNullableString("media_url"),
+            mediaExpiresAt = row.optNullableString("media_expires_at"),
+            mediaExpiredAt = row.optNullableString("media_expired_at"),
+            mediaKind = row.optNullableString("media_kind"),
+            replyTo = row.optNullableString("reply_to"),
+            editedAt = row.optNullableString("edited_at"),
             editCount = row.optInt("edit_count"),
             recalled = row.optBoolean("recalled"),
-            safetyFlag = row.optString("safety_flag").takeIf(String::isNotBlank),
+            safetyFlag = row.optNullableString("safety_flag"),
             metadata = parseMetadata(row.opt("metadata")),
             riskLevel = row.optInt("risk_level").coerceIn(0, 3),
             riskCategories = row.optJSONArray("risk_categories")?.let { array ->
                 (0 until array.length()).mapNotNull { index -> array.optString(index).takeIf(String::isNotBlank) }
             } ?: emptyList(),
-            riskEventId = row.optString("risk_event_id").takeIf(String::isNotBlank),
-            riskRuleVersion = row.optString("risk_rule_version").takeIf(String::isNotBlank),
+            riskEventId = row.optNullableString("risk_event_id"),
+            riskRuleVersion = row.optNullableString("risk_rule_version"),
         )
     }
 
@@ -1383,27 +1383,27 @@ class MessagesViewModel @Inject constructor(
 
     private fun parseRequest(row: JSONObject) = ChatRequest(
         row.optString("id"), row.optString("sender_id"), row.optString("recipient_id"), row.optString("body"),
-        row.optString("media_path").takeIf(String::isNotBlank),
-        row.optString("safety_flag").takeIf(String::isNotBlank),
+        row.optNullableString("media_path"),
+        row.optNullableString("safety_flag"),
         row.optString("status"), row.optString("created_at"),
         parsePeer(row.optJSONObject("peer") ?: JSONObject()),
         riskLevel = row.optInt("risk_level").coerceIn(0, 3),
         riskCategories = row.optJSONArray("risk_categories")?.let { array ->
             (0 until array.length()).mapNotNull { index -> array.optString(index).takeIf(String::isNotBlank) }
         } ?: emptyList(),
-        riskEventId = row.optString("risk_event_id").takeIf(String::isNotBlank),
+        riskEventId = row.optNullableString("risk_event_id"),
     )
 
     private fun parseSettings(json: JSONObject) = ChatSettings(
         pinned = json.optBoolean("pinned"),
-        pinnedAt = json.optString("pinned_at").takeIf(String::isNotBlank),
+        pinnedAt = json.optNullableString("pinned_at"),
         muted = json.optBoolean("muted"),
         archived = json.optBoolean("archived"),
         manualUnread = json.optBoolean("manual_unread"),
         keepArchived = json.optBoolean("keep_archived"),
-        theme = json.optString("theme").takeIf(String::isNotBlank),
-        backgroundPath = json.optString("background_path").takeIf(String::isNotBlank),
-        bubbleColor = json.optString("bubble_color").takeIf(String::isNotBlank),
+        theme = json.optNullableString("theme"),
+        backgroundPath = json.optNullableString("background_path"),
+        bubbleColor = json.optNullableString("bubble_color"),
         fontScale = runCatching { json.optDouble("font_scale", 1.0).toFloat() }.getOrDefault(1f),
     )
 
@@ -1430,4 +1430,16 @@ internal fun recallRemainingSeconds(createdAt: String, nowMillis: Long = System.
 internal fun editRemainingSeconds(createdAt: String, nowMillis: Long = System.currentTimeMillis()): Long {
     val sentAt = runCatching { java.time.Instant.parse(createdAt).toEpochMilli() }.getOrNull() ?: return 0
     return ((sentAt + 900_000L) - nowMillis) / 1000L
+}
+
+/**
+ * 安全读取可空字符串字段。
+ * org.json 的 optString 在字段值为 JSON null 时会返回字符串 "null"，直接当成非空会让
+ * media_expired_at 永远被判为“已过期”，这里统一按真正缺失处理。
+ */
+internal fun JSONObject.optNullableString(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val value = optString(key).trim()
+    if (value.isEmpty() || value.equals("null", ignoreCase = true)) return null
+    return value
 }

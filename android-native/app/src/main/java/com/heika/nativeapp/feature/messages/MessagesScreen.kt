@@ -1507,7 +1507,7 @@ private fun MessageBubble(
                     }
                 } else if (message.messageType == "file" && message.metadata?.optJSONObject("file") != null) {
                     val file = message.metadata!!.optJSONObject("file")!!
-                    val path = file.optString("path")
+                    val path = file.optString("path").takeIf { it.isNotBlank() && it != "null" } ?: ""
                     val name = file.optString("name").ifBlank { "附件" }
                     val bytes = file.optLong("size")
                     val localContext = androidx.compose.ui.platform.LocalContext.current
