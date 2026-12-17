@@ -73,7 +73,7 @@ create table if not exists public.member_ai_credit_grants (
   expires_at timestamptz,
   created_at timestamptz not null default now()
 );
-create index member_ai_credit_grants_user_idx on public.member_ai_credit_grants (user_id, period, expires_at desc);
+create index if not exists member_ai_credit_grants_user_idx on public.member_ai_credit_grants (user_id, period, expires_at desc);
 
 alter table public.member_ai_credit_grants enable row level security;
 revoke all on public.member_ai_credit_grants from anon, authenticated;
@@ -147,7 +147,7 @@ create table if not exists public.post_draft_versions (
   created_at timestamptz not null default now(),
   unique (user_id, post_id, version_no)
 );
-create index post_draft_versions_user_idx on public.post_draft_versions (user_id, post_id, created_at desc);
+create index if not exists post_draft_versions_user_idx on public.post_draft_versions (user_id, post_id, created_at desc);
 
 alter table public.post_draft_versions enable row level security;
 revoke all on public.post_draft_versions from anon, authenticated;
@@ -266,7 +266,7 @@ create table if not exists public.data_export_requests (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index data_export_requests_user_idx on public.data_export_requests (user_id, created_at desc);
+create index if not exists data_export_requests_user_idx on public.data_export_requests (user_id, created_at desc);
 
 alter table public.data_export_requests enable row level security;
 revoke all on public.data_export_requests from anon, authenticated;
@@ -292,7 +292,7 @@ create table if not exists public.support_faq_feedback (
   helpful boolean not null,
   created_at timestamptz not null default now()
 );
-create index support_faq_feedback_faq_idx on public.support_faq_feedback (faq_id, created_at desc);
+create index if not exists support_faq_feedback_faq_idx on public.support_faq_feedback (faq_id, created_at desc);
 alter table public.support_faq_feedback enable row level security;
 revoke all on public.support_faq_feedback from anon, authenticated;
 grant select, insert on public.support_faq_feedback to authenticated;
