@@ -5,6 +5,7 @@ import {
   Activity, BadgeCheck, Bell, BookOpen, ChevronRight, Database, FileText, Hash, Inbox,
   Info, Layers, LayoutGrid, Megaphone, MessageSquare, Moon, Palette, PenLine, Save, Search,
   Shield, ShieldCheck, Sparkles, Type, UserRound, UserSquare,
+  Headphones,
 } from "lucide-react";
 import { APP_VERSION } from "@/lib/version";
 import { ensureHistoryEntryId, isStalePopState, pushHistoryEntry, replaceHistoryEntry } from "@/lib/app-page-history";
@@ -225,6 +226,7 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
               { label: "缓存与存储", icon: Database, action: () => onOpenDetail("cache") },
               { label: "网络访问检测", icon: Activity, action: onNetworkCheck },
               { label: "意见反馈", icon: MessageSquare, action: () => onOpenDetail("feedback") },
+              { label: "客服中心", icon: Headphones, action: () => { window.location.href = "/support"; } },
               { label: "关于黑卡", value: `版本 ${APP_VERSION}`, icon: Info, action: onOpenAbout },
             ],
           },

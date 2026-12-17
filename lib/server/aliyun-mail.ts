@@ -127,3 +127,34 @@ export async function sendVerificationCodeEmail({
     FromAlias: fromAlias,
   });
 }
+
+/**
+ * 通用邮件（客服通知、申诉结果等）。
+ *
+ * 与验证码邮件共用同一套阿里云直发通道；未配置邮件服务时静默跳过，
+ * 不影响站内通知与 APP 通知的送达。
+ */
+export async function sendPlainEmail({
+  to,
+  subject,
+  html,
+  text,
+}: {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+}) {
+  const { account, fromAlias } = mailConfig();
+  if (!account) throw new ApiError(503, "邮件服务尚未配置，请联系管理员");
+  return callDirectMail("SingleSendMail", {
+    AccountName: account,
+    AddressType: 1,
+    ReplyToAddress: "false",
+    ToAddress: to,
+    Subject: subject,
+    HtmlBody: html,
+    TextBody: text || html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+    FromAlias: fromAlias,
+  });
+}

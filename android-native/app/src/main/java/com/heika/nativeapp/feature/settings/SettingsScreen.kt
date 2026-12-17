@@ -132,7 +132,7 @@ private val SettingGroups = listOf(
         SettingsEntry("decor-card", "卡片装扮", HeikaIconRes.Image),
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
     ),
-    "其他" to listOf(SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy), SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info), SettingsEntry("about", "关于黑卡", HeikaIconRes.Info)),
+    "其他" to listOf(SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy), SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info), SettingsEntry("support", "客服中心", HeikaIconRes.Vip), SettingsEntry("about", "关于黑卡", HeikaIconRes.Info)),
 )
 
 /* ---------- 统一的设置视觉：一级、二级、三级共用同一套行与卡片 ---------- */
@@ -547,6 +547,7 @@ fun SettingsDetailScreen(
     onAccount: () -> Unit,
     onEditProfile: () -> Unit,
     onMembership: () -> Unit,
+    onSupport: () -> Unit,
     onAbout: () -> Unit,
     onNotifications: () -> Unit,
     onSection: (String) -> Unit,
@@ -671,6 +672,11 @@ fun SettingsDetailScreen(
                 "membership" -> item {
                     SettingsGroup {
                         SettingsRow("会员与支持中心", "打开黑卡现有会员与支持页面", HeikaIconRes.Vip, onClick = onMembership)
+                    }
+                }
+                "support" -> item {
+                    SettingsGroup {
+                        SettingsRow("客服中心", "自助答疑、人工客服与申诉入口", HeikaIconRes.Vip, onClick = onSupport)
                     }
                 }
                 "appearance" -> item {

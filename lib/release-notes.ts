@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.73",
+    date: "2026.12.17",
+    notes: [
+      { category: "新功能", text: "会员中心新增赞赏码（微信 / 支付宝，后台可配置二维码）与支持者名录，打赏后由客服人工对账录入致谢。" },
+      { category: "体验优化", text: "会员价格升级为限时减免 40%：Plus 每月 ¥13、Pro 每月 ¥21（原价保留小数并划线展示，减免幅度后台可单独调整）。" },
+      { category: "新功能", text: "会员权益升级：Plus 广告曝光减少 80%、Pro 全免；新增会员专属要闻（两天一更）与可叠加的会员价优惠券（30 天有效）。" },
+      { category: "新功能", text: "新增学生见面活动：21 道 AI 与黑卡题目（题目与选项随机、80% 通过、每账号 3 次机会），通过并填写学校学号姓名后自动赠送 3 个月 Pro，可与现有会员叠加。" },
+      { category: "新功能", text: "客服中心上线：自助答疑与数据库检索型 AI 客服、人工工单（微信客服、24 小时内回复）、账号与作品申诉聚合入口，以及后台工单认领、快捷回复与时长统计。" },
+    ],
+  },
+  {
     version: "2.78.72",
     date: "2026.12.17",
     notes: [

@@ -53,6 +53,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "创作者", items: ["store-creators"] },
     { title: "广告商业化", items: ["ads", "ads-billing", "exploration-ad"] },
     { title: "会员与分发", items: ["membership", "distribution", "cost"] },
+    { title: "客服中心", items: ["support"] },
     { title: "运营位管理", items: ["home-banners", "topic-events", "official-notices"] },
   ],
   media: [
@@ -95,6 +96,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   "super-appeals": "恢复申诉",
   "super-audit": "处置审计",
   "comm-center": "安全总览",
+  "support": "客服工作台",
   "comm-events": "风险事件",
   "comm-shares": "分享管理",
   "comm-accounts": "账号风控",

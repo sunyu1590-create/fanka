@@ -1,0 +1,255 @@
+import { NextRequest } from "next/server";
+import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
+import { requirePermission } from "@/lib/server/require-permission";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * 客服后台：工单工作台（认领 / 分配 / 回复 / 关闭）、FAQ 管理、快捷回复模板与运营统计。
+ */
+export async function GET(req: NextRequest) {
+  return respond(async () => {
+    const { db } = await requirePermission(req, "reports.manage");
+    const mode = req.nextUrl.searchParams.get("mode") || "tickets";
+
+    if (mode === "tickets") {
+      const status = req.nextUrl.searchParams.get("status") || "";
+      let request = db
+        .from("support_tickets")
+        .select("id,user_id,category,subject,status,assignee_id,created_at,updated_at,first_response_at,resolved_at,rating,faq_hits")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (status && status !== "all") request = request.eq("status", status);
+      const { data, error } = await request;
+      dbError(error);
+      const staffIds = [...new Set((data || []).map((row) => row.assignee_id).filter(Boolean))] as string[];
+      const { data: staff } = staffIds.length
+        ? await db.from("profiles").select("id,nickname").in("id", staffIds)
+        : { data: [] as { id: string; nickname: string }[] };
+      const staffNames = Object.fromEntries((staff || []).map((row) => [row.id, row.nickname || "客服"]));
+      return {
+        items: (data || []).map((row) => ({ ...row, assignee_name: row.assignee_id ? staffNames[row.assignee_id] || "客服" : null })),
+      };
+    }
+
+    if (mode === "messages") {
+      const ticketId = req.nextUrl.searchParams.get("ticketId") || "";
+      const { data, error } = await db
+        .from("support_ticket_messages")
+        .select("id,ticket_id,author_id,is_staff,body,created_at")
+        .eq("ticket_id", ticketId)
+        .order("created_at", { ascending: true });
+      dbError(error);
+      return { messages: data || [] };
+    }
+
+    if (mode === "faqs") {
+      const { data, error } = await db
+        .from("support_faqs")
+        .select("id,category,question,answer,keywords,hits,active,sort_order,updated_at")
+        .order("sort_order")
+        .limit(300);
+      dbError(error);
+      return { items: data || [] };
+    }
+
+    if (mode === "templates") {
+      const { data, error } = await db
+        .from("support_ticket_templates")
+        .select("id,title,body,category,uses,active,created_at")
+        .order("uses", { ascending: false });
+      dbError(error);
+      return { items: data || [] };
+    }
+
+    if (mode === "stats") {
+      const { data, error } = await db
+        .from("support_tickets")
+        .select("id,status,created_at,first_response_at,resolved_at,rating,faq_hits,assignee_id")
+        .limit(2000);
+      dbError(error);
+      const rows = data || [];
+      const now = Date.now();
+      const firstResponseHours = rows
+        .filter((row) => row.first_response_at)
+        .map((row) => (new Date(row.first_response_at).getTime() - new Date(row.created_at).getTime()) / 3600_000);
+      const resolveHours = rows
+        .filter((row) => row.resolved_at)
+        .map((row) => (new Date(row.resolved_at).getTime() - new Date(row.created_at).getTime()) / 3600_000);
+      const average = (values: number[]) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0);
+      const open = rows.filter((row) => row.status === "open" || row.status === "claimed");
+      const overdue24h = open.filter((row) => now - new Date(row.created_at).getTime() > 24 * 3600_000);
+      const ratings = rows.map((row) => row.rating).filter((value): value is number => typeof value === "number");
+      const { data: faqRows } = await db.from("support_faqs").select("id,question,hits,category").order("hits", { ascending: false }).limit(10);
+      return {
+        total: rows.length,
+        open: open.length,
+        overdue24h: overdue24h.length,
+        resolved: rows.filter((row) => row.status === "resolved" || row.status === "closed").length,
+        avgFirstResponseHours: Number(average(firstResponseHours).toFixed(2)),
+        avgResolveHours: Number(average(resolveHours).toFixed(2)),
+        avgRating: ratings.length ? Number((average(ratings)).toFixed(2)) : 0,
+        topFaqs: faqRows || [],
+      };
+    }
+
+    throw new ApiError(400, "模式无效");
+  });
+}
+
+export async function POST(req: NextRequest) {
+  return respond(async () => {
+    const { db, user } = await requirePermission(req, "reports.manage");
+    const body = await jsonBody(req);
+    const action = String(body.action || "");
+
+    if (action === "claim") {
+      const ticketId = String(body.ticketId || "");
+      const { data, error } = await db
+        .from("support_tickets")
+        .update({ assignee_id: user.id, status: "claimed", updated_at: new Date().toISOString() })
+        .eq("id", ticketId)
+        .select("id,status,assignee_id")
+        .single();
+      dbError(error);
+      return data;
+    }
+
+    if (action === "assign") {
+      const ticketId = String(body.ticketId || "");
+      const assigneeId = String(body.assigneeId || "");
+      const { data, error } = await db
+        .from("support_tickets")
+        .update({ assignee_id: assigneeId || null, status: assigneeId ? "claimed" : "open", updated_at: new Date().toISOString() })
+        .eq("id", ticketId)
+        .select("id,status,assignee_id")
+        .single();
+      dbError(error);
+      return data;
+    }
+
+    if (action === "reply") {
+      const ticketId = String(body.ticketId || "");
+      const content = String(body.content || "").trim();
+      if (!content) throw new ApiError(400, "请填写回复内容");
+      const { data: ticket } = await db.from("support_tickets").select("id,first_response_at,status,assignee_id").eq("id", ticketId).maybeSingle();
+      if (!ticket) throw new ApiError(404, "工单不存在");
+      await db.from("support_ticket_messages").insert({
+        ticket_id: ticketId,
+        author_id: user.id,
+        is_staff: true,
+        body: content.slice(0, 5000),
+      });
+      const nowIso = new Date().toISOString();
+      await db
+        .from("support_tickets")
+        .update({
+          status: "resolved",
+          assignee_id: ticket.assignee_id || user.id,
+          first_response_at: ticket.first_response_at || nowIso,
+          resolved_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq("id", ticketId);
+      // 结果通知：站内通知中心 + 邮件 + APP 推送沿用统一通知通道
+      await notifyTicketResolved(ticketId, content);
+      return { ok: true };
+    }
+
+    if (action === "close") {
+      const ticketId = String(body.ticketId || "");
+      const nowIso = new Date().toISOString();
+      const { data, error } = await db
+        .from("support_tickets")
+        .update({ status: "closed", resolved_at: nowIso, updated_at: nowIso })
+        .eq("id", ticketId)
+        .select("id,status")
+        .single();
+      dbError(error);
+      return data;
+    }
+
+    if (action === "faq.save") {
+      const id = String(body.id || "");
+      const payload = {
+        category: String(body.category || "general"),
+        question: String(body.question || "").trim(),
+        answer: String(body.answer || "").trim(),
+        keywords: Array.isArray(body.keywords) ? body.keywords.map((item: unknown) => String(item).trim()).filter(Boolean).slice(0, 12) : [],
+        active: body.active !== false,
+        sort_order: Number(body.sortOrder || 0),
+        updated_by: user.id,
+        updated_at: new Date().toISOString(),
+      };
+      if (!payload.question || !payload.answer) throw new ApiError(400, "问题与答案都要填写");
+      if (id) {
+        const { data, error } = await db.from("support_faqs").update(payload).eq("id", id).select().single();
+        dbError(error);
+        return data;
+      }
+      const { data, error } = await db.from("support_faqs").insert(payload).select().single();
+      dbError(error);
+      return data;
+    }
+
+    if (action === "faq.delete") {
+      const id = String(body.id || "");
+      const { error } = await db.from("support_faqs").delete().eq("id", id);
+      dbError(error);
+      return { ok: true };
+    }
+
+    if (action === "template.save") {
+      const id = String(body.id || "");
+      const payload = {
+        title: String(body.title || "").trim(),
+        body: String(body.body || "").trim(),
+        category: String(body.category || "general"),
+        active: body.active !== false,
+      };
+      if (!payload.title || !payload.body) throw new ApiError(400, "模板标题与内容都要填写");
+      if (id) {
+        const { data, error } = await db.from("support_ticket_templates").update(payload).eq("id", id).select().single();
+        dbError(error);
+        return data;
+      }
+      const { data, error } = await db.from("support_ticket_templates").insert(payload).select().single();
+      dbError(error);
+      return data;
+    }
+
+    if (action === "template.delete") {
+      const id = String(body.id || "");
+      const { error } = await db.from("support_ticket_templates").delete().eq("id", id);
+      dbError(error);
+      return { ok: true };
+    }
+
+    throw new ApiError(400, "操作无效");
+  });
+}
+
+/** 工单结果通知：站内通知中心 + 邮件 + APP 推送（复用统一通知通道）。 */
+async function notifyTicketResolved(ticketId: string, reply: string) {
+  const admin = adminClient();
+  const { data: ticket } = await admin
+    .from("support_tickets")
+    .select("id,user_id,subject")
+    .eq("id", ticketId)
+    .maybeSingle();
+  if (!ticket?.user_id) return;
+  try {
+    const { sendResultNotification } = await import("@/lib/server/result-notification");
+    await sendResultNotification({
+      userId: ticket.user_id,
+      type: "support_reply",
+      entityId: ticket.id,
+      title: "客服已回复你的工单",
+      body: reply.slice(0, 200),
+      link: "/support?ticket=" + ticket.id,
+    });
+  } catch {
+    /* 通知失败不影响工单本身 */
+  }
+}

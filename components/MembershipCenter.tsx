@@ -7,13 +7,17 @@ import { cloudRequest } from "@/lib/cloud";
 import type { MembershipTier } from "@/lib/membership-plans";
 import { DM_FILE_LIMIT_MB, DM_RETENTION_DAYS, DM_RETENTION_NOTE } from "@/lib/dm-files";
 
-type Plan = { tier: MembershipTier; name: string; daily_flip_allowance: number; daily_attachment_allowance: number; price_cents: number; currency: string; duration_days: number | null; benefits: string[]; active: boolean };
+type Plan = { tier: MembershipTier; name: string; daily_flip_allowance: number; daily_attachment_allowance: number; price_cents: number; list_price_cents?: number | null; discount_percent?: number | null; discount_note?: string | null; currency: string; duration_days: number | null; benefits: string[]; active: boolean };
+type SponsorCode = { id: string; channel: "wechat" | "alipay"; title: string; description?: string | null; image_url: string; amount_hint?: string | null };
+type SponsorWallEntry = { id: string; sponsor_name: string; display_name?: string | null; channel: string; amount_cents?: number | null; message?: string | null; show_amount: boolean; created_at: string };
+type MemberNotice = { id: string; title: string; summary: string; content?: string | null; category: string; source_label?: string | null; source_url?: string | null; published_at: string; locked?: boolean };
 type MembershipState = { tier: MembershipTier; isUnlimited?: boolean; isSuperAdmin?: boolean; isPermanent?: boolean; startsAt: string | null; expiresAt: string | null; pendingTier: MembershipTier | null; pendingDays: number; source: string; dailyFlipAllowance: number | null; baseDailyFlipAllowance: number | null; dailyFlipsUsed: number; dailyLuckyBonus: number };
 type Props = { tier: MembershipTier; dailyAllowance: number; usedFlips: number; accountId?: string | null; experienceTotal?: number };
 
 const afdianUrl = "https://afdian.com/a/heikaka";
 const tierName = (tier: MembershipTier) => tier === "pro" ? "Pro" : tier === "plus" ? "Plus" : "Free";
-const formatPrice = (plan: Plan) => plan.price_cents === 0 ? "免费" : `¥${(plan.price_cents / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
+const formatPrice = (plan: Plan) => plan.price_cents === 0 ? "免费" : `¥${(plan.price_cents / 100).toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+const formatListPrice = (plan: Plan) => plan.list_price_cents ? `¥${(plan.list_price_cents / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "";
 const formatDate = (value: string | null) => value ? new Date(value).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" }) : "—";
 
 export default function MembershipCenter({ tier, dailyAllowance, usedFlips, accountId, experienceTotal }: Props) {
@@ -26,6 +30,9 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
   const [storyOpen, setStoryOpen] = useState(false);
   const [costsOpen, setCostsOpen] = useState(false);
   const [supportPlanConfirm, setSupportPlanConfirm] = useState(false);
+  const [sponsorCodes, setSponsorCodes] = useState<SponsorCode[]>([]);
+  const [sponsorWall, setSponsorWall] = useState<SponsorWallEntry[]>([]);
+  const [notices, setNotices] = useState<MemberNotice[]>([]);
   const storyRef = useRef<HTMLDivElement>(null);
   const currentTier = membership?.tier || tier;
   const isUnlimited = Boolean(membership?.isUnlimited || membership?.isSuperAdmin);
@@ -54,6 +61,24 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
       setLoadError(error instanceof Error ? error.message : "会员信息加载失败");
     } finally { setLoading(false); }
   }, [accountId, tier]);
+  // 会员中心公开数据：套餐、赞赏码、支持者名录、站内要闻。
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/v1/membership/center", { cache: "no-store" });
+        const payload = await response.json();
+        if (!response.ok) return;
+        const data = (payload?.data ?? payload) as { sponsorCodes?: SponsorCode[]; sponsorWall?: SponsorWallEntry[]; notices?: MemberNotice[] };
+        if (cancelled) return;
+        setSponsorCodes(Array.isArray(data.sponsorCodes) ? data.sponsorCodes : []);
+        setSponsorWall(Array.isArray(data.sponsorWall) ? data.sponsorWall : []);
+        setNotices(Array.isArray(data.notices) ? data.notices : []);
+      } catch { /* 公开信息加载失败不影响会员主体 */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   useEffect(() => {
     if (experienceTotal !== undefined) return;
     if (accountId === undefined) return;
@@ -107,7 +132,12 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
           <span className="heika-membership-plan-quota"><b>{plan.daily_flip_allowance}</b> 次翻卡 / 日</span>
           <span className="heika-membership-plan-attachments">附件 <b>{plan.daily_attachment_allowance}</b> 个 / 日</span>
           <span className="heika-membership-plan-attachments">私聊文件保留 <b>{DM_RETENTION_DAYS[plan.tier === "plus" || plan.tier === "pro" ? plan.tier : "free"]}</b> 天 · 单文件 <b>{DM_FILE_LIMIT_MB[plan.tier === "plus" || plan.tier === "pro" ? plan.tier : "free"]} MB</b></span>
-          <span className="heika-membership-plan-price">{formatPrice(plan)}{plan.duration_days ? <small> / {plan.duration_days} 天</small> : null}</span>
+          <span className="heika-membership-plan-price">
+            {plan.list_price_cents && plan.discount_percent ? <del className="heika-membership-plan-list-price">{formatListPrice(plan)}</del> : null}
+            <b>{formatPrice(plan)}</b>
+            {plan.duration_days ? <small> / {plan.duration_days} 天</small> : null}
+            {plan.list_price_cents && plan.discount_percent ? <em className="heika-membership-plan-discount">{plan.discount_note || "限时减免"} {plan.discount_percent}%</em> : null}
+          </span>
         </button>)}
       </div>
       {loading && !plans.length ? <div className="heika-membership-skeleton membership-plans-skeleton" aria-label="正在加载会员方案"><i/><i/><i/></div> : loadError && !plans.length ? <p className="heika-membership-error" role="alert">会员方案暂时无法加载，请使用上方重试按钮。</p> : selectedPlan && <div className="heika-membership-benefits" aria-live="polite"><div><strong>{selectedPlan.name} 权益</strong><span>{selectedPlan.duration_days ? `有效 ${selectedPlan.duration_days} 天 · 兑换后生效` : "长期可用"}</span></div><ul>{selectedPlan.benefits.map((benefit) => <li key={benefit}><Check size={14}/>{benefit}</li>)}</ul></div>}
@@ -125,6 +155,7 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
               <li>私聊图片与文件保留 <b>{DM_RETENTION_DAYS[key]}</b> 天</li>
               <li>私聊单文件上限 <b>{DM_FILE_LIMIT_MB[key]} MB</b></li>
               <li>账户存储空间 <b>{key === "free" ? "512 MB" : key === "plus" ? "2 GB" : "5 GB"}</b></li>
+              <li>广告曝光 <b>{key === "free" ? "正常投放" : key === "plus" ? "减少 80%" : "全免"}</b></li>
             </ul>
           </article>
         ))}
@@ -139,6 +170,10 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
             <tr><td>私聊单文件上限（图片 / PDF / Word）</td><td>{DM_FILE_LIMIT_MB.free} MB</td><td>{DM_FILE_LIMIT_MB.plus} MB</td><td>{DM_FILE_LIMIT_MB.pro} MB</td></tr>
             <tr><td>账户存储空间</td><td>512 MB</td><td>2 GB</td><td>5 GB</td></tr>
             <tr><td>私聊内容本地自动保留</td><td>默认 1 GB 可调</td><td>默认 1 GB 可调</td><td>默认 1 GB 可调</td></tr>
+            <tr><td>广告曝光</td><td>正常投放</td><td>减少 80%</td><td>减少 100%（全免）</td></tr>
+            <tr><td>站内要闻</td><td>—</td><td>抢先阅读（两天一更）</td><td>抢先阅读（两天一更）</td></tr>
+            <tr><td>会员价优惠券</td><td>—</td><td>可叠加 · 30 天有效</td><td>可叠加 · 30 天有效</td></tr>
+            <tr><td>客服响应</td><td>标准</td><td>优先响应</td><td>优先响应</td></tr>
             <tr><td>社区 / AI 专区发布</td><td>10 篇 / 小时</td><td>10 篇 / 小时</td><td>10 篇 / 小时</td></tr>
             <tr><td>作品图片与封面</td><td>永久保留</td><td>永久保留</td><td>永久保留</td></tr>
           </tbody>
@@ -149,6 +184,87 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
         <p><b>本地保留</b>：手机端可在「设置 → 存储与缓存」开启私聊图片与文件自动保留，默认上限 1 GB（可调 100 MB – 2 GB），线上过期后仍可查看本机副本。</p>
         <p><b>作品内容</b>：作品图片、封面、头像永久保留，只有作者主动删除时才会清理。</p>
       </div>
+    </section>
+
+    <section className="heika-membership-sponsor" aria-label="赞赏与支持">
+      <div className="heika-membership-section-title">
+        <div><h3>赞赏码支持</h3><em className="heika-membership-new-badge">新增</em></div>
+        <small>扫码即可自愿支持；赞赏不会改变账号权益，权益通过激活码兑换</small>
+      </div>
+      {sponsorCodes.length ? (
+        <div className="heika-membership-sponsor-grid">
+          {sponsorCodes.map((code) => (
+            <figure key={code.id} className={`heika-membership-sponsor-card channel-${code.channel}`}>
+              <div className="heika-membership-sponsor-qr"><img src={code.image_url} alt={`${code.title}赞赏码`} loading="lazy" /></div>
+              <figcaption>
+                <strong>{code.title}</strong>
+                {code.description ? <small>{code.description}</small> : null}
+                {code.amount_hint ? <em>{code.amount_hint}</em> : null}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      ) : (
+        <p className="heika-membership-plan-note">赞赏码即将上架，可先通过爱发电支持。</p>
+      )}
+      <p className="heika-membership-sponsor-note">赞赏后请把付款记录发给客服，我们会人工核对并把你加入下方的支持者名录。</p>
+    </section>
+
+    <section className="heika-membership-wall" aria-label="支持者名录">
+      <div className="heika-membership-section-title">
+        <div><h3>支持者名录</h3></div>
+        <small>感谢每一位让黑卡继续生长的人</small>
+      </div>
+      {sponsorWall.length ? (
+        <ul className="heika-membership-wall-list">
+          {sponsorWall.map((entry) => (
+            <li key={entry.id}>
+              <span className="heika-membership-wall-name">{entry.display_name || entry.sponsor_name}</span>
+              {entry.show_amount && entry.amount_cents ? <span className="heika-membership-wall-amount">¥{(entry.amount_cents / 100).toFixed(0)}</span> : null}
+              {entry.message ? <span className="heika-membership-wall-message">{entry.message}</span> : null}
+              <time dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleDateString("zh-CN", { year: "numeric", month: "numeric" })}</time>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="heika-membership-plan-note">第一位支持者就是你。</p>
+      )}
+    </section>
+
+    <section className="heika-membership-student" aria-label="学生见面活动">
+      <div className="heika-membership-section-title">
+        <div><h3>AI 见面活动 · 学生专享</h3><em className="heika-membership-new-badge">赠 3 个月 Pro</em></div>
+        <small>在读大学生专属：答对题就能拿到会员</small>
+      </div>
+      <ol className="heika-membership-student-flow">
+        <li><b>答题</b><span>21 道 AI 与黑卡相关题目，正确率 80% 即通过（每账号共 3 次机会）</span></li>
+        <li><b>提交信息</b><span>填写学校、学号与姓名，无需等待人工审核</span></li>
+        <li><b>自动发放</b><span>通过后立刻赠送 3 个月 Pro，可与现有会员叠加</span></li>
+      </ol>
+      <Link className="heika-membership-student-entry" href="/membership/student">开始答题 <ArrowUpRight size={16}/></Link>
+    </section>
+
+    <section className="heika-membership-notices" aria-label="站内要闻">
+      <div className="heika-membership-section-title">
+        <div><h3>会员要闻</h3><em className="heika-membership-new-badge">两天一更</em></div>
+        <small>最新 AI 模型动态与黑卡更新，会员抢先阅读</small>
+      </div>
+      {notices.length ? (
+        <ul className="heika-membership-notice-list">
+          {notices.map((notice) => (
+            <li key={notice.id}>
+              <span className="heika-membership-notice-meta">
+                {notice.source_label || "要闻"} · {new Date(notice.published_at).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}
+              </span>
+              <strong>{notice.title}</strong>
+              <p>{notice.summary}</p>
+              {notice.locked ? <Link href="/membership" className="heika-membership-notice-lock">登录后阅读全文</Link> : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="heika-membership-plan-note">暂无要闻。</p>
+      )}
     </section>
 
     <section className="heika-membership-story" ref={storyRef}>
@@ -169,6 +285,6 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
     </section>
 
     <section className="heika-membership-activation"><div><h3>已经获得会员激活码？</h3><p>兑换后由服务端更新账号会员状态与有效期。</p></div><Link href="/membership/redeem">立即兑换 <ArrowUpRight size={16}/></Link></section>
-    <footer className="heika-membership-footer"><HeartHandshake size={17}/><span>感谢每一份支持，让黑卡继续生长。</span><Link href="/membership/redeem"><CircleHelp size={14}/>兑换说明</Link></footer>
+    <footer className="heika-membership-footer"><HeartHandshake size={17}/><span>感谢每一份支持，让黑卡继续生长。</span><Link href="/support"><CircleHelp size={14}/>客服中心</Link><Link href="/membership/redeem"><CircleHelp size={14}/>兑换说明</Link></footer>
   </div>;
 }

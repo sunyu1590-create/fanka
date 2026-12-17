@@ -889,6 +889,20 @@ fun HeikaNativeApp(
                         onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
                     )
                 }
+                composable("support") {
+                    val supportWebVm: WebContainerViewModel = hiltViewModel()
+                    val webState by supportWebVm.state.collectAsState()
+                    NativeWebScreen(
+                        title = "客服中心",
+                        path = "/support?app=1",
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
+                    )
+                }
                 composable("membership-redeem") {
                     MembershipRedeemScreen(onBack = { nav.popBackStack() }, onLogin = { nav.navigate("account") })
                 }
@@ -1111,6 +1125,7 @@ fun HeikaNativeApp(
                         onAccount = { nav.navigate("account") },
                         onEditProfile = { nav.navigate("edit-profile-web") },
                         onMembership = { openDestination(HeikaDestination.Membership) },
+                        onSupport = { nav.navigate("support") },
                         onAbout = { nav.navigate("about") },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
                         onSection = { section -> nav.navigate("settings/$section") },

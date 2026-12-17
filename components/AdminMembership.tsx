@@ -5,6 +5,7 @@ import { Check, Clipboard, Download, KeyRound, RefreshCw, Search, ShieldCheck, U
 import { cloudRequest } from "@/lib/cloud";
 import { QUICK_EXPIRY_DAYS, defaultBatchExpiryInputValue, isFutureExpiry, localInputToISO, quickExpiryInputValue } from "@/lib/membership-batch-expiry";
 import ChoiceSelect from "./ChoiceSelect";
+import AdminMembershipExtras from "./AdminMembershipExtras";
 
 type Batch = { id: string; label: string; tier: string; duration_days: number; quantity: number; active: boolean; expires_at: string | null; unused: number; redeemed: number; disabled: number; codes: { id: string; status: string }[] };
 type Order = { id: string; provider_order_id: string; user_id: string; tier: string; duration_days: number; amount_cents: number; currency: string; status: string; verified_at: string | null; failure_reason: string | null; created_at: string };
@@ -119,6 +120,7 @@ export default function AdminMembership() {
       </section>
 
       <section className="membership-admin-panel"><h2>卡密批次与库存</h2><form className="membership-admin-user-search" onSubmit={(event) => void disableEnteredCode(event)}><input value={codeToDisable} onChange={(event) => setCodeToDisable(event.target.value.toUpperCase())} placeholder="粘贴需要停用的未兑换卡密" aria-label="待停用卡密"/><button type="submit" disabled={busy || !codeToDisable.trim()}>停用卡密</button></form>{(data?.batches || []).length ? data!.batches.map((batch) => <details className="membership-admin-batch" key={batch.id}><summary><strong>{batch.label}</strong><span>{tierName(batch.tier)} · {batch.unused} 未兑换 · {batch.redeemed} 已兑换 · {batch.disabled} 已停用</span></summary><small>{batch.duration_days} 天 · 共 {batch.quantity} 个 · {batch.active ? "批次可兑换" : "批次已停用"}{batch.expires_at ? ` · 截止 ${new Date(batch.expires_at).toLocaleDateString("zh-CN")}` : ""}</small><button type="button" onClick={() => void setBatchActive(batch)}>{batch.active ? "停用整个批次" : "恢复批次"}</button><div className="membership-admin-code-list">{batch.codes.map((code) => <div key={code.id}><span>{code.status === "unused" ? "未兑换" : code.status === "redeemed" ? "已兑换" : "已停用"}<small>{code.id}</small></span>{code.status === "unused" && <button type="button" onClick={() => void disableCode(code.id)}>停用</button>}</div>)}</div></details>) : <p className="membership-admin-muted">还没有卡密批次。</p>}</section>
+      <AdminMembershipExtras />
       <p className="membership-admin-muted">权限说明：上述管理 API 在服务端重新检查管理员角色；卡密明文不落库，订单状态只能由受权限保护的数据库函数更新。</p>
     </>}
   </div>;
