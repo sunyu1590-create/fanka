@@ -53,6 +53,7 @@ import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.heikaReadingPalette
 import com.heika.nativeapp.ui.HeikaAvatar
+import com.heika.nativeapp.ui.HeikaLoadingIndicator
 import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.LiquidGlassTier
@@ -416,7 +417,9 @@ internal fun ChatPrivacyScreen(state: MessagesState, onBack: () -> Unit, viewMod
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ChatSubHeader("隐私与已读", onBack)
         if (privacy == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                HeikaLoadingIndicator(text = "正在加载…", progress = null)
+            }
         } else {
             LazyColumn(Modifier.weight(1f)) {
                 item { ChatSectionTitle("私信权限") }

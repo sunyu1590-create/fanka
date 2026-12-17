@@ -74,11 +74,12 @@ test("v17 #4: ChatSettingsScreen redesigned with grouped cards, live dual-bubble
 test("v17 #5: Apple-grade spatial scale + real Gaussian blur + frosted shimmer indicator for HEIKA APPS transition", () => {
   const overlay = read("android-native/app/src/main/java/com/heika/nativeapp/ui/PlatformTransitionOverlay.kt");
   assert.match(overlay, /onContentTransform: \(scale: Float, blurDp: Float\) -> Unit/);
-  assert.match(overlay, /contentScale\.animateTo\(0\.94f/);
-  assert.match(overlay, /contentBlur\.animateTo\(22f/);
-  assert.match(overlay, /contentScale\.snapTo\(1\.03f\)/);
+  assert.match(overlay, /contentScale\.animateTo\(0\.975f/);
+  assert.match(overlay, /contentBlur\.animateTo\(14f/);
+  assert.match(overlay, /contentScale\.snapTo\(1\.012f\)/);
   assert.match(overlay, /正在切换至应用中心/);
-  assert.match(overlay, /shimmerTransition/);
+  assert.match(overlay, /HeikaLoadingIndicator/);
+  assert.doesNotMatch(overlay, /Brush\.horizontalGradient/);
 
   const app = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaNativeApp.kt");
   assert.match(app, /var transitionScale by remember/);

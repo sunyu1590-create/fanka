@@ -296,7 +296,7 @@ private fun AiResourceSpaceEntry(hazeState: HazeState, onClick: () -> Unit) {
         Modifier.fillMaxWidth().padding(vertical = 3.dp)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .38f))
-            .border(.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = .24f), shape)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (com.heika.nativeapp.ui.LocalHeikaDark.current) .24f else .55f), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -367,85 +367,70 @@ private fun ChannelOption(label: String, selected: Boolean, compact: Boolean = f
 }
 
 /**
- * 分类选中态：轻量圆角矩形底色 + 字重变化，普通分类不再独立描边。
- * 高度/字号/间距与主频道胶囊对齐，小屏横向滚动时不缩小字号。
+ * 发现页统一筛选芯片：分类、排序、话题、资源类型、重置全部共用同一套尺寸与选中态，
+ * 浅色模式下用实色描边 + 明确填充区分可点击区域，避免“一个实心一个纯文字”。
  */
 @Composable
-private fun CategoryTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    val motion = LocalHeikaMotion.current
+private fun DiscoveryChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    height: androidx.compose.ui.unit.Dp = 32.dp,
+    fontSize: androidx.compose.ui.unit.TextUnit = 12.sp,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 12.dp,
+) {
     val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
-    val animSpec = tween<Color>(
+    val motion = LocalHeikaMotion.current
+    val spec = tween<Color>(
         HeikaMotion.scaled(HeikaMotion.quick, motion.mode, motion.speed),
         easing = HeikaMotion.openEasing,
     )
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val color by animateColorAsState(
-        if (selected) com.heika.nativeapp.ui.HeikaAppleGlass.LightInk else MaterialTheme.colorScheme.onSurfaceVariant,
-        animSpec, label = "discover-category-color-$label",
+    val shape = RoundedCornerShape(999.dp)
+    val bg by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (dark) .20f else .14f)
+        else MaterialTheme.colorScheme.surface,
+        spec, label = "discover-chip-bg-$label",
     )
-    val selectedBg = if (dark) Color(0xFFEBEBF0).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.94f)
-    if (selected) {
-        com.heika.nativeapp.ui.HeikaLiquidGlassBox(
-            hazeState = null,
-            modifier = Modifier
-                .height(30.dp)
-                .heikaElasticPress(pressed, pressedScale = 0.94f)
-                .clip(RoundedCornerShape(999.dp))
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-            tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
-            shape = RoundedCornerShape(999.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-            glassColor = selectedBg,
-            tintAlpha = 0.90f,
-            shadowElevation = 0.dp,
-        ) {
-            Text(
-                label,
-                color = color,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
-    } else {
-        Box(
-            Modifier
-                .height(30.dp)
-                .heikaElasticPress(pressed, pressedScale = 0.94f)
-                .clip(RoundedCornerShape(999.dp))
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                label,
-                color = color,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
+    val border by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (dark) .68f else .72f)
+        else MaterialTheme.colorScheme.outline.copy(alpha = if (dark) .46f else .78f),
+        spec, label = "discover-chip-border-$label",
+    )
+    val textColor by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        spec, label = "discover-chip-text-$label",
+    )
+    Box(
+        Modifier
+            .height(height)
+            .heikaElasticPress(pressed, pressedScale = 0.95f)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = horizontalPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = textColor,
+            fontSize = fontSize,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
 @Composable
+private fun CategoryTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    DiscoveryChip(label, selected, onClick)
+}
+
+@Composable
 private fun CompactFilter(label: String, selected: Boolean, onClick: () -> Unit) {
-    val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        tween(180), label = "discover-filter-color",
-    )
-    Text(
-        label,
-        Modifier.clip(RoundedCornerShape(HeikaRadii.control)).clickable(onClick = onClick)
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .09f) else Color.Transparent)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        color = color,
-        fontSize = 11.sp,
-        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        maxLines = 1,
-    )
+    DiscoveryChip(label, selected, onClick, height = 30.dp, fontSize = 11.5.sp, horizontalPadding = 11.dp)
 }
 
 private fun sortLabel(sort: String): String = when (sort) {
@@ -455,18 +440,36 @@ private fun sortLabel(sort: String): String = when (sort) {
 
 @Composable
 private fun SortTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
-        tween(200), label = "discover-sort-color",
-    )
+    DiscoveryChip(label, selected, onClick, height = 30.dp, fontSize = 11.5.sp, horizontalPadding = 12.dp)
+}
+
+/** 筛选区统一的圆形描边图标按钮，和芯片同一套描边/填充规范。 */
+@Composable
+private fun DiscoveryIconButton(
+    active: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
+    val shape = CircleShape
     Box(
-        Modifier.clip(RoundedCornerShape(9.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
-    ) {
-        Text(label, color = color, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-    }
+        Modifier
+            .size(36.dp)
+            .clip(shape)
+            .background(
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = if (dark) .20f else .14f)
+                else MaterialTheme.colorScheme.surface,
+            )
+            .border(
+                1.dp,
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = if (dark) .68f else .72f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = if (dark) .46f else .78f),
+                shape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 /** 发现页信息流标题行：分类名 + 真实篇数 + 手动刷新。 */
@@ -516,12 +519,13 @@ private fun RecentOpenedSection(items: List<RecentOpenedPost>, onOpen: (String) 
 
 @Composable
 private fun RecentOpenedCard(item: RecentOpenedPost, onClick: () -> Unit) {
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val shape = RoundedCornerShape(HeikaRadii.feedCard)
     Row(
         Modifier.width(248.dp)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), shape)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (dark) .5f else .95f), shape)
             .clickable(onClick = onClick)
             .padding(9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -569,6 +573,7 @@ private fun RecentOpenedCard(item: RecentOpenedPost, onClick: () -> Unit) {
 
 @Composable
 private fun DiscoveryAdCard(ad: DiscoveryAd, onClick: () -> Unit) {
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val shape = RoundedCornerShape(18.dp)
     val imagePainter = ad.imageUrl?.takeIf { ad.kind == "image" }?.let { image ->
         val adContext = LocalContext.current
@@ -584,7 +589,7 @@ private fun DiscoveryAdCard(ad: DiscoveryAd, onClick: () -> Unit) {
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = .30f), shape)
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (dark) .32f else .58f), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(13.dp),
@@ -649,12 +654,12 @@ internal fun DiscoveryFilterPanel(
                     // 第二行：分类导航横向滚动，搜索与筛选按钮固定在右侧。
                     // 「探索 AI 资源」不放在这里，改作内容流首项随正文滚动（仅回到顶部才再次出现）。
                     Row(
-                        Modifier.fillMaxWidth().height(42.dp).padding(start = 16.dp, end = 14.dp),
+                        Modifier.fillMaxWidth().height(44.dp).padding(start = 18.dp, end = 18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LazyRow(
-                            Modifier.weight(1f).height(42.dp),
-                            contentPadding = PaddingValues(end = 10.dp),
+                            Modifier.weight(1f).height(44.dp),
+                            contentPadding = PaddingValues(end = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -687,22 +692,20 @@ internal fun DiscoveryFilterPanel(
                         }
                         }
                         Spacer(Modifier.width(8.dp))
-                        com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                        DiscoveryIconButton(
+                            active = false,
+                            contentDescription = "搜索",
                             onClick = onSearch,
-                            hazeState = badgeHazeState,
-                            size = 36.dp,
                         ) {
                             Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                         }
-                        Spacer(Modifier.width(9.dp))
+                        Spacer(Modifier.width(8.dp))
                         val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
                         Box {
-                            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
-                                onClick = {
-                                    onExtraFiltersExpandedChange(!extraFiltersExpanded)
-                                },
-                                hazeState = badgeHazeState,
-                                size = 36.dp,
+                            DiscoveryIconButton(
+                                active = hasActiveFilter || extraFiltersExpanded,
+                                contentDescription = if (extraFiltersExpanded) "收起筛选" else "展开筛选",
+                                onClick = { onExtraFiltersExpandedChange(!extraFiltersExpanded) },
                             ) {
                                 Icon(
                                     HeikaIcons.Filter,
@@ -726,7 +729,7 @@ internal fun DiscoveryFilterPanel(
                     if (categoryExpanded && extraCategories.isNotEmpty()) {
                         LazyRow(
                             Modifier.height(38.dp),
-                            contentPadding = PaddingValues(horizontal = 19.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -742,7 +745,7 @@ internal fun DiscoveryFilterPanel(
                         val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
                         LazyRow(
                             Modifier.height(36.dp),
-                            contentPadding = PaddingValues(horizontal = 19.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -781,7 +784,7 @@ internal fun DiscoveryFilterPanel(
                         )
                         LazyRow(
                             Modifier.height(36.dp),
-                            contentPadding = PaddingValues(horizontal = 19.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(15.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -793,11 +796,11 @@ internal fun DiscoveryFilterPanel(
                             }
                         }
                     }
-                    // 排序条常驻：为你推荐 / 最新 / 高评分 / 关注，与网页端发现页一致。
+                    // 排序条常驻：与分类行使用同一套芯片控件与边距。
                     LazyRow(
-                        Modifier.height(40.dp),
-                        contentPadding = PaddingValues(horizontal = 19.dp),
-                        horizontalArrangement = Arrangement.spacedBy(23.dp),
+                        Modifier.height(44.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val sorts = if (filter.channel == "community") listOf("推荐", "最新", "高评分", "关注") else listOf("推荐", "最新", "热门")
@@ -810,8 +813,8 @@ internal fun DiscoveryFilterPanel(
                     }
                     HorizontalDivider(
                         modifier = Modifier.fillMaxWidth(),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                        thickness = 0.8.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
                     )
     }
 }
@@ -976,7 +979,7 @@ internal fun FeedCard(
         modifier.fillMaxWidth()
             .clip(cardShape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f), cardShape),
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (com.heika.nativeapp.ui.LocalHeikaDark.current) .55f else .95f), cardShape),
     ) {
         if (image != null) {
             var imageFailed by remember(image, post.cloudId) { mutableStateOf(false) }

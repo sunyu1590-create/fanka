@@ -50,7 +50,8 @@ test("v20 #3: Tier-3 badges drop liquid glass; ReadingDock & in-window menu shar
   assert.match(hg, /Color\(0xFF14161B\)\.copy\(alpha = 0\.72f\)/);
   assert.match(ms, /hazeSource\(chatHaze\)/);
   assert.match(ms, /LiquidGlassTier\.Navigation/);
-  assert.match(pto, /kyantLiquidSpecularRim\(/);
+  assert.match(pto, /HeikaLoadingIndicator/);
+  assert.doesNotMatch(pto, /cardFill/);
   assert.doesNotMatch(pto, /text = "H"/);
   assert.match(pto, /text = "正在切换至应用中心"/);
 });

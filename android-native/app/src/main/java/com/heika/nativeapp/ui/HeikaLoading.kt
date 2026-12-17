@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -31,7 +34,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * 呼吸脉冲骨架。
@@ -256,5 +261,76 @@ private fun SkeletonCardStub(imageHeight: Dp, titleWidth: Float) {
         )
         HeikaPulseLine(Modifier.padding(horizontal = 11.dp), height = 13.dp, widthFraction = titleWidth)
         HeikaPulseLine(Modifier.padding(horizontal = 11.dp), height = 10.dp, widthFraction = 0.45f)
+    }
+}
+
+/**
+ * 统一加载提示：只保留一行文字 + 一条纯色细进度条。
+ * 不加玻璃/卡片容器、不做渐变与发光，叠在页面内容上即可。
+ *
+ * @param progress 0f..1f 表示确定进度；null 表示不确定进度（纯色滑块循环流动）。
+ */
+@Composable
+fun HeikaLoadingIndicator(
+    text: String,
+    modifier: Modifier = Modifier,
+    progress: Float? = null,
+    color: Color = MaterialTheme.colorScheme.primary,
+    textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    barWidth: Dp = 148.dp,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Text(text, color = textColor, fontSize = 12.sp)
+        Box(
+            Modifier
+                .width(barWidth)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(color.copy(alpha = 0.20f)),
+        ) {
+            if (progress != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(color),
+                )
+            } else {
+                val motion = LocalHeikaMotion.current
+                if (motion.mode == "reduce") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.42f)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(color),
+                    )
+                } else {
+                    val transition = rememberInfiniteTransition(label = "heika-loading-indeterminate")
+                    val sweep by transition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1100, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "heika-loading-indeterminate-sweep",
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.42f)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(color)
+                            .offset { IntOffset(((barWidth - 60.dp).roundToPx() * sweep).toInt(), 0) },
+                    )
+                }
+            }
+        }
     }
 }

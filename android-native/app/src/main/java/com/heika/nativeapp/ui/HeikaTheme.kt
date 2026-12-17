@@ -51,8 +51,8 @@ object HeikaGlassTokens {
     const val darkDialogTintAlpha = .58f
     const val lightDialogTintAlpha = .62f
     const val backdropDimAmount = .16f
-    const val glassBorderAlphaDark = .13f
-    const val glassBorderAlphaLight = .12f
+    const val glassBorderAlphaDark = .22f
+    const val glassBorderAlphaLight = .26f
 }
 
 private val HeikaShapes = Shapes(
@@ -94,12 +94,14 @@ object HeikaPalette {
     val DarkSurface = Color(0xFF1C1D21)
     val DarkRaised = Color(0xFF25262B)
     val DarkLine = Color(0xFF303137)
-    val LightBackground = Color(0xFFFFFFFF)
+    val LightBackground = Color(0xFFF5F4F0)
     val LightSurface = Color(0xFFFFFFFF)
-    val LightRaised = Color(0xFFF0EEEA)
-    val LightInk = Color(0xFF222326)
-    val LightMuted = Color(0xFF77787D)
-    val LightLine = Color(0xFFE5E2DC)
+    val LightRaised = Color(0xFFEDEAE3)
+    val LightInk = Color(0xFF202124)
+    val LightMuted = Color(0xFF6E7076)
+    val LightLine = Color(0xFFCBC3B6)
+    /** 浅色模式下选中/重点描边，保证肉眼能看出分区和层级。 */
+    val LightLineStrong = Color(0xFFAFA695)
     val Ink = Color(0xFFF1F0ED)
     val Muted = Color(0xFFAAA9AD)
     val Line = DarkLine
@@ -298,7 +300,8 @@ fun HeikaTheme(
         surfaceVariant = HeikaPalette.LightRaised,
         onSurfaceVariant = HeikaPalette.LightMuted,
         outline = HeikaPalette.LightLine,
-        secondary = Color(0xFF66675F),
+        outlineVariant = Color(0xFFD8D2C6),
+        secondary = Color(0xFF5F605A),
     )
     val scheme = targetScheme.copy(
         primary = animateColorAsState(targetScheme.primary, tween(HeikaMotion.transition, easing = HeikaMotion.standard), label = "theme-primary").value,

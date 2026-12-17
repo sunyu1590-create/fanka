@@ -56,6 +56,7 @@ import com.heika.nativeapp.BuildConfig
 import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLoadingIndicator
 import com.heika.nativeapp.ui.HeikaRadii
 import org.json.JSONObject
 
@@ -343,44 +344,12 @@ fun NativeWebScreen(
             }
             // 过渡页只在「还没有真实进度」或加载未完成时出现，进度是真实值。
             if ((progress < 1f || !sessionReady) && failed == null) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Column(
-                        Modifier.align(Alignment.Center).padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Box(
-                            Modifier.size(58.dp).background(
-                                MaterialTheme.colorScheme.surface,
-                                RoundedCornerShape(HeikaRadii.group),
-                            ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            androidx.compose.material3.Icon(
-                                HeikaIcons.Magic,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-                        Text("黑卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)
-                        Text(
-                            if (!sessionReady) stageText ?: "正在同步登录状态…" else "正在打开「$title」",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                        )
-                        Box(Modifier.fillMaxWidth(0.6f).height(3.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(99.dp))) {
-                            Box(
-                                Modifier.fillMaxWidth(if (!sessionReady) 0.08f else progress.coerceIn(0.04f, 1f)).height(3.dp)
-                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(99.dp)),
-                            )
-                        }
-                        Text(
-                            if (!sessionReady) "登录态准备中" else "${(progress * 100).toInt()}%",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
-                            fontSize = 10.sp,
-                        )
-                    }
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+                    HeikaLoadingIndicator(
+                        text = if (!sessionReady) stageText ?: "正在同步登录状态…" else "正在打开「$title」 ${(progress * 100).toInt()}%",
+                        progress = if (!sessionReady) null else progress.coerceIn(0.02f, 1f),
+                        barWidth = 168.dp,
+                    )
                 }
             }
             if (failed != null) {

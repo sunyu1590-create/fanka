@@ -119,6 +119,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.delay
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLoadingIndicator
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.ImageLocalHideStore
@@ -279,11 +280,11 @@ fun ImagePreviewOverlay(
         return
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).hazeSource(viewerHaze)) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !zoomed,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(viewerHaze),
         ) { page ->
             val url = visibleUrls[page]
             val edited = editedBitmaps.firstOrNull { it.first == url }?.second
@@ -343,13 +344,13 @@ fun ImagePreviewOverlay(
                 tier = LiquidGlassTier.Navigation,
                 shape = CircleShape,
                 contentAlignment = Alignment.Center,
-                glassColor = Color(0xFF1C1C1E).copy(alpha = 0.62f),
-                tintAlpha = 0.62f,
+                glassColor = Color(0xFF101116).copy(alpha = 0.80f),
+                tintAlpha = 0.82f,
                 refractionHeight = 9.dp,
                 refractionAmount = 12.dp,
                 dispersionAmount = 2.2.dp,
-                rimWidth = 0.85.dp,
-                shadowElevation = 7.dp,
+                rimWidth = 1.05.dp,
+                shadowElevation = 10.dp,
             ) {
                 Icon(
                     HeikaIcons.More,
@@ -378,13 +379,13 @@ fun ImagePreviewOverlay(
                 shape = RoundedCornerShape(28.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center,
-                glassColor = Color(0xFF1C1C1E).copy(alpha = 0.58f),
-                tintAlpha = 0.58f,
+                glassColor = Color(0xFF101116).copy(alpha = 0.80f),
+                tintAlpha = 0.82f,
                 refractionHeight = 11.dp,
                 refractionAmount = 14.dp,
                 dispersionAmount = 2.6.dp,
-                rimWidth = 0.85.dp,
-                shadowElevation = 10.dp,
+                rimWidth = 1.05.dp,
+                shadowElevation = 12.dp,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -621,51 +622,16 @@ private fun ZoomableImagePage(
                     },
             )
         } else if (loading) {
-            val shelfTransition = rememberInfiniteTransition(label = "preview-progress-sweep")
-            val sweep by shelfTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Restart),
-                label = "preview-progress-sweep-value",
+            HeikaLoadingIndicator(
+                text = when {
+                    loadIndeterminate -> "正在加载画面…"
+                    loadProgress >= 0.99f -> "正在呈现…"
+                    else -> "正在加载画面 ${(loadProgress * 100).toInt().coerceIn(0, 99)}%"
+                },
+                progress = if (loadIndeterminate) null else loadProgress,
+                color = Color.White,
+                textColor = Color.White.copy(alpha = 0.88f),
             )
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF1C1C20).copy(alpha = 0.72f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier.width(148.dp).height(4.dp).clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.18f)),
-                ) {
-                    if (loadIndeterminate) {
-                        Box(
-                            Modifier.fillMaxWidth(0.42f).height(4.dp)
-                                .graphicsLayer { translationX = sweep * 148f * 1.4f - 62f }
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Brush.horizontalGradient(listOf(Color(0x007CC4FF), Color(0xFF7CC4FF), Color.White))),
-                        )
-                    } else {
-                        Box(
-                            Modifier.fillMaxWidth(loadProgress.coerceIn(0.06f, 1f)).height(4.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Brush.horizontalGradient(listOf(Color(0xFF7CC4FF), Color.White))),
-                        )
-                    }
-                }
-                Text(
-                    when {
-                        loadIndeterminate -> "正在加载画面…"
-                        loadProgress >= 0.99f -> "正在呈现…"
-                        else -> "正在加载画面 ${(loadProgress * 100).toInt().coerceIn(0, 99)}%"
-                    },
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 12.sp,
-                )
-            }
         } else if (loadFailed) {
             Column(
                 modifier = Modifier
@@ -920,7 +886,12 @@ private fun ImageEditorOverlay(
                 if (loadFailed) {
                     Text("图片加载失败，无法编辑", color = Color.White.copy(alpha = .7f), fontSize = 13.sp)
                 } else {
-                    CircularProgressIndicator(color = Color.White.copy(alpha = .7f), strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
+                    HeikaLoadingIndicator(
+                        text = "正在准备图片…",
+                        progress = null,
+                        color = Color.White,
+                        textColor = Color.White.copy(alpha = .75f),
+                    )
                 }
             } else {
                 val params = composeAdjust(preset, brightness, contrast, saturation, warmth)

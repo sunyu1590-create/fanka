@@ -684,7 +684,7 @@ fun HeikaLiquidGlassBox(
                 rimWidth = rimWidth,
                 rimIntensity = config.rimBrightness * rimIntensity,
                 drawMeniscusSheen = drawMeniscusSheen && glassOn,
-                baseBorderColor = borderColor ?: if (!dark) Color.Black.copy(alpha = 0.08f) else null,
+                baseBorderColor = borderColor ?: if (!dark) Color.Black.copy(alpha = 0.24f) else null,
                 enabled = true,
             ),
     ) {

@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.65",
+    date: "2026.12.17",
+    notes: [
+      { category: "体验优化", text: "全局加载提示统一为「一行文字 + 纯色细进度条」：移除玻璃底卡与渐变颜色，安卓端图片查看器、页面切换、网页容器与网页端图片查看器一致。" },
+      { category: "问题修复", text: "修复 APP 图片查看器底部液态玻璃操作栏在深色图片上几乎不可见的问题，玻璃取样改为真实图片内容并提高底色和描边可见度。" },
+      { category: "体验优化", text: "浅色模式整体升级：拉开页面 / 卡片 / 浮层底色层次，加粗并加深分隔线与卡片描边，弱化过淡的浅色渐变，选中态更清晰。" },
+      { category: "体验优化", text: "发现页与 AI 页顶部筛选区控件统一：分类、排序、话题与资源类型使用同一套芯片规格与选中态，搜索与筛选按钮统一为描边圆钮。" },
+      { category: "体验优化", text: "应用中心切换保留页面模糊与缩放过渡，但幅度更克制。" },
+    ],
+  },
+  {
     version: "2.78.64",
     date: "2026.12.17",
     notes: [

@@ -42,7 +42,7 @@ test("安卓端设置全量搜索、顶栏玻璃胶囊与网页容器加载优�
   assert.match(webScreen, /sessionReady: Boolean = true/);
   assert.match(webScreen, /LaunchedEffect\(path, bridgeTicket, reloadKey, sessionReady\)/);
   assert.match(webScreen, /if \(!sessionReady\) return@LaunchedEffect/);
-  assert.match(webScreen, /登录态准备中/);
+  assert.match(webScreen, /正在同步登录状态…/);
 
   const app = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaNativeApp.kt");
   assert.doesNotMatch(app, /if \(!ready\) \{\s*androidx\.compose\.foundation\.layout\.Box/);
@@ -55,9 +55,9 @@ test("安卓端设置全量搜索、顶栏玻璃胶囊与网页容器加载优�
   assert.match(profile, /val core = ProfileState\(/);
   assert.match(profile, /val full = core\.copy\(/);
 
-  assert.match(read("package.json"), /"version": "2\.78\.64"/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 158/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2\.40\.23"/);
-  assert.match(read("lib/release-notes.ts"), /version: "2\.78\.64"/);
+  assert.match(read("package.json"), /"version": "2\.78\.65"/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 159/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2\.40\.24"/);
+  assert.match(read("lib/release-notes.ts"), /version: "2\.78\.65"/);
   assert.match(read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt"), /NativeRelease\(153/);
 });

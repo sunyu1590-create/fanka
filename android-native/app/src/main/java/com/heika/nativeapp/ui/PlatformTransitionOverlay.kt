@@ -67,17 +67,6 @@ fun PlatformTransitionOverlay(
     val appleEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val smoothOut = remember { CubicBezierEasing(0.16f, 1f, 0.3f, 1f) }
 
-    val shimmerTransition = rememberInfiniteTransition(label = "platform-shimmer")
-    val shimmerPhase by shimmerTransition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "shimmer-phase",
-    )
-
     LaunchedEffect(contentScale.value, contentBlur.value) {
         onContentTransform(contentScale.value, contentBlur.value)
     }
@@ -92,8 +81,8 @@ fun PlatformTransitionOverlay(
         if (direction == PlatformTransitionDirection.TO_APPS) {
             // 第一阶段：底层页面轻度收缩至 0.94 + 真实高斯模糊平滑渐入至 22dp + 玻璃加载提示浮现
             coroutineScope {
-                launch { contentScale.animateTo(0.94f, tween(230, easing = appleEase)) }
-                launch { contentBlur.animateTo(22f, tween(230, easing = appleEase)) }
+                launch { contentScale.animateTo(0.975f, tween(210, easing = appleEase)) }
+                launch { contentBlur.animateTo(14f, tween(210, easing = appleEase)) }
                 launch { overlayAlpha.animateTo(1f, tween(210, easing = appleEase)) }
                 launch { cardAlpha.animateTo(1f, tween(200, easing = appleEase)) }
                 launch { cardScale.animateTo(1f, tween(230, easing = smoothOut)) }
@@ -101,14 +90,14 @@ fun PlatformTransitionOverlay(
             }
             // 中点切入目标路由，新页面以 1.03 纵深态在模糊幕后就绪
             onMidpoint()
-            contentScale.snapTo(1.03f)
+            contentScale.snapTo(1.012f)
             // 第二阶段：呼吸匀速推进至末段加速收口
             barProgress.animateTo(0.84f, tween(220, easing = LinearEasing))
             barProgress.animateTo(1f, tween(110, easing = appleEase))
             // 第三阶段：提示卡片淡出，新页面由 1.03 平滑落位至 1.0，模糊度彻底退净
             coroutineScope {
                 launch { cardAlpha.animateTo(0f, tween(140, easing = appleEase)) }
-                launch { cardScale.animateTo(1.02f, tween(160, easing = appleEase)) }
+                launch { cardScale.animateTo(1.008f, tween(150, easing = appleEase)) }
                 launch { contentScale.animateTo(1f, tween(220, easing = smoothOut)) }
                 launch { contentBlur.animateTo(0f, tween(210, easing = appleEase)) }
                 launch { overlayAlpha.animateTo(0f, tween(200, easing = appleEase)) }
@@ -118,12 +107,12 @@ fun PlatformTransitionOverlay(
         } else {
             // 返回主站：轻盈对称反向缩放 + 快速模糊消散（不展示长加载条）
             coroutineScope {
-                launch { contentScale.animateTo(0.96f, tween(130, easing = appleEase)) }
-                launch { contentBlur.animateTo(14f, tween(130, easing = appleEase)) }
+                launch { contentScale.animateTo(0.985f, tween(130, easing = appleEase)) }
+                launch { contentBlur.animateTo(9f, tween(130, easing = appleEase)) }
                 launch { overlayAlpha.animateTo(0.72f, tween(120, easing = appleEase)) }
             }
             onMidpoint()
-            contentScale.snapTo(1.02f)
+            contentScale.snapTo(1.008f)
             delay(40L)
             coroutineScope {
                 launch { contentScale.animateTo(1f, tween(170, easing = smoothOut)) }
@@ -137,20 +126,8 @@ fun PlatformTransitionOverlay(
 
     val scrimBase = if (dark) Color(0xFF090B0E) else Color(0xFFF6F4EF)
     val vignetteEdge = if (dark) Color.Black.copy(alpha = 0.42f) else Color(0xFF1A1D22).copy(alpha = 0.10f)
-    val cardFill = if (dark) Color(0xFF14161B).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.84f)
     val accentGold = if (dark) Color(0xFFD8B76E) else Color(0xFF9A7B38)
     val fg = if (dark) Color(0xFFF5F6F8) else Color(0xFF16181D)
-    val track = if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.10f)
-    val barHighlight = if (dark) Color.White else Color(0xFF1A1D22)
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            (if (dark) Color.White else Color.Black).copy(alpha = 0.08f),
-            accentGold.copy(alpha = if (dark) 0.48f else 0.36f),
-            (if (dark) Color.White else Color.Black).copy(alpha = 0.08f),
-        ),
-        start = Offset(shimmerPhase * 320f - 120f, 0f),
-        end = Offset(shimmerPhase * 320f + 120f, 180f),
-    )
 
     Box(
         modifier
@@ -166,58 +143,22 @@ fun PlatformTransitionOverlay(
         contentAlignment = Alignment.Center,
     ) {
         if (direction == PlatformTransitionDirection.TO_APPS) {
-            val cardShape = RoundedCornerShape(24.dp)
+            // 克制的加载提示：只有一行文字 + 一条纯色细进度条，不再包裹玻璃卡片。
             Column(
-                modifier = Modifier
-                    .graphicsLayer {
-                        alpha = cardAlpha.value
-                        scaleX = cardScale.value
-                        scaleY = cardScale.value
-                    }
-                    .clip(cardShape)
-                    .background(cardFill)
-                    .kyantLiquidSpecularRim(
-                        shape = cardShape,
-                        dark = dark,
-                        rimWidth = 1.15.dp,
-                        rimIntensity = 1.05f,
-                        drawMeniscusSheen = true,
-                    )
-                    .border(0.9.dp, borderBrush, cardShape)
-                    .padding(horizontal = 30.dp, vertical = 22.dp),
+                modifier = Modifier.graphicsLayer {
+                    alpha = cardAlpha.value
+                    scaleX = cardScale.value
+                    scaleY = cardScale.value
+                },
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(
+                HeikaLoadingIndicator(
                     text = "正在切换至应用中心",
-                    color = fg,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 1.4.sp,
+                    progress = barProgress.value,
+                    color = accentGold,
+                    textColor = fg,
+                    barWidth = 152.dp,
                 )
-                Box(
-                    Modifier
-                        .width(152.dp)
-                        .height(2.5.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(track),
-                ) {
-                    val progressWidth = (152f * barProgress.value.coerceIn(0f, 1f)).dp
-                    Box(
-                        Modifier
-                            .width(progressWidth)
-                            .height(2.5.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        accentGold.copy(alpha = 0.78f),
-                                        barHighlight,
-                                    ),
-                                ),
-                            ),
-                    )
-                }
             }
         }
     }

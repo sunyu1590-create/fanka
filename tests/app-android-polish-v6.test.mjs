@@ -46,7 +46,7 @@ test("安卓端搜索首页与发现页对齐网页端内容静态校验", async
   assert.match(discovery, /private fun sortLabel\(sort: String\)/);
   assert.match(discovery, /"推荐" -> "为你推荐"/);
   assert.match(discovery, /登录并关注创作者后，这里会集中显示他们的新内容。/);
-  const sortOutside = discovery.indexOf("// 排序条常驻：为你推荐 / 最新 / 高评分 / 关注");
+  const sortOutside = discovery.indexOf("// 排序条常驻：与分类行使用同一套芯片控件与边距。");
   const filterToggle = discovery.indexOf("if (extraFiltersExpanded && tags.isNotEmpty())");
   assert.ok(sortOutside > filterToggle, "排序条应常驻在筛选面板之外");
 
