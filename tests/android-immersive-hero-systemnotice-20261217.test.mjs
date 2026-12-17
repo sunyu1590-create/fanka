@@ -28,14 +28,14 @@ test("方案C：外壳不再按路由切安全区，普通页面自处理状态�
 test("详情页头图下移 + 滚动渐移 + 同图模糊延伸补偿", async () => {
   const detail = await read(`${android}/feature/detail/PostDetailScreen.kt`);
   // 打开时图片下移状态栏高度，上滑时渐渐上移补回顶部。
-  assert.match(detail, /val heroGap = statusBarTop \+ 10\.dp/);
+  assert.match(detail, /val heroGap = statusBarTop \+ 58.dp/);
   assert.match(detail, /derivedStateOf/);
   assert.match(detail, /heroShift/);
   // 顶部渲染补偿：同图放大 + 高斯模糊 + 自上而下变淡的压暗。
   assert.match(detail, /HeroImageBackdrop/);
   assert.match(detail, /heikaGaussianBlur\(28\.dp/);
   assert.match(detail, /scaleX = 1\.3f; scaleY = 1\.3f/);
-  assert.match(detail, /0f to Color\.Black\.copy\(alpha = 0\.50f\)/);
+  assert.match(detail, /0f to Color\.Black\.copy\(alpha = 0\.46f\)/);
   // 共享元素落点跟随下移后的布局（layout 级 padding，不用 graphicsLayer 平移冒充）。
   assert.match(detail, /padding\(top = heroGap\)/);
 });

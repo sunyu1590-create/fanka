@@ -341,10 +341,11 @@ fun PostDetailScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
             val item = visiblePost
             val hasHeroImage = item.images.isNotEmpty()
-            // 头图渲染补偿：打开时图片下移状态栏高度，顶部空出的区域用同图模糊延伸铺底；
+            // 头图渲染补偿：打开时图片下移「状态栏 + 顶栏行高」，让整个顶部条都用同图模糊延伸铺底，
+            // 头图从顶栏按钮下方才开始，避免返回钮/标题胶囊直接压在画面上；
             // 上滑时图片以略快于列表的节奏渐渐上移补回顶部，滚出后自然离场。
             val density = LocalDensity.current
-            val heroGap = statusBarTop + 10.dp
+            val heroGap = statusBarTop + 58.dp
             val heroGapPx = with(density) { heroGap.toPx() }
             val heroShift by remember(hasHeroImage, heroGapPx, listState) {
                 derivedStateOf {
@@ -1427,8 +1428,8 @@ private fun HeroImageBackdrop(
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.50f),
-                    0.5f to Color.Black.copy(alpha = 0.16f),
+                    0f to Color.Black.copy(alpha = 0.46f),
+                    0.55f to Color.Black.copy(alpha = 0.14f),
                     1f to Color.Transparent,
                 ),
             ),

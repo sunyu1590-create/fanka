@@ -44,6 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(162, "2026.12.17", listOf("发布应用页顶栏补全液态玻璃并修正采样源；详情页顶部安全区补偿扩大到整个顶栏高度，头图从顶栏按钮下方开始；私聊更多面板改为液态玻璃 3×3 网格")),
     NativeRelease(161, "2026.12.17", listOf("所有页面统一延伸到状态栏、转场不再跳动；详情页头图下移并随滚动渐移、顶部同图模糊补偿；顶栏玻璃去实底；系统通知并入消息未读与铃铛红点")),
     NativeRelease(160, "2026.12.17", listOf("个人主页/详情页头图延伸到状态栏后方并保留顶栏原位；发现页筛选区去掉自带底色；发布页浅色模式层次与底栏优化")),
     NativeRelease(159, "2026.12.17", listOf("统一加载提示为纯文字+纯色细进度条；修复查看器底部液态玻璃消失；浅色模式描边与底色层次升级；发现页筛选控件统一；切换过渡缩放更克制")),

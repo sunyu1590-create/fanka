@@ -137,6 +137,7 @@ fun AppsPublishScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(p.bg)
                     .hazeSource(hazeState),
                 contentPadding = PaddingValues(
                     top = rememberAppsTopContentPadding(62.dp),
@@ -237,6 +238,7 @@ fun AppsPublishScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(p.bg)
                     .hazeSource(hazeState),
                 contentPadding = PaddingValues(
                     top = topPad,
@@ -1011,7 +1013,7 @@ private fun PublishChooserTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
+        HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 38.dp, tintAlpha = if (p.dark) 0.30f else 0.46f, glassEnabled = glassEnabled) {
             Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(18.dp))
         }
         Text("发布应用", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -1034,6 +1036,7 @@ private fun PublishWizardTopBar(
 ) {
     val p = rememberAppsPalette()
     val glassBg = if (p.dark) HeikaAppleGlass.DarkSurface else HeikaAppleGlass.LightSurface
+    val glassTint = if (p.dark) 0.30f else 0.46f
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1046,6 +1049,7 @@ private fun PublishWizardTopBar(
                 onClick = onBack,
                 hazeState = hazeState,
                 size = 36.dp,
+                tintAlpha = glassTint,
                 glassEnabled = glassEnabled,
                 modifier = Modifier.align(Alignment.CenterStart),
             ) {
@@ -1059,6 +1063,7 @@ private fun PublishWizardTopBar(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
                 glassColor = glassBg,
+                tintAlpha = glassTint,
                 refractionHeight = 7.dp,
                 refractionAmount = 9.dp,
                 dispersionAmount = 1.2.dp,
@@ -1067,13 +1072,22 @@ private fun PublishWizardTopBar(
             ) {
                 Text("发布应用", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
-            Surface(
+            HeikaLiquidGlassBox(
+                hazeState = hazeState,
+                modifier = Modifier.align(Alignment.CenterEnd).height(36.dp).clickable(onClick = onTogglePreview),
+                tier = LiquidGlassTier.Navigation,
                 shape = RoundedCornerShape(999.dp),
-                color = p.surface2,
-                border = BorderStroke(0.6.dp, p.lineStrong),
-                modifier = Modifier.align(Alignment.CenterEnd).clickable(onClick = onTogglePreview),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+                glassColor = glassBg,
+                tintAlpha = glassTint,
+                refractionHeight = 7.dp,
+                refractionAmount = 9.dp,
+                dispersionAmount = 1.2.dp,
+                shadowElevation = 5.dp,
+                rimWidth = 0.7.dp,
             ) {
-                Text("预览", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                Text("预览", color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
 
@@ -1083,8 +1097,8 @@ private fun PublishWizardTopBar(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppFilterPill("分步", viewMode == "step") { onToggleViewMode("step") }
-                AppFilterPill("全览", viewMode == "all") { onToggleViewMode("all") }
+                PublishTopChip("分步", viewMode == "step") { onToggleViewMode("step") }
+                PublishTopChip("全览", viewMode == "all") { onToggleViewMode("all") }
                 val scoreColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -1106,8 +1120,8 @@ private fun PublishWizardTopBar(
             }
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = p.surface2,
-                border = BorderStroke(0.6.dp, p.lineStrong),
+                color = p.surface2.copy(alpha = if (p.dark) 0.42f else 0.62f),
+                border = BorderStroke(0.7.dp, p.lineStrong.copy(alpha = 0.80f)),
                 modifier = Modifier.clickable(onClick = onFillDemo),
             ) {
                 Text("✨ 填入示例", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
@@ -1127,7 +1141,7 @@ private fun PublishWizardTopBar(
                             .weight(1f)
                             .clickable { onSelectStep(step) },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (active) p.surface2 else p.surface,
+                        color = if (active) p.surface2.copy(alpha = 0.78f) else p.surface.copy(alpha = 0.46f),
                         border = BorderStroke(0.7.dp, if (active) p.ink else if (done) p.goldLine else p.lineStrong),
                     ) {
                         Row(
@@ -1146,6 +1160,48 @@ private fun PublishWizardTopBar(
                 }
             }
         }
+    }
+}
+
+/** 顶栏第二行的轻量玻璃风芯片：半透明底 + 细描边，浮在内容上方时让出通透感。 */
+@Composable
+private fun PublishTopChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = rememberAppsPalette()
+    val fill = when {
+        selected && p.dark -> p.gold.copy(alpha = 0.18f)
+        selected -> p.primaryBg.copy(alpha = 0.92f)
+        p.dark -> p.surface2.copy(alpha = 0.42f)
+        else -> p.surface2.copy(alpha = 0.62f)
+    }
+    val stroke = when {
+        selected && p.dark -> p.gold.copy(alpha = 0.45f)
+        selected -> p.primaryBg
+        else -> p.lineStrong.copy(alpha = 0.80f)
+    }
+    val ink = when {
+        selected && p.dark -> p.gold
+        selected -> p.primaryInk
+        else -> p.ink2
+    }
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(999.dp),
+        color = fill,
+        border = BorderStroke(0.7.dp, stroke),
+    ) {
+        Text(
+            text = label,
+            color = ink,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+        )
     }
 }
 
@@ -1176,6 +1232,7 @@ private fun PublishBottomGlassBar(
         shape = RoundedCornerShape(22.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         glassColor = glassBg,
+        tintAlpha = if (p.dark) 0.32f else 0.48f,
         shadowElevation = 8.dp,
     ) {
         Row(

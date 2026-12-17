@@ -116,6 +116,7 @@ import com.heika.nativeapp.ui.LocalHeikaMotion
 import com.heika.nativeapp.ui.heikaElasticPress
 import com.heika.nativeapp.ui.performHeikaHaptic
 import androidx.compose.ui.platform.LocalHapticFeedback
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.heika.nativeapp.ui.heikaReadingPalette
@@ -133,7 +134,6 @@ import com.heika.nativeapp.ui.HeikaPulsePage
 import com.heika.nativeapp.ui.HeikaPulseLines
 import com.heika.nativeapp.ui.LinkWarningPage
 import coil3.compose.AsyncImage
-import dev.chrisbanes.haze.HazeState
 
 private enum class ChatOverlay { Settings, Media, Requests, Favorites, Search, Privacy, Forward }
 
@@ -705,6 +705,7 @@ fun MessagesScreen(
                 }
             }
             var emojiOpen by remember(state.activeId) { mutableStateOf(false) }
+            val chatGlassBg = if (chatDark) com.heika.nativeapp.ui.HeikaAppleGlass.DarkSurface else com.heika.nativeapp.ui.HeikaAppleGlass.LightSurface
             if (state.toolsOpen) {
                 ComposerToolsPanel(
                     state = state,
@@ -728,6 +729,9 @@ fun MessagesScreen(
                     onSearch = { viewModel.searchPicker(it) },
                     onRetry = { viewModel.retryPicker() },
                     onClearSelection = { viewModel.clearPickerSelection() },
+                    hazeState = chatHaze,
+                    glassColor = chatGlassBg,
+                    dark = chatDark,
                 )
             }
             if (emojiOpen && !state.toolsOpen) {
@@ -742,7 +746,6 @@ fun MessagesScreen(
             }
             // 悬浮分体式液态玻璃输入栏：左 + 圆钮 | 中单层输入框 | 右发送圆钮 严格等高 44dp，图标 19dp（约占直径 43%）。
             val sendReady = state.draft.isNotBlank() && !state.sending && state.editing == null && !state.multiSelect
-            val chatGlassBg = if (chatDark) com.heika.nativeapp.ui.HeikaAppleGlass.DarkSurface else com.heika.nativeapp.ui.HeikaAppleGlass.LightSurface
             val addInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val addPressed by addInteraction.collectIsPressedAsState()
             val sendInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -1955,6 +1958,9 @@ private fun ComposerToolsPanel(
     onSearch: (String) -> Unit,
     onRetry: () -> Unit,
     onClearSelection: () -> Unit,
+    hazeState: HazeState? = null,
+    glassColor: Color = com.heika.nativeapp.ui.HeikaAppleGlass.DarkSurface,
+    dark: Boolean = false,
 ) {
     var note by remember(state.pickerCategory) { mutableStateOf("") }
     var query by remember(state.pickerCategory) { mutableStateOf(state.pickerQuery) }
@@ -1975,12 +1981,19 @@ private fun ComposerToolsPanel(
         Triple("AI 资源", HeikaIcons.Sparkles, { onOpenPicker("ai") }),
         Triple("应用", HeikaIcons.Blocks, { onOpenPicker("apps") }),
     )
-    // 分离式玻璃八宫格：与输入胶囊同宽、独立悬浮，四列两行维持原来的 8 个入口。
-    Surface(
+    // 与输入栏同材质的悬浮液态玻璃面板，九宫格 3×3 等分，消除 4+4+1 的孤行。
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .97f),
+        tier = LiquidGlassTier.Navigation,
         shape = RoundedCornerShape(24.dp),
-        tonalElevation = 2.dp,
+        contentPadding = PaddingValues(0.dp),
+        glassColor = glassColor,
+        tintAlpha = if (dark) 0.42f else 0.60f,
+        blurRadius = 18.dp,
+        refractionHeight = 8.dp,
+        refractionAmount = 10.dp,
+        dispersionAmount = 1.4.dp,
         shadowElevation = 8.dp,
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1997,26 +2010,29 @@ private fun ComposerToolsPanel(
             }
             if (state.pickerCategory == null) {
                 Column(Modifier.fillMaxWidth()) {
-                    for (row in tools.chunked(4)) {
+                    for (row in tools.chunked(3)) {
                         Row(Modifier.fillMaxWidth()) {
                             row.forEach { (label, icon, action) ->
                                 Column(
-                                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { action() }.padding(vertical = 10.dp),
+                                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { action() }.padding(vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Box(
-                                        Modifier.size(46.dp).clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)),
+                                        Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .40f))
+                                            .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .48f), RoundedCornerShape(15.dp)),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                                        Icon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
                                     }
-                                    Text(label, Modifier.padding(top = 7.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(label, Modifier.padding(top = 6.dp), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                            // 行不足 3 个时用空位补齐，保持网格列宽一致。
+                            repeat(3 - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
                         }
                     }
-                    Text("支持图片、PDF、Word 文档；私聊图片与文件保留 7 天（Plus 16 天 · Pro 30 天），到期自动清理。单文件上限 20 / 30 / 50 MB。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 3.dp))
+                    Text("支持图片、PDF、Word 文档；私聊图片与文件保留 7 天（Plus 16 天 · Pro 30 天），到期自动清理。单文件上限 20 / 30 / 50 MB。", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .82f), fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp))
                 }
             } else {
                 val categories = listOf("works" to "我的作品", "bookmarks" to "收藏", "likes" to "点赞", "history" to "历史", "series" to "合集", "ai" to "AI 资源", "apps" to "应用")
