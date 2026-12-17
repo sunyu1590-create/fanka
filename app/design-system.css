@@ -10757,7 +10757,44 @@ img[data-heika-viewer] { cursor: zoom-in; }
   justify-content: center;
   overflow: hidden;
   touch-action: none;
+  overscroll-behavior: contain;
   cursor: grab;
+}
+.hiv-progress {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: rgba(28, 28, 32, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+.hiv-progress-bar {
+  width: 148px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.hiv-progress-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7cc4ff, #ffffff);
+  transition: width 0.16s linear;
+}
+.hiv-progress-text {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.86);
 }
 .hiv-stage:active { cursor: grabbing; }
 .hiv-image {
@@ -10769,6 +10806,17 @@ img[data-heika-viewer] { cursor: zoom-in; }
   -webkit-user-drag: none;
   will-change: transform;
   transform-origin: center center;
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.hiv-image.is-loaded {
+  opacity: 1;
+  animation: hiv-reveal 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes hiv-reveal {
+  0% { opacity: 0; filter: blur(8px) brightness(1.25); }
+  65% { opacity: 1; filter: blur(0) brightness(1.06); }
+  100% { filter: blur(0) brightness(1); }
 }
 .hiv-top {
   position: absolute;
@@ -11066,3 +11114,26 @@ img[data-heika-viewer] { cursor: zoom-in; }
   .hie-tab { padding: 0 11px; font-size: 12px; }
   .hie-panel { margin: 0 8px calc(env(safe-area-inset-bottom, 0px) + 8px); }
 }
+
+/* 会员权益升级总览 */
+.heika-membership-upgrade{margin-top:18px;padding:16px 0;border-top:1px solid var(--member-line, rgba(255,255,255,.08))}
+.heika-membership-new-badge{display:inline-flex;align-items:center;margin-left:8px;padding:2px 8px;border-radius:999px;font-size:10px;font-style:normal;font-weight:700;letter-spacing:.02em;color:#0b0b0d;background:linear-gradient(135deg,#f5d18a,#ffb84d)}
+.heika-membership-upgrade-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.heika-membership-upgrade-card{border:1px solid var(--member-line, rgba(255,255,255,.1));border-radius:16px;padding:12px;background:color-mix(in srgb, var(--surface, #151517) 86%, transparent)}
+.heika-membership-upgrade-card.is-current{border-color:var(--accent, #d6b271);box-shadow:0 0 0 1px color-mix(in srgb, var(--accent, #d6b271) 45%, transparent)}
+.heika-membership-upgrade-card header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.heika-membership-upgrade-card header strong{font-size:14px}
+.heika-membership-upgrade-card header em{font-size:10px;font-style:normal;padding:2px 6px;border-radius:999px;background:color-mix(in srgb, var(--accent, #d6b271) 18%, transparent);color:var(--accent, #d6b271)}
+.heika-membership-upgrade-card ul{display:grid;gap:5px;margin:0;padding:0;list-style:none}
+.heika-membership-upgrade-card li{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--member-muted, rgba(255,255,255,.66))}
+.heika-membership-upgrade-card li b{color:var(--member-ink, inherit);font-weight:600}
+.heika-membership-table-wrap{overflow-x:auto;margin:6px 0 12px;border:1px solid var(--member-line, rgba(255,255,255,.1));border-radius:14px}
+.heika-membership-table{width:100%;border-collapse:collapse;font-size:11.5px;min-width:420px}
+.heika-membership-table th,.heika-membership-table td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--member-line, rgba(255,255,255,.08))}
+.heika-membership-table th{font-weight:600;color:var(--member-ink, inherit);background:color-mix(in srgb, var(--surface, #151517) 70%, transparent)}
+.heika-membership-table td{color:var(--member-muted, rgba(255,255,255,.72))}
+.heika-membership-table tr:last-child td{border-bottom:0}
+.heika-membership-upgrade-notes{display:grid;gap:6px}
+.heika-membership-upgrade-notes p{margin:0;font-size:11px;line-height:1.65;color:var(--member-muted, rgba(255,255,255,.66))}
+.heika-membership-upgrade-notes b{color:var(--member-ink, inherit)}
+@media(max-width:520px){.heika-membership-upgrade-grid{grid-template-columns:1fr}.heika-membership-table{min-width:360px}}

@@ -13,6 +13,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -1602,26 +1604,90 @@ class HeikaRepository @Inject constructor(
         data.optString("url").takeIf(String::isNotBlank) ?: throw IOException("附件已失效")
     }
 
-    /** 聊天图片：服务端校验会话归属与图片头后写入私有桶。 */
-    suspend fun uploadChatImage(conversationId: String, fileName: String, mimeType: String, bytes: ByteArray): JSONObject = withContext(Dispatchers.IO) {
-        require(bytes.size in 1..(4 * 1024 * 1024)) { "图片不能超过 4 MB" }
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
-        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+    /** 私聊图片/文件统一上传：服务端校验会话归属、类型、大小上限与保留期。 */
+    suspend fun uploadChatFile(
+        conversationId: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        onProgress: (Int) -> Unit = {},
+    ): JSONObject = withContext(Dispatchers.IO) {
+        require(bytes.isNotEmpty()) { "请选择图片或文件" }
+        require(bytes.size <= 50 * 1024 * 1024) { "当前会员等级单个私聊文件不能超过 20 MB（Plus 30 MB · Pro 50 MB）" }
+        var token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val safeMime = runCatching { mimeType.toMediaType() }.getOrElse { "application/octet-stream".toMediaType() }
+        val requestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("conversation", conversationId)
-            .addFormDataPart("file", fileName, bytes.toRequestBody(mimeType.toMediaType()))
+            .addFormDataPart("name", fileName)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(safeMime))
             .build()
-        val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/messages/upload", "Bearer $token", body)
+        val progressBody = object : RequestBody() {
+            override fun contentType() = requestBody.contentType()
+            override fun contentLength() = requestBody.contentLength()
+            override fun writeTo(sink: BufferedSink) {
+                val total = contentLength()
+                var written = 0L
+                val counting = object : ForwardingSink(sink) {
+                    override fun write(source: Buffer, byteCount: Long) {
+                        super.write(source, byteCount)
+                        written += byteCount
+                        if (total > 0) onProgress(((written * 100L) / total).toInt().coerceIn(0, 100))
+                    }
+                }.buffer()
+                requestBody.writeTo(counting)
+                counting.flush()
+            }
+        }
+        var response = api.post("${BuildConfig.API_BASE_URL}/api/v1/messages/upload", "Bearer $token", progressBody)
+        if (response.code() == 401) {
+            response.body()?.close()
+            response.errorBody()?.close()
+            val refreshed = auth.retryAfterUnauthorized() ?: throw IOException("登录状态已失效，请重新登录后再上传")
+            token = refreshed
+            response = api.post("${BuildConfig.API_BASE_URL}/api/v1/messages/upload", "Bearer $token", progressBody)
+        }
         val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
-        val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
-        if (!response.isSuccessful || root.has("error")) throw IOException(root.optString("error").ifBlank { "图片上传失败（${response.code()}）" })
-        (root.opt("data") as? JSONObject) ?: throw IOException("图片上传失败")
+        val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() as? JSONObject }.getOrNull() ?: JSONObject()
+        if (!response.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+            val message = sequenceOf("error", "message").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
+            throw IOException(message ?: "文件上传失败（HTTP ${response.code()}）")
+        }
+        (root.opt("data") as? JSONObject) ?: throw IOException("文件上传失败")
     }
+
+    /** 聊天图片沿用统一上传接口，服务端会按会员等级限制大小并写入保留期。 */
+    suspend fun uploadChatImage(conversationId: String, fileName: String, mimeType: String, bytes: ByteArray): JSONObject =
+        uploadChatFile(conversationId, fileName, mimeType, bytes)
 
     suspend fun sendChatImage(conversationId: String, path: String, nonce: String, content: String = "[图片]"): JSONObject =
         messageAction(
             JSONObject().put("action", "send_image").put("conversation", conversationId)
                 .put("path", path).put("nonce", nonce).put("content", content)
         )
+
+    suspend fun sendChatFile(conversationId: String, path: String, name: String, mimeType: String, nonce: String): JSONObject =
+        messageAction(
+            JSONObject().put("action", "send_file").put("conversation", conversationId)
+                .put("path", path).put("name", name).put("mime", mimeType).put("nonce", nonce)
+        )
+
+    /** 私聊图片/文件签名地址；已过期返回 410 错误。 */
+    suspend fun chatFileUrl(conversationId: String, messageId: String): String = withContext(Dispatchers.IO) {
+        val data = messageAction(
+            JSONObject().put("action", "file_url").put("conversation", conversationId).put("message", messageId)
+        )
+        data.optString("url").takeIf(String::isNotBlank) ?: throw IOException("文件不存在或已过期")
+    }
+
+    suspend fun downloadBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = OkHttpClient()
+            val request = Request.Builder().url(url).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) null else response.body?.bytes()
+            }
+        }.getOrNull()
+    }
 
     /** 统一资源选择器：分类只能是自己可见的列表。 */
     suspend fun pickerResources(category: String, page: Int = 1, query: String = ""): JSONObject = withContext(Dispatchers.IO) {

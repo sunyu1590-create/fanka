@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronDown, CircleHelp, Clock3, HeartHandshake, RefreshCw, TicketCheck } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import type { MembershipTier } from "@/lib/membership-plans";
+import { DM_FILE_LIMIT_MB, DM_RETENTION_DAYS, DM_RETENTION_NOTE } from "@/lib/dm-files";
 
 type Plan = { tier: MembershipTier; name: string; daily_flip_allowance: number; daily_attachment_allowance: number; price_cents: number; currency: string; duration_days: number | null; benefits: string[]; active: boolean };
 type MembershipState = { tier: MembershipTier; isUnlimited?: boolean; isSuperAdmin?: boolean; isPermanent?: boolean; startsAt: string | null; expiresAt: string | null; pendingTier: MembershipTier | null; pendingDays: number; source: string; dailyFlipAllowance: number | null; baseDailyFlipAllowance: number | null; dailyFlipsUsed: number; dailyLuckyBonus: number };
@@ -105,11 +106,49 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
           <span className="heika-membership-plan-top"><strong>{plan.name}</strong>{currentTier === plan.tier && <em>当前方案</em>}</span>
           <span className="heika-membership-plan-quota"><b>{plan.daily_flip_allowance}</b> 次翻卡 / 日</span>
           <span className="heika-membership-plan-attachments">附件 <b>{plan.daily_attachment_allowance}</b> 个 / 日</span>
+          <span className="heika-membership-plan-attachments">私聊文件保留 <b>{DM_RETENTION_DAYS[plan.tier === "plus" || plan.tier === "pro" ? plan.tier : "free"]}</b> 天 · 单文件 <b>{DM_FILE_LIMIT_MB[plan.tier === "plus" || plan.tier === "pro" ? plan.tier : "free"]} MB</b></span>
           <span className="heika-membership-plan-price">{formatPrice(plan)}{plan.duration_days ? <small> / {plan.duration_days} 天</small> : null}</span>
         </button>)}
       </div>
       {loading && !plans.length ? <div className="heika-membership-skeleton membership-plans-skeleton" aria-label="正在加载会员方案"><i/><i/><i/></div> : loadError && !plans.length ? <p className="heika-membership-error" role="alert">会员方案暂时无法加载，请使用上方重试按钮。</p> : selectedPlan && <div className="heika-membership-benefits" aria-live="polite"><div><strong>{selectedPlan.name} 权益</strong><span>{selectedPlan.duration_days ? `有效 ${selectedPlan.duration_days} 天 · 兑换后生效` : "长期可用"}</span></div><ul>{selectedPlan.benefits.map((benefit) => <li key={benefit}><Check size={14}/>{benefit}</li>)}</ul></div>}
       {selected === "free" ? <p className="heika-membership-plan-note">Free 可持续免费使用。方案切换仅展示权益，不会改变账号会员状态。</p> : <div className="heika-membership-external-cta"><button type="button" aria-expanded={supportPlanConfirm} onClick={() => setSupportPlanConfirm((open) => !open)} disabled={!selectedPlan}>前往爱发电支持 <ArrowUpRight size={16}/></button><span>外部支持完成后，请使用获得的会员激活码兑换。此处不会发起站内支付或虚构订单。</span>{supportPlanConfirm && selectedPlan && <div className="heika-membership-support-confirm" role="group" aria-label="确认前往爱发电"><strong>{selectedPlan.name} · {formatPrice(selectedPlan)}{selectedPlan.duration_days ? ` / ${selectedPlan.duration_days} 天` : ""}</strong><p>即将打开爱发电官方页面。赞助支付由爱发电处理；完成后请使用平台提供的激活码回到黑卡兑换。</p><div><a href={afdianUrl} target="_blank" rel="noopener noreferrer">继续前往 <ArrowUpRight size={15}/></a><button type="button" onClick={() => setSupportPlanConfirm(false)}>取消</button></div></div>}</div>}
+    </section>
+
+    <section className="heika-membership-upgrade" aria-label="会员权益升级">
+      <div className="heika-membership-section-title"><div><h3>会员权益总览</h3><em className="heika-membership-new-badge">权益升级</em></div><small>{DM_RETENTION_NOTE}；作品内容永久保留</small></div>
+      <div className="heika-membership-upgrade-grid">
+        {(["free", "plus", "pro"] as const).map((key) => (
+          <article key={key} className={`heika-membership-upgrade-card tier-${key}${currentTier === key ? " is-current" : ""}`}>
+            <header><strong>{tierName(key)}</strong>{currentTier === key && <em>当前</em>}</header>
+            <ul>
+              <li>每日翻卡 <b>{key === "free" ? 5 : key === "plus" ? 9 : 13}</b> 次</li>
+              <li>私聊图片与文件保留 <b>{DM_RETENTION_DAYS[key]}</b> 天</li>
+              <li>私聊单文件上限 <b>{DM_FILE_LIMIT_MB[key]} MB</b></li>
+              <li>账户存储空间 <b>{key === "free" ? "512 MB" : key === "plus" ? "2 GB" : "5 GB"}</b></li>
+            </ul>
+          </article>
+        ))}
+      </div>
+      <div className="heika-membership-table-wrap">
+        <table className="heika-membership-table">
+          <thead><tr><th>权益</th><th>Free</th><th>Plus</th><th>Pro</th></tr></thead>
+          <tbody>
+            <tr><td>每日翻卡次数</td><td>5 次</td><td>9 次</td><td>13 次</td></tr>
+            <tr><td>每日附件上传</td><td>{plans.find((p) => p.tier === "free")?.daily_attachment_allowance ?? "—"} 个</td><td>{plans.find((p) => p.tier === "plus")?.daily_attachment_allowance ?? "—"} 个</td><td>{plans.find((p) => p.tier === "pro")?.daily_attachment_allowance ?? "—"} 个</td></tr>
+            <tr><td>私聊图片与文件保留</td><td>{DM_RETENTION_DAYS.free} 天</td><td>{DM_RETENTION_DAYS.plus} 天</td><td>{DM_RETENTION_DAYS.pro} 天</td></tr>
+            <tr><td>私聊单文件上限（图片 / PDF / Word）</td><td>{DM_FILE_LIMIT_MB.free} MB</td><td>{DM_FILE_LIMIT_MB.plus} MB</td><td>{DM_FILE_LIMIT_MB.pro} MB</td></tr>
+            <tr><td>账户存储空间</td><td>512 MB</td><td>2 GB</td><td>5 GB</td></tr>
+            <tr><td>私聊内容本地自动保留</td><td>默认 1 GB 可调</td><td>默认 1 GB 可调</td><td>默认 1 GB 可调</td></tr>
+            <tr><td>社区 / AI 专区发布</td><td>10 篇 / 小时</td><td>10 篇 / 小时</td><td>10 篇 / 小时</td></tr>
+            <tr><td>作品图片与封面</td><td>永久保留</td><td>永久保留</td><td>永久保留</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="heika-membership-upgrade-notes">
+        <p><b>私聊到期规则</b>：按发送时发送者等级锁定保留天数，到期自动清理服务端文件并在聊天中保留「已过期」占位；升级或续费会自动延长未过期的私聊内容，降级不缩短已发出的保留期。</p>
+        <p><b>本地保留</b>：手机端可在「设置 → 存储与缓存」开启私聊图片与文件自动保留，默认上限 1 GB（可调 100 MB – 2 GB），线上过期后仍可查看本机副本。</p>
+        <p><b>作品内容</b>：作品图片、封面、头像永久保留，只有作者主动删除时才会清理。</p>
+      </div>
     </section>
 
     <section className="heika-membership-story" ref={storyRef}>

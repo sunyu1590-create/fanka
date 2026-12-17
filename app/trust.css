@@ -625,3 +625,14 @@
   .messages-filter-bar button { padding: 0 11px; }
   .messages-filter-count { display: none; }
 }
+
+/* 私聊文件类型识别图标与到期提醒 */
+.chat-tools-hint { margin: 10px 2px 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
+.chat-file-card.kind-pdf .chat-file-icon { background: rgba(239, 68, 68, 0.14); color: #ef4444; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; }
+.chat-file-card.kind-word .chat-file-icon { background: rgba(59, 130, 246, 0.14); color: #3b82f6; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; }
+.chat-file-card.kind-image .chat-file-icon { background: rgba(16, 185, 129, 0.14); color: #10b981; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; }
+.chat-file-card.kind-file .chat-file-icon { font-size: 10px; font-weight: 800; }
+.chat-file-card.is-expired { opacity: 0.72; filter: saturate(0.6); }
+.chat-file-card.is-expired .chat-file-copy strong { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.chat-image-wrap { position: relative; display: inline-block; max-width: 100%; }
+.chat-expiry-badge { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.58); border: 1px solid rgba(255, 255, 255, 0.18); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }

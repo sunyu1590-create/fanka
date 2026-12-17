@@ -64,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,8 +113,11 @@ import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.abs
@@ -482,6 +486,7 @@ private fun ZoomableImagePage(
     onZoomChanged: (Boolean) -> Unit,
     onLongPress: () -> Unit,
 ) {
+    val loadContext = LocalContext.current
     var scale by remember(url) { mutableFloatStateOf(1f) }
     var offset by remember(url) { mutableStateOf(Offset.Zero) }
     var boxSize by remember(url) { mutableStateOf(IntSize.Zero) }
@@ -544,10 +549,33 @@ private fun ZoomableImagePage(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
-            val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+        // 带真实进度的加载：先展示进度条与百分比，再淡入图片，避免空白等待。
+        var loadRetry by remember(url) { mutableIntStateOf(0) }
+        var loadedBitmap by remember(url) { mutableStateOf(bitmap) }
+        var loadProgress by remember(url) { mutableFloatStateOf(0f) }
+        var loading by remember(url) { mutableStateOf(bitmap == null) }
+        var loadFailed by remember(url) { mutableStateOf(false) }
+        LaunchedEffect(url, bitmap, loadRetry) {
+            if (bitmap != null) {
+                loadedBitmap = bitmap
+                loading = false
+                loadFailed = false
+                return@LaunchedEffect
+            }
+            loading = true
+            loadFailed = false
+            loadProgress = 0f
+            val result = loadPreviewBitmapWithProgress(loadContext, url) { pct ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post { loadProgress = pct }
+            }
+            loadedBitmap = result
+            loading = false
+            if (result == null) loadFailed = true
+        }
+        val imageBitmap = loadedBitmap
+        if (imageBitmap != null) {
             Image(
-                bitmap = imageBitmap,
+                bitmap = remember(imageBitmap) { imageBitmap.asImageBitmap() },
                 contentDescription = "图片预览",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -559,23 +587,84 @@ private fun ZoomableImagePage(
                         translationY = offset.y
                     },
             )
-        } else {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(url).build(),
-                imageLoader = imageLoader,
-                contentDescription = "图片预览",
-                contentScale = ContentScale.Fit,
+        } else if (loading) {
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    },
-            )
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF1C1C20).copy(alpha = 0.72f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.width(148.dp).height(4.dp).clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.18f)),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(loadProgress.coerceIn(0.06f, 1f)).height(4.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Brush.horizontalGradient(listOf(Color(0xFF7CC4FF), Color.White))),
+                    )
+                }
+                Text(
+                    if (loadProgress >= 0.99f) "正在呈现…" else "正在加载画面 ${(loadProgress * 100).toInt().coerceIn(0, 99)}%",
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 12.sp,
+                )
+            }
+        } else if (loadFailed) {
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF1C1C20).copy(alpha = 0.72f))
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .clickable { loadRetry += 1 },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("这张图片加载失败了", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+                Text("点击重新加载", color = Color(0xFF7CC4FF), fontSize = 12.sp)
+            }
         }
     }
+}
+
+
+/** 带字节进度的图片加载：http 流式下载并换算百分比，本地 file/content 直接解码。 */
+private fun loadPreviewBitmapWithProgress(context: Context, url: String, onProgress: (Float) -> Unit): Bitmap? {
+    return runCatching {
+        if (url.startsWith("file://") || url.startsWith("content://") || url.startsWith("/")) {
+            onProgress(0.6f)
+            val bmp = if (url.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(url))?.use { BitmapFactory.decodeStream(it) }
+            } else BitmapFactory.decodeFile(if (url.startsWith("file://")) Uri.parse(url).path else url)
+            onProgress(1f)
+            bmp
+        } else {
+            val client = OkHttpClient()
+            val response = client.newCall(Request.Builder().url(url).build()).execute()
+            response.use { res ->
+                if (!res.isSuccessful) return@use null
+                val body = res.body ?: return@use null
+                val total = body.contentLength()
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var written = 0L
+                body.byteStream().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                        written += read
+                        if (total > 0) onProgress((written.toFloat() / total.toFloat()).coerceIn(0f, 0.99f))
+                    }
+                }
+                onProgress(1f)
+                BitmapFactory.decodeByteArray(out.toByteArray(), 0, out.size())
+            }
+        }
+    }.getOrNull()
 }
 
 // ---------------------------------------------------------------------------

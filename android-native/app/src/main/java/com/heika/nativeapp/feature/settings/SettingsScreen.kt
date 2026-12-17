@@ -49,6 +49,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import com.heika.nativeapp.feature.messages.DmLocalKeep
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
@@ -359,7 +361,7 @@ fun SettingsScreen(
     val searchHits = remember(trimmedQuery, adminAccess) {
         if (trimmedQuery.isBlank()) emptyList() else searchSettings(trimmedQuery, adminAccess == true)
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         BackHeader("设置", onBack)
         SettingsSearchField(query = query, onQueryChange = { query = it.take(24) })
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 110.dp)) {
@@ -371,7 +373,7 @@ fun SettingsScreen(
                         SettingsGroup {
                             entries.forEachIndexed { index, entry ->
                                 val badgeText = when (entry.key) {
-                                    "decor-liquid-glass" -> activeGlassLabel
+                                    "decor-liquid-glass" -> if (activeGlassLabel == "2.3 Vision") "Beta 2.3 Vision" else "$activeGlassLabel · Beta"
                                     "decor-bg-hub" -> "5 场景"
                                     else -> null
                                 }
@@ -583,6 +585,10 @@ fun SettingsDetailScreen(
     var phoneDraft by remember { mutableStateOf("") }
     var permissionRefresh by remember { mutableIntStateOf(0) }
     var pendingNotesPrivate by remember { mutableStateOf<Boolean?>(null) }
+    var keepEnabled by remember { mutableStateOf(DmLocalKeep.isEnabled(context)) }
+    var keepWifiOnly by remember { mutableStateOf(DmLocalKeep.isWifiOnly(context)) }
+    var keepLimitMb by remember { mutableIntStateOf(DmLocalKeep.limitMb(context)) }
+    var keepUsage by remember { mutableLongStateOf(DmLocalKeep.usageBytes(context)) }
     var recoveryConfirm by remember { mutableStateOf(false) }
     var recoveryCodesOpen by remember { mutableStateOf(false) }
     val notificationsAllowed = remember(context, permissionRefresh) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
@@ -594,7 +600,13 @@ fun SettingsDetailScreen(
     }
     LaunchedEffect(section) {
         if (section == "notifications") viewModel.loadNotificationSettings()
-        if (section == "storage") viewModel.refreshCacheUsage()
+        if (section == "storage") {
+            viewModel.refreshCacheUsage()
+            keepUsage = DmLocalKeep.usageBytes(context)
+            keepEnabled = DmLocalKeep.isEnabled(context)
+            keepWifiOnly = DmLocalKeep.isWifiOnly(context)
+            keepLimitMb = DmLocalKeep.limitMb(context)
+        }
         if (section.startsWith("privacy")) {
             viewModel.loadPrivacySettings()
             viewModel.loadPhoneStatus()
@@ -921,6 +933,91 @@ fun SettingsDetailScreen(
                     item { SettingsHint("当前后端偏好接口仅提供评论与回复提醒；点赞、收藏和私信的独立偏好尚未接入。") }
                 }
                 "storage" -> {
+                    item { SettingsGroupTitle("私聊内容本地保留") }
+                    item {
+                        SettingsGroup {
+                            SettingsRow(
+                                "私聊图片与文件自动保留",
+                                "浏览或收到的私聊图片、PDF、Word 自动保存到本机，线上过期清理后仍可查看",
+                                HeikaIconRes.Storage,
+                                showChevron = false,
+                                trailing = {
+                                    com.heika.nativeapp.ui.HeikaLiquidSwitch(
+                                        checked = keepEnabled,
+                                        onCheckedChange = {
+                                            keepEnabled = it
+                                            DmLocalKeep.setEnabled(context, it)
+                                        },
+                                    )
+                                },
+                            )
+                            SettingsDivider()
+                            SettingsRow(
+                                "仅在 Wi-Fi 下自动下载",
+                                "关闭后移动网络也会自动保留，请注意流量消耗",
+                                HeikaIconRes.Storage,
+                                enabled = keepEnabled,
+                                showChevron = false,
+                                trailing = {
+                                    com.heika.nativeapp.ui.HeikaLiquidSwitch(
+                                        checked = keepWifiOnly,
+                                        onCheckedChange = {
+                                            keepWifiOnly = it
+                                            DmLocalKeep.setWifiOnly(context, it)
+                                        },
+                                    )
+                                },
+                            )
+                            SettingsDivider()
+                            SettingsRow(
+                                "本地保留上限",
+                                "当前已保留 ${formatBytes(keepUsage)} / ${keepLimitMb} MB · 超出后按最久未看自动淘汰",
+                                HeikaIconRes.Storage,
+                                showChevron = false,
+                            )
+                        }
+                    }
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DmLocalKeep.LIMIT_OPTIONS.chunked(2).forEach { pair ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pair.forEach { mb ->
+                                        val selected = mb == keepLimitMb
+                                        Box(
+                                            Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else MaterialTheme.colorScheme.surface)
+                                                .border(0.8.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .7f) else MaterialTheme.colorScheme.outline.copy(alpha = .28f), RoundedCornerShape(14.dp))
+                                                .clickable {
+                                                    keepLimitMb = mb
+                                                    DmLocalKeep.setLimitMb(context, mb)
+                                                    keepUsage = DmLocalKeep.usageBytes(context)
+                                                }
+                                                .padding(vertical = 11.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(if (mb >= 1024) "${mb / 1024} GB${if (mb == 1024) " · 默认" else ""}" else "$mb MB", color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                                        }
+                                    }
+                                }
+                            }
+                            Text("自动保留默认上限 1 GB，可按需在 100 MB 至 2 GB 之间调整。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+                        }
+                    }
+                    item {
+                        SettingsGroup {
+                            SettingsRow(
+                                "清理本地保留",
+                                "释放本机空间；清理后已过期的私聊内容将无法恢复",
+                                HeikaIconRes.Storage,
+                                onClick = {
+                                    DmLocalKeep.clear(context)
+                                    keepUsage = DmLocalKeep.usageBytes(context)
+                                    viewModel.notifyMessage("已清理本地保留内容")
+                                },
+                            )
+                        }
+                    }
+                    item { SettingsGroupTitle("缓存") }
                     item {
                         SettingsGroup {
                             SettingsRow("图片磁盘缓存", "${formatBytes(cacheBytes)} / $capacity MB", HeikaIconRes.Storage) { onSection("cache-capacity") }

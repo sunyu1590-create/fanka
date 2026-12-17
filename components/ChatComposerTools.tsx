@@ -1,5 +1,6 @@
 "use client";
 
+import { DM_ALLOWED_ACCEPT, DM_RETENTION_NOTE } from "@/lib/dm-files";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudFetch } from "@/lib/cloud";
 import {
@@ -143,7 +144,7 @@ export default function ChatComposerTools({
         onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void onImage(file, false); onClose(); }} />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden
         onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void onImage(file, true); onClose(); }} />
-      <input ref={fileRef} type="file" hidden
+      <input ref={fileRef} type="file" hidden accept={DM_ALLOWED_ACCEPT}
         onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void onFile(file); onClose(); }} />
 
       {!picker ? (
@@ -163,6 +164,7 @@ export default function ChatComposerTools({
               </button>
             );
           })}
+          <p className="chat-tools-hint">支持图片、PDF、Word 文档 · {DM_RETENTION_NOTE}</p>
         </div>
       ) : (
         <div className="chat-picker">

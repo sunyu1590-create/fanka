@@ -106,14 +106,14 @@ fun LiquidGlassSettingsScreen(
     val stretchX = (if (draggingSample) 1f + (abs(dragVelocity) * 0.014f).coerceIn(0f, 0.14f) * jelly else 1f) * pressScale
     val squishY = (if (draggingSample) 1f - (abs(dragVelocity) * 0.008f).coerceIn(0f, 0.09f) * jelly else 1f) * pressScale
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         BackHeader(
             "液态玻璃效果",
             onBack,
             trailing = {
                 HeikaGlassHeaderAction(
                     text = "恢复默认",
-                    onClick = { onSelectPreset(LiquidGlassPreset.Clear.id) },
+                    onClick = { onSelectPreset(LiquidGlassPreset.Vision.id) },
                     color = accentBlue,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -128,6 +128,28 @@ fun LiquidGlassSettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Beta 版本标识与说明
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.group))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "Beta 2.3 Vision",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "液态玻璃 2.3 Vision 为公测版本，效果仍在持续打磨；出现发烫或掉帧可在下方切到「轻量关闭」随时回退。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             // 总开关：与极速性能模式联动，关闭光学折射时仍保留单层轻量模糊。
             val motion = com.heika.nativeapp.ui.LocalHeikaMotion.current
             val glassMasterEnabled = !motion.turboPerformance && config.shadersEnabled && config.presetId != LiquidGlassPreset.Lite.id
@@ -143,7 +165,7 @@ fun LiquidGlassSettingsScreen(
                             onToggleTurbo(true)
                         } else {
                             onToggleTurbo(false)
-                            onSelectPreset(LiquidGlassPreset.Clear.id)
+                            onSelectPreset(LiquidGlassPreset.Vision.id)
                         }
                     }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -163,7 +185,7 @@ fun LiquidGlassSettingsScreen(
                     onCheckedChange = { enabled ->
                         if (enabled) {
                             onToggleTurbo(false)
-                            onSelectPreset(LiquidGlassPreset.Clear.id)
+                            onSelectPreset(LiquidGlassPreset.Vision.id)
                         } else {
                             onToggleTurbo(true)
                         }

@@ -7,12 +7,14 @@ const root = path.resolve(import.meta.dirname, "..");
 const read = (rel) => readFile(path.join(root, rel), "utf8");
 const android = "android-native/app/src/main/java/com/heika/nativeapp";
 
-test("发现页与 AI 页顶部筛选固定、不再做滚动折叠", async () => {
+test("发现页与 AI 页顶部筛选采用方向感知吸顶、滑动时收起", async () => {
   const discovery = await read(`${android}/feature/discovery/DiscoveryScreen.kt`);
   const app = await read(`${android}/ui/HeikaNativeApp.kt`);
   assert.doesNotMatch(discovery, /NestedScrollConnection/);
   assert.doesNotMatch(discovery, /collapseConnection/);
-  assert.match(discovery, /顶部品牌栏、分类\/搜索筛选与排序条全部固定占位/);
+  assert.match(discovery, /filtersVisible/);
+  assert.match(discovery, /snapshotFlow/);
+  assert.match(discovery, /slideOutVertically/);
   assert.match(discovery, /topContentPadding = 6\.dp/);
   // 底部透明化：NavHost 不再在底部留纯色 inset 遮罩
   assert.doesNotMatch(app, /windowInsetsPadding\(WindowInsets\.safeDrawing\.only\(WindowInsetsSides\.Bottom\)\)/);
@@ -45,10 +47,10 @@ test("网页端图片编辑器具备裁剪、旋转、滤镜、调节与标注",
   assert.match(editor, /ctx\.filter = filterString/);
 });
 
-test("版本号已同步到 2.78.63 / 2.40.21", async () => {
-  assert.match(await read("package.json"), /"version": "2\.78\.63"/);
+test("版本号已同步到 2.78.64 / 2.40.22", async () => {
+  assert.match(await read("package.json"), /"version": "2\.78\.64"/);
   const gradle = await read("android-native/app/build.gradle.kts");
-  assert.match(gradle, /versionCode = 156/);
-  assert.match(gradle, /versionName = "2\.40\.21"/);
-  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.63"/);
+  assert.match(gradle, /versionCode = 157/);
+  assert.match(gradle, /versionName = "2\.40\.22"/);
+  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.64"/);
 });

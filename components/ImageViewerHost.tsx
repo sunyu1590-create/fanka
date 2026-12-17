@@ -23,6 +23,10 @@ export default function ImageViewerHost() {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [displaySrc, setDisplaySrc] = useState("");
+  const [loadPct, setLoadPct] = useState<number | null>(null);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const suppressClickUntil = useRef(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{
@@ -46,6 +50,62 @@ export default function ImageViewerHost() {
     pinchMid: { x: 0, y: 0 },
     moved: false,
   });
+
+  const originalUrl = viewer ? viewer.urls[viewer.index] || "" : "";
+  const currentUrl = originalUrl ? editedUrls[originalUrl] || originalUrl : "";
+
+  // 真实加载进度：流式读取字节并换算百分比，失败时退回原生 img 直连。
+  useEffect(() => {
+    if (!currentUrl || editing) return;
+    let cancelled = false;
+    let objectUrl = "";
+    let xhr: XMLHttpRequest | null = null;
+    setImageLoaded(false);
+    setLoadPct(null);
+    setDisplaySrc("");
+    if (/^(blob:|data:)/.test(currentUrl)) {
+      setDisplaySrc(currentUrl);
+      return;
+    }
+    try {
+      xhr = new XMLHttpRequest();
+      xhr.open("GET", currentUrl, true);
+      xhr.responseType = "blob";
+      xhr.onprogress = (event) => {
+        if (cancelled) return;
+        if (event.lengthComputable && event.total > 0) {
+          setLoadPct(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+        } else {
+          setLoadPct((prev) => prev ?? 0);
+        }
+      };
+      xhr.onload = () => {
+        if (cancelled) return;
+        if (xhr && xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+          objectUrl = URL.createObjectURL(xhr.response as Blob);
+          setLoadPct(100);
+          setDisplaySrc(objectUrl);
+          setImageLoaded(true);
+        } else {
+          setLoadPct(null);
+          setDisplaySrc(currentUrl);
+        }
+      };
+      xhr.onerror = () => {
+        if (cancelled) return;
+        setLoadPct(null);
+        setDisplaySrc(currentUrl);
+      };
+      xhr.send();
+    } catch {
+      setDisplaySrc(currentUrl);
+    }
+    return () => {
+      cancelled = true;
+      if (xhr) xhr.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [currentUrl, editing]);
 
   const reset = useCallback(() => {
     setScale(1);
@@ -98,8 +158,7 @@ export default function ImageViewerHost() {
     return () => document.removeEventListener("click", onClick, true);
   }, [reset]);
 
-  const originalUrl = viewer ? viewer.urls[viewer.index] || "" : "";
-  const currentUrl = originalUrl ? editedUrls[originalUrl] || originalUrl : "";
+
 
   // 键盘操作 + 锁滚动
   useEffect(() => {
@@ -131,7 +190,9 @@ export default function ImageViewerHost() {
   };
 
   const onPointerDown = (event: React.PointerEvent) => {
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    const stage = event.currentTarget as HTMLElement;
+    try { stage.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    suppressClickUntil.current = Date.now() + 400;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const list = Array.from(pointers.current.values());
     if (list.length === 1) {
@@ -157,10 +218,13 @@ export default function ImageViewerHost() {
         moved: true,
       };
     }
+    // 双指期间再多手指（如三指）保持捏合状态，不再切回平移
+    if (list.length > 2) gesture.current.moved = true;
   };
 
   const onPointerMove = (event: React.PointerEvent) => {
     if (!pointers.current.has(event.pointerId)) return;
+    if (gesture.current.mode !== "none") suppressClickUntil.current = Date.now() + 400;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const list = Array.from(pointers.current.values());
     if (gesture.current.mode === "pinch" && list.length >= 2) {
@@ -169,10 +233,18 @@ export default function ImageViewerHost() {
       const nextScale = clamp((gesture.current.startScale * dist) / gesture.current.pinchDist, MIN_SCALE, MAX_SCALE);
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const ratio = nextScale / gesture.current.startScale;
-      const dx = (gesture.current.startOffset.x - gesture.current.pinchMid.x) * ratio + (mid.x - gesture.current.pinchMid.x);
-      const dy = (gesture.current.startOffset.y - gesture.current.pinchMid.y) * ratio + (mid.y - gesture.current.pinchMid.y);
+      // 以视口中心为缩放原点，坐标统一换算到舞台局部坐标系，避免与页面位置不一致。
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const localMidX = mid.x - cx;
+      const localMidY = mid.y - cy;
+      const startMidX = gesture.current.pinchMid.x - cx;
+      const startMidY = gesture.current.pinchMid.y - cy;
+      const dx = (gesture.current.startOffset.x - startMidX) * ratio + localMidX;
+      const dy = (gesture.current.startOffset.y - startMidY) * ratio + localMidY;
       setScale(nextScale);
-      setOffset({ x: dx, y: dy });
+      setOffset(nextScale <= 1.01 ? { x: 0, y: 0 } : { x: dx, y: dy });
       return;
     }
     if (gesture.current.mode === "pan" && list.length === 1) {
@@ -185,9 +257,35 @@ export default function ImageViewerHost() {
     }
   };
 
-  const onPointerUp = (event: React.PointerEvent) => {
+  const onPointerCancel = (event: React.PointerEvent) => {
     pointers.current.delete(event.pointerId);
+    suppressClickUntil.current = Date.now() + 400;
+    if (pointers.current.size === 0) {
+      gesture.current.mode = "none";
+      if (scale <= 1.01) setOffset({ x: 0, y: 0 });
+    }
+  };
+
+  const onPointerEnd = (event: React.PointerEvent) => {
     const g = gesture.current;
+    suppressClickUntil.current = Date.now() + 400;
+    pointers.current.delete(event.pointerId);
+    if (g.mode === "pinch" || g.moved) {
+      // 松手后把图片拉回可视范围，防止放大拖出屏幕看起来像“消失”
+      setScale((prev) => {
+        if (prev <= 1.01) {
+          setOffset({ x: 0, y: 0 });
+          return 1;
+        }
+        setOffset((cur) => {
+          const rect = stageRef.current?.getBoundingClientRect();
+          const maxX = rect ? (rect.width * (prev - 1)) / 2 : 0;
+          const maxY = rect ? (rect.height * (prev - 1)) / 2 : 0;
+          return { x: clamp(cur.x, -maxX, maxX), y: clamp(cur.y, -maxY, maxY) };
+        });
+        return prev;
+      });
+    }
     if (g.mode === "pan" && g.startScale <= 1.01 && !g.moved) {
       // 单击空白关闭仅在点击背景时触发，由 stage onClick 处理
     }
@@ -210,7 +308,7 @@ export default function ImageViewerHost() {
         startTime: Date.now(),
         startScale: scale,
         startOffset: offset,
-        moved: false,
+        moved: true,
       };
     }
   };
@@ -281,24 +379,35 @@ export default function ImageViewerHost() {
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerCancel}
         onClick={(event) => {
+          // 缩放/拖动松手后浏览器会补发 click，必须屏蔽，否则会误触“点空白关闭”。
+          if (Date.now() < suppressClickUntil.current) return;
           if (event.target === stageRef.current) close();
         }}
       >
+        {(loadPct !== null && !imageLoaded) && (
+          <div className="hiv-progress" aria-label="图片加载进度">
+            <div className="hiv-progress-bar"><span style={{ width: `${Math.max(4, loadPct)}%` }} /></div>
+            <span className="hiv-progress-text">{loadPct >= 100 ? "正在呈现…" : `正在加载画面 ${loadPct}%`}</span>
+          </div>
+        )}
+        {displaySrc && (
         <img
           key={currentUrl}
-          className="hiv-image"
-          src={currentUrl}
+          className={`hiv-image${imageLoaded ? " is-loaded" : ""}`}
+          src={displaySrc}
           alt=""
           draggable={false}
+          onLoad={() => setImageLoaded(true)}
           style={{ transform, transition: pointers.current.size ? "none" : "transform .18s ease" }}
           onDoubleClick={() => {
             if (scale > 1.05) reset();
             else setScale(2.4);
           }}
         />
+        )}
       </div>
 
       <div className="hiv-top">

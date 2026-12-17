@@ -2,7 +2,13 @@ package com.heika.nativeapp.feature.discovery
 
 import android.util.Log
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
@@ -167,7 +173,45 @@ fun DiscoveryScreen(
     val tags = if (filter.channel == "community") state.communityTags else state.aiTags
     var extraFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var categoryExpanded by rememberSaveable { mutableStateOf(false) }
-    // 顶部品牌栏、分类/搜索筛选与排序条全部固定占位，只有下方内容随滑动滚动。
+    // 方向感知吸顶：向下浏览时收起筛选区释放空间，向上回看或回到顶部时重新出现。
+    var filtersVisible by remember { mutableStateOf(true) }
+    val activeGridState = if (filter.channel == "community") communityGrid else aiGrid
+    val hideThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val topThresholdPx = with(LocalDensity.current) { 8.dp.toPx() }
+    LaunchedEffect(activeGridState, seriesActive, filter.channel) {
+        var lastIndex = activeGridState.firstVisibleItemIndex
+        var lastOffset = activeGridState.firstVisibleItemScrollOffset
+        var accumulated = 0f
+        snapshotFlow {
+            Triple(
+                activeGridState.firstVisibleItemIndex,
+                activeGridState.firstVisibleItemScrollOffset,
+                activeGridState.isScrollInProgress,
+            )
+        }.distinctUntilChanged().collect { (index, offset, _) ->
+            val atTop = index == 0 && offset <= topThresholdPx.toInt()
+            if (index > lastIndex || (index == lastIndex && offset > lastOffset)) {
+                val delta = if (index > lastIndex) hideThresholdPx else (offset - lastOffset).toFloat()
+                accumulated += delta
+                if (atTop) {
+                    accumulated = 0f
+                    filtersVisible = true
+                } else if (accumulated >= hideThresholdPx) {
+                    filtersVisible = false
+                    accumulated = 0f
+                }
+            } else if (index < lastIndex || (index == lastIndex && offset < lastOffset)) {
+                val delta = if (index < lastIndex) hideThresholdPx else (lastOffset - offset).toFloat()
+                accumulated += delta
+                if (accumulated >= hideThresholdPx) {
+                    filtersVisible = true
+                    accumulated = 0f
+                }
+            }
+            lastIndex = index
+            lastOffset = offset
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         BrandHeader(
             onSearch = onSearch,
@@ -209,183 +253,189 @@ fun DiscoveryScreen(
             },
             showSearch = false,
         )
-        if (!seriesActive) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background),
-            ) {
-                // 分类由 AI 自动打，长尾分类默认收进「更多」；与网页端保持同一套交互。
-                val primaryCategories = categories.take(3)
-                val extraCategories = categories.drop(3)
-                val selectedExtraCategory = filter.category?.takeIf { current -> extraCategories.any { it.id == current.id } }
-                // 第二行：分类导航横向滚动，搜索与筛选按钮固定在右侧。
-                // 「探索 AI 资源」不放在这里，改作内容流首项随正文滚动（仅回到顶部才再次出现）。
-                Row(
-                    Modifier.fillMaxWidth().height(42.dp).padding(start = 16.dp, end = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        AnimatedVisibility(
+            visible = filtersVisible && !seriesActive,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+        ) {
+            if (!seriesActive) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background),
                 ) {
-                    LazyRow(
-                        Modifier.weight(1f).height(42.dp),
-                        contentPadding = PaddingValues(end = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // 分类由 AI 自动打，长尾分类默认收进「更多」；与网页端保持同一套交互。
+                    val primaryCategories = categories.take(3)
+                    val extraCategories = categories.drop(3)
+                    val selectedExtraCategory = filter.category?.takeIf { current -> extraCategories.any { it.id == current.id } }
+                    // 第二行：分类导航横向滚动，搜索与筛选按钮固定在右侧。
+                    // 「探索 AI 资源」不放在这里，改作内容流首项随正文滚动（仅回到顶部才再次出现）。
+                    Row(
+                        Modifier.fillMaxWidth().height(42.dp).padding(start = 16.dp, end = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                    item(key = "all-categories") {
-                        CategoryTab("推荐", selected = filter.category == null) {
-                            viewModel.selectCategory(null)
-                            HeikaNoticeBus.showSelection("已显示推荐内容")
-                        }
-                    }
-                    items(primaryCategories, key = { "category-${it.id}" }) { category ->
-                        CategoryTab(category.name, selected = filter.category?.id == category.id) {
-                            viewModel.selectCategory(category)
-                            HeikaNoticeBus.showSelection("分类：${category.name}")
-                        }
-                    }
-                    // 收起的选中项仍然显示，避免用户看不到自己选了什么。
-                    if (selectedExtraCategory != null && !categoryExpanded) {
-                        item(key = "category-selected-extra") {
-                            CategoryTab(selectedExtraCategory.name, selected = true) {
-                                viewModel.selectCategory(selectedExtraCategory)
-                            }
-                        }
-                    }
-                    if (extraCategories.isNotEmpty()) {
-                        item(key = "category-more") {
-                            CategoryTab(if (categoryExpanded) "收起" else "更多 ${extraCategories.size}", selected = false) {
-                                categoryExpanded = !categoryExpanded
-                            }
-                        }
-                    }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
-                        onClick = onSearch,
-                        hazeState = badgeHazeState,
-                        size = 36.dp,
-                    ) {
-                        Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
-                    }
-                    Spacer(Modifier.width(9.dp))
-                    val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
-                    Box {
-                        com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
-                            onClick = {
-                                extraFiltersExpanded = !extraFiltersExpanded
-                            },
-                            hazeState = badgeHazeState,
-                            size = 36.dp,
+                        LazyRow(
+                            Modifier.weight(1f).height(42.dp),
+                            contentPadding = PaddingValues(end = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                HeikaIcons.Filter,
-                                contentDescription = if (extraFiltersExpanded) "收起筛选" else "展开筛选",
-                                tint = if (hasActiveFilter || extraFiltersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp),
-                            )
+                        item(key = "all-categories") {
+                            CategoryTab("推荐", selected = filter.category == null) {
+                                viewModel.selectCategory(null)
+                                HeikaNoticeBus.showSelection("已显示推荐内容")
+                            }
                         }
-                        if (hasActiveFilter) {
-                            Box(
-                                Modifier
-                                    .padding(top = 3.dp, end = 3.dp)
-                                    .size(6.5.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .align(Alignment.TopEnd),
-                            )
-                        }
-                    }
-                }
-                if (categoryExpanded && extraCategories.isNotEmpty()) {
-                    LazyRow(
-                        Modifier.height(38.dp),
-                        contentPadding = PaddingValues(horizontal = 19.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        items(extraCategories, key = { "category-extra-${it.id}" }) { category ->
+                        items(primaryCategories, key = { "category-${it.id}" }) { category ->
                             CategoryTab(category.name, selected = filter.category?.id == category.id) {
                                 viewModel.selectCategory(category)
                                 HeikaNoticeBus.showSelection("分类：${category.name}")
                             }
                         }
-                    }
-                }
-                if (extraFiltersExpanded && tags.isNotEmpty()) {
-                    val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
-                    LazyRow(
-                        Modifier.height(36.dp),
-                        contentPadding = PaddingValues(horizontal = 19.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (hasActiveFilter) {
-                            item(key = "reset-filters") {
-                                CompactFilter("重置筛选", selected = true) {
-                                    viewModel.selectTopic(null)
-                                    viewModel.selectSort("推荐")
-                                    if (filter.channel == "ai") viewModel.selectContentType(null)
-                                    HeikaNoticeBus.showSelection("已重置筛选条件")
+                        // 收起的选中项仍然显示，避免用户看不到自己选了什么。
+                        if (selectedExtraCategory != null && !categoryExpanded) {
+                            item(key = "category-selected-extra") {
+                                CategoryTab(selectedExtraCategory.name, selected = true) {
+                                    viewModel.selectCategory(selectedExtraCategory)
                                 }
                             }
                         }
-                        item(key = "all-tags") { CompactFilter("全部话题", filter.topic == null) {
-                            viewModel.selectTopic(null)
-                            HeikaNoticeBus.showSelection("已显示全部话题")
-                        } }
-                        items(tags.take(12), key = { "topic-${it.id}" }) { tag ->
-                            CompactFilter("#${tag.name}", filter.topic == tag.name) {
-                                val topic = if (filter.topic == tag.name) null else tag.name
-                                viewModel.selectTopic(topic)
-                                HeikaNoticeBus.showSelection(if (topic == null) "已取消话题筛选" else "话题：#${tag.name}")
+                        if (extraCategories.isNotEmpty()) {
+                            item(key = "category-more") {
+                                CategoryTab(if (categoryExpanded) "收起" else "更多 ${extraCategories.size}", selected = false) {
+                                    categoryExpanded = !categoryExpanded
+                                }
+                            }
+                        }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                            onClick = onSearch,
+                            hazeState = badgeHazeState,
+                            size = 36.dp,
+                        ) {
+                            Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
+                        Box {
+                            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
+                                onClick = {
+                                    extraFiltersExpanded = !extraFiltersExpanded
+                                },
+                                hazeState = badgeHazeState,
+                                size = 36.dp,
+                            ) {
+                                Icon(
+                                    HeikaIcons.Filter,
+                                    contentDescription = if (extraFiltersExpanded) "收起筛选" else "展开筛选",
+                                    tint = if (hasActiveFilter || extraFiltersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                            if (hasActiveFilter) {
+                                Box(
+                                    Modifier
+                                        .padding(top = 3.dp, end = 3.dp)
+                                        .size(6.5.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .align(Alignment.TopEnd),
+                                )
                             }
                         }
                     }
-                }
-                if (extraFiltersExpanded && filter.channel == "ai") {
-                    val types = listOf(
-                        null to "全部资源",
-                        "knowledge_article" to "知识",
-                        "agent" to "Agent",
-                        "skill" to "Skill",
-                        "prompt" to "Prompt",
-                        "ai_tool" to "工具",
-                        "tutorial" to "教程",
-                    )
+                    if (categoryExpanded && extraCategories.isNotEmpty()) {
+                        LazyRow(
+                            Modifier.height(38.dp),
+                            contentPadding = PaddingValues(horizontal = 19.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            items(extraCategories, key = { "category-extra-${it.id}" }) { category ->
+                                CategoryTab(category.name, selected = filter.category?.id == category.id) {
+                                    viewModel.selectCategory(category)
+                                    HeikaNoticeBus.showSelection("分类：${category.name}")
+                                }
+                            }
+                        }
+                    }
+                    if (extraFiltersExpanded && tags.isNotEmpty()) {
+                        val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
+                        LazyRow(
+                            Modifier.height(36.dp),
+                            contentPadding = PaddingValues(horizontal = 19.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (hasActiveFilter) {
+                                item(key = "reset-filters") {
+                                    CompactFilter("重置筛选", selected = true) {
+                                        viewModel.selectTopic(null)
+                                        viewModel.selectSort("推荐")
+                                        if (filter.channel == "ai") viewModel.selectContentType(null)
+                                        HeikaNoticeBus.showSelection("已重置筛选条件")
+                                    }
+                                }
+                            }
+                            item(key = "all-tags") { CompactFilter("全部话题", filter.topic == null) {
+                                viewModel.selectTopic(null)
+                                HeikaNoticeBus.showSelection("已显示全部话题")
+                            } }
+                            items(tags.take(12), key = { "topic-${it.id}" }) { tag ->
+                                CompactFilter("#${tag.name}", filter.topic == tag.name) {
+                                    val topic = if (filter.topic == tag.name) null else tag.name
+                                    viewModel.selectTopic(topic)
+                                    HeikaNoticeBus.showSelection(if (topic == null) "已取消话题筛选" else "话题：#${tag.name}")
+                                }
+                            }
+                        }
+                    }
+                    if (extraFiltersExpanded && filter.channel == "ai") {
+                        val types = listOf(
+                            null to "全部资源",
+                            "knowledge_article" to "知识",
+                            "agent" to "Agent",
+                            "skill" to "Skill",
+                            "prompt" to "Prompt",
+                            "ai_tool" to "工具",
+                            "tutorial" to "教程",
+                        )
+                        LazyRow(
+                            Modifier.height(36.dp),
+                            contentPadding = PaddingValues(horizontal = 19.dp),
+                            horizontalArrangement = Arrangement.spacedBy(15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            items(types, key = { "ai-type-${it.first ?: "all"}" }) { (type, label) ->
+                                CompactFilter(label, filter.contentType == type) {
+                                    viewModel.selectContentType(type)
+                                    HeikaNoticeBus.showSelection(if (type == null) "已显示全部 AI 资源" else "资源类型：$label")
+                                }
+                            }
+                        }
+                    }
+                    // 排序条常驻：为你推荐 / 最新 / 高评分 / 关注，与网页端发现页一致。
                     LazyRow(
-                        Modifier.height(36.dp),
+                        Modifier.height(40.dp),
                         contentPadding = PaddingValues(horizontal = 19.dp),
-                        horizontalArrangement = Arrangement.spacedBy(15.dp),
+                        horizontalArrangement = Arrangement.spacedBy(23.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        items(types, key = { "ai-type-${it.first ?: "all"}" }) { (type, label) ->
-                            CompactFilter(label, filter.contentType == type) {
-                                viewModel.selectContentType(type)
-                                HeikaNoticeBus.showSelection(if (type == null) "已显示全部 AI 资源" else "资源类型：$label")
+                        val sorts = if (filter.channel == "community") listOf("推荐", "最新", "高评分", "关注") else listOf("推荐", "最新", "热门")
+                        items(sorts, key = { "sort-$it" }) { sort ->
+                            SortTab(sortLabel(sort), filter.sort == sort) {
+                                viewModel.selectSort(sort)
+                                HeikaNoticeBus.showSelection("排序：${sortLabel(sort)}")
                             }
                         }
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.fillMaxWidth(),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                    )
                 }
-                // 排序条常驻：为你推荐 / 最新 / 高评分 / 关注，与网页端发现页一致。
-                LazyRow(
-                    Modifier.height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 19.dp),
-                    horizontalArrangement = Arrangement.spacedBy(23.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val sorts = if (filter.channel == "community") listOf("推荐", "最新", "高评分", "关注") else listOf("推荐", "最新", "热门")
-                    items(sorts, key = { "sort-$it" }) { sort ->
-                        SortTab(sortLabel(sort), filter.sort == sort) {
-                            viewModel.selectSort(sort)
-                            HeikaNoticeBus.showSelection("排序：${sortLabel(sort)}")
-                        }
-                    }
-                }
-                HorizontalDivider(
-                    modifier = Modifier.fillMaxWidth(),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
-                )
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {

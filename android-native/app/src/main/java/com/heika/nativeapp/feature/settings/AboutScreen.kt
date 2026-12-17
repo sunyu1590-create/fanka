@@ -43,6 +43,11 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(157, "2026.12.17", listOf(
+        "私聊支持发送图片、PDF、Word，识别文件类型并适配图标；按等级限制单文件 20 / 30 / 50 MB。",
+        "私聊图片与文件按等级保留 7 / 16 / 30 天，到期自动清理服务端文件并显示过期占位；作品永久保留。",
+        "设置 → 存储与缓存新增私聊内容本地自动保留（默认 1 GB，可调）；图片预览加入真实进度条，液态玻璃设为 Beta 2.3 Vision。",
+    )),
     NativeRelease(156, "2026.12.17", listOf(
         "发现页 / AI 页顶部筛选、搜索与排序固定占位，仅内容随滑动滚动。",
         "页面底部透明化，移除底部黑色遮罩；图片查看器默认仅显示液态玻璃「更多」按钮，点击展开液态玻璃操作面板。",

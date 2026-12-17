@@ -1,6 +1,8 @@
 package com.heika.nativeapp.feature.messages
 
+import android.content.Context
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.auth.AuthRepository
@@ -53,6 +55,9 @@ data class NativeMessage(
     val messageType: String = "text",
     val mediaPath: String? = null,
     val mediaUrl: String? = null,
+    val mediaExpiresAt: String? = null,
+    val mediaExpiredAt: String? = null,
+    val mediaKind: String? = null,
     val replyTo: String? = null,
     val editedAt: String? = null,
     val editCount: Int = 0,
@@ -243,6 +248,7 @@ data class MessagesState(
     val pickerNonces: Map<String, String> = emptyMap(),
     val scanPrompt: ScanPrompt? = null,
     val uploading: Boolean = false,
+    val localKeepVersion: Int = 0,
 )
 
 @HiltViewModel
@@ -251,6 +257,7 @@ class MessagesViewModel @Inject constructor(
     private val appsRepository: AppsRepository,
     private val auth: AuthRepository,
     private val preferences: NativePreferences,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MessagesState())
     val state = mutableState.asStateFlow()
@@ -425,6 +432,7 @@ class MessagesViewModel @Inject constructor(
                     state.copy(messages = messages, historyHasMore = data.optBoolean("has_more"), loadingHistory = false, loading = false, error = null)
                 }
                 loadReactions(id)
+                keepMessagesLocally(rows)
                 if (receivedNewMessage || retryReadFor == id) {
                     runCatching { repository.markConversationRead(id) }
                         .onSuccess {
@@ -754,9 +762,21 @@ class MessagesViewModel @Inject constructor(
         mutableState.update { it.copy(uploading = false) }
     }
 
-    fun requestAttachment(path: String, name: String, onReady: (String) -> Unit) = viewModelScope.launch(HeikaCoroutineGuard) {
-        runCatching { repository.attachmentUrl(path, name) }
-            .onSuccess(onReady)
+    /** 私聊文件下载：优先使用本机保留副本，其次按消息换取签名地址（历史附件仍走旧接口）。 */
+    fun requestAttachment(messageId: String, path: String, name: String, onReady: (String, Boolean) -> Unit) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val current = mutableState.value
+        val conversationId = current.activeId
+        val local = DmLocalKeep.localFile(appContext, messageId)
+        if (local != null) {
+            val uri = androidx.core.content.FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", local)
+            onReady(uri.toString(), true)
+            return@launch
+        }
+        runCatching {
+            if (conversationId != null && path.startsWith(conversationId)) repository.chatFileUrl(conversationId, messageId)
+            else repository.attachmentUrl(path, name)
+        }
+            .onSuccess { url -> onReady(url, false) }
             .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "文件已失效或无权访问") } }
     }
 
@@ -764,11 +784,21 @@ class MessagesViewModel @Inject constructor(
         val current = mutableState.value
         val id = current.activeId ?: return@launch
         if (current.uploading) return@launch
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext !in setOf("jpg", "jpeg", "png", "webp", "gif", "pdf", "doc", "docx")) {
+            mutableState.update { it.copy(error = "目前仅支持发送图片、PDF 和 Word 文档") }
+            return@launch
+        }
         mutableState.update { it.copy(uploading = true, error = null) }
         runCatching {
-            val uploaded = repository.uploadAttachment(fileName, mimeType, bytes, UUID.randomUUID().toString())
-            val meta = JSONObject().put("file", uploaded)
-            repository.sendMessage2(id, " ", UUID.randomUUID().toString(), kind = "file", meta = meta)
+            val uploaded = repository.uploadChatFile(id, fileName, mimeType, bytes)
+            val path = uploaded.optString("path")
+            val kind = uploaded.optString("kind")
+            if (kind == "image") {
+                repository.sendChatImage(id, path, UUID.randomUUID().toString(), "[图片]")
+            } else {
+                repository.sendChatFile(id, path, uploaded.optString("name").ifBlank { fileName }, uploaded.optString("mime").ifBlank { mimeType }, UUID.randomUUID().toString())
+            }
         }.onSuccess { data ->
             parseMessage(data)?.let { message ->
                 mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
@@ -777,6 +807,33 @@ class MessagesViewModel @Inject constructor(
             load()
         }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "文件发送失败") } }
         mutableState.update { it.copy(uploading = false) }
+    }
+
+    /** 按设置自动把私聊图片/文件保留到本机，服务端过期后仍可查看。 */
+    private fun keepMessagesLocally(rows: List<NativeMessage>) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (!DmLocalKeep.isEnabled(appContext) || !DmLocalKeep.canKeepNow(appContext, 0)) return@launch
+        var keptAny = false
+        for (message in rows) {
+            if (DmLocalKeep.localFile(appContext, message.id) != null) continue
+            val imageUrl = message.mediaUrl
+            if (message.messageType == "image" && imageUrl != null) {
+                val bytes = repository.downloadBytes(imageUrl) ?: continue
+                if (DmLocalKeep.keep(appContext, message.id, "image-${message.id}.jpg", bytes)) keptAny = true
+                continue
+            }
+            if (message.messageType == "file") {
+                val file = message.metadata?.optJSONObject("file") ?: continue
+                if (file.optBoolean("expired") || file.optString("path").isBlank()) continue
+                val name = file.optString("name").ifBlank { "文件" }
+                runCatching {
+                    val url = repository.chatFileUrl(message.conversationId, message.id)
+                    repository.downloadBytes(url)
+                }.getOrNull()?.let { bytes ->
+                    if (DmLocalKeep.keep(appContext, message.id, name, bytes)) keptAny = true
+                }
+            }
+        }
+        if (keptAny) mutableState.update { it.copy(localKeepVersion = it.localKeepVersion + 1) }
     }
 
     fun retryMessage(nonce: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1300,6 +1357,9 @@ class MessagesViewModel @Inject constructor(
             messageType = row.optString("message_type").ifBlank { "text" },
             mediaPath = row.optString("media_path").takeIf(String::isNotBlank),
             mediaUrl = row.optString("media_url").takeIf(String::isNotBlank),
+            mediaExpiresAt = row.optString("media_expires_at").takeIf(String::isNotBlank),
+            mediaExpiredAt = row.optString("media_expired_at").takeIf(String::isNotBlank),
+            mediaKind = row.optString("media_kind").takeIf(String::isNotBlank),
             replyTo = row.optString("reply_to").takeIf(String::isNotBlank),
             editedAt = row.optString("edited_at").takeIf(String::isNotBlank),
             editCount = row.optInt("edit_count"),

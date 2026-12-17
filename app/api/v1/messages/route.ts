@@ -8,6 +8,8 @@ import { buildShareCard, hideShareSummary, revalidateCard, unavailablePlaceholde
 import { scanOutgoing } from "@/lib/server/trust/secrets";
 import { isRiskCategoryEnabled, loadSafetyPrefs } from "@/lib/server/trust/prefs";
 import type { SafetyPrefs } from "@/lib/server/trust/types";
+import { maybeCleanupExpiredDmMedia, resolveDmSenderPolicy } from "@/lib/server/dm-retention";
+import { DM_ALLOWED_EXTENSIONS, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
 
 type Conversation = { id: string; user_a: string; user_b: string; created_at: string };
 
@@ -122,6 +124,7 @@ export async function GET(req: NextRequest) {
     const { db: userDb, user } = await context(req);
     const me = user!.id;
     const db = adminClient();
+    await maybeCleanupExpiredDmMedia();
     const p = req.nextUrl.searchParams;
     const view = p.get("view") || "";
     const conversationId = p.get("conversation");
@@ -250,7 +253,7 @@ export async function GET(req: NextRequest) {
       const before = p.get("before");
       let query = db
         .from("dm_messages")
-        .select("id,conversation_id,sender_id,body,created_at,message_type,media_path,reply_to,edited_at,edit_count,recalled,safety_flag,metadata,risk_level,risk_categories,risk_event_id,risk_rule_version")
+        .select("id,conversation_id,sender_id,body,created_at,message_type,media_path,reply_to,edited_at,edit_count,recalled,safety_flag,metadata,risk_level,risk_categories,risk_event_id,risk_rule_version,media_expires_at,media_expired_at,media_kind")
         .eq("conversation_id", id)
         .order("created_at", { ascending: false })
         .limit(51);
@@ -452,7 +455,7 @@ export async function POST(req: NextRequest) {
 
     // 会话级 action 需要先校验归属。
     const needsRoom = ["send", "send2", "recall", "delete", "edit", "forward", "settings",
-      "mark_unread", "react", "favorite", "read", "report_message", "send_image"].includes(action);
+      "mark_unread", "react", "favorite", "read", "report_message", "send_image", "send_file", "file_url"].includes(action);
     let conversation: Conversation | null = null;
     if (needsRoom) conversation = await membership(db, uuid(body.conversation, "会话"), me);
 
@@ -564,6 +567,18 @@ export async function POST(req: NextRequest) {
       });
       if (error) throw new ApiError(400, error.message || "消息发送失败");
 
+      // 私聊文件统一按发送者等级写入保留期；到期后由清理任务物理删除存储对象。
+      if (kind === "file" && (row as { id?: string } | null)?.id) {
+        const policy = await resolveDmSenderPolicy(me);
+        await db.from("dm_messages").update({
+          media_expires_at: policy.expiresAt,
+          media_kind: "file",
+        }).eq("id", (row as { id?: string } | null)!.id);
+        (row as Record<string, unknown>).media_expires_at = policy.expiresAt;
+        (row as Record<string, unknown>).media_expired_at = null;
+        (row as Record<string, unknown>).media_kind = "file";
+      }
+
       // 风险分级落库：正文不落库，只保存分类与事件引用（始终按原始判定记录，不因关闭提醒而取消服务端防护）。
       let messageRow = row as Record<string, unknown> | null;
       let eventId: string | null = null;
@@ -582,7 +597,7 @@ export async function POST(req: NextRequest) {
         }).eq("id", (row as { id?: string } | null)?.id ?? nonce);
         // RPC 返回的是更新前的行；重新读取，保证发送方立即拿到分级字段。
         const { data: fresh } = await db.from("dm_messages")
-          .select("id,conversation_id,sender_id,body,created_at,message_type,media_path,reply_to,edited_at,edit_count,recalled,safety_flag,metadata,risk_level,risk_categories,risk_event_id,risk_rule_version")
+          .select("id,conversation_id,sender_id,body,created_at,message_type,media_path,reply_to,edited_at,edit_count,recalled,safety_flag,metadata,risk_level,risk_categories,risk_event_id,risk_rule_version,media_expires_at,media_expired_at,media_kind")
           .eq("id", (row as { id?: string } | null)?.id ?? nonce)
           .maybeSingle();
         if (fresh) messageRow = fresh as Record<string, unknown>;
@@ -610,6 +625,87 @@ export async function POST(req: NextRequest) {
       };
     }
 
+    // ---- 私聊文件/图片签名地址（已过期返回 410，由客户端展示占位）----
+    if (action === "file_url") {
+      const messageId = uuid(body.message, "消息");
+      const { data: row } = await db.from("dm_messages")
+        .select("id,conversation_id,sender_id,media_path,media_expired_at,metadata")
+        .eq("id", messageId).eq("conversation_id", conversation!.id).maybeSingle();
+      if (!row || row.media_expired_at) throw new ApiError(410, "文件已过期并已自动清理");
+      const meta = row.metadata && typeof row.metadata === "object" ? row.metadata as { file?: { path?: string; bucket?: string; name?: string; mime?: string; expired?: boolean } } : null;
+      const file = meta?.file;
+      if (file?.expired) throw new ApiError(410, "文件已过期并已自动清理");
+      const path = row.media_path || file?.path || "";
+      if (!path) throw new ApiError(404, "文件不存在");
+      const bucket = row.media_path ? "heika-chat" : (file?.bucket || "post-attachments");
+      const downloadName = String(file?.name || body.name || "文件").replace(/[\\/:*?"<>|]/g, "_").slice(0, 120) || "文件";
+      const { data: signed, error: signError } = await db.storage.from(bucket).createSignedUrl(path, 3600, { download: downloadName });
+      if (signError || !signed?.signedUrl) throw new ApiError(404, "文件不存在或已过期");
+      return { url: signed.signedUrl, name: downloadName, mime: file?.mime || "application/octet-stream", expires_at: row.media_path ? null : null };
+    }
+
+    // ---- 文件消息（图片 / PDF / Word；统一走 /api/v1/messages/upload 上传）----
+    if (action === "send_file") {
+      const path = typeof body.path === "string" ? body.path : "";
+      const ext = dmFileExtension(path);
+      const pattern = new RegExp(`^${conversation!.id}/${me}/[0-9a-f-]{36}\\.(?:${DM_ALLOWED_EXTENSIONS.join("|")})$`, "i");
+      if (!pattern.test(path) || !DM_ALLOWED_EXTENSIONS.includes(ext as (typeof DM_ALLOWED_EXTENSIONS)[number])) {
+        throw new ApiError(400, "文件路径无效，请重新上传");
+      }
+      const peer = peerOf(conversation!, me);
+      const { data: pending } = await db.from("dm_requests").select("id")
+        .eq("sender_id", me).eq("recipient_id", peer).eq("status", "pending").maybeSingle();
+      if (pending) throw new ApiError(403, "消息请求待对方接受后才能继续发送");
+
+      const folder = `${conversation!.id}/${me}`;
+      const fileName = path.split("/").pop() || "";
+      const { data: objects, error: listError } = await db.storage.from("heika-chat").list(folder, { limit: 5, search: fileName });
+      const object = (objects ?? []).find((item) => item.name === fileName);
+      if (listError || !object) throw new ApiError(404, "文件不存在或已过期，请重新上传");
+      const size = Number((object.metadata as { size?: number } | undefined)?.size ?? 0);
+      if (size <= 0) throw new ApiError(400, "文件内容为空，无法发送");
+      const policy = await resolveDmSenderPolicy(me);
+      if (size > policy.maxBytes) throw new ApiError(413, `当前会员等级单个私聊文件不能超过 ${formatDmBytes(policy.maxBytes)}`);
+      const displayName = String(body.name || fileName).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 120) || "文件";
+      const kind = dmKindFromName(displayName, typeof body.mime === "string" ? body.mime : object.metadata?.mimetype);
+      const nonce = uuid(body.nonce ?? crypto.randomUUID(), "客户端消息标识");
+      const meta = {
+        file: {
+          path,
+          name: displayName,
+          size,
+          mime: String(body.mime || object.metadata?.mimetype || "application/octet-stream").slice(0, 120),
+          kind,
+          label: dmKindLabel(kind),
+          bucket: "heika-chat",
+          expiresAt: policy.expiresAt,
+        },
+        caption_fallback: true,
+      };
+      const { data: row, error } = await userDb.rpc("dm_send_v2", {
+        room: conversation!.id,
+        content: displayName.slice(0, 120),
+        nonce,
+        reply: null,
+        kind: "file",
+        meta,
+      });
+      if (error) throw new ApiError(400, error.message || "文件发送失败");
+      const messageId = (row as { id?: string } | null)?.id || nonce;
+      await db.from("dm_messages").update({
+        media_expires_at: policy.expiresAt,
+        media_kind: kind,
+      }).eq("id", messageId);
+      await userDb.rpc("dm_mark_read_v2", { room: conversation!.id, last_message: null });
+      return {
+        ...(row ?? {}),
+        message_type: "file",
+        media_expires_at: policy.expiresAt,
+        media_expired_at: null,
+        media_kind: kind,
+      };
+    }
+
     // ---- 图片消息（客户端已通过 /api/v1/messages/upload 上传）----
     if (action === "send_image") {
       const path = typeof body.path === "string" ? body.path : "";
@@ -628,11 +724,22 @@ export async function POST(req: NextRequest) {
         image_path: path,
       });
       if (error) throw new ApiError(400, error.message || "图片发送失败");
+      const policy = await resolveDmSenderPolicy(me);
+      const messageId = (row as { id?: string } | null)?.id;
+      if (messageId) {
+        await db.from("dm_messages").update({
+          media_expires_at: policy.expiresAt,
+          media_kind: "image",
+        }).eq("id", messageId);
+      }
       const { data: signed } = await db.storage.from("heika-chat").createSignedUrl(path, 3600);
       return {
         ...((row ?? {}) as Record<string, unknown>),
         message_type: "image",
         media_url: signed?.signedUrl ?? null,
+        media_expires_at: policy.expiresAt,
+        media_expired_at: null,
+        media_kind: "image",
       };
     }
 

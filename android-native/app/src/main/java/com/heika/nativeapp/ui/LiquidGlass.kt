@@ -104,9 +104,9 @@ enum class LiquidGlassTier {
 
 /** Full user-customizable Liquid Glass parameters (persisted in DataStore). */
 data class LiquidGlassConfig(
-    val presetId: String = "clear",
+    val presetId: String = "vision",
     /** 0f..1.8f — edge convex lens UV bending amplitude. */
-    val refractionStrength: Float = 1.0f,
+    val refractionStrength: Float = 1.35f,
     /** 0f..1.8f — edge RGB chromatic dispersion strength. */
     val dispersionStrength: Float = 0.65f,
     /** 0f..28f — background Gaussian blur radius in dp (lower = clearer refraction). */
@@ -160,6 +160,27 @@ enum class LiquidGlassPreset(
     val shadersEnabled: Boolean,
     val defaultConfig: LiquidGlassConfig,
 ) {
+    /** Beta 2.3 Vision：默认推荐方案，更通透的边缘折射与克制的色散高光。 */
+    Vision(
+        id = "vision",
+        label = "2.3 Vision",
+        blurMul = 0.62f,
+        alphaOffset = -0.10f,
+        refractionMul = 1.35f,
+        rimMul = 1.28f,
+        shadersEnabled = true,
+        defaultConfig = LiquidGlassConfig(
+            presetId = "vision",
+            refractionStrength = 1.35f,
+            dispersionStrength = 0.38f,
+            blurRadiusDp = 10f,
+            tintAlpha = 0.28f,
+            rimBrightness = 1.25f,
+            jellyStrength = 1.2f,
+            pressBloomStrength = 1.25f,
+            shadersEnabled = true,
+        ),
+    ),
     Clear(
         id = "clear",
         label = "清透液态",
@@ -244,13 +265,13 @@ enum class LiquidGlassPreset(
     companion object {
         fun fromId(id: String?): LiquidGlassPreset = when (id) {
             "readable" -> Clear
-            else -> entries.firstOrNull { it.id == id } ?: Clear
+            else -> entries.firstOrNull { it.id == id } ?: Vision
         }
     }
 }
 
-val LocalHeikaGlassPreset = staticCompositionLocalOf { LiquidGlassPreset.Clear }
-val LocalHeikaGlassConfig = staticCompositionLocalOf { LiquidGlassPreset.Clear.defaultConfig }
+val LocalHeikaGlassPreset = staticCompositionLocalOf { LiquidGlassPreset.Vision }
+val LocalHeikaGlassConfig = staticCompositionLocalOf { LiquidGlassPreset.Vision.defaultConfig }
 
 @Composable
 fun rememberHeikaLiquidGlassEnabled(): Boolean {

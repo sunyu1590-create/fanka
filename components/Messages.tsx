@@ -11,7 +11,8 @@ import AnimatedNotice from "./AnimatedNotice";
 import RecoveryCodesPage from "./RecoveryCodesPage";
 import InvitationWelcomePage, { type InvitationWelcome } from "./InvitationWelcomePage";
 import type { NoticeOptions } from "./NoticeBanner";
-import { compressUploadImage, MAX_UPLOAD_IMAGE_BYTES } from "@/lib/image-compression";
+import { compressUploadImage } from "@/lib/image-compression";
+import { DM_ALLOWED_EXTENSIONS, DM_EXPIRED_TEXT, DM_IMAGE_EXPIRED_TEXT, DM_RETENTION_NOTE, daysUntil, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
 import { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
 import { chatApi, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
 import { guardedExternalHref, updateClientSafetyPrefs } from "@/lib/safety-prefs-client";
@@ -72,6 +73,9 @@ type Message = {
   body: string;
   created_at: string;
   media_path?: string | null;
+  media_expires_at?: string | null;
+  media_expired_at?: string | null;
+  media_kind?: string | null;
   message_type?: string;
   reply_to?: string | null;
   edited_at?: string | null;
@@ -938,22 +942,33 @@ export default function Messages({
     } finally { setBusy(false); }
   };
 
+  const uploadChatFile = async (conversationId: string, file: File, name: string) => {
+    if (!db) throw new Error("请先登录");
+    const { data: session } = await db.auth.getSession();
+    if (!session.session) throw new Error("请先登录");
+    const form = new FormData();
+    form.append("conversation", conversationId);
+    form.append("file", file, name);
+    form.append("name", name);
+    const response = await fetch("/api/v1/messages/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.session.access_token}` },
+      body: form,
+    });
+    const json = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(json?.error || "文件上传失败，请稍后重试");
+    return (json?.data ?? json) as { path: string; name: string; size: number; mime: string; kind: string; label: string; expiresAt?: string };
+  };
+
   const sendImageFile = async (file: File, camera = false) => {
     if (!db || !active) return;
     setBusy(true);
     try {
       const compressedFile = await compressUploadImage(file);
-      if (compressedFile.size > MAX_UPLOAD_IMAGE_BYTES) throw new Error("图片压缩后仍超过 4 MB");
-      const nonce = crypto.randomUUID(), path = `${active.id}/${user!.id}/${nonce}`;
-      const { error: uploadError } = await db.storage
-        .from("heika-chat")
-        .upload(path, compressedFile, { contentType: compressedFile.type });
-      if (uploadError) throw uploadError;
-      const { data, error } = await db.rpc("send_dm", {
-        room: active.id, content: camera ? "[拍摄]" : "[图片]", nonce, image_path: path,
-      });
-      if (error) throw error;
-      setMessages((old) => (old.some((m) => m.id === data.id) ? old : [...old, data]));
+      const uploaded = await uploadChatFile(active.id, compressedFile, compressedFile.name || `image-${Date.now()}.jpg`);
+      const row = await chatApi.sendImage(active.id, uploaded.path, crypto.randomUUID(), camera ? "[拍摄]" : "[图片]");
+      setMessages((old) => (old.some((m) => m.id === row.id) ? old : [...old, row]));
+      if (row.media_url) setMedia((old) => ({ ...old, [row.id]: row.media_url as string }));
       void refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "图片发送失败，请重新选择");
@@ -964,22 +979,19 @@ export default function Messages({
     if (!active) return;
     setBusy(true);
     try {
-      if (file.size > 30 * 1024 * 1024) throw new Error("单个文件不能超过 30 MB");
-      const form = new FormData();
-      form.append("file", file);
-      form.append("uploadId", crypto.randomUUID());
-      const { data: session } = await db!.auth.getSession();
-      if (!session.session) throw new Error("请先登录");
-      const response = await fetch("/api/v1/attachments", {
-        method: "POST", headers: { Authorization: `Bearer ${session.session.access_token}` }, body: form,
-      });
-      const json = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(json?.error || "文件上传失败");
-      const uploaded = (json?.data ?? json) as { path: string; name: string; size: number; mime: string };
-      const row = await chatApi.send(active.id, " ", crypto.randomUUID(), {
-        kind: "file", meta: { file: uploaded },
-      });
-      setMessages((old) => (old.some((m) => m.id === row.id) ? old : [...old, row]));
+      const ext = dmFileExtension(file.name);
+      if (!DM_ALLOWED_EXTENSIONS.includes(ext as (typeof DM_ALLOWED_EXTENSIONS)[number])) {
+        throw new Error("目前仅支持发送图片、PDF 和 Word 文档");
+      }
+      const uploaded = await uploadChatFile(active.id, file, file.name);
+      if (uploaded.kind === "image") {
+        const row = await chatApi.sendImage(active.id, uploaded.path, crypto.randomUUID(), "[图片]");
+        setMessages((old) => (old.some((m) => m.id === row.id) ? old : [...old, row]));
+        if (row.media_url) setMedia((old) => ({ ...old, [row.id]: row.media_url as string }));
+      } else {
+        const row = await chatApi.sendFile(active.id, { path: uploaded.path, name: file.name, mime: uploaded.mime, nonce: crypto.randomUUID() });
+        setMessages((old) => (old.some((m) => m.id === row.id) ? old : [...old, row]));
+      }
       void refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "文件发送失败");
@@ -1020,22 +1032,32 @@ export default function Messages({
   };
 
   const downloadAttachment = async (messageId: string, path: string, name: string) => {
-    if (!db || downloading) return;
+    if (!db || downloading || !active) return;
     setDownloading(messageId);
     try {
       const { data } = await db.auth.getSession();
       if (!data.session) throw new Error("请先登录");
-      const response = await fetch(`/api/v1/attachments?path=${encodeURIComponent(path)}&name=${encodeURIComponent(name)}`, {
-        headers: { Authorization: `Bearer ${data.session.access_token}` },
-      });
-      const json = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(json?.error || "文件不存在或无权访问");
-      const url = (json?.data ?? json)?.url as string | undefined;
+      let url = "";
+      if (path && !path.startsWith(String(active.id))) {
+        // 兼容历史附件路径（post-attachments）
+        const response = await fetch(`/api/v1/attachments?path=${encodeURIComponent(path)}&name=${encodeURIComponent(name)}`, {
+          headers: { Authorization: `Bearer ${data.session.access_token}` },
+        });
+        const json = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(json?.error || "文件不存在或无权访问");
+        url = ((json?.data ?? json)?.url as string | undefined) || "";
+      } else {
+        const signed = await chatApi.fileUrl(active.id, messageId);
+        url = signed.url;
+      }
       if (!url) throw new Error("下载地址无效");
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "下载失败");
-    } finally { setDownloading(null); }
+      const message = e instanceof Error ? e.message : "下载失败";
+      setError(message.includes("过期") ? "文件已过期并已自动清理" : message);
+    } finally {
+      setDownloading(null);
+    }
   };
 
   const detectLink = async (value: string) => {
@@ -1752,18 +1774,39 @@ export default function Messages({
                         {(() => {
                           if (m.message_type !== "file") return null;
                           const file = m.metadata && typeof m.metadata === "object"
-                            ? (m.metadata as { file?: { path?: string; name?: string; size?: number; mime?: string } }).file
+                            ? (m.metadata as { file?: { path?: string | null; name?: string; size?: number; mime?: string; kind?: string; label?: string; expired?: boolean; expiresAt?: string } }).file
                             : null;
-                          if (!file?.path) return null;
+                          const expired = Boolean(m.media_expired_at || file?.expired);
+                          const kind = (file?.kind || dmKindFromName(file?.name || "", file?.mime || "")) as "image" | "pdf" | "word" | "file";
+                          const label = file?.label || dmKindLabel(kind);
+                          const fileName = file?.name || "文件";
+                          const badge = expired ? "" : (() => {
+                            const expires = m.media_expires_at || file?.expiresAt;
+                            const days = daysUntil(expires);
+                            if (!expires || days > 3) return "到期自动清理";
+                            return days <= 0 ? "即将过期" : `还剩 ${days} 天后过期`;
+                          })();
+                          if (expired || !file?.path) {
+                            if (!expired && !file) return null;
+                            return (
+                              <div className={`chat-file-card is-expired kind-${kind}`}>
+                                <span className={`chat-file-icon kind-${kind}`}>{kind === "pdf" ? "PDF" : kind === "word" ? "DOC" : kind === "image" ? "IMG" : "FILE"}</span>
+                                <span className="chat-file-copy">
+                                  <strong>{fileName}</strong>
+                                  <small>{kind === "image" ? DM_IMAGE_EXPIRED_TEXT : DM_EXPIRED_TEXT} · {label}{m.media_expired_at ? ` · ${new Date(m.media_expired_at).toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}` : ""}</small>
+                                </span>
+                              </div>
+                            );
+                          }
                           return (
-                            <div className="chat-file-card">
-                              <span className="chat-file-icon"><FileText size={19} /></span>
+                            <div className={`chat-file-card kind-${kind}`}>
+                              <span className={`chat-file-icon kind-${kind}`}>{kind === "pdf" ? "PDF" : kind === "word" ? "DOC" : kind === "image" ? "IMG" : "FILE"}</span>
                               <span className="chat-file-copy">
-                                <strong>{file.name || "附件"}</strong>
-                                <small>{sizeText(Number(file.size) || 0)} · {file.mime || "文件"} · 未进行恶意内容扫描</small>
+                                <strong>{fileName}</strong>
+                                <small>{label} · {formatDmBytes(Number(file.size) || 0)} · {badge}</small>
                               </span>
-                              <button type="button" aria-label={`下载 ${file.name || "附件"}`} disabled={downloading === m.id}
-                                onClick={(event) => { event.stopPropagation(); void downloadAttachment(m.id, file.path!, file.name || "附件"); }}>
+                              <button type="button" aria-label={`下载 ${fileName}`} disabled={downloading === m.id}
+                                onClick={(event) => { event.stopPropagation(); void downloadAttachment(m.id, file.path!, fileName); }}>
                                 {downloading === m.id ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
                               </button>
                             </div>
@@ -1773,15 +1816,31 @@ export default function Messages({
                           <RichMessageBody body={m.body} onOpenResource={onOpenResource} />
                         )}
                         {media[m.id] && (
-                          <img
-                            src={media[m.id]}
-                            alt="聊天图片"
-                            loading="lazy"
-                            data-heika-viewer="true"
-                            data-heika-viewer-group="chat"
-                            onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }}
-                            style={{ maxWidth: "100%", maxHeight: 300, objectFit: "contain", cursor: "zoom-in" }}
-                          />
+                          <div className="chat-image-wrap">
+                            <img
+                              src={media[m.id]}
+                              alt="聊天图片"
+                              loading="lazy"
+                              data-heika-viewer="true"
+                              data-heika-viewer-group="chat"
+                              onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }}
+                              style={{ maxWidth: "100%", maxHeight: 300, objectFit: "contain", cursor: "zoom-in" }}
+                            />
+                            {(() => {
+                              const days = daysUntil(m.media_expires_at);
+                              if (!m.media_expires_at || days > 3) return null;
+                              return <span className="chat-expiry-badge">{days <= 0 ? "即将过期" : `还剩 ${days} 天后过期`}</span>;
+                            })()}
+                          </div>
+                        )}
+                        {!m.recalled && !media[m.id] && (m.message_type === "image" || m.media_path === null && (m.media_expired_at || (m.metadata as { expired_at?: string } | null)?.expired_at)) && (m.media_expired_at || (m.metadata as { expired_at?: string } | null)?.expired_at) && (
+                          <div className="chat-file-card is-expired kind-image">
+                            <span className="chat-file-icon kind-image">IMG</span>
+                            <span className="chat-file-copy">
+                              <strong>图片已过期</strong>
+                              <small>{DM_IMAGE_EXPIRED_TEXT}{m.media_expired_at ? ` · ${new Date(m.media_expired_at).toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}` : ""}</small>
+                            </span>
+                          </div>
                         )}
                         {m.edited_at && <small className="message-edited">已编辑</small>}
                       </>

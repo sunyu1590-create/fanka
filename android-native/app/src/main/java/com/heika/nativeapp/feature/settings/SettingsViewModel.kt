@@ -339,6 +339,8 @@ class SettingsViewModel @Inject constructor(
             mutableBannerCacheClearing.value = false
         }
     }
+    fun notifyMessage(text: String) { mutableMessage.value = text }
+
     fun clearImageCache() = viewModelScope.launch(HeikaCoroutineGuard) {
         if (mutableCacheClearing.value) return@launch
         mutableCacheClearing.value = true

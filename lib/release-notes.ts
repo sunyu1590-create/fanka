@@ -7,6 +7,19 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.64",
+    date: "2026.12.17",
+    notes: [
+      { category: "新功能", text: "私聊支持发送图片、PDF 与 Word 文档，自动识别文件类型并适配对应图标；按发送者等级限制单文件大小（普通 20 MB / Plus 30 MB / Pro 50 MB）。" },
+      { category: "新功能", text: "私聊图片与文件按发送者等级自动保留 7 / 16 / 30 天，到期自动清理服务端存储并保留「已过期」占位；作品图片等永久保留，不受影响。" },
+      { category: "体验优化", text: "手机端新增私聊内容本地自动保留（默认 1 GB，可在设置中调整为 100 MB – 2 GB），线上过期后仍可查看本机副本；网页端同步显示过期倒计时与本地副本提示。" },
+      { category: "体验优化", text: "会员中心新增权益总览对比表与升级说明：清晰列出翻卡次数、附件额度、存储空间、私聊保留天数与单文件上限。" },
+      { category: "问题修复", text: "修复网页端双指缩放后松开手指图片被误关闭的问题；查看器加入真实字节进度条与加载百分比。" },
+      { category: "体验优化", text: "安卓端图像预览改为带百分比的真实进度加载；设置页去除顶部黑色方框；发现页 / AI 页筛选条改为上滑收起、下滑出现。" },
+      { category: "体验优化", text: "液态玻璃效果标记为 Beta 2.3 Vision 并设为默认预设。" },
+    ],
+  },
+  {
     version: "2.78.63",
     date: "2026.12.17",
     notes: [

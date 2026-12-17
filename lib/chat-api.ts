@@ -36,6 +36,10 @@ export type ChatMessage = {
   created_at: string;
   message_type?: string;
   media_path?: string | null;
+  media_url?: string | null;
+  media_expires_at?: string | null;
+  media_expired_at?: string | null;
+  media_kind?: string | null;
   reply_to?: string | null;
   edited_at?: string | null;
   edit_count?: number;
@@ -133,6 +137,12 @@ export const chatApi = {
   favorites: () => get<{ items: Array<Record<string, unknown>> }>({ view: "favorites" }),
   privacy: () => get<Record<string, unknown>>({ view: "privacy" }),
   updatePrivacy: (patch: Record<string, unknown>) => post("privacy", patch),
+  sendImage: (conversation: string, path: string, nonce: string, content = "[图片]") =>
+    post<ChatMessage>("send_image", { conversation, path, nonce, content }),
+  sendFile: (conversation: string, payload: { path: string; name: string; mime?: string; nonce: string }) =>
+    post<ChatMessage>("send_file", { conversation, ...payload }),
+  fileUrl: (conversation: string, message: string) =>
+    post<{ url: string; name: string; mime: string }>("file_url", { conversation, message }),
   send: (conversation: string, content: string, nonce: string, opts?: { reply?: string | null; kind?: string; meta?: Record<string, unknown>; confirmed?: boolean }) =>
     post<ChatMessage>("send2", { conversation, content, nonce, reply: opts?.reply ?? null, kind: opts?.kind ?? "text", meta: opts?.meta ?? {}, confirmed: opts?.confirmed === true }),
   scan: (content: string, peer?: string | null, kind = "text") =>

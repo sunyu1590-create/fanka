@@ -588,6 +588,7 @@ fun MessagesScreen(
                             scale = state.decoration.scale,
                             bubbleTint = chatDecorationColors(state.decoration.theme, state.decoration.bubble).second,
                             customPalette = if (customChatBgActive) customChatPalette else null,
+                            localKeepVersion = state.localKeepVersion,
                             multiSelect = state.multiSelect,
                             selected = message.id in state.selectedIds,
                             replyPreview = replyPreview,
@@ -601,9 +602,12 @@ fun MessagesScreen(
                             isFirstRiskEvent = message.id in firstRiskEventIds,
                             onReportRisk = { reportTargetId = message.id; reportReason = "" },
                             onBlockPeer = peer?.let { target -> { viewModel.blockPeer(target.id) } },
-                            onDownloadFile = { path, name ->
-                                viewModel.requestAttachment(path, name) { url ->
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            onDownloadFile = { path, name, messageId ->
+                                viewModel.requestAttachment(messageId, path, name) { url, _ ->
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        context.startActivity(intent)
+                                    }
                                 }
                             },
                             onPreviewImage = { chatImagePreview = it },
@@ -1376,8 +1380,9 @@ private fun MessageBubble(
     isFirstRiskEvent: Boolean = false,
     onReportRisk: (() -> Unit)? = null,
     onBlockPeer: (() -> Unit)? = null,
-    onDownloadFile: ((String, String) -> Unit)? = null,
+    onDownloadFile: ((String, String, String) -> Unit)? = null,
     onPreviewImage: (String) -> Unit = {},
+    localKeepVersion: Int = 0,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleMaxWidth = maxWidth * .76f
@@ -1417,6 +1422,9 @@ private fun MessageBubble(
                 val isImageMessage = message.messageType == "image" || (message.mediaPath != null && message.mediaUrl != null)
                 if (isImageMessage) {
                     val imageUrl = message.mediaUrl
+                    val localContext = androidx.compose.ui.platform.LocalContext.current
+                    val localKept = remember(message.id, localKeepVersion) { DmLocalKeep.localFile(localContext, message.id) }
+                    val expired = message.mediaExpiredAt != null
                     val localHidden by ImageLocalHideStore.hidden.collectAsStateWithLifecycle()
                     var imageFailed by remember(imageUrl) { mutableStateOf(false) }
                     val previewInteraction = remember { MutableInteractionSource() }
@@ -1427,16 +1435,36 @@ private fun MessageBubble(
                         .combinedClickable(
                             interactionSource = previewInteraction,
                             indication = LocalIndication.current,
-                            onClick = { imageUrl?.let(onPreviewImage) },
+                            onClick = {
+                                val target = localKept?.let { Uri.fromFile(it).toString() } ?: imageUrl
+                                if (!target.isNullOrBlank()) onPreviewImage(target)
+                            },
                             onLongClick = onLongClick,
                         )
                         .background(background)
-                    if (imageUrl.isNullOrBlank() || imageFailed || (imageUrl != null && imageUrl in localHidden)) {
+                    if (localKept != null && (expired || imageUrl.isNullOrBlank() || imageFailed)) {
+                        Box(contentAlignment = Alignment.BottomStart) {
+                            AsyncImage(
+                                model = localKept,
+                                contentDescription = "本机保留的聊天图片",
+                                contentScale = ContentScale.Crop,
+                                modifier = imageModifier.widthIn(min = 120.dp, max = 210.dp).heightIn(min = 96.dp, max = 260.dp),
+                            )
+                            Text(
+                                "本机保留 · 原图已过期",
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(999.dp))
+                                    .background(Color.Black.copy(alpha = .55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else if (imageUrl.isNullOrBlank() || imageFailed || (imageUrl != null && imageUrl in localHidden) || expired) {
                         Box(imageModifier.padding(horizontal = 16.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(HeikaIcons.Image, null, Modifier.size(22.dp), tint = metaTint)
                                 Text(
                                     when {
+                                        expired -> "图片已过期并已自动清理"
                                         imageUrl != null && imageUrl in localHidden -> "图片已在本设备隐藏"
                                         imageFailed -> "图片加载失败"
                                         else -> "图片链接已过期"
@@ -1444,16 +1472,30 @@ private fun MessageBubble(
                                     color = metaTint,
                                     fontSize = 11.sp,
                                 )
+                                if (expired && message.mediaExpiredAt != null) {
+                                    Text(message.mediaExpiredAt.take(10), color = metaTint, fontSize = 9.sp)
+                                }
                             }
                         }
                     } else {
-                        AsyncImage(
-                            model = imageUrl,
-                            contentDescription = "聊天图片",
-                            contentScale = ContentScale.Crop,
-                            onError = { imageFailed = true },
-                            modifier = imageModifier.widthIn(min = 120.dp, max = 210.dp).heightIn(min = 96.dp, max = 260.dp),
-                        )
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            AsyncImage(
+                                model = imageUrl,
+                                contentDescription = "聊天图片",
+                                contentScale = ContentScale.Crop,
+                                onError = { imageFailed = true },
+                                modifier = imageModifier.widthIn(min = 120.dp, max = 210.dp).heightIn(min = 96.dp, max = 260.dp),
+                            )
+                            chatRetentionBadge(message.mediaExpiresAt)?.let { badge ->
+                                Text(
+                                    badge,
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(999.dp))
+                                        .background(Color.Black.copy(alpha = .55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                     }
                 } else if (shareCard != null) {
                     // 结构化分享：服务端快照优先，正文只作为附言展示。
@@ -1468,22 +1510,51 @@ private fun MessageBubble(
                     val path = file.optString("path")
                     val name = file.optString("name").ifBlank { "附件" }
                     val bytes = file.optLong("size")
+                    val localContext = androidx.compose.ui.platform.LocalContext.current
+                    val localKept = remember(message.id, localKeepVersion) { DmLocalKeep.localFile(localContext, message.id) }
+                    val expired = message.mediaExpiredAt != null || file.optBoolean("expired")
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    val kind = file.optString("kind").ifBlank {
+                        when (ext) {
+                            "jpg", "jpeg", "png", "webp", "gif" -> "image"
+                            "pdf" -> "pdf"
+                            "doc", "docx" -> "word"
+                            else -> "file"
+                        }
+                    }
+                    val label = file.optString("label").ifBlank {
+                        when (kind) { "pdf" -> "PDF"; "word" -> "Word"; "image" -> "图片"; else -> "文件" }
+                    }
+                    val badgeColor = when (kind) { "pdf" -> Color(0xFFEF4444); "word" -> Color(0xFF3B82F6); "image" -> Color(0xFF10B981); else -> MaterialTheme.colorScheme.primary }
+                    val badgeLetter = when (kind) { "pdf" -> "PDF"; "word" -> "DOC"; "image" -> "IMG"; else -> "FILE" }
                     val sizeLabel = when {
                         bytes >= 1024 * 1024 -> String.format("%.1f MB", bytes / 1024.0 / 1024.0)
                         bytes >= 1024 -> String.format("%.1f KB", bytes / 1024.0)
                         else -> "$bytes B"
                     }
+                    val retention = when {
+                        expired -> "文件已过期并已自动清理" + (message.mediaExpiredAt?.let { " · ${it.take(10)}" } ?: "")
+                        localKept != null -> "$label · $sizeLabel · 本机已保留"
+                        else -> "$label · $sizeLabel · " + (chatRetentionBadge(message.mediaExpiresAt) ?: "到期自动清理")
+                    }
                     Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
-                                Icon(HeikaIcons.Text, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(badgeColor.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                                Text(badgeLetter, color = if (expired) badgeColor.copy(alpha = .55f) else badgeColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = (13f * scale).sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("$sizeLabel · 未进行恶意内容扫描", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                Text(name, color = if (expired) MaterialTheme.colorScheme.onSurface.copy(alpha = .55f) else MaterialTheme.colorScheme.onSurface, fontSize = (13f * scale).sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(retention, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2)
                             }
                         }
-                        Text("下载文件", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, modifier = Modifier.clickable(enabled = path.isNotBlank()) { onDownloadFile?.invoke(path, name) })
+                        if (!expired) {
+                            Text(
+                                if (localKept != null) "打开本地文件" else "下载文件",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable(enabled = path.isNotBlank()) { onDownloadFile?.invoke(path, name, message.id) },
+                            )
+                        }
                     }
                 } else if (message.messageType in setOf("work", "collection", "video", "file", "ai_resource", "profile", "profile_share", "collection_share")) {
                     val title = message.metadata?.optString("title")?.takeIf(String::isNotBlank) ?: message.body
@@ -1864,7 +1935,7 @@ private fun ComposerToolsPanel(
                             }
                         }
                     }
-                    Text("文件发送会进行基础格式与大小校验，未进行恶意内容扫描。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                    Text("支持图片、PDF、Word 文档；私聊图片与文件保留 7 天（Plus 16 天 · Pro 30 天），到期自动清理。单文件上限 20 / 30 / 50 MB。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 3.dp))
                 }
             } else {
                 val categories = listOf("works" to "我的作品", "bookmarks" to "收藏", "likes" to "点赞", "history" to "历史", "series" to "合集", "ai" to "AI 资源", "apps" to "应用")
@@ -2170,4 +2241,17 @@ private fun MessageGlassActionRow(
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
+}
+
+/** 剩余保留天数角标：只在 3 天内展示，文案与网页端保持一致。 */
+private fun chatRetentionBadge(expiresAt: String?): String? {
+    if (expiresAt.isNullOrBlank()) return null
+    return runCatching {
+        val target = java.time.Instant.parse(expiresAt)
+        val millis = target.toEpochMilli() - System.currentTimeMillis()
+        if (millis <= 0) return@runCatching "即将过期"
+        val days = kotlin.math.ceil(millis / (24.0 * 3600 * 1000)).toInt()
+        if (days > 3) return@runCatching null
+        "还剩 $days 天后过期"
+    }.getOrNull()
 }
