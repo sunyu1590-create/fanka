@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, Mail, Smartphone, ShieldCheck } from "lucide-react";
-import "./help.css";
+import "../help.css";
 
 export const metadata: Metadata = {
   title: "邮箱注册教程 · 黑卡帮助中心",
