@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const read = (p) => readFileSync(p, "utf8");
 
-test("会员中心升级：限时减免价格、赞赏码、打赏墙、站内要闻", () => {
+test("会员中心升级：限时减免价格、赞赏码、打赏墙", () => {
   // 价格：原价保留小数 + 减免比例，后台可调
   const migration = read("supabase/migrations/20261217170000_membership_center_upgrade.sql");
   assert.match(migration, /list_price_cents integer/);
@@ -18,19 +18,74 @@ test("会员中心升级：限时减免价格、赞赏码、打赏墙、站内�
   // 赞赏码独立存储桶
   assert.match(migration, /'heika-sponsor','heika-sponsor',true/);
 
-  // 前端：划线原价 + 限时减免标签 + 赞赏码 + 打赏墙 + 要闻
+  // 前端：划线原价 + 限时减免标签 + 赞赏码 + 打赏墙
   const center = read("components/MembershipCenter.tsx");
   assert.match(center, /heika-membership-plan-list-price/);
   assert.match(center, /heika-membership-plan-discount/);
   assert.match(center, /heika-membership-sponsor-grid/);
   assert.match(center, /heika-membership-wall-list/);
-  assert.match(center, /heika-membership-notice-list/);
   assert.match(center, /\/membership\/student/);
   // 权益矩阵含免广告 / 要闻 / 优惠
   assert.match(center, /减少 80%/);
   assert.match(center, /减少 100%（全免）/);
   assert.match(center, /抢先阅读（两天一更）/);
   assert.match(center, /可叠加 · 30 天有效/);
+});
+
+test("会员权益总览：三卡片已删除，只保留权益表", () => {
+  const center = read("components/MembershipCenter.tsx");
+  // 旧的三个方框（Free/Plus/Pro 卡片）不能再出现
+  assert.doesNotMatch(center, /heika-membership-upgrade-grid/);
+  assert.doesNotMatch(center, /heika-membership-upgrade-card/);
+  // 权益对比表仍在
+  assert.match(center, /heika-membership-table/);
+  assert.match(center, /每日翻卡次数/);
+  // 要闻已从会员中心移出
+  assert.doesNotMatch(center, /heika-membership-notice-list/);
+  assert.doesNotMatch(center, /会员要闻/);
+  // 学生专项 UI 换成编号步骤
+  assert.match(center, /heika-membership-student-step/);
+});
+
+test("会员要闻：独立模块 + 探索中心接入 + Pro 才解锁", () => {
+  // 独立接口：按会员等级裁剪，未订阅 Pro 只回 locked
+  const route = read("app/api/v1/membership/news/route.ts");
+  assert.match(route, /get_my_membership_status/);
+  assert.match(route, /locked: true/);
+  assert.match(route, /tier !== "pro"/);
+  // 正文只走 service_role 读取（列级权限已收紧）
+  assert.match(route, /adminClient\(\)/);
+  const migration = read("supabase/migrations/20261217190000_member_notices_module_and_support_v2.sql");
+  assert.match(migration, /add column if not exists min_tier/);
+  assert.match(migration, /revoke select on public\.member_notices from anon, authenticated/);
+  // 正文列不再对匿名开放
+  assert.doesNotMatch(migration, /grant select \(id,title,summary,category,source_label,source_url,published_at,member_only,min_tier,active\)\s*\n\s*on public\.member_notices to anon, authenticated;\s*\n\s*grant select \(content\)/);
+
+  // 独立组件：不出现「登录后查看」
+  const newsModule = read("components/MemberNewsModule.tsx");
+  assert.match(newsModule, /会员要闻/);
+  assert.match(newsModule, /Pro 会员专属/);
+  assert.match(newsModule, /订阅 Pro 查看/);
+  assert.doesNotMatch(newsModule, /登录后查看/);
+  assert.doesNotMatch(newsModule, /登录后阅读全文/);
+
+  // 探索中心接入
+  const community = read("components/Community.tsx");
+  assert.match(community, /import MemberNewsModule/);
+  assert.match(community, /<MemberNewsModule onOpenMembership/);
+});
+
+test("会员要闻后台：AI 一键生成草稿 + 可编辑发布 + 删除", () => {
+  const route = read("app/api/v1/admin/membership/extras/route.ts");
+  assert.match(route, /action === "notice\.ai\.generate"/);
+  assert.match(route, /completeAiChat/);
+  assert.match(route, /action === "notice\.delete"/);
+  assert.match(route, /min_tier/);
+  const admin = read("components/AdminMembershipExtras.tsx");
+  assert.match(admin, /AI 生成草稿/);
+  assert.match(admin, /generateWithAi/);
+  assert.match(admin, /仅 Pro 会员/);
+  assert.match(admin, /notice\.save/);
 });
 
 test("学生减免：21 题打乱、80% 通过、3 次机会、自动发放 3 个月 Pro", () => {
@@ -67,7 +122,7 @@ test("学生减免：21 题打乱、80% 通过、3 次机会、自动发放 3 �
   assert.match(page, /姓名/);
 });
 
-test("客服中心：FAQ + 数据库检索型 AI 客服 + 工单 + 申诉入口", () => {
+test("客服中心：FAQ 分区 + 多轮 AI 客服 + 工单 + 申诉内嵌", () => {
   const migration = read("supabase/migrations/20261217171000_support_center.sql");
   assert.match(migration, /create table if not exists public\.support_faqs/);
   assert.match(migration, /create table if not exists public\.support_tickets/);
@@ -78,7 +133,7 @@ test("客服中心：FAQ + 数据库检索型 AI 客服 + 工单 + 申诉入口"
   assert.ok((migration.match(/'about','黑卡是什么/g) || []).length >= 1);
   assert.match(migration, /insert into public\.support_faqs/);
 
-  // AI 客服以数据库为基准，不调用外部模型 API
+  // 检索内核仍以数据库为基准，不调用外部模型 API
   const matcher = read("lib/support-faq.ts");
   assert.match(matcher, /export function matchFaq/);
   assert.match(matcher, /export function scoreFaq/);
@@ -91,7 +146,7 @@ test("客服中心：FAQ + 数据库检索型 AI 客服 + 工单 + 申诉入口"
 
   // 前台客服中心
   const page = read("components/SupportCenter.tsx");
-  assert.match(page, /问客服/);
+  assert.match(page, /AI 客服/);
   assert.match(page, /24 小时内/);
   assert.match(page, /账号申诉/);
   assert.match(page, /作品申诉/);
@@ -111,6 +166,46 @@ test("客服中心：FAQ + 数据库检索型 AI 客服 + 工单 + 申诉入口"
   assert.match(adminRoute, /action === "template.save"/);
   assert.match(adminRoute, /avgFirstResponseHours/);
   assert.match(adminRoute, /topFaqs/);
+});
+
+test("帮助中心升级：分区导航 + 分类扩充 + 多轮 AI 答复", () => {
+  const migration = read("supabase/migrations/20261217190000_member_notices_module_and_support_v2.sql");
+  // 分类扩展到 13 类
+  for (const key of ["explore", "dm", "level", "ai", "apps"]) {
+    assert.match(migration, new RegExp(`'${key}'`));
+  }
+  // FAQ 内容扩充
+  assert.ok((migration.match(/insert into public\.support_faqs/g) || []).length >= 1);
+  assert.match(migration, /'explore','探索中心在哪里？'/);
+  assert.match(migration, /'dm','私聊里的文件多久会过期？'/);
+  assert.match(migration, /'membership','会员要闻是 Pro 专属吗？'/);
+
+  // AI 客服多轮：配额头 + 会话历史 + 模型生成
+  assert.match(migration, /create table if not exists public\.support_ai_usage/);
+  assert.match(migration, /consume_support_ai_slot/);
+
+  const matcher = read("lib/support-faq.ts");
+  assert.match(matcher, /export function matchFaqMultiTurn/);
+  assert.match(matcher, /FAQ_GROUPS/);
+  assert.match(matcher, /explore: "探索与发现"/);
+
+  const route = read("app/api/v1/support/route.ts");
+  assert.match(route, /action === "chat"/);
+  assert.match(route, /matchFaqMultiTurn/);
+  assert.match(route, /completeAiChat/);
+  assert.match(route, /consume_support_ai_slot/);
+  // 模型不可用时必须回退到检索式答案
+  assert.match(route, /modelUnavailable: true/);
+
+  const page = read("components/SupportCenter.tsx");
+  assert.match(page, /support-nav/);
+  assert.match(page, /support-guide-search/);
+  assert.match(page, /support-chat/);
+  assert.match(page, /support-chat-turn/);
+  assert.match(page, /再问|再问一次|换个说法/);
+  // 申诉内嵌，不再指向不存在的 /settings 路由
+  assert.match(page, /AppealCenter/);
+  assert.doesNotMatch(page, /\/settings\?detail=appeals/);
 });
 
 test("通知结果：站内 + 邮件 + APP 推送三通道", () => {

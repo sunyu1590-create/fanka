@@ -188,6 +188,7 @@ import { normalizeCachedPost, normalizeRevealedSnapshots, stableCardMediaUrl } f
 import { cacheCoverFromUrl, clearCoverCache, coverCacheObjectUrl, readCoverCache, type CoverCacheRecord } from "@/lib/cover-cache";
 import { rememberSession } from "@/lib/saved-accounts";
 import MembershipCenter from "./MembershipCenter";
+import MemberNewsModule from "./MemberNewsModule";
 import CertificationSettings from "./CertificationSettings";
 import { baseDailyFlipAllowance } from "@/lib/membership-plans";
 const AboutHeika = dynamic(() => import("./AboutHeika"));
@@ -6798,6 +6799,8 @@ export default function Community({
               <em>进入 <ChevronRight size={13} /></em>
             </button>
           </div>
+
+          <MemberNewsModule onOpenMembership={() => openSettingsDetail("membership", "mine")} />
 
           <button type="button" className="explore-recap-entry" onClick={() => openMineFeature("monthly-recap", "exploration-center")}>
             <span className="explore-recap-icon"><Sparkles size={18} /></span>

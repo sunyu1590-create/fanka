@@ -155,7 +155,7 @@ export default function StudentProgramPage() {
               </>
             ) : (
               <>
-                <p className="student-program-hint">剩余机会：{result.attemptsLeft} 次。题目以最新 AI 模型信息为准，可以先看看会员要闻再回来挑战。</p>
+                <p className="student-program-hint">剩余机会：{result.attemptsLeft} 次。题目以最新 AI 模型信息为准，可以先去探索中心看看会员要闻，再回来挑战。</p>
                 <button type="button" className="student-program-start" disabled={busy || result.attemptsLeft <= 0} onClick={() => { setResult(null); void start(); }}>
                   <RotateCcw size={15} />再试一次
                 </button>

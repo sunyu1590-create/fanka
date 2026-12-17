@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ImagePlus, Save, Trash2, Upload } from "lucide-react";
+import { ImagePlus, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 
@@ -14,7 +14,7 @@ type WallEntry = { id: string; sponsor_name: string; display_name: string | null
 type StudentRecord = { id: string; user_id: string; nickname: string; school: string; student_no: string; real_name: string; status: string; pro_days: number; membership_until: string | null; granted_at: string | null; created_at: string };
 type StudentAttempt = { id: string; nickname: string; attempt_no: number; score: number; total: number; passed: boolean; created_at: string };
 type Question = { id: string; question: string; options: string[]; answer_index: number; category: string; difficulty: string; active: boolean };
-type Notice = { id: string; title: string; summary: string; content: string | null; category: string; source_label: string | null; member_only: boolean; active: boolean; published_at: string };
+type Notice = { id: string; title: string; summary: string; content: string | null; category: string; source_label: string | null; member_only: boolean; min_tier: string; active: boolean; published_at: string };
 
 const CHANNEL_OPTIONS = [
   { value: "wechat", label: "微信赞赏码" },
@@ -41,6 +41,12 @@ const NOTICE_CATEGORY_OPTIONS = [
   { value: "event", label: "活动" },
 ];
 
+const NOTICE_TIER_OPTIONS = [
+  { value: "pro", label: "仅 Pro 会员" },
+  { value: "plus", label: "Plus 及以上" },
+  { value: "free", label: "全部用户" },
+];
+
 export default function AdminMembershipExtras() {
   const [tab, setTab] = useState<"plans" | "sponsor" | "wall" | "students" | "questions" | "notices">("plans");
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -53,7 +59,9 @@ export default function AdminMembershipExtras() {
   const [planDraft, setPlanDraft] = useState<Record<string, { price: string; listPrice: string; discount: string; note: string }>>({});
   const [codeDraft, setCodeDraft] = useState<Partial<SponsorCode>>({ channel: "wechat", enabled: true, sort_order: 0 });
   const [wallDraft, setWallDraft] = useState<Partial<WallEntry>>({ channel: "wechat", show_amount: true, published: true });
-  const [noticeDraft, setNoticeDraft] = useState<Partial<Notice>>({ category: "ai", member_only: true, active: true });
+  const [noticeDraft, setNoticeDraft] = useState<Partial<Notice>>({ category: "ai", member_only: true, min_tier: "pro", active: true });
+  const [aiTopic, setAiTopic] = useState("");
+  const [aiHint, setAiHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -97,6 +105,30 @@ export default function AdminMembershipExtras() {
       setNotice("已保存");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存失败");
+    } finally { setBusy(false); }
+  };
+
+  const generateWithAi = async () => {
+    setBusy(true); setError(""); setAiHint("");
+    try {
+      const result = await cloudRequest("/api/v1/admin/membership/extras", {
+        action: "notice.ai.generate",
+        topic: aiTopic.trim(),
+        category: noticeDraft.category || "ai",
+      }) as { draft?: { title: string; summary: string; content: string; category: string; source_label: string | null }; model?: string };
+      if (!result?.draft?.title) throw new Error("AI 没有返回可用的草稿");
+      setNoticeDraft((prev) => ({
+        ...prev,
+        id: undefined,
+        title: result.draft!.title,
+        summary: result.draft!.summary,
+        content: result.draft!.content,
+        category: result.draft!.category || prev.category,
+        source_label: result.draft!.source_label || prev.source_label,
+      }));
+      setAiHint(`草稿已生成（${result.model || "AI"}），确认内容后再点「发布」。`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "AI 生成失败");
     } finally { setBusy(false); }
   };
 
@@ -274,22 +306,39 @@ export default function AdminMembershipExtras() {
         <div className="membership-extras-sponsor">
           <div className="membership-extras-form">
             <h4>发布会员要闻（两天一更）</h4>
+            <div className="membership-extras-ai-row">
+              <input
+                value={aiTopic}
+                onChange={(event) => setAiTopic(event.target.value)}
+                placeholder="AI 选题（选填），例如：长上下文与检索"
+              />
+              <button type="button" disabled={busy} onClick={() => void generateWithAi()}>
+                <Sparkles size={14} />AI 生成草稿
+              </button>
+            </div>
+            {aiHint ? <p className="membership-extras-ai-hint">{aiHint}</p> : null}
             <input value={noticeDraft.title || ""} onChange={(event) => setNoticeDraft((prev) => ({ ...prev, title: event.target.value }))} placeholder="标题" />
             <input value={noticeDraft.summary || ""} onChange={(event) => setNoticeDraft((prev) => ({ ...prev, summary: event.target.value }))} placeholder="摘要" />
-            <textarea value={noticeDraft.content || ""} onChange={(event) => setNoticeDraft((prev) => ({ ...prev, content: event.target.value }))} rows={4} placeholder="正文（会员可见）" />
+            <textarea value={noticeDraft.content || ""} onChange={(event) => setNoticeDraft((prev) => ({ ...prev, content: event.target.value }))} rows={6} placeholder="正文（Pro 会员可见）" />
             <ChoiceSelect label="分类" value={noticeDraft.category || "ai"} onChange={(value) => setNoticeDraft((prev) => ({ ...prev, category: value }))} options={NOTICE_CATEGORY_OPTIONS} />
             <input value={noticeDraft.source_label || ""} onChange={(event) => setNoticeDraft((prev) => ({ ...prev, source_label: event.target.value }))} placeholder="来源标签（选填）" />
+            <ChoiceSelect label="可见范围" value={noticeDraft.min_tier || "pro"} onChange={(value) => setNoticeDraft((prev) => ({ ...prev, min_tier: value, member_only: value !== "free" }))} options={NOTICE_TIER_OPTIONS} />
             <button type="button" disabled={busy || !noticeDraft.title || !noticeDraft.summary} onClick={() => void call("notice.save", { id: noticeDraft.id, ...noticeDraft })}><Save size={14} />发布</button>
           </div>
           <div className="membership-extras-wall-list">
             {notices.map((notice) => (
               <article key={notice.id}>
-                <strong>{notice.title}</strong>
-                <small>{notice.summary}</small>
+                <div className="membership-extras-notice-copy">
+                  <strong>{notice.title}</strong>
+                  <small>{notice.summary}</small>
+                </div>
+                <span>{notice.min_tier === "free" ? "公开" : notice.min_tier === "plus" ? "Plus+" : "Pro"}</span>
                 <time>{new Date(notice.published_at).toLocaleDateString("zh-CN")}</time>
+                <button type="button" onClick={() => setNoticeDraft({ ...notice })}>编辑</button>
+                <button type="button" onClick={() => void call("notice.delete", { id: notice.id })}><Trash2 size={13} /></button>
               </article>
             ))}
-            {!notices.length ? <p className="membership-extras-empty">还没有要闻。</p> : null}
+            {!notices.length ? <p className="membership-extras-empty">还没有要闻。可以点「AI 生成草稿」快速起草，再人工确认发布。</p> : null}
           </div>
         </div>
       )}

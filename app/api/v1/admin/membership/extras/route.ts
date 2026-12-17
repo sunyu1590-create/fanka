@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
-import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
+import { ApiError, dbError, jsonBody, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { requirePermission } from "@/lib/server/require-permission";
+import { completeAiChat } from "@/lib/server/ai-provider";
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +71,7 @@ export async function GET(req: NextRequest) {
     if (mode === "notices") {
       const { data, error } = await admin
         .from("member_notices")
-        .select("id,title,summary,content,category,source_label,source_url,member_only,published_at,active")
+        .select("id,title,summary,content,category,source_label,source_url,member_only,min_tier,published_at,active")
         .order("published_at", { ascending: false })
         .limit(60);
       dbError(error);
@@ -222,6 +223,7 @@ export async function POST(req: NextRequest) {
         source_label: String(body.sourceLabel || "").trim() || null,
         source_url: String(body.sourceUrl || "").trim() || null,
         member_only: body.memberOnly !== false,
+        min_tier: ["free", "plus", "pro"].includes(String(body.minTier)) ? String(body.minTier) : "pro",
         active: body.active !== false,
         published_at: body.publishedAt ? new Date(String(body.publishedAt)).toISOString() : new Date().toISOString(),
         created_by: user.id,
@@ -235,6 +237,71 @@ export async function POST(req: NextRequest) {
       const { data, error } = await admin.from("member_notices").insert(payload).select().single();
       dbError(error);
       return data;
+    }
+
+    if (action === "notice.delete") {
+      const id = String(body.id || "");
+      if (!id) throw new ApiError(400, "缺少要闻 ID");
+      const { error } = await admin.from("member_notices").delete().eq("id", id);
+      dbError(error);
+      return { ok: true };
+    }
+
+    // AI 一键生成要闻草稿：只生成草稿并返回给后台，管理员确认后再发布。
+    if (action === "notice.ai.generate") {
+      const topic = String(body.topic || "").trim().slice(0, 200);
+      const category = ["ai", "product", "community", "event"].includes(String(body.category)) ? String(body.category) : "ai";
+      const completion = await completeAiChat({
+        purpose: "summary",
+        maxTokens: 1600,
+        temperature: 0.6,
+        jsonObject: true,
+        messages: [
+          {
+            role: "system",
+            content: [
+              "你是黑卡 HEIKA 的中文内容编辑，负责撰写「会员要闻」——每两天一期，讲清最近的 AI 模型动态与黑卡产品进展。",
+              "只输出 JSON，字段为 title、summary、content、category、source_label：",
+              "title 是 12-28 字的标题，不要用书名号以外的引号包裹；",
+              "summary 是 60-110 字的导语；",
+              "content 是 260-520 字的正文，纯文本分段，段间用换行，不要 Markdown 语法；",
+              "category 只能是 ai / product / community / event 之一；",
+              "source_label 是 4-10 字的栏目名，例如 模型观察、技术拆解、产品笔记。",
+              "内容要具体、可执行，不写空话套话，不编造具体产品名称、参数或数字。",
+            ].join(""),
+          },
+          {
+            role: "user",
+            content: topic
+              ? `请围绕这个主题写一期要闻：${topic}`
+              : "请写一期关于最近大模型能力变化与实际影响的要闻。",
+          },
+        ],
+      });
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(completion.output) as Record<string, unknown>;
+      } catch {
+        throw new ApiError(502, "AI 返回的内容不是有效 JSON，请重试");
+      }
+      const title = String(parsed.title || "").trim();
+      const summary = String(parsed.summary || "").trim();
+      const content = String(parsed.content || "").trim();
+      if (!title || !summary) throw new ApiError(502, "AI 返回的内容缺少标题或摘要，请重试");
+      const generatedCategory = ["ai", "product", "community", "event"].includes(String(parsed.category))
+        ? String(parsed.category)
+        : category;
+      return {
+        draft: {
+          title: title.slice(0, 120),
+          summary: summary.slice(0, 400),
+          content: content.slice(0, 4000),
+          category: generatedCategory,
+          source_label: String(parsed.source_label || "").trim().slice(0, 40) || null,
+        },
+        model: completion.model,
+        usage: { inputTokens: completion.inputTokens, outputTokens: completion.outputTokens, elapsedMs: completion.elapsedMs },
+      };
     }
 
     if (action === "student.note") {

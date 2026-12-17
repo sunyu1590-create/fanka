@@ -10,9 +10,7 @@ import { DM_FILE_LIMIT_MB, DM_RETENTION_DAYS, DM_RETENTION_NOTE } from "@/lib/dm
 type Plan = { tier: MembershipTier; name: string; daily_flip_allowance: number; daily_attachment_allowance: number; price_cents: number; list_price_cents?: number | null; discount_percent?: number | null; discount_note?: string | null; currency: string; duration_days: number | null; benefits: string[]; active: boolean };
 type SponsorCode = { id: string; channel: "wechat" | "alipay"; title: string; description?: string | null; image_url: string; amount_hint?: string | null };
 type SponsorWallEntry = { id: string; sponsor_name: string; display_name?: string | null; channel: string; amount_cents?: number | null; message?: string | null; show_amount: boolean; created_at: string };
-type MemberNotice = { id: string; title: string; summary: string; content?: string | null; category: string; source_label?: string | null; source_url?: string | null; published_at: string; locked?: boolean };
-type MembershipState = { tier: MembershipTier; isUnlimited?: boolean; isSuperAdmin?: boolean; isPermanent?: boolean; startsAt: string | null; expiresAt: string | null; pendingTier: MembershipTier | null; pendingDays: number; source: string; dailyFlipAllowance: number | null; baseDailyFlipAllowance: number | null; dailyFlipsUsed: number; dailyLuckyBonus: number };
-type Props = { tier: MembershipTier; dailyAllowance: number; usedFlips: number; accountId?: string | null; experienceTotal?: number };
+type MembershipState = { tier: MembershipTier; isUnlimited?: boolean; isSuperAdmin?: boolean; isPermanent?: boolean; startsAt: string | null; expiresAt: string | null; pendingTier: MembershipTier | null; pendingDays: number; source: string; dailyFlipAllowance: number | null; baseDailyFlipAllowance: number | null; dailyFlipsUsed: number; dailyLuckyBonus: number };type Props = { tier: MembershipTier; dailyAllowance: number; usedFlips: number; accountId?: string | null; experienceTotal?: number };
 
 const afdianUrl = "https://afdian.com/a/heikaka";
 const tierName = (tier: MembershipTier) => tier === "pro" ? "Pro" : tier === "plus" ? "Plus" : "Free";
@@ -32,7 +30,6 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
   const [supportPlanConfirm, setSupportPlanConfirm] = useState(false);
   const [sponsorCodes, setSponsorCodes] = useState<SponsorCode[]>([]);
   const [sponsorWall, setSponsorWall] = useState<SponsorWallEntry[]>([]);
-  const [notices, setNotices] = useState<MemberNotice[]>([]);
   const storyRef = useRef<HTMLDivElement>(null);
   const currentTier = membership?.tier || tier;
   const isUnlimited = Boolean(membership?.isUnlimited || membership?.isSuperAdmin);
@@ -61,7 +58,7 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
       setLoadError(error instanceof Error ? error.message : "会员信息加载失败");
     } finally { setLoading(false); }
   }, [accountId, tier]);
-  // 会员中心公开数据：套餐、赞赏码、支持者名录、站内要闻。
+  // 会员中心公开数据：套餐、赞赏码、支持者名录。
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -69,11 +66,10 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
         const response = await fetch("/api/v1/membership/center", { cache: "no-store" });
         const payload = await response.json();
         if (!response.ok) return;
-        const data = (payload?.data ?? payload) as { sponsorCodes?: SponsorCode[]; sponsorWall?: SponsorWallEntry[]; notices?: MemberNotice[] };
+        const data = (payload?.data ?? payload) as { sponsorCodes?: SponsorCode[]; sponsorWall?: SponsorWallEntry[] };
         if (cancelled) return;
         setSponsorCodes(Array.isArray(data.sponsorCodes) ? data.sponsorCodes : []);
         setSponsorWall(Array.isArray(data.sponsorWall) ? data.sponsorWall : []);
-        setNotices(Array.isArray(data.notices) ? data.notices : []);
       } catch { /* 公开信息加载失败不影响会员主体 */ }
     })();
     return () => { cancelled = true; };
@@ -146,23 +142,9 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
 
     <section className="heika-membership-upgrade" aria-label="会员权益升级">
       <div className="heika-membership-section-title"><div><h3>会员权益总览</h3><em className="heika-membership-new-badge">权益升级</em></div><small>{DM_RETENTION_NOTE}；作品内容永久保留</small></div>
-      <div className="heika-membership-upgrade-grid">
-        {(["free", "plus", "pro"] as const).map((key) => (
-          <article key={key} className={`heika-membership-upgrade-card tier-${key}${currentTier === key ? " is-current" : ""}`}>
-            <header><strong>{tierName(key)}</strong>{currentTier === key && <em>当前</em>}</header>
-            <ul>
-              <li>每日翻卡 <b>{key === "free" ? 5 : key === "plus" ? 9 : 13}</b> 次</li>
-              <li>私聊图片与文件保留 <b>{DM_RETENTION_DAYS[key]}</b> 天</li>
-              <li>私聊单文件上限 <b>{DM_FILE_LIMIT_MB[key]} MB</b></li>
-              <li>账户存储空间 <b>{key === "free" ? "512 MB" : key === "plus" ? "2 GB" : "5 GB"}</b></li>
-              <li>广告曝光 <b>{key === "free" ? "正常投放" : key === "plus" ? "减少 80%" : "全免"}</b></li>
-            </ul>
-          </article>
-        ))}
-      </div>
       <div className="heika-membership-table-wrap">
         <table className="heika-membership-table">
-          <thead><tr><th>权益</th><th>Free</th><th>Plus</th><th>Pro</th></tr></thead>
+          <thead><tr><th>权益</th><th className={currentTier === "free" ? "is-current" : ""}>Free</th><th className={currentTier === "plus" ? "is-current" : ""}>Plus</th><th className={currentTier === "pro" ? "is-current" : ""}>Pro</th></tr></thead>
           <tbody>
             <tr><td>每日翻卡次数</td><td>5 次</td><td>9 次</td><td>13 次</td></tr>
             <tr><td>每日附件上传</td><td>{plans.find((p) => p.tier === "free")?.daily_attachment_allowance ?? "—"} 个</td><td>{plans.find((p) => p.tier === "plus")?.daily_attachment_allowance ?? "—"} 个</td><td>{plans.find((p) => p.tier === "pro")?.daily_attachment_allowance ?? "—"} 个</td></tr>
@@ -171,7 +153,7 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
             <tr><td>账户存储空间</td><td>512 MB</td><td>2 GB</td><td>5 GB</td></tr>
             <tr><td>私聊内容本地自动保留</td><td>默认 1 GB 可调</td><td>默认 1 GB 可调</td><td>默认 1 GB 可调</td></tr>
             <tr><td>广告曝光</td><td>正常投放</td><td>减少 80%</td><td>减少 100%（全免）</td></tr>
-            <tr><td>站内要闻</td><td>—</td><td>抢先阅读（两天一更）</td><td>抢先阅读（两天一更）</td></tr>
+            <tr><td>站内要闻（探索中心）</td><td>—</td><td>—</td><td>抢先阅读（两天一更）</td></tr>
             <tr><td>会员价优惠券</td><td>—</td><td>可叠加 · 30 天有效</td><td>可叠加 · 30 天有效</td></tr>
             <tr><td>客服响应</td><td>标准</td><td>优先响应</td><td>优先响应</td></tr>
             <tr><td>社区 / AI 专区发布</td><td>10 篇 / 小时</td><td>10 篇 / 小时</td><td>10 篇 / 小时</td></tr>
@@ -237,34 +219,11 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
         <small>在读大学生专属：答对题就能拿到会员</small>
       </div>
       <ol className="heika-membership-student-flow">
-        <li><b>答题</b><span>21 道 AI 与黑卡相关题目，正确率 80% 即通过（每账号共 3 次机会）</span></li>
-        <li><b>提交信息</b><span>填写学校、学号与姓名，无需等待人工审核</span></li>
-        <li><b>自动发放</b><span>通过后立刻赠送 3 个月 Pro，可与现有会员叠加</span></li>
+        <li><span className="heika-membership-student-step">1</span><div><b>答题</b><span>21 道 AI 与黑卡相关题目，正确率 80% 即通过（每账号共 3 次机会）</span></div></li>
+        <li><span className="heika-membership-student-step">2</span><div><b>提交信息</b><span>填写学校、学号与姓名，无需等待人工审核</span></div></li>
+        <li><span className="heika-membership-student-step">3</span><div><b>自动发放</b><span>通过后立刻赠送 3 个月 Pro，可与现有会员叠加</span></div></li>
       </ol>
       <Link className="heika-membership-student-entry" href="/membership/student">开始答题 <ArrowUpRight size={16}/></Link>
-    </section>
-
-    <section className="heika-membership-notices" aria-label="站内要闻">
-      <div className="heika-membership-section-title">
-        <div><h3>会员要闻</h3><em className="heika-membership-new-badge">两天一更</em></div>
-        <small>最新 AI 模型动态与黑卡更新，会员抢先阅读</small>
-      </div>
-      {notices.length ? (
-        <ul className="heika-membership-notice-list">
-          {notices.map((notice) => (
-            <li key={notice.id}>
-              <span className="heika-membership-notice-meta">
-                {notice.source_label || "要闻"} · {new Date(notice.published_at).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}
-              </span>
-              <strong>{notice.title}</strong>
-              <p>{notice.summary}</p>
-              {notice.locked ? <Link href="/membership" className="heika-membership-notice-lock">登录后阅读全文</Link> : null}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="heika-membership-plan-note">暂无要闻。</p>
-      )}
     </section>
 
     <section className="heika-membership-story" ref={storyRef}>
