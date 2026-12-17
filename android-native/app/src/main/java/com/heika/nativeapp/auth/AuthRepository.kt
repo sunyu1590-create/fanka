@@ -188,6 +188,22 @@ class AuthRepository @Inject constructor(
     suspend fun signOut() = withContext(Dispatchers.IO) { clearSession() }
 
     /** 本机登录过的账号（含当前），供快捷切换使用。 */
+    /**
+     * 网页端注册成功后用一次性票据换会话，完成 APP 登录。
+     *
+     * 网页与 APP 各自持有独立会话（共用 refresh_token 会互相作废），
+     * 因此走 /api/v1/auth/web-session/exchange 换一份新会话。
+     */
+    suspend fun signInWithWebTicket(ticket: String): HeikaSession = withContext(Dispatchers.IO) {
+        require(ticket.isNotBlank()) { "登录凭证无效" }
+        val payload = apiRequest(
+            "/api/v1/auth/web-session/exchange",
+            body = JSONObject().put("ticket", ticket),
+        ) as? JSONObject
+        val session = payload?.optJSONObject("data") ?: payload ?: throw IOException("网页注册同步失败，请重试")
+        save(bootstrap(sessionFromAuth(session)))
+    }
+
     suspend fun savedAccounts(): List<SecureSessionStore.StoredAccount> = withContext(Dispatchers.IO) { store.accounts() }
 
     suspend fun switchAccount(userId: String): HeikaSession? = withContext(Dispatchers.IO) {

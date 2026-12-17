@@ -10,6 +10,10 @@ test("注册人机验证：滑块拼图协议与服务端票据闭环", () => {
   assert.match(captcha, /export async function createCaptchaChallenge/);
   assert.match(captcha, /answerX/);
   assert.match(captcha, /payload/);
+  // 背景使用黑卡品牌素材，不再自造抽象卡片
+  assert.match(captcha, /CAPTCHA_BACKGROUNDS/);
+  assert.match(captcha, /\/captcha\/heika-/);
+  assert.doesNotMatch(captcha, /CaptchaCard/);
   // 落点容差 + 轨迹真实性双重校验
   assert.match(captcha, /CAPTCHA_TOLERANCE/);
   assert.match(captcha, /export function isPlausibleTrace/);
@@ -33,11 +37,12 @@ test("注册人机验证：滑块拼图协议与服务端票据闭环", () => {
 
   // 网页端与原生端都实现了拼图组件
   const web = read("components/CaptchaSlider.tsx");
-  assert.match(web, /xhr\.upload|XMLHttpRequest|cloudFetch\("\/api\/v1\/auth\/captcha\/challenge"/);
+  assert.match(web, /cloudFetch\("\/api\/v1\/auth\/captcha\/challenge"/);
   assert.match(web, /x: scene\.width \? offset \/ scene\.width : 0/);
-  const native = read("android-native/app/src/main/java/com/heika/nativeapp/auth/CaptchaSlider.kt");
-  assert.match(native, /fun CaptchaSlider\(/);
-  assert.match(native, /detectDragGestures/);
+  // 拼图块与缺口从同一张背景图裁切，保证严丝合缝
+  assert.match(web, /backgroundPosition/);
+  assert.match(web, /backgroundSize/);
+  assert.match(web, /scene\.background/);
 });
 
 test("分步注册：邮箱 → 验证码 → 设置密码，昵称与手机号后置", () => {
@@ -60,14 +65,11 @@ test("分步注册：邮箱 → 验证码 → 设置密码，昵称与手机号�
   assert.match(messages, /captchaOpen/);
   assert.match(messages, /auth-steps/);
 
-  // 原生端三步
-  const vm = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountViewModel.kt");
-  assert.match(vm, /enum class SignUpStep \{ EMAIL, CODE, PROFILE \}/);
-  assert.match(vm, /fun verifySignUpCode/);
-  assert.match(vm, /fun submitCaptcha/);
+  // 原生端只保留登录，注册走网页版
   const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
-  assert.match(screen, /SignUpStepIndicator/);
-  assert.match(screen, /CaptchaSlider\(/);
+  assert.match(screen, /onOpenSignupWeb/);
+  assert.doesNotMatch(screen, /SignUpStep/);
+  assert.doesNotMatch(screen, /CaptchaSlider/);
 });
 
 test("邮箱注册帮助中心：教程页与两端入口", () => {

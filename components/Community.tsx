@@ -804,9 +804,15 @@ export default function Community({
     detailNoHistory = useRef(false),
     ratingPulseTimer = useRef<number | null>(null);
   const ratingBusy = useRef(false);
+  // APP 内嵌注册页：/?app=1&auth=signup 直达网页版注册视图。
+  const initialAuthView = useMemo(() => {
+    if (typeof window === "undefined") return undefined;
+    const value = new URLSearchParams(window.location.search).get("auth");
+    return value === "signup" ? ("signup" as const) : undefined;
+  }, []);
   const [state, setState] = useState<State>(initial),
     [ready, setReady] = useState(false),
-    [tab, setTabState] = useState(initialSeriesId ? "collection" : initialStoreRoute ? "discover" : "today"),
+    [tab, setTabState] = useState(initialSeriesId ? "collection" : initialStoreRoute ? "discover" : initialAuthView === "signup" ? "messages" : "today"),
     [collectionId, setCollectionId] = useState<string | null>(initialSeriesId ? initialSeriesId.replace(/^series:/, "") : null),
     [collectionReturnTab, setCollectionReturnTab] = useState("discover"),
     [detail, setDetail] = useState<number | null>(null),
@@ -6278,6 +6284,7 @@ export default function Community({
             onOpenConversationPeer={(id) => { setMessagePeer(id); setTab("messages"); }}
             onOpenResource={openSharedResource}
             onExitAuth={() => setTab("today")}
+            initialAuthView={initialAuthView}
             messageNotificationsEnabled={state.notifications.messages}
           />
         </div>

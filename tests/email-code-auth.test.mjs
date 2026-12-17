@@ -166,7 +166,7 @@ test("安卓端：统一登录、邮箱验证码登录与注册手机号校验",
   assert.match(repo, /\/api\/v1\/auth\/captcha\/challenge/);
   assert.match(repo, /\/api\/v1\/auth\/captcha\/verify/);
   assert.match(repo, /\/api\/v1\/auth\/verify-code/);
-  // 手机号后置为选填（注册页第 3 步折叠展示），登录仍支持手机号
+  // 手机号后置为选填（网页版注册第 3 步），原生端只保留登录
   assert.match(repo, /apply \{ phone\.trim\(\)\.takeIf\(String::isNotBlank\)/);
 
   const vm = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountViewModel.kt");
@@ -176,8 +176,9 @@ test("安卓端：统一登录、邮箱验证码登录与注册手机号校验",
 
   const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   assert.match(screen, /邮箱或手机号/);
-  assert.match(screen, /绑定手机号（选填，用于换设备登录）/);
-  assert.match(screen, /SignUpStep\.PROFILE/);
+  // 注册改走网页版：原生页不再有注册表单，只保留登录
+  assert.match(screen, /onOpenSignupWeb/);
+  assert.doesNotMatch(screen, /绑定手机号（选填，用于换设备登录）/);
   assert.match(screen, /邮箱验证码/);
   // 验证码登录不显示昵称 / 邀请码；整页扁平样式，不再用浮窗玻璃卡片包裹表单
   assert.doesNotMatch(screen, /昵称（新用户选填）/);

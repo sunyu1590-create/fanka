@@ -22,8 +22,17 @@ export const CAPTCHA_MIN_TRACE_POINTS = 8;
 /** 轨迹最短耗时（毫秒），挡瞬移 */
 export const CAPTCHA_MIN_TRACE_MS = 250;
 
-export type CaptchaCard = { x: number; y: number; w: number; h: number; r: number; rot: number; tone: number };
-export type CaptchaGlow = { x: number; y: number; r: number; tone: number };
+/** 黑卡品牌视觉素材（public/captcha 下），用于滑块拼图背景。 */
+export const CAPTCHA_BACKGROUNDS = [
+  { url: "/captcha/heika-01-nebula.jpg", word: "黑卡" },
+  { url: "/captcha/heika-02-lightwave.jpg", word: "HEIKA" },
+  { url: "/captcha/heika-03-cosmic.jpg", word: "黑卡" },
+  { url: "/captcha/heika-04-mountain.jpg", word: "HEIKA" },
+  { url: "/captcha/heika-05-gold-ribbon.jpg", word: "黑卡" },
+  { url: "/captcha/heika-06-wave.jpg", word: "HEIKA" },
+  { url: "/captcha/heika-07-gold-grid.jpg", word: "黑卡" },
+  { url: "/captcha/heika-08-hologram.jpg", word: "HEIKA" },
+] as const;
 
 export type CaptchaChallenge = {
   id: string;
@@ -38,20 +47,14 @@ export type CaptchaChallenge = {
   /** 画布逻辑宽高（客户端按此等比缩放） */
   width: number;
   height: number;
-  /** 背景主色 */
-  base: string;
-  /** 卡片装饰 */
-  cards: CaptchaCard[];
-  /** 金色光斑 */
-  glows: CaptchaGlow[];
+  /** 背景图地址（品牌素材） */
+  background: string;
   /** 品牌文字 */
   word: string;
   expiresAt: string;
 };
 
 export type CaptchaTracePoint = { t: number; x: number };
-
-const WORDS = ["HEIKA", "黑卡", "HEIKA 黑卡"];
 
 function randomBetween(min: number, max: number) {
   return min + Math.random() * (max - min);
@@ -62,28 +65,10 @@ function round(value: number, digits = 4) {
   return Math.round(value * factor) / factor;
 }
 
-/** 生成挑战渲染参数（黑卡原生风格：暗色底 + 金色光晕 + 玻璃卡片）。 */
+/** 选一张黑卡品牌素材作为拼图背景（不再自造抽象图形）。 */
 export function buildCaptchaScene() {
-  const base = Math.random() > 0.5 ? "#0b0b0c" : "#0d0e11";
-  const cards: CaptchaCard[] = [];
-  const cardCount = 4 + Math.floor(Math.random() * 3);
-  for (let index = 0; index < cardCount; index += 1) {
-    cards.push({
-      x: round(randomBetween(-0.05, 0.95)),
-      y: round(randomBetween(-0.05, 0.9)),
-      w: round(randomBetween(0.16, 0.42)),
-      h: round(randomBetween(0.18, 0.52)),
-      r: round(randomBetween(0.02, 0.07)),
-      rot: round(randomBetween(-16, 16)),
-      tone: round(randomBetween(0.04, 0.16), 3),
-    });
-  }
-  const glows: CaptchaGlow[] = [
-    { x: round(randomBetween(0.05, 0.95)), y: round(randomBetween(0.05, 0.95)), r: round(randomBetween(0.25, 0.6)), tone: round(randomBetween(0.5, 1), 3) },
-    { x: round(randomBetween(0.05, 0.95)), y: round(randomBetween(0.05, 0.95)), r: round(randomBetween(0.18, 0.45)), tone: round(randomBetween(0.2, 0.6), 3) },
-  ];
-  const word = WORDS[Math.floor(Math.random() * WORDS.length)];
-  return { base, cards, glows, word };
+  const pick = CAPTCHA_BACKGROUNDS[Math.floor(Math.random() * CAPTCHA_BACKGROUNDS.length)];
+  return { background: pick.url, word: pick.word };
 }
 
 /** 下发一个挑战。 */
@@ -140,9 +125,7 @@ export async function createCaptchaChallenge(purpose: string, ip?: string | null
     pieceSize,
     width,
     height,
-    base: scene.base,
-    cards: scene.cards,
-    glows: scene.glows,
+    background: scene.background,
     word: scene.word,
     expiresAt,
   };

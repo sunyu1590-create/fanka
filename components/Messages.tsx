@@ -137,6 +137,7 @@ export default function Messages({
   messageNotificationsEnabled = false,
   isActive = true,
   onExitAuth,
+  initialAuthView,
 }: {
   initialPeer?: string | null;
   onPeerOpened?: () => void;
@@ -150,11 +151,13 @@ export default function Messages({
   messageNotificationsEnabled?: boolean;
   isActive?: boolean;
   onExitAuth?: () => void;
+  /** 初始账号视图（APP 内嵌注册页用 auth=signup 直达注册）。 */
+  initialAuthView?: AuthView;
 }) {
   const [db, setDb] = useState<SupabaseClient>(),
     [user, setUser] = useState<User | null>(null),
     [authReady, setAuthReady] = useState(false),
-    [authView, setAuthView] = useState<AuthView>("login"),
+    [authView, setAuthView] = useState<AuthView>(initialAuthView || "login"),
     [email, setEmail] = useState(""),
     [nickname, setNickname] = useState(""),
     [inviteCode, setInviteCode] = useState(""),
@@ -588,6 +591,27 @@ export default function Messages({
       document.removeEventListener("visibilitychange", recover);
     };
   }, [db, user?.id, isActive]);
+  /** APP 内嵌注册成功后：签发一次性票据并通过原生桥通知 APP 完成登录。 */
+  const notifyNativeSignUp = async () => {
+    try {
+      const { data: sessionData } = await db!.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) return;
+      const response = await fetch("/api/v1/auth/web-session/issue", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const payload = (await response.json().catch(() => ({}))) as { data?: { ticket?: string } };
+      const ticket = String(payload?.data?.ticket || "");
+      if (!ticket) return;
+      (window as unknown as { HeikaNative?: { post?: (message: string) => void } }).HeikaNative?.post?.(
+        JSON.stringify({ type: "signed-up", ticket }),
+      );
+    } catch {
+      /* 回传失败不影响网页端注册结果，用户可在 APP 内重新登录 */
+    }
+  };
+
   const auth = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!db || busy) return;
@@ -634,6 +658,10 @@ export default function Messages({
           setAuthView("login");
           setAuthMessage("账号已创建，请使用刚才设置的密码登录。");
           return;
+        }
+        // APP 内嵌注册：把新账号的登录态交回 APP，让原生端直接完成登录。
+        if (typeof window !== "undefined" && "HeikaNative" in window) {
+          void notifyNativeSignUp();
         }
         // 注册成功立刻生成恢复码：找回密码目前只有这一种方式，
         // 让用户"以后去设置里生成"基本等于永远不会生成。

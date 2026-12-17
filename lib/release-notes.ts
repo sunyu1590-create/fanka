@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.71",
+    date: "2026.12.17",
+    notes: [
+      { category: "体验优化", text: "滑块拼图人机验证改用黑卡品牌视觉素材作背景，拼图块与缺口从同一张图裁切，缝隙更贴合、整体更好看。" },
+      { category: "体验优化", text: "APP 端注册统一走网页版完成（邮箱验证、人机验证、设置密码），登录仍保留原生页面；网页注册成功后自动把登录态同步回 APP，无需再登一次。" },
+    ],
+  },
+  {
     version: "2.78.70",
     date: "2026.12.17",
     notes: [

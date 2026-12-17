@@ -19,9 +19,8 @@ export type CaptchaScene = {
   pieceSize: number;
   width: number;
   height: number;
-  base: string;
-  cards: { x: number; y: number; w: number; h: number; r: number; rot: number; tone: number }[];
-  glows: { x: number; y: number; r: number; tone: number }[];
+  /** 背景图地址（黑卡品牌素材） */
+  background: string;
   word: string;
   expiresAt: string;
 };
@@ -145,74 +144,57 @@ export default function CaptchaSlider({
   const pieceSize = (scene?.pieceSize ?? 0.14) * width;
   const maxOffset = Math.max(0, width - pieceSize);
 
+  // 背景与画布同比例（16:9），整图铺满；拼图块与缺口都从同一张图裁切，因此严丝合缝。
+  const pieceBox = (() => {
+    if (!scene) return null;
+    const bw = scene.pieceSize * width;          // 块宽（CSS px）
+    const bh = bw;                                // 正方形，素材等比不变形
+    const sizeW = (width / bw) * 100;             // 背景显示宽 = 画布宽
+    const sizeH = (height / bh) * 100;            // 背景显示高 = 画布高
+    const posX = (-scene.answerX / (1 - scene.pieceSize)) * 100;
+    const posY = (-scene.pieceY * height / (height - bh)) * 100;
+    const moveX = (-offset / (width - bw)) * 100;
+    return {
+      holeStyle: {
+        left: `${scene.answerX * 100}%`,
+        top: `${scene.pieceY * 100}%`,
+        width: `${scene.pieceSize * 100}%`,
+        height: `${(bh / height) * 100}%`,
+        backgroundImage: `url("${scene.background}")`,
+        backgroundSize: `${sizeW}% ${sizeH}%`,
+        backgroundPosition: `${posX}% ${posY}%`,
+      },
+      pieceStyle: {
+        left: `${(offset / width) * 100}%`,
+        top: `${scene.pieceY * 100}%`,
+        width: `${scene.pieceSize * 100}%`,
+        height: `${(bh / height) * 100}%`,
+        backgroundImage: `url("${scene.background}")`,
+        backgroundSize: `${sizeW}% ${sizeH}%`,
+        backgroundPosition: `${moveX}% ${posY}%`,
+      },
+    };
+  })();
+
   return (
     <div className="captcha-panel" role="dialog" aria-label="人机验证">
       <div className="captcha-head">
         <span className="captcha-title"><ShieldCheck size={15} />安全验证</span>
+        <span className="captcha-subtitle">拖动滑块补全拼图</span>
         <button type="button" className="captcha-refresh" onClick={() => void load()} aria-label="换一个验证">
           <RefreshCw size={14} className={loading ? "spin" : ""} />
         </button>
       </div>
 
       <div className="captcha-canvas" ref={trackRef} style={{ aspectRatio: `${width} / ${height}` }}>
-        {scene ? (
-          <svg viewBox={`0 0 ${width} ${height}`} className="captcha-svg" aria-hidden="true">
-            <defs>
-              {scene.glows.map((glow, index) => (
-                <radialGradient key={`g${index}`} id={`captcha-glow-${index}`}>
-                  <stop offset="0%" stopColor="#e8b464" stopOpacity={0.34 * glow.tone + 0.1} />
-                  <stop offset="100%" stopColor="#e8b464" stopOpacity="0" />
-                </radialGradient>
-              ))}
-            </defs>
-            <rect width={width} height={height} fill={scene.base} />
-            {scene.glows.map((glow, index) => (
-              <circle key={`c${index}`} cx={glow.x * width} cy={glow.y * height} r={glow.r * width} fill={`url(#captcha-glow-${index})`} />
-            ))}
-            {scene.cards.map((card, index) => (
-              <rect
-                key={`r${index}`}
-                x={card.x * width}
-                y={card.y * height}
-                width={card.w * width}
-                height={card.h * height}
-                rx={card.r * width}
-                fill="#ffffff"
-                fillOpacity={card.tone}
-                transform={`rotate(${card.rot} ${(card.x + card.w / 2) * width} ${(card.y + card.h / 2) * height})`}
-              />
-            ))}
-            <text x={width - 12} y={height - 12} textAnchor="end" fill="#ffffff" fillOpacity="0.14" fontSize="26" fontWeight="700">
-              {scene.word}
-            </text>
-            {/* 缺口 */}
-            <rect
-              x={scene.answerX * width}
-              y={scene.pieceY * height}
-              width={pieceSize}
-              height={pieceSize}
-              rx={6}
-              fill="#000000"
-              fillOpacity="0.42"
-              stroke="#e8b464"
-              strokeOpacity="0.55"
-              strokeWidth="1.5"
-            />
-          </svg>
+        {scene && pieceBox ? (
+          <>
+            <img className="captcha-bg" src={scene.background} alt="" draggable={false} />
+            <span className="captcha-hole" style={pieceBox.holeStyle} />
+            <span className={`captcha-piece${offset > 0.5 ? " is-moving" : ""}`} style={pieceBox.pieceStyle} />
+          </>
         ) : (
           <div className="captcha-loading"><Loader2 size={18} className="spin" />加载验证…</div>
-        )}
-
-        {scene && (
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            className="captcha-piece-layer"
-            style={{ width: `${(pieceSize / width) * 100}%`, height: `${(pieceSize / height) * 100}%`, left: `${(offset / width) * 100}%`, top: `${scene.pieceY * 100}%` }}
-            aria-hidden="true"
-          >
-            <rect x={0} y={0} width={pieceSize} height={pieceSize} rx={6} fill="#e8b464" fillOpacity="0.92" />
-            <path d={`M ${pieceSize * 0.3} ${pieceSize * 0.68} L ${pieceSize * 0.62} ${pieceSize * 0.34} L ${pieceSize * 0.74} ${pieceSize * 0.46} L ${pieceSize * 0.42} ${pieceSize * 0.8} Z`} fill="#0b0b0c" fillOpacity="0.72" />
-          </svg>
         )}
       </div>
 
@@ -236,9 +218,12 @@ export default function CaptchaSlider({
 
       {error ? <p className="captcha-error">{error}</p> : null}
 
-      {onCancel ? (
-        <button type="button" className="captcha-cancel" onClick={onCancel}>取消</button>
-      ) : null}
+      <div className="captcha-foot">
+        <span className="captcha-note">黑卡仅用于防止机器批量注册</span>
+        {onCancel ? (
+          <button type="button" className="captcha-cancel" onClick={onCancel}>取消</button>
+        ) : null}
+      </div>
     </div>
   );
 }

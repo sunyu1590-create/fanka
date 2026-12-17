@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import org.json.JSONObject
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -81,6 +82,7 @@ import com.heika.nativeapp.feature.collection.CollectionScreen
 import com.heika.nativeapp.feature.profile.ProfileScreen
 import com.heika.nativeapp.feature.decor.DecorCenterScreen
 import com.heika.nativeapp.feature.web.NativeWebScreen
+import com.heika.nativeapp.feature.web.SignupWebViewModel
 import com.heika.nativeapp.feature.web.WebContainerViewModel
 import com.heika.nativeapp.ui.DecorViewModel
 import com.heika.nativeapp.feature.profile.ProfileViewModel
@@ -1296,6 +1298,39 @@ fun HeikaNativeApp(
                         onSignedIn = { nav.popBackStack() },
                         // 邮箱注册教程：直接打开网页版帮助中心，保证与网页端内容一致
                         helpLauncher = { nav.navigate("help-register") },
+                        // 注册统一走网页版：邮箱验证、人机验证与密码设置都在网页完成
+                        onOpenSignupWeb = { nav.navigate("signup-web") },
+                    )
+                }
+                composable("signup-web") {
+                    val webViewModel: WebContainerViewModel = hiltViewModel()
+                    val signupViewModel: SignupWebViewModel = hiltViewModel()
+                    val webState by webViewModel.state.collectAsState()
+                    val signupState by signupViewModel.state.collectAsState()
+                    // 网页注册成功 → 票据换会话 → 回到主界面
+                    LaunchedEffect(signupState.done) {
+                        if (signupState.done) {
+                            nav.popBackStack()
+                            nav.popBackStack()
+                        }
+                    }
+                    NativeWebScreen(
+                        title = "创建账号",
+                        path = "/?app=1&auth=signup",
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, payload ->
+                            when (type) {
+                                "signed-up" -> {
+                                    val ticket = payload.optString("ticket")
+                                    signupViewModel.completeSignUp(ticket)
+                                }
+                                "close" -> nav.popBackStack()
+                            }
+                        },
                     )
                 }
                 composable("help-register") {
