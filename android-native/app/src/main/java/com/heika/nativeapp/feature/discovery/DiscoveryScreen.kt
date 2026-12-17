@@ -28,13 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.unit.IntOffset
 import com.heika.nativeapp.ui.heikaElasticPress
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
@@ -171,99 +165,10 @@ fun DiscoveryScreen(
     }
     val categories = if (filter.channel == "community") state.communityCategories else state.aiCategories
     val tags = if (filter.channel == "community") state.communityTags else state.aiTags
-    var communityCollapsePx by rememberSaveable { mutableFloatStateOf(0f) }
-    var aiCollapsePx by rememberSaveable { mutableFloatStateOf(0f) }
     var extraFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var categoryExpanded by rememberSaveable { mutableStateOf(false) }
-    // 排序条常驻在分类行下方：恢复按钮、分类、排序三层结构，排序不再藏进筛选面板。
-    val rangeDp = 42.dp + 40.dp + (if (categoryExpanded && categories.size > 3) 38.dp else 0.dp) + if (extraFiltersExpanded) {
-        (if (tags.isNotEmpty()) 36.dp else 0.dp) + (if (filter.channel == "ai") 36.dp else 0.dp)
-    } else 0.dp
-    val density = LocalDensity.current
-    val rangePx = with(density) { rangeDp.toPx() }
-    val collapsedPx = if (filter.channel == "community") communityCollapsePx else aiCollapsePx
-    androidx.compose.runtime.LaunchedEffect(filter.channel, rangePx) {
-        communityCollapsePx = communityCollapsePx.coerceAtMost(rangePx)
-        aiCollapsePx = aiCollapsePx.coerceAtMost(rangePx)
-    }
-    val collapseConnection = remember(filter.channel, rangePx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                val current = if (filter.channel == "community") communityCollapsePx else aiCollapsePx
-                val next = when {
-                    available.y < 0f -> (current - available.y).coerceAtMost(rangePx)
-                    available.y > 0f -> (current - available.y).coerceAtLeast(0f)
-                    else -> current
-                }
-                val consumedY = current - next
-                if (filter.channel == "community") communityCollapsePx = next else aiCollapsePx = next
-                return androidx.compose.ui.geometry.Offset(0f, consumedY)
-            }
-        }
-    }
-
-    // 合集频道有自己的分区结构，不需要社区/AI 的分类吸顶条，避免它压住频道内容。
-    val collapseRange = if (seriesActive) 0.dp else rangeDp
-    val collapsePx = if (seriesActive) 0f else collapsedPx
-    val visibleFilterHeightDp = with(density) { (collapseRange.toPx() - collapsePx).coerceAtLeast(0f).toDp() }
-    val topContentOffset = com.heika.nativeapp.ui.HeikaSpacing.headerHeight + visibleFilterHeightDp
-    Box(Modifier.fillMaxSize().nestedScroll(collapseConnection)) {
-        if (seriesActive) {
-            SeriesChannelPane(
-                onOpenSeries = onOpenSeries,
-                onLogin = onLogin,
-                modifier = Modifier.fillMaxSize().padding(top = com.heika.nativeapp.ui.HeikaSpacing.headerHeight).hazeSource(badgeHazeState),
-            )
-        } else {
-            val gridState = if (filter.channel == "community") communityGrid else aiGrid
-            PullToRefreshBox(
-                isRefreshing = posts.itemCount > 0 && posts.loadState.refresh is LoadState.Loading,
-                onRefresh = { posts.refresh(); adViewModel.refresh() },
-                modifier = Modifier.fillMaxSize().hazeSource(badgeHazeState),
-            ) {
-                FeedGrid(
-                    posts = posts,
-                    state = gridState,
-                    onPost = onPost,
-                    columns = if (feedLayout == "single") 1 else 2,
-                    modifier = Modifier.fillMaxSize(),
-                    filter = filter,
-                    onSortChange = viewModel::selectSort,
-                    hazeState = badgeHazeState,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    sharedElementsEnabled = sharedElementsEnabled,
-                    topContentPadding = topContentOffset + 6.dp,
-                    ad = if (filter.channel == "community") adState.ad else null,
-                    adUnavailable = filter.channel == "community" && adState.unavailable,
-                    aiEntry = if (filter.channel == "ai") {
-                        {
-                            Column {
-                                AiHotSections(onOpenPost = onOpenPostById, onOpenSeries = onOpenSeries)
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
-                                    thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                )
-                                AiResourceSpaceEntry(hazeState = badgeHazeState, onClick = onAiResources)
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-                                    thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                )
-                            }
-                        }
-                    } else null,
-                    recentOpened = recentOpened,
-                    onOpenRecent = onOpenPostById,
-                    feedTotal = feedTotal,
-                    loggedIn = loggedIn,
-                    onLogin = onLogin,
-                    categoryTitle = filter.category?.name ?: "为你推荐",
-                )
-            }
-        }
-        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+    // 顶部品牌栏、分类/搜索筛选与排序条全部固定占位，只有下方内容随滑动滚动。
+    Column(Modifier.fillMaxSize()) {
         BrandHeader(
             onSearch = onSearch,
             onNotifications = onNotifications,
@@ -304,13 +209,11 @@ fun DiscoveryScreen(
             },
             showSearch = false,
         )
-        Box(
-            Modifier.fillMaxWidth()
-                .height(with(density) { (collapseRange.toPx() - collapsePx).coerceAtLeast(0f).toDp() })
-                .clipToBounds(),
-        ) {
+        if (!seriesActive) {
             Column(
-                Modifier.fillMaxWidth().height(collapseRange).offset { IntOffset(0, -collapsePx.toInt()) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background),
             ) {
                 // 分类由 AI 自动打，长尾分类默认收进「更多」；与网页端保持同一套交互。
                 val primaryCategories = categories.take(3)
@@ -370,7 +273,6 @@ fun DiscoveryScreen(
                         com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
                             onClick = {
                                 extraFiltersExpanded = !extraFiltersExpanded
-                                if (filter.channel == "community") communityCollapsePx = 0f else aiCollapsePx = 0f
                             },
                             hazeState = badgeHazeState,
                             size = 36.dp,
@@ -483,6 +385,62 @@ fun DiscoveryScreen(
                     modifier = Modifier.fillMaxWidth(),
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+        if (seriesActive) {
+            SeriesChannelPane(
+                onOpenSeries = onOpenSeries,
+                onLogin = onLogin,
+                modifier = Modifier.fillMaxSize().hazeSource(badgeHazeState),
+            )
+        } else {
+            val gridState = if (filter.channel == "community") communityGrid else aiGrid
+            PullToRefreshBox(
+                isRefreshing = posts.itemCount > 0 && posts.loadState.refresh is LoadState.Loading,
+                onRefresh = { posts.refresh(); adViewModel.refresh() },
+                modifier = Modifier.fillMaxSize().hazeSource(badgeHazeState),
+            ) {
+                FeedGrid(
+                    posts = posts,
+                    state = gridState,
+                    onPost = onPost,
+                    columns = if (feedLayout == "single") 1 else 2,
+                    modifier = Modifier.fillMaxSize(),
+                    filter = filter,
+                    onSortChange = viewModel::selectSort,
+                    hazeState = badgeHazeState,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharedElementsEnabled = sharedElementsEnabled,
+                    topContentPadding = 6.dp,
+                    ad = if (filter.channel == "community") adState.ad else null,
+                    adUnavailable = filter.channel == "community" && adState.unavailable,
+                    aiEntry = if (filter.channel == "ai") {
+                        {
+                            Column {
+                                AiHotSections(onOpenPost = onOpenPostById, onOpenSeries = onOpenSeries)
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                )
+                                AiResourceSpaceEntry(hazeState = badgeHazeState, onClick = onAiResources)
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                )
+                            }
+                        }
+                    } else null,
+                    recentOpened = recentOpened,
+                    onOpenRecent = onOpenPostById,
+                    feedTotal = feedTotal,
+                    loggedIn = loggedIn,
+                    onLogin = onLogin,
+                    categoryTitle = filter.category?.name ?: "为你推荐",
                 )
             }
         }

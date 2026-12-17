@@ -16,6 +16,14 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,9 +36,11 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +57,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +76,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
@@ -90,7 +102,12 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.ImageLocalHideStore
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -219,14 +236,15 @@ fun ImagePreviewOverlay(
     var editingUrl by remember { mutableStateOf<String?>(null) }
     val editedBitmaps = remember { mutableStateListOf<Pair<String, Bitmap>>() }
     var busy by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var actionsOpen by remember { mutableStateOf(false) }
+    val viewerHaze = rememberHazeState()
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val imageLoader = LocalHeikaImageLoader.current
     val currentUrl = visibleUrls.getOrNull(pagerState.currentPage).orEmpty()
     val currentEdited = editedBitmaps.firstOrNull { it.first == currentUrl }?.second
 
-    LaunchedEffect(pagerState.currentPage) { zoomed = false }
+    LaunchedEffect(pagerState.currentPage) { zoomed = false; actionsOpen = false }
 
     editingUrl?.let { url ->
         ImageEditorOverlay(
@@ -241,7 +259,7 @@ fun ImagePreviewOverlay(
         return
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).hazeSource(viewerHaze)) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !zoomed,
@@ -254,7 +272,7 @@ fun ImagePreviewOverlay(
                 bitmap = edited,
                 imageLoader = imageLoader,
                 onZoomChanged = { if (page == pagerState.currentPage) zoomed = it },
-                onLongPress = { menuOpen = true },
+                onLongPress = { actionsOpen = true },
             )
         }
 
@@ -272,99 +290,135 @@ fun ImagePreviewOverlay(
             )
         }
 
-        // 底部工具栏
-        Row(
+        // 轻点空白/滑动时收起操作面板
+        if (actionsOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { actionsOpen = false },
+            )
+        }
+
+        // 默认只在右下角显示一个液态玻璃「更多」按钮；点击后才展开操作面板。
+        AnimatedVisibility(
+            visible = !actionsOpen,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 14.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(end = 16.dp, bottom = 18.dp),
+            enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.86f),
+            exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.86f),
         ) {
-            PillButton("编辑") { editingUrl = currentUrl }
-            PillButton(if (busy) "处理中…" else "保存") {
-                if (busy) return@PillButton
-                busy = true
-                scope.launch {
-                    val edited = currentEdited
-                    val ok = withContext(Dispatchers.IO) {
-                        if (edited != null) saveBitmapToGallery(context, edited) != null
-                        else saveImageToGallery(context, currentUrl) != null
-                    }
-                    busy = false
-                    Toast.makeText(context, if (ok) "已保存到相册" else "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
-                }
-            }
-            PillButton("转发") {
-                if (busy) return@PillButton
-                busy = true
-                scope.launch {
-                    val edited = currentEdited
-                    val uri = withContext(Dispatchers.IO) {
-                        if (edited != null) bitmapToShareUri(context, edited)
-                        else urlToShareUri(context, currentUrl)
-                    }
-                    busy = false
-                    if (uri == null) {
-                        Toast.makeText(context, "转发失败，请稍后重试", Toast.LENGTH_SHORT).show()
-                    } else {
-                        shareImageUri(context, uri)
-                    }
-                }
-            }
-            PillButton("删除") {
-                if (currentUrl.isNotBlank()) {
-                    ImageLocalHideStore.hide(context, currentUrl)
-                    Toast.makeText(context, "已从本设备移除，对方和其他设备不受影响", Toast.LENGTH_SHORT).show()
-                    if (visibleUrls.size <= 1) onClose()
-                }
-            }
-            PillButton("复制链接") {
-                clipboard.setText(AnnotatedString(currentUrl))
-                Toast.makeText(context, "图片链接已复制", Toast.LENGTH_SHORT).show()
+            HeikaLiquidGlassBox(
+                hazeState = viewerHaze,
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        actionsOpen = true
+                    },
+                tier = LiquidGlassTier.Navigation,
+                shape = CircleShape,
+                contentAlignment = Alignment.Center,
+                glassColor = Color(0xFF1C1C1E).copy(alpha = 0.62f),
+                tintAlpha = 0.62f,
+                refractionHeight = 9.dp,
+                refractionAmount = 12.dp,
+                dispersionAmount = 2.2.dp,
+                rimWidth = 0.85.dp,
+                shadowElevation = 7.dp,
+            ) {
+                Icon(
+                    HeikaIcons.More,
+                    contentDescription = "更多操作",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
 
-        if (menuOpen) {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)).clickable { menuOpen = false },
-                contentAlignment = Alignment.BottomCenter,
+        // 液态玻璃操作面板：编辑 / 保存 / 转发 / 删除 / 复制链接
+        AnimatedVisibility(
+            visible = actionsOpen,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 16.dp)
+                .fillMaxWidth(),
+            enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 3 },
+            exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 3 },
+        ) {
+            HeikaLiquidGlassBox(
+                hazeState = viewerHaze,
+                modifier = Modifier.fillMaxWidth(),
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(28.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+                glassColor = Color(0xFF1C1C1E).copy(alpha = 0.58f),
+                tintAlpha = 0.58f,
+                refractionHeight = 11.dp,
+                refractionAmount = 14.dp,
+                dispersionAmount = 2.6.dp,
+                rimWidth = 0.85.dp,
+                shadowElevation = 10.dp,
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 18.dp)
-                        .navigationBarsPadding()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF1C1C1E))
-                        .clickable(enabled = false) {}
-                        .padding(vertical = 8.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "图片操作",
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-                    )
-                    SheetAction("编辑图片") { menuOpen = false; editingUrl = currentUrl }
-                    SheetAction("保存到相册") {
-                        menuOpen = false
+                    ViewerGlassAction("编辑", HeikaIcons.Edit, enabled = !busy) {
+                        actionsOpen = false
+                        editingUrl = currentUrl
+                    }
+                    ViewerGlassAction("保存", HeikaIcons.Download, enabled = !busy) {
+                        actionsOpen = false
+                        if (busy) return@ViewerGlassAction
+                        busy = true
                         scope.launch {
                             val edited = currentEdited
                             val ok = withContext(Dispatchers.IO) {
                                 if (edited != null) saveBitmapToGallery(context, edited) != null
                                 else saveImageToGallery(context, currentUrl) != null
                             }
+                            busy = false
                             Toast.makeText(context, if (ok) "已保存到相册" else "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
                         }
                     }
-                    SheetAction("仅在本设备删除") {
-                        menuOpen = false
-                        ImageLocalHideStore.hide(context, currentUrl)
-                        Toast.makeText(context, "已从本设备移除，对方和其他设备不受影响", Toast.LENGTH_SHORT).show()
+                    ViewerGlassAction("转发", HeikaIcons.Share, enabled = !busy) {
+                        actionsOpen = false
+                        if (busy) return@ViewerGlassAction
+                        busy = true
+                        scope.launch {
+                            val edited = currentEdited
+                            val uri = withContext(Dispatchers.IO) {
+                                if (edited != null) bitmapToShareUri(context, edited)
+                                else urlToShareUri(context, currentUrl)
+                            }
+                            busy = false
+                            if (uri == null) {
+                                Toast.makeText(context, "转发失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                            } else {
+                                shareImageUri(context, uri)
+                            }
+                        }
+                    }
+                    ViewerGlassAction("删除", HeikaIcons.Delete, enabled = currentUrl.isNotBlank(), danger = true) {
+                        actionsOpen = false
+                        if (currentUrl.isNotBlank()) {
+                            ImageLocalHideStore.hide(context, currentUrl)
+                            Toast.makeText(context, "已从本设备移除，对方和其他设备不受影响", Toast.LENGTH_SHORT).show()
+                            if (visibleUrls.size <= 1) onClose()
+                        }
+                    }
+                    ViewerGlassAction("复制链接", HeikaIcons.Copy, enabled = currentUrl.isNotBlank()) {
+                        actionsOpen = false
+                        clipboard.setText(AnnotatedString(currentUrl))
+                        Toast.makeText(context, "图片链接已复制", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -373,16 +427,36 @@ fun ImagePreviewOverlay(
 }
 
 @Composable
-private fun SheetAction(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        color = Color.White,
-        fontSize = 15.sp,
+private fun ViewerGlassAction(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val tint = when {
+        danger -> Color(0xFFFF6B60)
+        else -> Color.White
+    }.let { if (enabled) it else it.copy(alpha = 0.4f) }
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 13.dp),
-    )
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = if (enabled) 0.12f else 0.06f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
 }
 
 @Composable
@@ -750,10 +824,15 @@ private fun ImageEditorOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .background(Color(0xFF17171A))
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF27272C), Color(0xFF141417))))
+                .border(
+                    width = 0.7.dp,
+                    color = Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                )
                 .navigationBarsPadding()
-                .padding(top = 10.dp, bottom = 10.dp),
+                .padding(top = 12.dp, bottom = 12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),

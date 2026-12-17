@@ -393,11 +393,10 @@ fun HeikaNativeApp(
                 NavHost(
                     navController = nav,
                     startDestination = "home",
+                    // 所有页面统一铺满到屏幕底部：页面背景/内容延伸到系统导航条区域，
+                    // 底部安全区由各页滚动 contentPadding 与底部操作栏的 navigationBarsPadding 各自消化，
+                    // 不再由壳层在底部留出一条纯色遮罩。
                     modifier = Modifier.fillMaxSize()
-                        .then(
-                            if ((topLevelRoute && !(route == "messages" && chatConversationOpen)) || isAnyAppsRoute(route)) Modifier
-                            else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-                        )
                         .imePadding(),
                     enterTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {

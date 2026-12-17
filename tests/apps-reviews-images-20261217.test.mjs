@@ -54,7 +54,9 @@ test("安卓统一图片查看器具备编辑、本地删除与转发", async ()
   assert.match(preview, /复古/);
   assert.match(preview, /ImageFilterPreset/);
   assert.match(preview, /转发/);
-  assert.match(preview, /仅在本设备删除/);
+  assert.match(preview, /已从本设备移除/);
+  assert.match(preview, /ViewerGlassAction/);
+  assert.match(preview, /HeikaLiquidGlassBox/);
   assert.match(hide, /ImageLocalHideStore/);
   assert.match(markdown, /ImagePreviewOverlay/);
   assert.match(chat, /ImagePreviewOverlay/);
@@ -67,8 +69,8 @@ test("安卓详情页滚动不触发整页重组，版本号已同步", async ()
   assert.match(detail, /computeProgress/);
   assert.match(detail, /snapshotFlow \{ computeProgress\(\) \}/);
   assert.match(chrome, /progress\(\)\.coerceIn/);
-  assert.match(await read("package.json"), /"version": "2\.78\.62"/);
-  assert.match(gradle, /versionCode = 155/);
-  assert.match(gradle, /versionName = "2\.40\.20"/);
-  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.62"/);
+  assert.match(await read("package.json"), /"version": "2\.78\.63"/);
+  assert.match(gradle, /versionCode = 156/);
+  assert.match(gradle, /versionName = "2\.40\.21"/);
+  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.63"/);
 });

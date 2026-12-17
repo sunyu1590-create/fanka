@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.63",
+    date: "2026.12.17",
+    notes: [
+      { category: "体验优化", text: "发现页 / AI 页顶部品牌栏、分类与搜索筛选、排序条全部固定占位，不再随内容折叠或透出，仅下方内容随滑动滚动。" },
+      { category: "体验优化", text: "各级页面底部透明化：页面背景与内容延伸至系统导航条区域，移除壳层底部留白遮罩。" },
+      { category: "新功能", text: "网页端与 APP 端图片查看器操作栏收束：默认只保留液态玻璃「更多」按钮，点击展开液态玻璃操作面板（编辑 / 保存 / 转发 / 删除 / 复制链接）。" },
+      { category: "新功能", text: "网页端新增图片编辑器：裁剪（自由 / 1:1 / 4:3 / 16:9）、旋转、翻转、滤镜预设、亮度 / 对比度 / 饱和度 / 色温调节、涂鸦标注，导出后可保存。" },
+      { category: "体验优化", text: "APP 图片编辑面板视觉升级，顶部圆角渐变与高光描边，操作更清晰。" },
+    ],
+  },
+  {
     version: "2.78.62",
     date: "2026.12.17",
     notes: [

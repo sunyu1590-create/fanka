@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+const root = path.resolve(import.meta.dirname, "..");
+const read = (rel) => readFile(path.join(root, rel), "utf8");
+const android = "android-native/app/src/main/java/com/heika/nativeapp";
+
+test("发现页与 AI 页顶部筛选固定、不再做滚动折叠", async () => {
+  const discovery = await read(`${android}/feature/discovery/DiscoveryScreen.kt`);
+  const app = await read(`${android}/ui/HeikaNativeApp.kt`);
+  assert.doesNotMatch(discovery, /NestedScrollConnection/);
+  assert.doesNotMatch(discovery, /collapseConnection/);
+  assert.match(discovery, /顶部品牌栏、分类\/搜索筛选与排序条全部固定占位/);
+  assert.match(discovery, /topContentPadding = 6\.dp/);
+  // 底部透明化：NavHost 不再在底部留纯色 inset 遮罩
+  assert.doesNotMatch(app, /windowInsetsPadding\(WindowInsets\.safeDrawing\.only\(WindowInsetsSides\.Bottom\)\)/);
+  assert.match(await read("android-native/app/src/main/res/values/styles.xml"), /navigationBarColor">@android:color\/transparent/);
+});
+
+test("双端图片查看器默认只留液态玻璃更多按钮，点开后再展开操作面板", async () => {
+  const preview = await read(`${android}/feature/detail/ImagePreview.kt`);
+  const host = await read("components/ImageViewerHost.tsx");
+  const css = await read("app/design-system.css");
+  assert.match(preview, /HeikaLiquidGlassBox/);
+  assert.match(preview, /ViewerGlassAction\("编辑"/);
+  assert.match(preview, /ViewerGlassAction\("删除"/);
+  assert.doesNotMatch(preview, /PillButton\("编辑"\)/);
+  assert.match(host, /className="hiv-more"/);
+  assert.match(host, /className="hiv-actions"/);
+  assert.match(host, /hiv-action/);
+  assert.match(css, /\.hiv-more \{/);
+  assert.match(css, /backdrop-filter: blur\(26px\)/);
+});
+
+test("网页端图片编辑器具备裁剪、旋转、滤镜、调节与标注", async () => {
+  const editor = await read("components/ImageEditor.tsx");
+  const host = await read("components/ImageViewerHost.tsx");
+  assert.match(host, /import ImageEditor from "\.\/ImageEditor"/);
+  assert.match(editor, /type EditMode = "crop" \| "rotate" \| "filter" \| "adjust" \| "mark"/);
+  for (const word of ["裁剪", "旋转", "滤镜", "调节", "标注", "复古", "黑白", "亮度", "色温", "撤销", "清空"]) {
+    assert.ok(editor.includes(word), `缺少字段 ${word}`);
+  }
+  assert.match(editor, /ctx\.filter = filterString/);
+});
+
+test("版本号已同步到 2.78.63 / 2.40.21", async () => {
+  assert.match(await read("package.json"), /"version": "2\.78\.63"/);
+  const gradle = await read("android-native/app/build.gradle.kts");
+  assert.match(gradle, /versionCode = 156/);
+  assert.match(gradle, /versionName = "2\.40\.21"/);
+  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.63"/);
+});
