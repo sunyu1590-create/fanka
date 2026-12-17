@@ -1654,8 +1654,8 @@ export default function Messages({
             )}
             {authView === "login" && (
               <>
-                <button type="button" className="auth-mode-link" onClick={() => switchAuthView("otp-login")}>改用邮箱验证码登录</button>
-                <div className="auth-links">
+                <div className="auth-links is-inline">
+                  <button type="button" className="auth-link" onClick={() => switchAuthView("otp-login")}>验证码登录</button>
                   <button type="button" className="auth-link" onClick={() => { setAuthPurpose("recovery"); switchAuthView("forgot"); }}>忘记密码</button>
                   <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>创建新账号</button>
                 </div>
@@ -1696,7 +1696,7 @@ export default function Messages({
             )}
           </form>
           <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
-          <p className="auth-footnote">登录即表示你已阅读并同意《用户协议》与《隐私政策》</p>
+          <p className="auth-footnote">登录即表示遵守黑卡社区规范</p>
         </div>
         {captchaOpen && (
           <div className="captcha-backdrop" role="dialog" aria-modal="true" aria-label="人机验证">

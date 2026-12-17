@@ -365,3 +365,6 @@
 .auth-agree a { color: var(--action); text-decoration: none; }
 .auth-agree a:hover { text-decoration: underline; }
 .auth-footnote { font-size: 11px; line-height: 1.6; }
+/* 登录页次级链接一行排布 */
+.auth-links.is-inline { justify-content: flex-start; gap: 16px; flex-wrap: wrap; }
+.auth-links.is-inline .auth-link { font-size: 12px; }
