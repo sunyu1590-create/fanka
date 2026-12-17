@@ -1,4 +1,4 @@
-export type ReleaseCategory = "新功能" | "体验优化" | "问题修复";
+export type ReleaseCategory = "新功能" | "体验优化" | "问题修复" | "安全优化";
 export type ReleaseNote = { category: ReleaseCategory; text: string };
 export type Release = { version: string; date?: string; notes: ReleaseNote[] };
 import { HISTORICAL_RELEASES } from "./release-history";

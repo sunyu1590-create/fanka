@@ -7,7 +7,7 @@ import { APP_VERSION } from "@/lib/version";
 import { RELEASES } from "@/lib/release-notes";
 
 export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void; onFeedback: () => void }) {
-  const categoryOrder = ["新功能", "体验优化", "问题修复"] as const;
+  const categoryOrder = ["新功能", "体验优化", "问题修复", "安全优化"] as const;
   return <section className="page about-page about-heika-page">
     <button className="back settings-back" onClick={onBack}><ArrowLeft size={18}/> 设置</button>
     <header className="about-brand-block">
