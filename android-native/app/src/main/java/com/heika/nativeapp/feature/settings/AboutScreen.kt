@@ -44,7 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
-    NativeRelease(164, "2026.12.17", listOf("私聊上传修复：存储桶放开任意文件类型与 50MB 上限，上传气泡内显示进度条、速度与剩余时间，失败可重试")),
+    NativeRelease(165, "2026.12.17", listOf("注册改为分步流程：邮箱 → 滑块拼图人机验证 → 验证码 → 设置密码，昵称与手机号后置", "新增邮箱注册帮助中心，QQ / 163 / Gmail 注册教程一键直达")),
     NativeRelease(161, "2026.12.17", listOf("所有页面统一延伸到状态栏、转场不再跳动；详情页头图下移并随滚动渐移、顶部同图模糊补偿；顶栏玻璃去实底；系统通知并入消息未读与铃铛红点")),
     NativeRelease(160, "2026.12.17", listOf("个人主页/详情页头图延伸到状态栏后方并保留顶栏原位；发现页筛选区去掉自带底色；发布页浅色模式层次与底栏优化")),
     NativeRelease(159, "2026.12.17", listOf("统一加载提示为纯文字+纯色细进度条；修复查看器底部液态玻璃消失；浅色模式描边与底色层次升级；发现页筛选控件统一；切换过渡缩放更克制")),

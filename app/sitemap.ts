@@ -10,6 +10,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${origin}/`, changeFrequency: "daily", priority: 1.0 },
     { url: `${origin}/apps`, changeFrequency: "daily", priority: 0.9 },
     { url: `${origin}/apps/discover`, changeFrequency: "daily", priority: 0.8 },
+    { url: `${origin}/help/register`, changeFrequency: "weekly", priority: 0.6 },
   ];
   try {
     const admin = adminClient();

@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.70",
+    date: "2026.12.17",
+    notes: [
+      { category: "体验优化", text: "注册改为分步流程：先填邮箱，通过滑块拼图人机验证后发送验证码，验证码校验通过再进入设置密码页面；昵称与手机号都可以之后再补。" },
+      { category: "安全优化", text: "发送邮箱验证码前新增滑动拼图人机验证（黑卡风格背景），服务端签发一次性票据并校验拖动轨迹，机器人批量注册与刷邮件被拦在门外。" },
+      { category: "新功能", text: "新增邮箱注册帮助中心：QQ 邮箱、网易 163 邮箱、Gmail / Outlook 的注册教程与常见问题，注册页一键直达。" },
+    ],
+  },
+  {
     version: "2.78.69",
     date: "2026.12.17",
     notes: [

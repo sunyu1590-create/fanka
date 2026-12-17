@@ -17,6 +17,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -90,16 +91,46 @@ class AuthRepository @Inject constructor(
     }
 
     /** 发送邮箱验证码：purpose 为 signup（注册）、login（验证码登录）或 reset（找回密码）。 */
-    suspend fun requestEmailCode(email: String, purpose: String) = withContext(Dispatchers.IO) {
+    suspend fun requestEmailCode(email: String, purpose: String, captchaTicket: String? = null) = withContext(Dispatchers.IO) {
         require(email.isNotBlank()) { "请输入邮箱" }
         apiRequest(
             "/api/v1/auth/otp/request",
-            body = JSONObject().put("email", normalizeEmail(email)).put("purpose", purpose),
+            body = JSONObject().put("email", normalizeEmail(email)).put("purpose", purpose)
+                .apply { captchaTicket?.trim()?.takeIf(String::isNotBlank)?.let { put("captchaTicket", it) } },
         )
     }
 
-    suspend fun requestSignUpCode(email: String): String {
-        requestEmailCode(email, "signup")
+    /** 人机验证：下发滑块拼图挑战参数。 */
+    suspend fun requestCaptchaChallenge(): JSONObject = withContext(Dispatchers.IO) {
+        val payload = apiRequest("/api/v1/auth/captcha/challenge", body = JSONObject().put("purpose", "signup")) as? JSONObject
+        payload?.optJSONObject("data") ?: throw IOException("人机验证加载失败，请稍后重试")
+    }
+
+    /** 人机验证：提交拼图答案与拖动轨迹，成功后返回一次性票据。 */
+    suspend fun verifyCaptcha(id: String, x: Double, trace: JSONArray): String = withContext(Dispatchers.IO) {
+        val payload = apiRequest(
+            "/api/v1/auth/captcha/verify",
+            body = JSONObject().put("id", id).put("x", x).put("trace", trace),
+        ) as? JSONObject
+        val ticket = payload?.optJSONObject("data")?.optString("ticket").orEmpty()
+        if (ticket.isBlank()) throw IOException("验证未通过，请重试")
+        ticket
+    }
+
+    /** 分步注册第 2 步：校验邮箱验证码，换取注册票据。 */
+    suspend fun verifySignupCode(email: String, code: String): String = withContext(Dispatchers.IO) {
+        require(email.isNotBlank()) { "请输入邮箱" }
+        val payload = apiRequest(
+            "/api/v1/auth/verify-code",
+            body = JSONObject().put("email", normalizeEmail(email)).put("code", code.trim()),
+        ) as? JSONObject
+        val ticket = payload?.optJSONObject("data")?.optString("ticket").orEmpty()
+        if (ticket.isBlank()) throw IOException("验证码校验失败，请重新输入")
+        ticket
+    }
+
+    suspend fun requestSignUpCode(email: String, captchaTicket: String? = null): String {
+        requestEmailCode(email, "signup", captchaTicket)
         return "sent"
     }
 
@@ -124,6 +155,7 @@ class AuthRepository @Inject constructor(
         phone: String,
         code: String,
         inviteCode: String? = null,
+        ticket: String? = null,
     ): Pair<HeikaSession, JSONObject?> = withContext(Dispatchers.IO) {
         require(email.isNotBlank()) { "请输入邮箱" }
         require(password.length >= 8) { "密码至少需要 8 位" }
@@ -131,8 +163,12 @@ class AuthRepository @Inject constructor(
         val display = nickname.trim().ifBlank { target.substringBefore('@') }
         val registration = apiRequest(
             "/api/v1/auth/register",
-            body = JSONObject().put("email", target).put("password", password).put("nickname", display)
-                .put("phone", phone.trim()).put("code", code.trim())
+            body = JSONObject().put("email", target).put("password", password)
+                // 昵称与手机号后置：不填也能注册，之后可在资料页补齐。
+                .apply { display.takeIf(String::isNotBlank)?.let { put("nickname", it) } }
+                .apply { phone.trim().takeIf(String::isNotBlank)?.let { put("phone", it) } }
+                .apply { code.trim().takeIf(String::isNotBlank)?.let { put("code", it) } }
+                .apply { ticket?.trim()?.takeIf(String::isNotBlank)?.let { put("ticket", it) } }
                 .apply { inviteCode?.trim()?.takeIf(String::isNotBlank)?.let { put("inviteCode", it) } },
         ) as? JSONObject
         val invitation = registration?.optJSONObject("data")?.optJSONObject("invitation")

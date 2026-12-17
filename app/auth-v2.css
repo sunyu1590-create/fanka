@@ -286,3 +286,55 @@
 @media (min-width: 900px) {
   .page.auth-page { padding-top: 72px; }
 }
+
+/* ============ 注册分步流程 ============ */
+.auth-steps { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; }
+.auth-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.auth-step:disabled { cursor: default; opacity: .62; }
+.auth-step-dot {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.auth-step.is-active { color: var(--ink); border-color: color-mix(in srgb, var(--action) 28%, transparent); background: color-mix(in srgb, var(--action) 8%, transparent); }
+.auth-step.is-active .auth-step-dot { border-color: color-mix(in srgb, var(--action) 55%, transparent); background: var(--action); color: #fff; }
+.auth-step.is-done { color: color-mix(in srgb, var(--ink) 78%, transparent); }
+.auth-step.is-done .auth-step-dot { border-color: color-mix(in srgb, var(--action) 45%, transparent); background: color-mix(in srgb, var(--action) 18%, transparent); color: var(--action); }
+.auth-field-hint { margin: 6px 0 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.auth-help-link { margin-top: 7px; color: var(--action); font-size: 11.5px; text-decoration: none; }
+.auth-help-link:hover { text-decoration: underline; }
+.auth-fold-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.auth-fold-toggle small { color: var(--muted); font-size: 10.5px; }
+.auth-fold-toggle span { margin-left: auto; color: var(--action); font-size: 11.5px; }

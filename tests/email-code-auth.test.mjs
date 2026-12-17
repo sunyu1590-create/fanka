@@ -81,8 +81,21 @@ test("认证接口：验证码发信、验证码登录自动建号、手机号/�
   assert.match(login, /signInWithPassword/);
 
   const register = read("app/api/v1/auth/register/route.ts");
-  assert.match(register, /normalizePhone\(body\.phone\)/);
+  // 分步注册：手机号后置为可选项，昵称可缺省；第 2 步票据与第 3 步建号都支持
+  assert.match(register, /tryNormalizePhone/);
   assert.match(register, /consumeEmailCode\(\{ email, purpose: "signup", code \}\)/);
+  assert.match(register, /signup_tickets/);
+  // 注册发码必须先过人机验证
+  const otpRequest = read("app/api/v1/auth/otp/request/route.ts");
+  assert.match(otpRequest, /consumeCaptchaTicket/);
+  assert.match(otpRequest, /captchaTicket/);
+  // 滑块拼图：服务端只下发渲染参数，校验落点与轨迹
+  const captcha = read("lib/server/captcha.ts");
+  assert.match(captcha, /export async function createCaptchaChallenge/);
+  assert.match(captcha, /export async function verifyCaptchaChallenge/);
+  assert.match(captcha, /CAPTCHA_TOLERANCE/);
+  assert.match(captcha, /isPlausibleTrace/);
+  assert.match(captcha, /export async function consumeCaptchaTicket/);
 
   const session = read("lib/server/issue-session.ts");
   assert.match(session, /generateLink/);
@@ -94,7 +107,7 @@ test("认证接口：验证码发信、验证码登录自动建号、手机号/�
   assert.match(phoneRoute, /upsert/);
 });
 
-test("网页登录注册：手机号或邮箱登录、邮箱验证码登录、注册需手机号与验证码", () => {
+test("网页登录注册：手机号或邮箱登录、邮箱验证码登录、注册分三步并带人机验证", () => {
   const messages = read("components/Messages.tsx");
   assert.match(messages, /otp-login/);
   assert.match(messages, /邮箱或手机号/);
@@ -110,6 +123,17 @@ test("网页登录注册：手机号或邮箱登录、邮箱验证码登录、�
   assert.match(messages, /body: JSON\.stringify\(\{ email: email\.trim\(\), code: otp\.trim\(\) \}\)/);
   assert.match(messages, /入驻邀请码 <small>选填<\/small>/);
   assert.match(messages, /auth-page/);
+  // 分步注册：邮箱 → 验证码 → 设置密码；人机验证票据 + 验证码校验票据
+  assert.match(messages, /signupStep/);
+  assert.match(messages, /setSignupStep\("code"\)/);
+  assert.match(messages, /\/api\/v1\/auth\/verify-code/);
+  assert.match(messages, /ticket: signupTicket/);
+  assert.match(messages, /<CaptchaSlider/);
+  assert.match(messages, /captchaTicket/);
+  // 昵称后置
+  assert.doesNotMatch(messages, /auth-field-label">昵称</);
+  // 邮箱注册教程入口
+  assert.match(messages, /\/help\/register/);
   assert.match(messages, /auth-tabs/);
   const authCss = read("app/auth-v2.css");
   // 整页样式：不再有浮窗卡片、毛玻璃与英文 eyebrow
@@ -135,8 +159,15 @@ test("安卓端：统一登录、邮箱验证码登录与注册手机号校验",
   assert.match(repo, /\/api\/v1\/auth\/otp\/request/);
   assert.match(repo, /\/api\/v1\/auth\/otp\/login/);
   assert.match(repo, /fun register\(/);
-  assert.match(repo, /put\("phone", phone\.trim\(\)\)\.put\("code", code\.trim\(\)\)/);
+  // 手机号与昵称后置：不再强填
+  assert.match(repo, /apply \{ phone\.trim\(\)\.takeIf\(String::isNotBlank\)/);
   assert.match(repo, /fun signInWithEmailCode/);
+  // 原生端人机验证与分步注册
+  assert.match(repo, /\/api\/v1\/auth\/captcha\/challenge/);
+  assert.match(repo, /\/api\/v1\/auth\/captcha\/verify/);
+  assert.match(repo, /\/api\/v1\/auth\/verify-code/);
+  // 手机号后置为选填（注册页第 3 步折叠展示），登录仍支持手机号
+  assert.match(repo, /apply \{ phone\.trim\(\)\.takeIf\(String::isNotBlank\)/);
 
   const vm = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountViewModel.kt");
   assert.match(vm, /EMAIL_CODE/);
@@ -145,7 +176,8 @@ test("安卓端：统一登录、邮箱验证码登录与注册手机号校验",
 
   const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   assert.match(screen, /邮箱或手机号/);
-  assert.match(screen, /11 位手机号，用于登录/);
+  assert.match(screen, /绑定手机号（选填，用于换设备登录）/);
+  assert.match(screen, /SignUpStep\.PROFILE/);
   assert.match(screen, /邮箱验证码/);
   // 验证码登录不显示昵称 / 邀请码；整页扁平样式，不再用浮窗玻璃卡片包裹表单
   assert.doesNotMatch(screen, /昵称（新用户选填）/);

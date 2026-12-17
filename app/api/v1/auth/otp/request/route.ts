@@ -3,6 +3,7 @@ import { ApiError, jsonBody, respond } from "@/lib/server/api";
 import { clientIp } from "@/lib/server/client-ip";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { isValidEmail, normalizeEmail, requestEmailCode } from "@/lib/server/email-codes";
+import { consumeCaptchaTicket } from "@/lib/server/captcha";
 
 const PURPOSES = ["signup", "login", "reset"] as const;
 type Purpose = (typeof PURPOSES)[number];
@@ -16,6 +17,11 @@ export async function POST(req: NextRequest) {
     const email = normalizeEmail(body.email);
     if (!isValidEmail(email)) throw new ApiError(400, "邮箱格式不正确");
     if (purpose === "signup") await requireFeature("register");
+    // 注册发码必须先通过人机验证：票据一次性，用完即废。
+    if (purpose === "signup") {
+      const ticket = String(body.captchaTicket || "").trim();
+      await consumeCaptchaTicket(ticket, "signup");
+    }
     return requestEmailCode({ email, purpose: purpose as Purpose, ip: clientIp(req) });
   });
 }

@@ -35,6 +35,7 @@ import './store.css';
 import './auth-v2.css';
 import './apps-v3.css';
 import './profile-v2.css';
+import './captcha.css';
 
 export const metadata: Metadata = {
   applicationName: 'HEIKA',

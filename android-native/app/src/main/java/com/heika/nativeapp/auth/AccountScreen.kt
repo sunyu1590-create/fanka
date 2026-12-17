@@ -69,7 +69,12 @@ import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaPulsePage
 
 @Composable
-fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: AccountViewModel = hiltViewModel()) {
+fun AccountScreen(
+    onBack: () -> Unit,
+    onSignedIn: () -> Unit,
+    helpLauncher: (() -> Unit)? = null,
+    viewModel: AccountViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // rememberSaveable：页面因为加载态或键盘收起而重组时，已经输入的内容不会被重置。
     var email by rememberSaveable { mutableStateOf("") }
@@ -145,12 +150,34 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
         pendingSubmit = false
         when (latestFlow) {
             AccountFlow.LOGIN -> viewModel.signIn(latestEmail, latestPassword)
-            AccountFlow.SIGN_UP -> viewModel.signUp(latestEmail, latestPassword, latestConfirmation, latestNickname, latestInviteCode, latestPhone, latestCode)
+            AccountFlow.SIGN_UP -> when (state.signUpStep) {
+                SignUpStep.EMAIL -> viewModel.openCaptcha()
+                SignUpStep.CODE -> viewModel.verifySignUpCode(latestEmail, latestCode)
+                SignUpStep.PROFILE -> viewModel.signUp(latestEmail, latestPassword, latestConfirmation, latestNickname, latestInviteCode, latestPhone, latestCode, state.signUpTicket)
+            }
             AccountFlow.RECOVERY_CODE -> viewModel.recoverWithCode(latestEmail, latestCode, latestPassword, latestConfirmation)
             AccountFlow.EMAIL_CODE -> viewModel.signInWithEmailCode(latestEmail, latestCode, "", "")
         }
     }
     Box(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+        if (state.captchaOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Color(0x99000000))
+                    .clickable(enabled = false) {},
+                contentAlignment = Alignment.Center,
+            ) {
+                CaptchaSlider(
+                    scene = state.captchaScene,
+                    loading = state.captchaLoading,
+                    error = state.captchaError,
+                    onRetry = { viewModel.openCaptcha() },
+                    onVerified = { x, trace -> viewModel.submitCaptcha(x, trace, email) },
+                    onCancel = { viewModel.closeCaptcha() },
+                )
+            }
+        }
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
@@ -238,7 +265,11 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                     }
                     Text(
                         when (flow) {
-                            AccountFlow.SIGN_UP -> "创建账号"
+                            AccountFlow.SIGN_UP -> when (state.signUpStep) {
+                                SignUpStep.EMAIL -> "发送验证码"
+                                SignUpStep.CODE -> "下一步"
+                                SignUpStep.PROFILE -> "创建账号"
+                            }
                             AccountFlow.RECOVERY_CODE -> if (addingAccount) "登录其他账号" else "找回密码"
                             AccountFlow.EMAIL_CODE -> "邮箱验证码登录"
                             else -> if (addingAccount) "登录其他账号" else "登录"
@@ -249,7 +280,11 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                     )
                     Text(
                         when (flow) {
-                            AccountFlow.SIGN_UP -> "填写手机号并用邮箱验证码确认邮箱，注册后可用手机号或邮箱登录。"
+                            AccountFlow.SIGN_UP -> when (state.signUpStep) {
+                                SignUpStep.EMAIL -> "先填邮箱，通过安全验证后我们会把 6 位验证码发到你的邮箱。"
+                                SignUpStep.CODE -> "验证码已发送，填入后进入下一步设置密码。"
+                                SignUpStep.PROFILE -> "最后一步：设置登录密码，昵称可以稍后再填。"
+                            }
                             AccountFlow.RECOVERY_CODE -> "输入注册邮箱、账号恢复码和新密码，也可以改用邮箱验证码找回。"
                             AccountFlow.EMAIL_CODE -> "输入邮箱获取验证码：已有账号直接登录，新邮箱验证后自动创建账号。"
                             else -> "登录后，收藏、消息与个人资料会安全保存在账号中。"
@@ -265,8 +300,9 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                         )
                     }
                     if (flow == AccountFlow.SIGN_UP) {
-                        OutlinedTextField(value = phone, onValueChange = { phone = it.take(20) }, label = { Text("手机号") }, placeholder = { Text("11 位手机号，用于登录") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
+                        SignUpStepIndicator(current = state.signUpStep)
                     }
+
                     if (flow == AccountFlow.LOGIN || flow == AccountFlow.SIGN_UP || flow == AccountFlow.RECOVERY_CODE || flow == AccountFlow.EMAIL_CODE) {
                         OutlinedTextField(
                             value = email,
@@ -278,11 +314,19 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    if (flow == AccountFlow.SIGN_UP) {
+                    if (flow == AccountFlow.SIGN_UP && state.signUpStep == SignUpStep.EMAIL) {
+                        Text(
+                            "不知道邮箱怎么注册？查看邮箱注册教程",
+                            Modifier.clickable { helpLauncher?.invoke() }.padding(vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    if (flow == AccountFlow.SIGN_UP && state.signUpStep == SignUpStep.CODE) {
                         OutlinedTextField(value = code, onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) }, label = { Text("邮箱验证码") }, placeholder = { Text("6 位数字") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
                         Text(
-                            if (state.busy) "发送中…" else "获取验证码",
-                            Modifier.clickable(enabled = !state.busy && email.isNotBlank()) { viewModel.requestSignUpCode(email) }.padding(vertical = 4.dp),
+                            if (state.busy) "发送中…" else "重新发送验证码",
+                            Modifier.clickable(enabled = !state.busy && email.isNotBlank()) { viewModel.openCaptcha() }.padding(vertical = 4.dp),
                             color = if (!state.busy && email.isNotBlank()) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -304,7 +348,7 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                     if (flow == AccountFlow.RECOVERY_CODE) {
                         OutlinedTextField(value = code, onValueChange = { code = it.take(64) }, label = { Text("账号恢复码") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
                     }
-                    if (flow in setOf(AccountFlow.LOGIN, AccountFlow.SIGN_UP, AccountFlow.RECOVERY_CODE)) {
+                    if (flow in setOf(AccountFlow.LOGIN, AccountFlow.RECOVERY_CODE) || (flow == AccountFlow.SIGN_UP && state.signUpStep == SignUpStep.PROFILE)) {
                         OutlinedTextField(
                             value = passwordField,
                             onValueChange = { value -> if (value.text.length <= 128) passwordField = value },
@@ -328,12 +372,26 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    if (flow in setOf(AccountFlow.SIGN_UP, AccountFlow.RECOVERY_CODE)) {
+                    if (flow == AccountFlow.RECOVERY_CODE || (flow == AccountFlow.SIGN_UP && state.signUpStep == SignUpStep.PROFILE)) {
                         OutlinedTextField(value = confirmation, onValueChange = { confirmation = it.take(128) }, label = { Text("确认密码") }, singleLine = true, shape = RoundedCornerShape(8.dp), visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     }
-                    if (flow == AccountFlow.SIGN_UP) {
-                        OutlinedTextField(value = nickname, onValueChange = { nickname = it.take(24) }, label = { Text("昵称") }, placeholder = { Text("2–24 个字，之后也可修改") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
+                    if (flow == AccountFlow.SIGN_UP && state.signUpStep == SignUpStep.PROFILE) {
                         OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it.uppercase().take(24) }, label = { Text("入驻邀请码（选填）") }, placeholder = { Text("HEIKA-XXXX-XXXX-XXXX") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
+                        var phoneOpen by remember { mutableStateOf(false) }
+                        Text(
+                            if (phoneOpen) "收起手机号" else "绑定手机号（选填，用于换设备登录）",
+                            Modifier.clickable { phoneOpen = !phoneOpen }.padding(vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                        )
+                        if (phoneOpen) {
+                            OutlinedTextField(value = phone, onValueChange = { phone = it.take(20) }, label = { Text("手机号") }, placeholder = { Text("11 位手机号") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
+                        }
+                        Text(
+                            "昵称可以稍后在「我的 → 编辑资料」里再设置。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                        )
                     }
                     state.error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -345,7 +403,11 @@ fun AccountScreen(onBack: () -> Unit, onSignedIn: () -> Unit, viewModel: Account
                     Button(
                         enabled = !state.busy && when (flow) {
                             AccountFlow.LOGIN -> email.isNotBlank() && password.isNotEmpty()
-                            AccountFlow.SIGN_UP -> email.isNotBlank() && nickname.trim().length >= 2 && phone.replace(" ", "").length == 11 && code.length == 6 && password.length >= 8 && confirmation.isNotEmpty()
+                            AccountFlow.SIGN_UP -> when (state.signUpStep) {
+                                SignUpStep.EMAIL -> email.isNotBlank()
+                                SignUpStep.CODE -> code.length == 6
+                                SignUpStep.PROFILE -> password.length >= 8 && confirmation.isNotEmpty()
+                            }
                             AccountFlow.RECOVERY_CODE -> email.isNotBlank() && code.isNotBlank() && password.length >= 8 && confirmation.isNotEmpty()
                             AccountFlow.EMAIL_CODE -> email.isNotBlank() && code.length == 6
                         },
@@ -570,5 +632,60 @@ private fun InvitationWelcomePage(invitation: org.json.JSONObject, onContinue: (
             }
         }
         if (opened) Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("进入黑卡") }
+    }
+}
+
+
+/** 注册分步指示条：邮箱 → 验证 → 设置。 */
+@Composable
+private fun SignUpStepIndicator(current: SignUpStep) {
+    val steps = listOf(SignUpStep.EMAIL to "邮箱", SignUpStep.CODE to "验证", SignUpStep.PROFILE to "设置")
+    val currentIndex = steps.indexOfFirst { it.first == current }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        steps.forEachIndexed { index, entry ->
+            val active = index == currentIndex
+            val done = index < currentIndex
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (active) MaterialTheme.colorScheme.primary.copy(alpha = .12f)
+                        else androidx.compose.ui.graphics.Color.Transparent
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(
+                            when {
+                                active -> MaterialTheme.colorScheme.primary
+                                done -> MaterialTheme.colorScheme.primary.copy(alpha = .22f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (done) "✓" else "${index + 1}",
+                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Text(
+                    entry.second,
+                    color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                )
+            }
+        }
     }
 }

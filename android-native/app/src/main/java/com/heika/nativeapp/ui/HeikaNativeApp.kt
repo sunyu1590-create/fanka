@@ -1291,7 +1291,26 @@ fun HeikaNativeApp(
                     AboutScreen(onBack = { nav.popBackStack() }, onFeedback = { openDestination(HeikaDestination.Feedback) })
                 }
                 composable("account") {
-                    AccountScreen(onBack = { nav.popBackStack() }, onSignedIn = { nav.popBackStack() })
+                    AccountScreen(
+                        onBack = { nav.popBackStack() },
+                        onSignedIn = { nav.popBackStack() },
+                        // 邮箱注册教程：直接打开网页版帮助中心，保证与网页端内容一致
+                        helpLauncher = { nav.navigate("help-register") },
+                    )
+                }
+                composable("help-register") {
+                    val webViewModel: WebContainerViewModel = hiltViewModel()
+                    val webState by webViewModel.state.collectAsState()
+                    NativeWebScreen(
+                        title = "邮箱注册教程",
+                        path = "/help/register?app=1",
+                        sessionJson = webState.sessionJson,
+                        bridgeTicket = webState.ticket,
+                        sessionReady = webState.ready,
+                        stageText = webStageText(webState.stage),
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
+                    )
                 }
                 composable(
                     route = "destination-error?message={message}",

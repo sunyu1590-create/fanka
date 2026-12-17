@@ -22,6 +22,7 @@ import ChatComposerTools, { sizeText, type PickerItem } from "./ChatComposerTool
 import DmShareCard, { type ShareCardData } from "./DmShareCard";
 import { ChatSettingsPanel, ChatSearchPanel, ChatMediaPanel, ChatRequestsPanel, ChatPrivacyPanel, MessageActionSheet, ConversationActionSheet } from "./ChatPanels";
 import { useChatBackground, isLightHexColor } from "@/lib/readingBackground";
+import CaptchaSlider from "./CaptchaSlider";
 type Profile = { id: string; nickname: string; bio: string; avatar_url?: string | null; badges?: ProfileBadge[] };
 type Room = { id: string; user_a: string; user_b: string; created_at?: string };
 /** 撤回窗口（秒），与服务端 180 秒保持一致。 */
@@ -188,7 +189,11 @@ export default function Messages({
     [historyLoading, setHistoryLoading] = useState(false),
     [newBelow, setNewBelow] = useState(false),
     [profile, setProfile] = useState<Profile | null>(null),
-    [pendingUploads, setPendingUploads] = useState<Record<string, PendingUpload>>({});
+    [pendingUploads, setPendingUploads] = useState<Record<string, PendingUpload>>({}),
+    [signupStep, setSignupStep] = useState<"email" | "code" | "profile">("email"),
+    [signupTicket, setSignupTicket] = useState(""),
+    [captchaOpen, setCaptchaOpen] = useState(false),
+    [phoneOpen, setPhoneOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [guard, setGuard] = useState<{
@@ -590,15 +595,36 @@ export default function Messages({
     try {
       if (authView === "signup") {
         setAuthPurpose("signup");
+        // 第 2 步：先校验邮箱验证码，换取注册票据（此时还不建号）。
+        if (signupStep === "code") {
+          if (!/^\d{6}$/.test(otp.trim())) throw new Error("请输入 6 位邮箱验证码。");
+          const verifyResponse = await fetch("/api/v1/auth/verify-code", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email.trim(), code: otp.trim() }),
+          });
+          const verifyResult = (await verifyResponse.json().catch(() => ({}))) as { error?: string; data?: { ticket?: string } };
+          if (!verifyResponse.ok || !verifyResult.data?.ticket) throw new Error(verifyResult.error || "验证码校验失败，请重新输入");
+          setSignupTicket(verifyResult.data.ticket);
+          setSignupStep("profile");
+          setAuthMessage("邮箱验证通过，接下来设置密码即可完成注册。");
+          return;
+        }
+        if (signupStep !== "profile") throw new Error("请先完成邮箱验证。");
         if (password !== confirmPassword) throw new Error("两次输入的密码不一致。");
-        if (nickname.trim().length < 2 || nickname.trim().length > 24) throw new Error("昵称请填写 2–24 个字。");
-        if (!/^1[3-9]\d{9}$/.test(phone.replace(/[\s-]/g, ""))) throw new Error("请填写正确的 11 位手机号。");
-        if (!/^\d{6}$/.test(otp.trim())) throw new Error("请先获取并填写 6 位邮箱验证码。");
-        // 统一走服务端注册入口：校验邮箱验证码、按 IP 抢占注册名额、绑定手机号并落库。
+        if (!signupTicket) throw new Error("注册验证已失效，请重新获取邮箱验证码。");
+        // 第 3 步：设置密码（昵称后置、手机号可选）后建号。
         const response = await fetch("/api/v1/auth/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: email.trim(), password, nickname: nickname.trim(), phone: phone.trim(), code: otp.trim(), ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}) }),
+          body: JSON.stringify({
+            email: email.trim(),
+            password,
+            ticket: signupTicket,
+            ...(nickname.trim() ? { nickname: nickname.trim() } : {}),
+            ...(phone.trim() ? { phone: phone.trim() } : {}),
+            ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}),
+          }),
         });
         const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { invitation?: InvitationWelcome | null } };
         if (!response.ok) throw new Error(result.error || "注册失败，请稍后重试");
@@ -785,7 +811,7 @@ export default function Messages({
     } catch (cause) { setError(cause instanceof Error ? cause.message : "邮件发送失败，请稍后重试。"); }
     finally { setBusy(false); }
   };
-  const sendEmailCode = async (purpose: "signup" | "login") => {
+  const sendEmailCode = async (purpose: "signup" | "login", captchaTicket?: string) => {
     if (!email.trim()) { setError("请先填写邮箱。"); return; }
     if (busy) return;
     setBusy(true); setError(""); setAuthMessage("");
@@ -793,12 +819,13 @@ export default function Messages({
       const response = await fetch("/api/v1/auth/otp/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), purpose }),
+        body: JSON.stringify({ email: email.trim(), purpose, ...(captchaTicket ? { captchaTicket } : {}) }),
       });
       const result = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(result.error || "验证码发送失败，请稍后重试");
       setCodeSeconds(60);
       if (purpose === "login") setOtpSent(true);
+      if (purpose === "signup") setSignupStep("code");
       setAuthMessage(purpose === "signup" ? "验证码已发送到邮箱，5 分钟内有效。" : "验证码已发送到邮箱，5 分钟内有效。新邮箱验证后会自动创建账号。");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "验证码发送失败，请稍后重试"); }
     finally { setBusy(false); }
@@ -810,6 +837,12 @@ export default function Messages({
       setOtpSent(false);
       setOtp("");
       setCodeSeconds(0);
+    }
+    if (next === "signup") {
+      setSignupStep("email");
+      setSignupTicket("");
+      setCaptchaOpen(false);
+      setPhoneOpen(false);
     }
     setAuthView(next);
   };
@@ -1428,26 +1461,30 @@ export default function Messages({
             <p className="auth-lead">{lead}</p>
           </div>
           <form className="account-form auth-form" onSubmit={(e) => void auth(e)} autoComplete="on">
-            {authView === "signup" && (
-              <label className="auth-field">
-                <span className="auth-field-label">手机号</span>
-                <input className="auth-input" inputMode="tel" autoComplete="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="11 位手机号，用于登录" />
-              </label>
+            {authView === "signup" && signupStep === "email" && (
+              <div className="auth-field">
+                <span className="auth-field-label">邮箱</span>
+                <input className="auth-input" type="email" inputMode="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+                <a className="auth-help-link" href="/help/register" target="_blank" rel="noreferrer">不知道邮箱怎么注册？查看邮箱注册教程 →</a>
+              </div>
             )}
-            {authView !== "reset" && authView !== "confirm" && (
+            {authView === "signup" && signupStep === "code" && (
+              <>
+                <div className="auth-field">
+                  <span className="auth-field-label">邮箱验证码</span>
+                  <div className="auth-input-row">
+                    <input className="auth-input" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6 位数字" autoFocus />
+                    <button type="button" className="auth-inline-action" disabled={busy || codeSeconds > 0} onClick={() => { setCaptchaOpen(true); }}>{codeSeconds > 0 ? `${codeSeconds} 秒` : "重新发送"}</button>
+                  </div>
+                  <p className="auth-field-hint">验证码已发送至 <strong>{email}</strong>，5 分钟内有效。</p>
+                </div>
+              </>
+            )}
+            {authView !== "reset" && authView !== "confirm" && authView !== "signup" && (
               <label className="auth-field">
                 <span className="auth-field-label">{authView === "login" ? "邮箱或手机号" : "邮箱"}</span>
                 <input className="auth-input" type={authView === "login" ? "text" : "email"} autoComplete={authView === "login" ? "username" : "email"} required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={authView === "login" ? "邮箱或 11 位手机号" : "name@example.com"} />
               </label>
-            )}
-            {authView === "signup" && (
-              <div className="auth-field">
-                <span className="auth-field-label">邮箱验证码</span>
-                <div className="auth-input-row">
-                  <input className="auth-input" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6 位数字" />
-                  <button type="button" className="auth-inline-action" disabled={busy || !email.trim() || codeSeconds > 0} onClick={() => void sendEmailCode("signup")}>{codeSeconds > 0 ? `${codeSeconds} 秒` : "获取验证码"}</button>
-                </div>
-              </div>
             )}
             {authView === "verify-otp" && (
               <div className="auth-field">
@@ -1473,7 +1510,7 @@ export default function Messages({
                 <input className="auth-input" autoComplete="off" required value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} placeholder="AAAAA-BBBBB-CCCCC-DDDDD" />
               </label>
             )}
-            {(authView === "login" || authView === "signup" || authView === "reset" || authView === "recover-code") && (
+            {(authView === "login" || (authView === "signup" && signupStep === "profile") || authView === "reset" || authView === "recover-code") && (
               <label className="auth-field">
                 <span className="auth-field-label">{authView === "reset" || authView === "recover-code" ? "新密码" : "密码"}</span>
                 <span className="auth-input-row">
@@ -1482,22 +1519,28 @@ export default function Messages({
                 </span>
               </label>
             )}
-            {(authView === "signup" || authView === "reset" || authView === "recover-code") && (
+            {((authView === "signup" && signupStep === "profile") || authView === "reset" || authView === "recover-code") && (
               <label className="auth-field">
                 <span className="auth-field-label">确认密码</span>
                 <input className="auth-input" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="再输入一次密码" />
               </label>
             )}
-            {authView === "signup" && (
+            {authView === "signup" && signupStep === "profile" && (
               <>
-                <label className="auth-field">
-                  <span className="auth-field-label">昵称</span>
-                  <input className="auth-input" autoComplete="nickname" required minLength={2} maxLength={24} value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="2–24 个字，之后也可修改" />
-                </label>
                 <label className="auth-field">
                   <span className="auth-field-label">入驻邀请码 <small>选填</small></span>
                   <input className="auth-input" autoComplete="off" maxLength={400} value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="HEIKA-XXXX-XXXX-XXXX" />
                 </label>
+                <div className="auth-field">
+                  <button type="button" className="auth-fold-toggle" onClick={() => setPhoneOpen((value) => !value)}>
+                    绑定手机号 <small>选填，用于换设备登录</small>
+                    <span>{phoneOpen ? "收起" : "展开"}</span>
+                  </button>
+                  {phoneOpen ? (
+                    <input className="auth-input" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="11 位手机号" />
+                  ) : null}
+                </div>
+                <p className="auth-field-hint">昵称可以稍后在「我的 → 编辑资料」里再设置。</p>
               </>
             )}
             {authView === "confirm" && (
@@ -1509,7 +1552,56 @@ export default function Messages({
             {authView === "reset" && email && (
               <div className="auth-account-chip"><span>{email}</span></div>
             )}
-            {authView !== "confirm" && (
+            {authView === "signup" && (
+              <div className="auth-steps" aria-label="注册步骤">
+                {(["email", "code", "profile"] as const).map((step, index) => {
+                  const order = ["email", "code", "profile"] as const;
+                  const currentIndex = order.indexOf(signupStep);
+                  const state = index < currentIndex ? "done" : index === currentIndex ? "active" : "todo";
+                  return (
+                    <button
+                      key={step}
+                      type="button"
+                      className={`auth-step is-${state}`}
+                      disabled={index > currentIndex}
+                      onClick={() => {
+                        if (index < currentIndex) setSignupStep(step);
+                      }}
+                    >
+                      <span className="auth-step-dot">{index < currentIndex ? "✓" : index + 1}</span>
+                      <span className="auth-step-label">{step === "email" ? "邮箱" : step === "code" ? "验证" : "设置"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {authView === "signup" && signupStep === "email" && (
+              <button
+                type="button"
+                className="auth-submit"
+                disabled={!db || busy || !email.trim()}
+                onClick={() => { setError(""); setCaptchaOpen(true); }}
+              >
+                {busy ? "请稍候" : "发送验证码"}
+              </button>
+            )}
+            {authView === "signup" && signupStep === "code" && (
+              <>
+                <button type="submit" className="auth-submit" disabled={!db || busy || !/^\d{6}$/.test(otp.trim())}>
+                  {busy ? "请稍候" : "下一步"}
+                </button>
+                <button type="button" className="auth-mode-link" onClick={() => setSignupStep("email")}>换个邮箱</button>
+              </>
+            )}
+            {authView === "signup" && signupStep === "profile" && (
+              <>
+                <button type="submit" className="auth-submit" disabled={!db || busy}>
+                  {busy ? "请稍候" : "创建账号"}
+                </button>
+                <button type="button" className="auth-mode-link" onClick={() => setSignupStep("code")}>返回上一步</button>
+              </>
+            )}
+            {authView !== "signup" && authView !== "confirm" && (
               <button type="submit" className="auth-submit" disabled={!db || busy || (authView === "forgot" && resendSeconds > 0) || (authView === "otp-login" && !otpSent && codeSeconds > 0)}>
                 {busy ? "请稍候" : submitLabel}
               </button>
@@ -1560,6 +1652,20 @@ export default function Messages({
           <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
           <p className="auth-footnote">登录即表示遵守黑卡社区规范</p>
         </div>
+        {captchaOpen && (
+          <div className="captcha-backdrop" role="dialog" aria-modal="true" aria-label="人机验证">
+            <div className="captcha-backdrop-inner">
+              <CaptchaSlider
+                purpose="signup"
+                onCancel={() => setCaptchaOpen(false)}
+                onVerified={(ticket) => {
+                  setCaptchaOpen(false);
+                  void sendEmailCode("signup", ticket);
+                }}
+              />
+            </div>
+          </div>
+        )}
       </section>
     );
   }
