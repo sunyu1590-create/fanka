@@ -1610,10 +1610,10 @@ class HeikaRepository @Inject constructor(
         fileName: String,
         mimeType: String,
         bytes: ByteArray,
-        onProgress: (Int) -> Unit = {},
+        onProgress: (written: Long, total: Long) -> Unit = { _, _ -> },
     ): JSONObject = withContext(Dispatchers.IO) {
         require(bytes.isNotEmpty()) { "请选择图片或文件" }
-        require(bytes.size <= 50 * 1024 * 1024) { "当前会员等级单个私聊文件不能超过 20 MB（Plus 30 MB · Pro 50 MB）" }
+        require(bytes.size <= 50 * 1024 * 1024) { "当前会员等级单个私聊文件不能超过 50 MB（免费 20 MB · Plus 30 MB · Pro 50 MB）" }
         var token = auth.currentToken() ?: throw IOException("请先登录后继续")
         val safeMime = runCatching { mimeType.toMediaType() }.getOrElse { "application/octet-stream".toMediaType() }
         val requestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
@@ -1631,7 +1631,7 @@ class HeikaRepository @Inject constructor(
                     override fun write(source: Buffer, byteCount: Long) {
                         super.write(source, byteCount)
                         written += byteCount
-                        if (total > 0) onProgress(((written * 100L) / total).toInt().coerceIn(0, 100))
+                        if (total > 0) onProgress(written, total)
                     }
                 }.buffer()
                 requestBody.writeTo(counting)
@@ -1661,7 +1661,7 @@ class HeikaRepository @Inject constructor(
         fileName: String,
         mimeType: String,
         bytes: ByteArray,
-        onProgress: (Int) -> Unit = {},
+        onProgress: (written: Long, total: Long) -> Unit = { _, _ -> },
     ): JSONObject = uploadChatFile(conversationId, fileName, mimeType, bytes, onProgress)
 
     suspend fun sendChatImage(conversationId: String, path: String, nonce: String, content: String = "[图片]"): JSONObject =

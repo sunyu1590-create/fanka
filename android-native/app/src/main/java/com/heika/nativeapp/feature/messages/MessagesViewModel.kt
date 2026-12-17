@@ -80,6 +80,68 @@ data class PendingMessage(
     val kind: String = "text",
 )
 
+/** 私聊上传中的附件任务：气泡内展示进度条、速度与预计剩余时间。 */
+data class PendingUpload(
+    val nonce: String,
+    val conversationId: String,
+    val name: String,
+    val size: Long,
+    val kind: String,
+    val percent: Int = 0,
+    val loaded: Long = 0,
+    val total: Long = 0,
+    val speed: Long = 0,
+    val etaSeconds: Long = 0,
+    val status: String = "uploading",
+    val error: String? = null,
+)
+
+/** 上传速度采样器：用最近数秒窗口的平均速度，避免瞬时抖动。 */
+internal class UploadSpeedMeter(private val windowMs: Long = 3000) {
+    private val samples = ArrayDeque<Pair<Long, Long>>()
+
+    fun update(loaded: Long, total: Long, now: Long = System.currentTimeMillis()): Triple<Int, Long, Long> {
+        samples.addLast(now to loaded)
+        while (samples.size > 2 && now - samples.first().first > windowMs) samples.removeFirst()
+        val first = samples.first()
+        val last = samples.last()
+        val seconds = maxOf(1L, last.first - first.first) / 1000.0
+        val speed = ((last.second - first.second).coerceAtLeast(0L) / seconds).toLong()
+        val percent = if (total > 0) ((loaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+        val eta = if (speed > 512) (total - loaded).coerceAtLeast(0L) / speed else 0L
+        return Triple(percent, speed, eta)
+    }
+}
+
+internal fun formatUploadBytes(bytes: Long): String {
+    val value = bytes.coerceAtLeast(0L)
+    return when {
+        value <= 0L -> "0 B"
+        value < 1024 -> "$value B"
+        value < 1024 * 1024 -> "%.1f KB".format(value / 1024.0)
+        else -> "%.1f MB".format(value / 1024.0 / 1024.0)
+    }
+}
+
+internal fun formatUploadSpeed(bytesPerSecond: Long): String {
+    val value = bytesPerSecond.coerceAtLeast(0L)
+    return when {
+        value <= 0L -> "计算中"
+        value < 1024 -> "$value B/s"
+        value < 1024 * 1024 -> "${value / 1024} KB/s"
+        else -> "%.1f MB/s".format(value / 1024.0 / 1024.0)
+    }
+}
+
+internal fun formatUploadEta(seconds: Long): String {
+    val value = seconds.coerceAtLeast(0L)
+    return when {
+        value <= 0L -> "即将完成"
+        value < 60 -> "剩余 ${value + 1} 秒"
+        else -> "剩余 ${value / 60} 分 ${value % 60} 秒"
+    }
+}
+
 data class ChatSettings(
     val pinned: Boolean = false,
     val pinnedAt: String? = null,
@@ -199,6 +261,7 @@ data class MessagesState(
     val conversations: List<NativeConversation> = emptyList(),
     val messages: List<NativeMessage> = emptyList(),
     val pendingMessages: List<PendingMessage> = emptyList(),
+    val uploadTasks: List<PendingUpload> = emptyList(),
     val historyHasMore: Boolean = false,
     val loadingHistory: Boolean = false,
     val people: List<NativePeer> = emptyList(),
@@ -266,6 +329,9 @@ class MessagesViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MessagesState())
+
+    /** 上传失败后用于重试的原始字节（不入 Compose 状态，避免重组开销）。 */
+    private val uploadRetryBytes = mutableMapOf<String, ByteArray>()
     val state = mutableState.asStateFlow()
     val chatBackground: StateFlow<ReadingBackgroundConfig> = preferences.chatBackground.stateIn(
         scope = viewModelScope,
@@ -813,18 +879,93 @@ class MessagesViewModel @Inject constructor(
         val id = current.activeId ?: return@launch
         if (current.uploading) return@launch
         mutableState.update { it.copy(uploading = true, uploadProgress = 0, uploadLabel = if (camera) "[拍摄]" else "[图片]", error = null) }
+        val nonce = "upload-${UUID.randomUUID()}"
+        startUploadTask(nonce, id, fileName, bytes.size.toLong(), "image", bytes)
         runCatching {
-            val uploaded = repository.uploadChatImage(id, fileName, mimeType, bytes) { progress ->
-                mutableState.update { it.copy(uploadProgress = progress) }
+            val meter = UploadSpeedMeter()
+            val uploaded = repository.uploadChatImage(id, fileName, mimeType, bytes) { written, total ->
+                val (percent, speed, eta) = meter.update(written, if (total > 0) total else bytes.size.toLong())
+                updateUploadTask(nonce) { it.copy(percent = percent, loaded = written, total = if (total > 0) total else bytes.size.toLong(), speed = speed, etaSeconds = eta) }
             }
+            updateUploadTask(nonce) { it.copy(status = "sending", percent = 100, loaded = it.total, speed = 0, etaSeconds = 0) }
             repository.sendChatImage(id, uploaded.optString("path"), UUID.randomUUID().toString(), if (camera) "[拍摄]" else "[图片]")
         }.onSuccess { data ->
             parseMessage(data)?.let { message ->
                 mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
             }
+            finishUploadTask(nonce)
             loadConversation(id, forceRefresh = true)
-        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "图片发送失败") } }
+        }.onFailure { error ->
+            val message = error.message ?: "图片发送失败"
+            failUploadTask(nonce, message)
+            mutableState.update { it.copy(error = message) }
+        }
         mutableState.update { it.copy(uploading = false, uploadProgress = 0, uploadLabel = null) }
+    }
+
+    /** 建立上传任务（气泡内展示进度条）。 */
+    private fun startUploadTask(nonce: String, conversationId: String, name: String, size: Long, kind: String, bytes: ByteArray) {
+        uploadRetryBytes[nonce] = bytes
+        mutableState.update { state ->
+            state.copy(
+                uploadTasks = state.uploadTasks.filterNot { it.nonce == nonce } + PendingUpload(
+                    nonce = nonce,
+                    conversationId = conversationId,
+                    name = name,
+                    size = size,
+                    kind = kind,
+                    total = size,
+                )
+            )
+        }
+    }
+
+    private fun updateUploadTask(nonce: String, patch: (PendingUpload) -> PendingUpload) {
+        mutableState.update { state ->
+            state.copy(uploadTasks = state.uploadTasks.map { if (it.nonce == nonce) patch(it) else it })
+        }
+    }
+
+    private fun finishUploadTask(nonce: String) {
+        uploadRetryBytes.remove(nonce)
+        mutableState.update { state -> state.copy(uploadTasks = state.uploadTasks.filterNot { it.nonce == nonce }) }
+    }
+
+    private fun failUploadTask(nonce: String, error: String) {
+        updateUploadTask(nonce) { it.copy(status = "failed", error = error) }
+    }
+
+    /** 失败后重试上传：复用同一气泡与同一份字节。 */
+    fun retryUpload(nonce: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val task = mutableState.value.uploadTasks.firstOrNull { it.nonce == nonce && it.status == "failed" } ?: return@launch
+        val bytes = uploadRetryBytes[nonce] ?: return@launch
+        val conversationId = task.conversationId
+        updateUploadTask(nonce) { it.copy(status = "uploading", error = null, percent = 0, loaded = 0, speed = 0, etaSeconds = 0) }
+        runCatching {
+            val meter = UploadSpeedMeter()
+            val uploaded = repository.uploadChatFile(conversationId, task.name, "application/octet-stream", bytes) { written, total ->
+                val (percent, speed, eta) = meter.update(written, if (total > 0) total else bytes.size.toLong())
+                updateUploadTask(nonce) { it.copy(percent = percent, loaded = written, total = if (total > 0) total else bytes.size.toLong(), speed = speed, etaSeconds = eta) }
+            }
+            updateUploadTask(nonce) { it.copy(status = "sending", percent = 100, loaded = it.total, speed = 0, etaSeconds = 0) }
+            val path = uploaded.optString("path")
+            val kind = uploaded.optString("kind")
+            if (kind == "image") {
+                repository.sendChatImage(conversationId, path, UUID.randomUUID().toString(), "[图片]")
+            } else {
+                repository.sendChatFile(conversationId, path, uploaded.optString("name").ifBlank { task.name }, uploaded.optString("mime").ifBlank { "application/octet-stream" }, UUID.randomUUID().toString())
+            }
+        }.onSuccess { data ->
+            parseMessage(data)?.let { message ->
+                mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
+            }
+            finishUploadTask(nonce)
+            loadConversation(conversationId, forceRefresh = true)
+        }.onFailure { error ->
+            val message = error.message ?: "文件上传失败"
+            failUploadTask(nonce, message)
+            mutableState.update { it.copy(error = message) }
+        }
     }
 
     /** 私聊文件下载：优先使用本机保留副本，其次按消息换取签名地址（历史附件仍走旧接口）。 */
@@ -851,13 +992,19 @@ class MessagesViewModel @Inject constructor(
         if (current.uploading) return@launch
         // 全类型开放：任意后缀均可发送，仅保留会员等级大小上限（服务端校验）。
         mutableState.update { it.copy(uploading = true, uploadProgress = 0, uploadLabel = fileName, error = null) }
+        val nonce = "upload-${UUID.randomUUID()}"
+        val kind = uploadKindOf(fileName, mimeType)
+        startUploadTask(nonce, id, fileName, bytes.size.toLong(), kind, bytes)
         runCatching {
-            val uploaded = repository.uploadChatFile(id, fileName, mimeType, bytes) { progress ->
-                mutableState.update { it.copy(uploadProgress = progress) }
+            val meter = UploadSpeedMeter()
+            val uploaded = repository.uploadChatFile(id, fileName, mimeType, bytes) { written, total ->
+                val (percent, speed, eta) = meter.update(written, if (total > 0) total else bytes.size.toLong())
+                updateUploadTask(nonce) { it.copy(percent = percent, loaded = written, total = if (total > 0) total else bytes.size.toLong(), speed = speed, etaSeconds = eta) }
             }
+            updateUploadTask(nonce) { it.copy(status = "sending", percent = 100, loaded = it.total, speed = 0, etaSeconds = 0) }
             val path = uploaded.optString("path")
-            val kind = uploaded.optString("kind")
-            if (kind == "image") {
+            val serverKind = uploaded.optString("kind")
+            if (serverKind == "image" || kind == "image") {
                 repository.sendChatImage(id, path, UUID.randomUUID().toString(), "[图片]")
             } else {
                 repository.sendChatFile(id, path, uploaded.optString("name").ifBlank { fileName }, uploaded.optString("mime").ifBlank { mimeType }, UUID.randomUUID().toString())
@@ -866,10 +1013,30 @@ class MessagesViewModel @Inject constructor(
             parseMessage(data)?.let { message ->
                 mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
             }
+            finishUploadTask(nonce)
             loadConversation(id, forceRefresh = true)
             load()
-        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "文件发送失败") } }
+        }.onFailure { error ->
+            val message = error.message ?: "文件发送失败"
+            failUploadTask(nonce, message)
+            mutableState.update { it.copy(error = message) }
+        }
         mutableState.update { it.copy(uploading = false, uploadProgress = 0, uploadLabel = null) }
+    }
+
+    /** 依据文件名与 MIME 判断附件类型（图片 / 视频 / 音频 / 压缩包 / 文档 / 其他）。 */
+    private fun uploadKindOf(fileName: String, mimeType: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        val mime = mimeType.lowercase()
+        return when {
+            ext in setOf("jpg", "jpeg", "png", "webp", "gif") || mime.startsWith("image/") -> "image"
+            ext in setOf("mp4", "mov", "avi", "mkv", "webm", "flv", "wmv", "m4v", "3gp") || mime.startsWith("video/") -> "video"
+            ext in setOf("mp3", "wav", "ogg", "m4a", "flac", "aac", "amr", "wma") || mime.startsWith("audio/") -> "audio"
+            ext == "pdf" || mime == "application/pdf" -> "pdf"
+            ext in setOf("doc", "docx") || mime.contains("word") -> "word"
+            ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "apk", "ipa") || mime.contains("zip") || mime.contains("compressed") -> "archive"
+            else -> "file"
+        }
     }
 
     /** 按设置自动把私聊图片/文件保留到本机，服务端过期后仍可查看。 */

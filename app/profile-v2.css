@@ -1,0 +1,79 @@
+/* 个人资料页 2.0 覆盖层：全屏宽度、吸底保存栏与版式打磨。
+   单独成文件并最后加载，确保覆盖 design-system.css / trust.css 中的旧约束。 */
+
+/* 1. 全屏宽度：取消 820px 居中留白，手机端铺满，桌面端保留舒适阅读宽度 */
+.pf-form,
+.pf-form.page,
+.account-profile-form.pf-form,
+.account-profile-form.pf-form.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  padding: 0 14px 124px;
+}
+
+/* 2. 吸底保存栏：改为固定底栏，浮在内容之上且不再压住封面等控件 */
+.pf-save-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100% - 20px, 952px);
+  margin: 0;
+  transform: translateX(-50%);
+  padding: 10px 12px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+  background: color-mix(in srgb, var(--glass-solid-bg) 94%, transparent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .22);
+}
+
+/* 3. 预览卡与分节：全屏后适当放大封面高度与头像，提升信息量 */
+.pf-hero-cover { height: 132px; }
+.pf-hero-avatar { width: 78px; height: 78px; margin-top: -38px; }
+.pf-hero-body { grid-template-columns: 78px minmax(0, 1fr); padding: 0 16px 16px; }
+.pf-hero-copy strong { font-size: 20px; }
+
+.pf-section { gap: 16px; padding: 16px 15px; border-radius: 18px; }
+.pf-section-head { gap: 11px; }
+.pf-section-head h3 { font-size: 15.5px; }
+.pf-index { width: 30px; height: 30px; border-radius: 10px; font-size: 11px; }
+
+/* 4. 头像 / 封面双块：并排显示，充分利用横向空间 */
+.pf-media-grid { gap: 12px; }
+.pf-media-avatar .pf-avatar-row { gap: 12px; }
+.pf-avatar-preview { width: 58px; height: 58px; }
+.pf-cover-thumb { height: 62px; border-radius: 12px; }
+
+/* 5. 输入区：统一高度与刻度 */
+.pf-field-label { font-size: 11.5px; }
+.pf-input-wrap input,
+.pf-input-wrap textarea { min-height: 46px; font-size: 13.5px; }
+
+@media (min-width: 900px) {
+  .pf-form,
+  .pf-form.page,
+  .account-profile-form.pf-form,
+  .account-profile-form.pf-form.page {
+    max-width: 960px;
+    margin-inline: auto;
+    padding-inline: 0;
+  }
+  .pf-save-bar { width: min(100% - 40px, 920px); }
+}
+
+/* 6. 窄屏：保存栏改为纵向堆叠，避免挤压文案 */
+@media (max-width: 480px) {
+  .pf-save-bar { flex-direction: column; align-items: stretch; gap: 8px; width: min(100% - 20px, 952px); }
+  .pf-save-status { text-align: center; }
+  .pf-save-actions { width: 100%; }
+  .pf-save-actions .primary-button { flex: 1; }
+}

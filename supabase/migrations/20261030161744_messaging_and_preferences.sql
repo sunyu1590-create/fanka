@@ -92,6 +92,6 @@ grant select,delete on public.dm_messages to authenticated;
 grant select,insert,update on public.dm_reports to authenticated;
 alter publication supabase_realtime add table public.dm_messages;
 
-insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values('heika-chat','heika-chat',false,5242880,array['image/jpeg','image/png','image/webp']) on conflict(id) do nothing;
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values('heika-chat','heika-chat',false,52428800,null) on conflict(id) do nothing;
 create policy chat_image_read on storage.objects for select to authenticated using(bucket_id='heika-chat' and exists(select 1 from public.dm_conversations c where c.id::text=split_part(name,'/',1) and (select auth.uid()) in(c.user_a,c.user_b)));
 create policy chat_image_insert on storage.objects for insert to authenticated with check(bucket_id='heika-chat' and split_part(name,'/',2)=(select auth.uid())::text and exists(select 1 from public.dm_conversations c where c.id::text=split_part(name,'/',1) and (select auth.uid()) in(c.user_a,c.user_b)));

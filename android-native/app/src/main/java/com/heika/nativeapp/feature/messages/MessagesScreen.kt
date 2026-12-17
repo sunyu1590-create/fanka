@@ -656,6 +656,9 @@ fun MessagesScreen(
                         )
                     }
                 }
+                items(state.uploadTasks.filter { it.conversationId == state.activeId }, key = { "upload-${it.nonce}" }) { task ->
+                    UploadTaskBubble(task = task, onRetry = { viewModel.retryUpload(task.nonce) })
+                }
                 items(state.pendingMessages, key = { "pending-${it.nonce}" }) { pending ->
                     if (pending.conversationId == state.activeId && pending.failed) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -766,35 +769,6 @@ fun MessagesScreen(
                 ) {
                     listOf("😀", "😄", "😂", "😊", "😍", "🤔", "😮", "😢", "👍", "🙏", "❤️", "🔥", "✨", "🎉", "✅", "📌").forEach { emoji ->
                         Text(emoji, Modifier.clip(RoundedCornerShape(7.dp)).clickable { viewModel.setDraft((state.draft + emoji).take(2000)); emojiOpen = false }.padding(6.dp), fontSize = 18.sp)
-                    }
-                }
-            }
-            // 上传进度条：发送图片/文件时在输入栏上方显示，完成后自动消失。
-            if (state.uploading && state.uploadLabel != null) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            if (state.uploadProgress >= 100) "发送中…" else "正在发送 ${state.uploadLabel}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text("${state.uploadProgress.coerceIn(0, 100)}%", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth(state.uploadProgress.coerceIn(0, 100) / 100f).height(3.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
                     }
                 }
             }
@@ -1433,6 +1407,84 @@ private fun riskCategoryLabel(category: String): String = when (category) {
     "spam" -> "垃圾推广"
     "account_anomaly" -> "账号行为异常"
     else -> "综合风险"
+}
+
+/** 私聊上传中的附件气泡：进度条 + 速度 + 预计剩余时间，失败可重试。 */
+@Composable
+private fun UploadTaskBubble(task: PendingUpload, onRetry: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    val metaTint = MaterialTheme.colorScheme.onSurfaceVariant
+    val badge = when (task.kind) {
+        "image" -> "IMG"
+        "video" -> "VID"
+        "audio" -> "AUD"
+        "pdf" -> "PDF"
+        "word" -> "DOC"
+        "archive" -> "ZIP"
+        else -> "FILE"
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier.widthIn(max = 268.dp),
+        ) {
+            Box(
+                Modifier
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .92f))
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Box(
+                            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(badge, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Column(Modifier.weight(1f, fill = false)) {
+                            Text(task.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${formatUploadBytes(task.size)} · ${task.kind.uppercase()}",
+                                color = metaTint,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .16f)),
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth(task.percent.coerceIn(0, 100) / 100f).height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (task.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                    if (task.status == "failed") {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(task.error ?: "上传失败", color = MaterialTheme.colorScheme.error, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                Text("重试", fontSize = 11.sp)
+                            }
+                        }
+                    } else {
+                        Text(
+                            if (task.status == "sending") "已上传，正在发送…"
+                            else "${task.percent}% · ${formatUploadSpeed(task.speed)} · ${formatUploadEta(task.etaSeconds)}",
+                            color = metaTint,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

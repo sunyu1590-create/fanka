@@ -13,6 +13,7 @@ import InvitationWelcomePage, { type InvitationWelcome } from "./InvitationWelco
 import type { NoticeOptions } from "./NoticeBanner";
 import { compressUploadImage } from "@/lib/image-compression";
 import { DM_EXPIRED_TEXT, DM_IMAGE_EXPIRED_TEXT, DM_RETENTION_NOTE, daysUntil, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes, type DmFileKind } from "@/lib/dm-files";
+import { formatUploadBytes, formatUploadEta, formatUploadSpeed, UploadSpeedMeter, type UploadProgressSnapshot } from "@/lib/upload-progress";
 import { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
 import { chatApi, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
 import { guardedExternalHref, updateClientSafetyPrefs } from "@/lib/safety-prefs-client";
@@ -91,6 +92,37 @@ type Message = {
   /** 乐观发送中的本地气泡，服务端确认后由真实消息替换。 */
   pending?: boolean;
 };
+/** 私聊附件类型对应的徽标文字。 */
+function dmKindBadge(value: DmFileKind): string {
+  if (value === "image") return "IMG";
+  if (value === "video") return "VID";
+  if (value === "audio") return "AUD";
+  if (value === "pdf") return "PDF";
+  if (value === "word") return "DOC";
+  if (value === "archive") return "ZIP";
+  return "FILE";
+}
+
+/** 私聊上传中的附件任务：气泡内展示进度条、速度与预计剩余时间。 */
+type PendingUpload = {
+  /** 与乐观气泡 id 一致 */
+  id: string;
+  name: string;
+  size: number;
+  kind: DmFileKind;
+  /** 图片本地预览地址（objectURL） */
+  previewUrl?: string;
+  percent: number;
+  loaded: number;
+  total: number;
+  speed: number;
+  eta: number;
+  status: "uploading" | "sending" | "failed";
+  error?: string;
+  /** 失败后重试使用 */
+  file: File;
+  camera?: boolean;
+};
 type AuthView = "login" | "signup" | "forgot" | "verify-otp" | "recover-code" | "confirm" | "reset" | "codes" | "invite-welcome" | "otp-login";
 export default function Messages({
   initialPeer,
@@ -155,7 +187,8 @@ export default function Messages({
     [hasMore, setHasMore] = useState(false),
     [historyLoading, setHistoryLoading] = useState(false),
     [newBelow, setNewBelow] = useState(false),
-    [profile, setProfile] = useState<Profile | null>(null);
+    [profile, setProfile] = useState<Profile | null>(null),
+    [pendingUploads, setPendingUploads] = useState<Record<string, PendingUpload>>({});
   const [toolsOpen, setToolsOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [guard, setGuard] = useState<{
@@ -942,7 +975,13 @@ export default function Messages({
     } finally { setBusy(false); }
   };
 
-  const uploadChatFile = async (conversationId: string, file: File, name: string) => {
+  // 私聊上传走 XHR：fetch 无法上报上传进度，XHR.upload.onprogress 才能拿到已传字节。
+  const uploadChatFile = async (
+    conversationId: string,
+    file: File,
+    name: string,
+    onProgress?: (snapshot: UploadProgressSnapshot) => void,
+  ) => {
     if (!db) throw new Error("请先登录");
     const { data: session } = await db.auth.getSession();
     if (!session.session) throw new Error("请先登录");
@@ -950,49 +989,161 @@ export default function Messages({
     form.append("conversation", conversationId);
     form.append("file", file, name);
     form.append("name", name);
-    const response = await fetch("/api/v1/messages/upload", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session.session.access_token}` },
-      body: form,
+    return new Promise<{ path: string; name: string; size: number; mime: string; kind: string; label: string; expiresAt?: string }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/v1/messages/upload", true);
+      xhr.setRequestHeader("Authorization", `Bearer ${session.session.access_token}`);
+      xhr.upload.onprogress = (event) => {
+        if (!onProgress || !event.lengthComputable) return;
+        onProgress({
+          loaded: event.loaded,
+          total: event.total || file.size,
+          percent: event.total ? Math.min(100, Math.round((event.loaded / event.total) * 100)) : 0,
+          speed: 0,
+          eta: 0,
+        });
+      };
+      xhr.onload = () => {
+        let json: { error?: string; data?: unknown } | null = null;
+        try { json = JSON.parse(xhr.responseText); } catch { json = null; }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve((json?.data ?? json) as { path: string; name: string; size: number; mime: string; kind: string; label: string; expiresAt?: string });
+          return;
+        }
+        reject(new Error(json?.error || "文件上传失败，请稍后重试"));
+      };
+      xhr.onerror = () => reject(new Error("网络异常，文件上传失败，请重试"));
+      xhr.onabort = () => reject(new Error("上传已取消"));
+      xhr.send(form);
     });
-    const json = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(json?.error || "文件上传失败，请稍后重试");
-    return (json?.data ?? json) as { path: string; name: string; size: number; mime: string; kind: string; label: string; expiresAt?: string };
+  };
+
+  /** 更新某个附件任务的进度（进度条 + 速度 + 剩余时间）。 */
+  const patchUpload = useCallback((id: string, patch: Partial<PendingUpload>) => {
+    setPendingUploads((old) => (old[id] ? { ...old, [id]: { ...old[id], ...patch } } : old));
+  }, []);
+
+  /** 私聊附件发送：先插入乐观气泡并显示进度条，上传成功后替换为服务端消息，失败可重试。 */
+  const runAttachmentUpload = async (task: PendingUpload) => {
+    const conversationId = active?.id;
+    if (!conversationId || !user) return;
+    const meter = new UploadSpeedMeter();
+    patchUpload(task.id, { status: "uploading", percent: 0, loaded: 0, speed: 0, eta: 0, error: undefined });
+    try {
+      const uploaded = await uploadChatFile(conversationId, task.file, task.name, (snapshot) => {
+        const measured = meter.update(snapshot.loaded, snapshot.total);
+        patchUpload(task.id, {
+          percent: measured.percent,
+          loaded: measured.loaded,
+          total: measured.total,
+          speed: measured.speed,
+          eta: measured.eta,
+        });
+      });
+      patchUpload(task.id, { status: "sending", percent: 100, loaded: task.total, total: task.total, speed: 0, eta: 0 });
+      const isImage = uploaded.kind === "image";
+      const row = isImage
+        ? await chatApi.sendImage(conversationId, uploaded.path, crypto.randomUUID(), task.camera ? "[拍摄]" : "[图片]")
+        : await chatApi.sendFile(conversationId, { path: uploaded.path, name: uploaded.name, mime: uploaded.mime, nonce: crypto.randomUUID() });
+      setMessages((old) => {
+        const merged = { ...(row as Message), pending: false } as Message;
+        return old.some((m) => m.id === merged.id)
+          ? old.map((m) => (m.id === task.id ? merged : m))
+          : [...old.filter((m) => m.id !== task.id), merged];
+      });
+      if (isImage && (row as { media_url?: string }).media_url) {
+        setMedia((old) => ({ ...old, [(row as { id: string }).id]: (row as { media_url: string }).media_url }));
+      }
+      setPendingUploads((old) => {
+        const next = { ...old };
+        delete next[task.id];
+        return next;
+      });
+      if (task.previewUrl) URL.revokeObjectURL(task.previewUrl);
+      void refresh();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "文件上传失败，请重试";
+      patchUpload(task.id, { status: "failed", error: message });
+    }
+  };
+
+  /** 插入乐观附件气泡（上传中先占位，上传完成后由服务端消息替换）。 */
+  const insertPendingAttachment = (task: PendingUpload) => {
+    const optimistic: Message = {
+      id: task.id,
+      conversation_id: active!.id,
+      sender_id: user!.id,
+      body: task.kind === "image" ? (task.camera ? "[拍摄]" : "[图片]") : "",
+      message_type: task.kind === "image" ? "image" : "file",
+      created_at: new Date().toISOString(),
+      pending: true,
+      metadata: { file: { name: task.name, size: task.size, mime: task.file.type || "", kind: task.kind, label: dmKindLabel(task.kind) } },
+    };
+    setMessages((old) => (old.some((m) => m.id === task.id) ? old : [...old, optimistic]));
+    setPendingUploads((old) => ({ ...old, [task.id]: task }));
   };
 
   const sendImageFile = async (file: File, camera = false) => {
-    if (!db || !active) return;
+    if (!db || !active || !user) return;
     setBusy(true);
     try {
       const compressedFile = await compressUploadImage(file);
-      const uploaded = await uploadChatFile(active.id, compressedFile, compressedFile.name || `image-${Date.now()}.jpg`);
-      const row = await chatApi.sendImage(active.id, uploaded.path, crypto.randomUUID(), camera ? "[拍摄]" : "[图片]");
-      setMessages((old) => (old.some((m) => m.id === row.id) ? old : [...old, row]));
-      if (row.media_url) setMedia((old) => ({ ...old, [row.id]: row.media_url as string }));
-      void refresh();
+      const name = compressedFile.name || `image-${Date.now()}.jpg`;
+      const kind = dmKindFromName(name, compressedFile.type || "image/jpeg") as DmFileKind;
+      const task: PendingUpload = {
+        id: crypto.randomUUID(),
+        name,
+        size: compressedFile.size,
+        kind,
+        previewUrl: URL.createObjectURL(compressedFile),
+        percent: 0,
+        loaded: 0,
+        total: compressedFile.size,
+        speed: 0,
+        eta: 0,
+        status: "uploading",
+        file: compressedFile,
+        camera,
+      };
+      insertPendingAttachment(task);
+      void runAttachmentUpload(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : "图片发送失败，请重新选择");
     } finally { setBusy(false); }
   };
 
   const sendAttachment = async (file: File) => {
-    if (!active) return;
+    if (!active || !user) return;
     setBusy(true);
     try {
       // 全类型开放：任意后缀均可发送，仅保留大小上限（服务端按会员等级校验）。
-      const uploaded = await uploadChatFile(active.id, file, file.name);
-      if (uploaded.kind === "image") {
-        const row = await chatApi.sendImage(active.id, uploaded.path, crypto.randomUUID(), "[图片]");
-        setMessages((old) => (old.some((m) => m.id === row.id) ? old : [...old, row]));
-        if (row.media_url) setMedia((old) => ({ ...old, [row.id]: row.media_url as string }));
-      } else {
-        const row = await chatApi.sendFile(active.id, { path: uploaded.path, name: file.name, mime: uploaded.mime, nonce: crypto.randomUUID() });
-        setMessages((old) => (old.some((m) => m.id === row.id) ? old : [...old, row]));
-      }
-      void refresh();
+      const kind = dmKindFromName(file.name, file.type || "") as DmFileKind;
+      const task: PendingUpload = {
+        id: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        kind,
+        previewUrl: kind === "image" ? URL.createObjectURL(file) : undefined,
+        percent: 0,
+        loaded: 0,
+        total: file.size,
+        speed: 0,
+        eta: 0,
+        status: "uploading",
+        file,
+      };
+      insertPendingAttachment(task);
+      void runAttachmentUpload(task);
     } catch (e) {
       setError(e instanceof Error ? e.message : "文件发送失败");
     } finally { setBusy(false); }
+  };
+
+  /** 失败后点击气泡重试：复用同一气泡 id 与文件。 */
+  const retryPendingUpload = (id: string) => {
+    const task = pendingUploads[id];
+    if (!task || task.status !== "failed") return;
+    void runAttachmentUpload(task);
   };
 
   const shareResources = async (items: PickerItem[], note: string, idempotencyKey: string) => {
@@ -1699,6 +1850,7 @@ export default function Messages({
             )}
             {messages.map((m, index) => {
               const previous = messages[index - 1];
+              const uploadTask = pendingUploads[m.id] || null;
               const structuredShare = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: unknown }).share : null;
               const structuredMessage = Boolean(structuredShare) || ["file", "work", "collection", "image", "video", "ai_resource", "profile", "profile_share", "collection_share"].includes(m.message_type || "");
               const day = new Date(m.created_at).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
@@ -1762,6 +1914,45 @@ export default function Messages({
                       <p className="message-recalled">{m.sender_id === user.id ? "你撤回了一条消息" : "对方撤回了一条消息"}</p>
                     ) : (
                       <>
+                        {uploadTask && (
+                          <div className={`chat-upload-card kind-${uploadTask.kind} status-${uploadTask.status}`}>
+                            {uploadTask.kind === "image" && uploadTask.previewUrl ? (
+                              <div className="chat-upload-preview">
+                                <img src={uploadTask.previewUrl} alt="正在发送的图片" />
+                                <span className="chat-upload-preview-mask" />
+                              </div>
+                            ) : (
+                              <div className="chat-upload-file">
+                                <span className={`chat-file-icon kind-${uploadTask.kind}`}>{dmKindBadge(uploadTask.kind)}</span>
+                                <span className="chat-file-copy">
+                                  <strong>{uploadTask.name}</strong>
+                                  <small>{formatUploadBytes(uploadTask.size)} · {dmKindLabel(uploadTask.kind)}</small>
+                                </span>
+                              </div>
+                            )}
+                            <div className="chat-upload-progress">
+                              <div className="chat-upload-bar"><i style={{ width: `${uploadTask.percent}%` }} /></div>
+                              <div className="chat-upload-meta">
+                                {uploadTask.status === "failed" ? (
+                                  <>
+                                    <span className="chat-upload-error">{uploadTask.error || "上传失败"}</span>
+                                    <button
+                                      type="button"
+                                      className="chat-upload-retry"
+                                      onClick={(event) => { event.stopPropagation(); retryPendingUpload(uploadTask.id); }}
+                                    >重试</button>
+                                  </>
+                                ) : uploadTask.status === "sending" ? (
+                                  <span className="chat-upload-tip">已上传，正在发送…</span>
+                                ) : (
+                                  <span className="chat-upload-tip">
+                                    {uploadTask.percent}% · {formatUploadSpeed(uploadTask.speed)} · {formatUploadEta(uploadTask.eta)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
                         {(() => {
                           const share = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: ShareCardData }).share : null;
                           if (!share) return null;
@@ -1772,13 +1963,14 @@ export default function Messages({
                         })()}
                         {(() => {
                           if (m.message_type !== "file") return null;
+                          if (uploadTask) return null;
                           const file = m.metadata && typeof m.metadata === "object"
                             ? (m.metadata as { file?: { path?: string | null; name?: string; size?: number; mime?: string; kind?: string; label?: string; expired?: boolean; expiresAt?: string } }).file
                             : null;
                           const expired = Boolean(m.media_expired_at || file?.expired);
                           const kind = (file?.kind || dmKindFromName(file?.name || "", file?.mime || "")) as DmFileKind;
                           const label = file?.label || dmKindLabel(kind);
-                          const kindBadge = (value: DmFileKind) => value === "image" ? "IMG" : value === "video" ? "VID" : value === "audio" ? "AUD" : value === "pdf" ? "PDF" : value === "word" ? "DOC" : value === "archive" ? "ZIP" : "FILE";
+                          const kindBadge = dmKindBadge;
                           const fileName = file?.name || "文件";
                           const badge = expired ? "" : (() => {
                             const expires = m.media_expires_at || file?.expiresAt;
@@ -1812,10 +2004,10 @@ export default function Messages({
                             </div>
                           );
                         })()}
-                        {m.body !== "[图片]" && m.body !== "[拍摄]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && (
+                        {!uploadTask && m.body !== "[图片]" && m.body !== "[拍摄]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && (
                           <RichMessageBody body={m.body} onOpenResource={onOpenResource} />
                         )}
-                        {media[m.id] && (
+                        {media[m.id] && !uploadTask && (
                           <div className="chat-image-wrap">
                             <img
                               src={media[m.id]}

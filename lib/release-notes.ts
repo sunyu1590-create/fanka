@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.69",
+    date: "2026.12.17",
+    notes: [
+      { category: "问题修复", text: "私聊上传文件失败已修复：存储层放开任意文件类型并把单文件上限提升到 50MB，网页端与 APP 端同时生效。" },
+      { category: "体验优化", text: "私聊发送文件、图片、视频时，气泡内实时显示上传进度条、已传容量、实时速度与预计剩余时间；失败可点击重试。" },
+      { category: "体验优化", text: "个人资料页改为全屏宽度布局，吸底保存栏不再遮挡封面等控件，公开主页预览与分节排版更舒展。" },
+      { category: "体验优化", text: "通知中心图标居中不再错位，消息列表移除筛选条下方多余长横线，会话头像统一圆形裁切。" },
+    ],
+  },
+  {
     version: "2.78.68",
     date: "2026.12.17",
     notes: [

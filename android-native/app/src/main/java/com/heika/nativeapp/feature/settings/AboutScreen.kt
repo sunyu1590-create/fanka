@@ -44,7 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
-    NativeRelease(163, "2026.12.17", listOf("消息页顶栏精简、编辑资料直达网页全屏编辑页；私聊缓存优先打开提速、聊天图片缓存键改用消息 ID；文件发送全面开放任意后缀并新增上传进度条")),
+    NativeRelease(164, "2026.12.17", listOf("私聊上传修复：存储桶放开任意文件类型与 50MB 上限，上传气泡内显示进度条、速度与剩余时间，失败可重试")),
     NativeRelease(161, "2026.12.17", listOf("所有页面统一延伸到状态栏、转场不再跳动；详情页头图下移并随滚动渐移、顶部同图模糊补偿；顶栏玻璃去实底；系统通知并入消息未读与铃铛红点")),
     NativeRelease(160, "2026.12.17", listOf("个人主页/详情页头图延伸到状态栏后方并保留顶栏原位；发现页筛选区去掉自带底色；发布页浅色模式层次与底栏优化")),
     NativeRelease(159, "2026.12.17", listOf("统一加载提示为纯文字+纯色细进度条；修复查看器底部液态玻璃消失；浅色模式描边与底色层次升级；发现页筛选控件统一；切换过渡缩放更克制")),

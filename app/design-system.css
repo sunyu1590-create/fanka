@@ -2849,7 +2849,7 @@ html, body, .app, .page, .detail, .modal, .topic-detail-page, .moderation-page,
 .conversation-row-head strong { min-width: 0; overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-row-head time { flex: none; margin-left: auto; color: var(--muted); font-size: 10px; }
 .conversation-avatar { position: relative; display: grid; flex: none; place-items: center; width: 42px; height: 42px; overflow: hidden; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted); font-size: 14px; }
-.conversation-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.conversation-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: center; }
 .conversation-avatar img[data-failed="true"] { display: none; }
 .conversation-preview { display: block; min-width: 0; overflow: hidden; padding-left: 52px; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-unread { display: grid; flex: none; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--action); color: var(--bg); font-size: 9px; font-style: normal; }
@@ -3576,7 +3576,7 @@ hr, [class*="divider"], .section-head, .editorial-section-head,
 .messages-inbox-pane .search:focus-within { border-color: color-mix(in srgb, var(--action) 58%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 8%, transparent); }
 .messages-inbox-pane .search input { height: 40px; min-width: 0; font-size: 12px; }
 .messages-inbox-pane .search .text-button { min-width: 38px; justify-content: center; white-space: nowrap; color: var(--action); }
-.messages-filter-row { display: flex; gap: 16px; min-height: 36px; align-items: center; border-bottom: 1px solid var(--line); }
+.messages-filter-row { display: flex; gap: 16px; min-height: 36px; align-items: center; border-bottom: 0; }
 .messages-filter-row button { min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 11px; }
 .messages-filter-row button.selected { color: var(--ink); font-weight: 650; }
 .conversation-item { display: grid; grid-template-columns: minmax(0,1fr) 38px; align-items: stretch; border-bottom: 1px solid color-mix(in srgb, var(--line) 74%, transparent); }
@@ -10692,9 +10692,18 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .nc-list { display: grid; gap: 8px; }
 .nc-card { grid-template-columns: auto minmax(0, 1fr); gap: 11px; padding: 12px 13px; border-radius: 15px !important; background: var(--glass-solid-bg); border-color: var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
 .nc-card.is-unread { border-color: color-mix(in srgb, var(--action) 30%, var(--glass-solid-border)); }
-.nc-icon { width: 34px; height: 34px; border-radius: 11px; border: 0; background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--muted); }
-.nc-icon, .nc-icon img { display: block; }
-.nc-icon svg { width: 15px; height: 15px; }
+.nc-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  border: 0;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--muted);
+}
+.nc-icon img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.nc-icon svg { display: block; width: 15px; height: 15px; margin: auto; }
 .nc-copy { gap: 3px; }
 .nc-row-meta { gap: 6px; font-size: 10px; }
 .nc-tag { padding: 1px 6px; font-size: 9px; }
