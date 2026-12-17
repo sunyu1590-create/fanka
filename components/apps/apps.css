@@ -8073,3 +8073,95 @@ html[data-theme="light"] .apps-compare-bar {
   gap: 12px;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
 }
+
+/* ============================================================
+   应用详情 · 评价区 2.0
+   摘要卡 + 单一「我的评价」卡（编辑/删除收进文字按钮），
+   未评价时只展示轻量入口，避免表单与已发布评价重复出现。
+   ============================================================ */
+.apps-reviews { display: grid; gap: 12px; }
+.apps-reviews-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.apps-reviews-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.apps-reviews-title h2 { margin: 0; font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; }
+.apps-reviews-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--apps-ink-3); font-variant-numeric: tabular-nums; }
+.apps-stars { display: inline-flex; align-items: center; gap: 1px; line-height: 1; }
+.apps-sort-tabs { display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px; background: var(--apps-surface-2); border: 1px solid var(--apps-line); }
+.apps-sort-tabs button { border: 0; background: transparent; color: var(--apps-ink-2); font-size: 11.5px; padding: 4px 10px; border-radius: 999px; cursor: pointer; transition: background .16s ease, color .16s ease; }
+.apps-sort-tabs button:hover { color: var(--apps-ink); }
+.apps-sort-tabs button.is-active { background: var(--apps-surface); color: var(--apps-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+
+.apps-rating-card { display: grid; gap: 14px; padding: 16px; border-radius: var(--apps-r-card); background: var(--apps-surface-2); border: 1px solid var(--apps-line); }
+.apps-rating-hero { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px 0; }
+.apps-rating-hero strong { font-size: 38px; line-height: 1; font-weight: 650; letter-spacing: -0.02em; color: var(--apps-ink); font-variant-numeric: tabular-nums; }
+.apps-rating-hero span { font-size: 11px; color: var(--apps-ink-3); }
+.apps-rating-dist { display: grid; gap: 6px; align-content: center; }
+.apps-rating-row { display: grid; grid-template-columns: 30px 1fr 28px; align-items: center; gap: 8px; border: 0; background: transparent; padding: 3px 6px; margin: 0 -6px; width: calc(100% + 12px); border-radius: 8px; color: var(--apps-ink-3); cursor: pointer; font-size: 11px; font-variant-numeric: tabular-nums; transition: background .16s ease, color .16s ease; }
+.apps-rating-row:hover { background: var(--apps-line-weak); }
+.apps-rating-row.is-active { background: color-mix(in srgb, var(--apps-gold) 14%, transparent); color: var(--apps-ink); }
+.apps-rating-row-label { display: inline-flex; align-items: center; gap: 2px; justify-content: flex-end; }
+.apps-rating-row-count { text-align: right; }
+.apps-rating-bar { display: block; height: 6px; border-radius: 999px; background: var(--apps-line-mid); overflow: hidden; }
+.apps-rating-bar i { display: block; height: 100%; border-radius: 999px; background: var(--apps-gold); transition: width .3s ease; }
+.apps-rating-dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid var(--apps-line); }
+.apps-rating-dim { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 10px; background: var(--apps-line-weak); }
+.apps-rating-dim span { font-size: 10.5px; color: var(--apps-ink-3); }
+.apps-rating-dim strong { font-size: 17px; font-weight: 650; color: var(--apps-ink); font-variant-numeric: tabular-nums; }
+
+.apps-my-review { display: grid; gap: 9px; padding: 14px 15px; border-radius: var(--apps-r-card); background: color-mix(in srgb, var(--apps-gold) 7%, var(--apps-surface-2)); border: 1px solid color-mix(in srgb, var(--apps-gold) 34%, var(--apps-line)); }
+.apps-my-review-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.apps-my-review-label { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.apps-my-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: color-mix(in srgb, var(--apps-gold) 20%, transparent); color: var(--apps-gold); font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
+.apps-my-review-actions { display: inline-flex; align-items: center; gap: 4px; }
+.apps-text-action { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--apps-ink-2); font-size: 11.5px; padding: 4px 8px; border-radius: 8px; cursor: pointer; transition: background .16s ease, color .16s ease; }
+.apps-text-action:hover:not(:disabled) { background: var(--apps-line-weak); color: var(--apps-ink); }
+.apps-text-action.is-danger { color: var(--apps-danger); }
+.apps-text-action.is-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--apps-danger) 12%, transparent); color: var(--apps-danger); }
+.apps-text-action:disabled { opacity: .5; cursor: default; }
+
+.apps-review-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.apps-review-rating { display: inline-flex; align-items: center; gap: 5px; }
+.apps-review-rating em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--apps-ink); font-variant-numeric: tabular-nums; }
+.apps-dim-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.apps-dim-chips span { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 999px; background: var(--apps-line-weak); border: 1px solid var(--apps-line); color: var(--apps-ink-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.apps-review-date { font-size: 11px; color: var(--apps-ink-3); font-variant-numeric: tabular-nums; }
+.apps-review-body { margin: 0; font-size: 13px; line-height: 1.62; color: var(--apps-ink-2); white-space: pre-wrap; word-break: break-word; }
+
+.apps-review-cta { display: flex; align-items: center; gap: 12px; padding: 13px 15px; border-radius: var(--apps-r-card); background: var(--apps-surface-2); border: 1px dashed var(--apps-line-soft); flex-wrap: wrap; }
+.apps-review-cta-stars { display: inline-flex; align-items: center; gap: 0; }
+.apps-review-cta-copy { flex: 1 1 150px; display: grid; gap: 2px; min-width: 0; }
+.apps-review-cta-copy strong { font-size: 13px; font-weight: 600; color: var(--apps-ink); }
+.apps-review-cta-copy small { font-size: 11px; color: var(--apps-ink-3); line-height: 1.4; }
+
+.apps-review-form { display: grid; gap: 12px; padding: 15px; border-radius: var(--apps-r-card); background: var(--apps-surface-2); border: 1px solid var(--apps-line); }
+.apps-review-form-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.apps-review-form-head strong { font-size: 13.5px; font-weight: 600; color: var(--apps-ink); }
+.apps-review-version { font-size: 10.5px; color: var(--apps-ink-3); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--apps-line); }
+.apps-review-rating-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.apps-review-rating-line > span { font-size: 12px; color: var(--apps-ink-2); min-width: 52px; }
+.apps-review-stars-input { display: inline-flex; align-items: center; gap: 2px; }
+.apps-review-rating-line em { font-style: normal; font-size: 12px; color: var(--apps-ink-2); }
+.apps-dim-list { display: grid; gap: 8px; }
+.apps-dim-row { display: grid; grid-template-columns: 52px 1fr 34px; align-items: center; gap: 10px; }
+.apps-dim-row > span { font-size: 12px; color: var(--apps-ink-2); }
+.apps-dim-row > em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--apps-ink); text-align: right; font-variant-numeric: tabular-nums; }
+.apps-dim-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.apps-dim-options button { height: 30px; border-radius: 9px; border: 1px solid var(--apps-line); background: var(--apps-surface); color: var(--apps-ink-2); font-size: 12px; font-weight: 500; cursor: pointer; transition: background .14s ease, border-color .14s ease, color .14s ease, transform .14s ease; font-variant-numeric: tabular-nums; }
+.apps-dim-options button:hover { border-color: var(--apps-line-soft); color: var(--apps-ink); }
+.apps-dim-options button.is-active { background: var(--apps-gold); border-color: var(--apps-gold); color: var(--apps-primary-ink); font-weight: 700; }
+.apps-dim-options button:active { transform: scale(.96); }
+.apps-review-count { display: flex; justify-content: space-between; font-size: 11px; color: var(--apps-ink-3); font-variant-numeric: tabular-nums; margin-top: -4px; }
+.apps-review-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.apps-review-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--apps-line-weak); border: 1px solid var(--apps-line); font-size: 11.5px; color: var(--apps-ink-2); }
+.apps-review-list { display: grid; gap: 10px; }
+.apps-review-card { padding: 13px 15px; border-radius: var(--apps-r-card); background: var(--apps-surface-2); border: 1px solid var(--apps-line); display: grid; gap: 7px; transition: border-color .16s ease, background .16s ease; }
+.apps-review-card:hover { border-color: var(--apps-line-soft); }
+.apps-review-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.apps-review-card-head strong { font-size: 13px; font-weight: 600; color: var(--apps-ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps-review-empty { margin: 4px 0 0; padding: 18px 12px; text-align: center; font-size: 12px; color: var(--apps-ink-3); border-radius: var(--apps-r-card); border: 1px dashed var(--apps-line); }
+
+@media (min-width: 720px) {
+  .apps-rating-card { grid-template-columns: 168px 1fr; align-items: center; gap: 10px 26px; padding: 18px 20px; }
+  .apps-rating-hero { border-right: 1px solid var(--apps-line); padding: 6px 0; }
+  .apps-rating-dims { grid-column: 1 / -1; }
+  .apps-review-form { padding: 18px; }
+}

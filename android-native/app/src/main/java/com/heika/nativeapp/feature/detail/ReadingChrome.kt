@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -64,7 +65,7 @@ import dev.chrisbanes.haze.HazeState
 @Composable
 fun ReadingTopBar(
     brand: String,
-    progress: Float,
+    progress: () -> Float,
     showToc: Boolean,
     showProgress: Boolean = true,
     onBack: () -> Unit,
@@ -76,7 +77,6 @@ fun ReadingTopBar(
 ) {
     val palette = customPalette ?: heikaReadingPalette()
     val glassActive = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
-    val animated by animateFloatAsState(progress.coerceIn(0f, 1f), tween(160), label = "reading-progress")
     Column(modifier.fillMaxWidth().zIndex(2f)) {
         Box(
             Modifier
@@ -133,14 +133,22 @@ fun ReadingTopBar(
             }
         }
         if (showProgress) {
-            Box(Modifier.fillMaxWidth().height(1.5.dp).background(palette.progressTrack)) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(animated)
-                        .height(1.5.dp)
-                        .background(palette.accent),
-                )
-            }
+            // 进度只在绘制阶段读取滚动状态，滚动时不会触发整页重组。
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(palette.progressTrack)
+                    .drawBehind {
+                        val p = progress().coerceIn(0f, 1f)
+                        if (p > 0f) {
+                            drawRect(
+                                color = palette.accent,
+                                size = androidx.compose.ui.geometry.Size(size.width * p, size.height),
+                            )
+                        }
+                    },
+            )
         }
     }
 }
@@ -149,7 +157,7 @@ fun ReadingTopBar(
 @Composable
 fun ReadingTocSheet(
     headings: List<MdHeading>,
-    currentOrdinal: Int,
+    currentOrdinal: () -> Int,
     onSelect: (MdHeading) -> Unit,
     onClose: () -> Unit,
     customPalette: HeikaReadingPalette? = null,
@@ -183,7 +191,8 @@ fun ReadingTocSheet(
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
                 items(headings, key = { "${it.ordinal}-${it.text}" }) { heading ->
-                    val active = heading.ordinal == currentOrdinal
+                    val activeOrdinal = currentOrdinal()
+                    val active = heading.ordinal == activeOrdinal
                     Row(
                         Modifier.fillMaxWidth()
                             .clickable { onSelect(heading) }

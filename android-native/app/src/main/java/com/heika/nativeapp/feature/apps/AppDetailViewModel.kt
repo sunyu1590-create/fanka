@@ -27,6 +27,10 @@ data class AppDetailState(
     val acquireResult: AppAcquireResult? = null,
     val reviewRating: Int = 5,
     val reviewBody: String = "",
+    val reviewSmoothness: Int = 5,
+    val reviewDesign: Int = 5,
+    val reviewValue: Int = 5,
+    val editingReview: Boolean = false,
     val reviewBusy: Boolean = false,
     val collectionsOpen: Boolean = false,
     val collections: List<AppCollectionItem> = emptyList(),
@@ -68,11 +72,16 @@ class AppDetailViewModel @Inject constructor(
                         categoryName = res.app.category?.name ?: "独立应用",
                     )
                     _state.update {
+                        val my = res.myReview
                         it.copy(
                             loading = false,
                             detail = res,
-                            reviewRating = res.myReview?.rating ?: 5,
-                            reviewBody = res.myReview?.body.orEmpty(),
+                            reviewRating = my?.rating ?: 5,
+                            reviewBody = my?.body.orEmpty(),
+                            reviewSmoothness = my?.smoothness ?: 5,
+                            reviewDesign = my?.design ?: 5,
+                            reviewValue = my?.value ?: 5,
+                            editingReview = false,
                         )
                     }
                     runCatching { repo.subscriptions() }.onSuccess { (slugs, _) ->
@@ -125,6 +134,46 @@ class AppDetailViewModel @Inject constructor(
     fun setPreviewImageUrl(url: String?) = _state.update { it.copy(previewImageUrl = url) }
     fun setReviewRating(rating: Int) = _state.update { it.copy(reviewRating = rating.coerceIn(1, 5)) }
     fun setReviewBody(body: String) = _state.update { it.copy(reviewBody = body) }
+    fun setReviewSmoothness(score: Int) = _state.update { it.copy(reviewSmoothness = score.coerceIn(1, 5)) }
+    fun setReviewDesign(score: Int) = _state.update { it.copy(reviewDesign = score.coerceIn(1, 5)) }
+    fun setReviewValue(score: Int) = _state.update { it.copy(reviewValue = score.coerceIn(1, 5)) }
+
+    /** 进入编辑：已有评价时回填维度分，未评价时从 5 星起步。 */
+    fun openReviewEditor() {
+        _state.update { s ->
+            val my = s.detail?.myReview
+            if (my != null) {
+                s.copy(
+                    editingReview = true,
+                    reviewRating = my.rating.coerceIn(1, 5),
+                    reviewBody = my.body,
+                    reviewSmoothness = my.smoothness ?: 5,
+                    reviewDesign = my.design ?: 5,
+                    reviewValue = my.value ?: 5,
+                )
+            } else {
+                s.copy(editingReview = true, reviewRating = 5, reviewBody = "", reviewSmoothness = 5, reviewDesign = 5, reviewValue = 5)
+            }
+        }
+    }
+
+    fun cancelReviewEditor() {
+        _state.update { s ->
+            val my = s.detail?.myReview
+            if (my != null) {
+                s.copy(
+                    editingReview = false,
+                    reviewRating = my.rating.coerceIn(1, 5),
+                    reviewBody = my.body,
+                    reviewSmoothness = my.smoothness ?: 5,
+                    reviewDesign = my.design ?: 5,
+                    reviewValue = my.value ?: 5,
+                )
+            } else {
+                s.copy(editingReview = false, reviewRating = 5, reviewBody = "", reviewSmoothness = 5, reviewDesign = 5, reviewValue = 5)
+            }
+        }
+    }
 
     fun acquireChannel(channelId: String, onReady: (AppAcquireResult) -> Unit) {
         val slug = _state.value.detail?.app?.slug ?: return
@@ -153,10 +202,21 @@ class AppDetailViewModel @Inject constructor(
         val latestVer = d.app.versions.firstOrNull { it.latest }?.name ?: d.app.versions.firstOrNull()?.name.orEmpty()
         viewModelScope.launch(HeikaCoroutineGuard) {
             _state.update { it.copy(reviewBusy = true) }
-            runCatching { repo.review(d.app.slug, _state.value.reviewRating, body, latestVer) }
+            val s = _state.value
+            runCatching {
+                repo.review(
+                    slug = d.app.slug,
+                    rating = s.reviewRating,
+                    body = body,
+                    versionName = latestVer,
+                    smoothness = s.reviewSmoothness,
+                    design = s.reviewDesign,
+                    value = s.reviewValue,
+                )
+            }
                 .onSuccess {
-                    _state.update { it.copy(reviewBusy = false) }
-                    HeikaNoticeBus.show("评价已发布")
+                    _state.update { it.copy(reviewBusy = false, editingReview = false) }
+                    HeikaNoticeBus.show(if (d.myReview != null) "评价已更新" else "评价已发布")
                     load(d.app.slug)
                 }
                 .onFailure { err ->

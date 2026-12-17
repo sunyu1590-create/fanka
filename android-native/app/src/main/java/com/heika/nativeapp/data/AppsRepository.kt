@@ -111,6 +111,17 @@ data class AppReview(
     val version: String,
     val nickname: String,
     val createdAt: String,
+    val smoothness: Int? = null,
+    val design: Int? = null,
+    val value: Int? = null,
+    val updatedAt: String = "",
+)
+
+data class AppSubScores(
+    val smoothness: Double? = null,
+    val design: Double? = null,
+    val value: Double? = null,
+    val count: Int = 0,
 )
 
 data class LinkedPostBrief(
@@ -140,6 +151,7 @@ data class AppDetail(
     val myReview: AppReview?,
     val favorited: Boolean,
     val isTeam: Boolean = false,
+    val subscoreAverages: AppSubScores? = null,
 )
 
 data class AppAcquireResult(
@@ -343,6 +355,7 @@ class AppsRepository @Inject constructor(
         val data = request("/api/v1/apps/${encode(slug)}") ?: JSONObject()
         val app = data.optJSONObject("app")?.let(::app) ?: throw IOException("应用不存在")
         val breakdown = data.optJSONObject("ratingBreakdown")
+        val subscoreJson = data.optJSONObject("subscoreAverages")
         AppDetail(
             app = app,
             reviews = data.optJSONArray("reviews").jsonObjects().map(::review),
@@ -360,6 +373,14 @@ class AppsRepository @Inject constructor(
             myReview = data.optJSONObject("myReview")?.let(::review),
             favorited = data.optBoolean("favorited"),
             isTeam = data.optBoolean("isTeam"),
+            subscoreAverages = subscoreJson?.let {
+                AppSubScores(
+                    smoothness = it.optDoubleOrNull("smoothness"),
+                    design = it.optDoubleOrNull("design"),
+                    value = it.optDoubleOrNull("value"),
+                    count = it.optInt("count", 0),
+                )
+            },
         )
     }
 
@@ -367,8 +388,24 @@ class AppsRepository @Inject constructor(
         post(slug, JSONObject().put("action", "favorite").put("value", value))
     }
 
-    suspend fun review(slug: String, rating: Int, body: String, versionName: String = "") {
-        post(slug, JSONObject().put("action", "review").put("rating", rating).put("body", body).put("versionName", versionName))
+    suspend fun review(
+        slug: String,
+        rating: Int,
+        body: String,
+        versionName: String = "",
+        smoothness: Int? = null,
+        design: Int? = null,
+        value: Int? = null,
+    ) {
+        val payload = JSONObject()
+            .put("action", "review")
+            .put("rating", rating)
+            .put("body", body)
+            .put("versionName", versionName)
+        smoothness?.let { payload.put("smoothness", it) }
+        design?.let { payload.put("design", it) }
+        value?.let { payload.put("value", it) }
+        post(slug, payload)
     }
 
     suspend fun deleteReview(slug: String) {
@@ -846,15 +883,41 @@ class AppsRepository @Inject constructor(
         updatedAt = row.optString("updatedAt"),
     )
 
-    private fun review(row: JSONObject) = AppReview(
-        id = row.optString("id"),
-        userId = row.optString("user_id"),
-        rating = row.optInt("rating"),
-        body = row.optString("body"),
-        version = row.optString("version_name"),
-        nickname = row.optJSONObject("profiles")?.optString("nickname").orEmpty(),
-        createdAt = row.optString("created_at"),
-    )
+    private fun review(row: JSONObject): AppReview {
+        var body = row.optString("body")
+        var smoothness = row.optIntOrNull("smoothness")
+        var design = row.optIntOrNull("design")
+        var value = row.optIntOrNull("value")
+        var version = row.optString("version_name")
+        // 兼容旧数据：正文前缀 [v1.0.0 · 流畅5 / 颜值5 / 性价比5]
+        val legacy = Regex("^\\[v([^\\]]*?)\\s*·\\s*流畅(\\d)\\s*/\\s*颜值(\\d)\\s*/\\s*性价比(\\d)\\]\\s*").find(body)
+        if (legacy != null) {
+            body = body.removeRange(legacy.range).trimStart()
+            if (version.isBlank()) version = "v" + legacy.groupValues[1].trim().trimStart('v', 'V')
+            if (smoothness == null) smoothness = legacy.groupValues[2].toIntOrNull()
+            if (design == null) design = legacy.groupValues[3].toIntOrNull()
+            if (value == null) value = legacy.groupValues[4].toIntOrNull()
+        }
+        return AppReview(
+            id = row.optString("id"),
+            userId = row.optString("user_id"),
+            rating = row.optInt("rating"),
+            body = body,
+            version = version,
+            nickname = row.optJSONObject("profiles")?.optString("nickname").orEmpty(),
+            createdAt = row.optString("created_at"),
+            smoothness = smoothness,
+            design = design,
+            value = value,
+            updatedAt = row.optString("updated_at"),
+        )
+    }
+
+    private fun JSONObject.optIntOrNull(key: String): Int? =
+        if (isNull(key)) null else optInt(key).takeIf { it in 1..5 }
+
+    private fun JSONObject.optDoubleOrNull(key: String): Double? =
+        if (isNull(key)) null else optDouble(key).takeUnless { it.isNaN() }
 
     // ---------- 请求 ----------
 

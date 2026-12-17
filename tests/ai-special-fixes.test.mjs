@@ -98,7 +98,8 @@ test("安卓 AI 入口随内容滚动，详情页顶栏实心且无图不占位"
   assert.match(detail, /ReadingTopBar\(/);
   // 进度线挂在顶栏下方，只有长文显示
   assert.match(chrome, /palette\.progressTrack/);
-  assert.match(chrome, /fillMaxWidth\(animated\)/);
+  // 进度条改为绘制阶段读取滚动状态，滚动不触发整页重组
+  assert.match(chrome, /progress\(\)\.coerceIn/);
   // 底部操作栏常驻，不随滚动隐藏
   assert.match(detail, /ReadingDock\(/);
   assert.doesNotMatch(detail, /AnimatedVisibility\(visible = scrolled/);

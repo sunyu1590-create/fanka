@@ -73,15 +73,27 @@ fun AppsAcquisitionsScreen(
             .fillMaxSize()
             .background(p.bg),
     ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+        // 顶部固定液态玻璃壳（不随内容滚动）
+        AppsShellHeader(
+            hazeState = hazeState,
+            showSearchButton = true,
+            onSearch = onOpenDiscover,
+            onPublish = onOpenPublish,
+            onOpenCollections = { viewModel.openCollections() },
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+        )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .hazeSource(hazeState),
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = rememberAppsTopContentPadding(),
+                    top = 8.dp,
                     bottom = rememberAppsBottomContentPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -421,16 +433,7 @@ fun AppsAcquisitionsScreen(
             }
         }
 
-        AppsShellHeader(
-            hazeState = hazeState,
-            showSearchButton = true,
-            onSearch = onOpenDiscover,
-            onPublish = onOpenPublish,
-            onOpenCollections = { viewModel.openCollections() },
-            onBackToMain = onBackToMain,
-            onOpenMall = onOpenMall,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
+        }
 
         if (state.collectionsOpen) {
             AppsCollectionsDialog(

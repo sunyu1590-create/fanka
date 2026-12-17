@@ -104,6 +104,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.heika.nativeapp.feature.detail.ReadingBackgroundLayer
+import com.heika.nativeapp.feature.detail.ImagePreviewOverlay
+import com.heika.nativeapp.ui.ImageLocalHideStore
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
@@ -219,21 +221,25 @@ fun MessagesScreen(
         }
     }
     var chatImagePreview by remember { mutableStateOf<String?>(null) }
+    val hiddenChatImages by ImageLocalHideStore.hidden.collectAsStateWithLifecycle()
+    val chatImageUrls = remember(state.messages, hiddenChatImages) {
+        state.messages.mapNotNull { it.mediaUrl?.takeIf { url -> url.isNotBlank() } }
+            .filterNot { it in hiddenChatImages }
+            .distinct()
+    }
     Column(Modifier.fillMaxSize()) {
         chatImagePreview?.let { previewUrl ->
+            val previewUrls = if (chatImageUrls.isEmpty()) listOf(previewUrl) else chatImageUrls
+            val previewIndex = previewUrls.indexOf(previewUrl).coerceAtLeast(0)
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = { chatImagePreview = null },
                 properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
             ) {
-                Box(
-                    Modifier.fillMaxSize().background(Color.Black).clickable { chatImagePreview = null },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AsyncImage(
-                        model = previewUrl,
-                        contentDescription = "聊天图片预览",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth(),
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    ImagePreviewOverlay(
+                        urls = previewUrls,
+                        initialIndex = previewIndex,
+                        onClose = { chatImagePreview = null },
                     )
                 }
             }
@@ -1411,6 +1417,7 @@ private fun MessageBubble(
                 val isImageMessage = message.messageType == "image" || (message.mediaPath != null && message.mediaUrl != null)
                 if (isImageMessage) {
                     val imageUrl = message.mediaUrl
+                    val localHidden by ImageLocalHideStore.hidden.collectAsStateWithLifecycle()
                     var imageFailed by remember(imageUrl) { mutableStateOf(false) }
                     val previewInteraction = remember { MutableInteractionSource() }
                     val imagePressed by previewInteraction.collectIsPressedAsState()
@@ -1424,11 +1431,19 @@ private fun MessageBubble(
                             onLongClick = onLongClick,
                         )
                         .background(background)
-                    if (imageUrl.isNullOrBlank() || imageFailed) {
+                    if (imageUrl.isNullOrBlank() || imageFailed || (imageUrl != null && imageUrl in localHidden)) {
                         Box(imageModifier.padding(horizontal = 16.dp, vertical = 20.dp), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(HeikaIcons.Image, null, Modifier.size(22.dp), tint = metaTint)
-                                Text(if (imageFailed) "图片加载失败" else "图片链接已过期", color = metaTint, fontSize = 11.sp)
+                                Text(
+                                    when {
+                                        imageUrl != null && imageUrl in localHidden -> "图片已在本设备隐藏"
+                                        imageFailed -> "图片加载失败"
+                                        else -> "图片链接已过期"
+                                    },
+                                    color = metaTint,
+                                    fontSize = 11.sp,
+                                )
                             }
                         }
                     } else {

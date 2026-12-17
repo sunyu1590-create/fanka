@@ -42,6 +42,20 @@ import {
   IpStar,
 } from "./IconParkIcons";
 
+type ReviewItem = {
+  id: string;
+  user_id?: string;
+  rating: number;
+  body: string;
+  version_name?: string | null;
+  smoothness?: number | null;
+  design?: number | null;
+  value?: number | null;
+  created_at: string;
+  updated_at?: string | null;
+  profiles?: { nickname?: string } | null;
+};
+
 type Channel = {
   id: string;
   channelType: string;
@@ -167,6 +181,30 @@ function formatCompact(n: number) {
   return String(n);
 }
 
+const REVIEW_DIMENSIONS = [
+  ["smoothness", "流畅度"],
+  ["design", "颜值"],
+  ["value", "性价比"],
+] as const;
+
+function Stars({ value, size = 13 }: { value: number; size?: number }) {
+  const filled = Math.round(value);
+  return (
+    <span className="apps-stars" aria-label={`${value.toFixed ? value.toFixed(1) : value} 星`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <IpStar key={n} size={size} color="var(--apps-gold)" fill={n <= filled ? "currentColor" : "none"} />
+      ))}
+    </span>
+  );
+}
+
+function reviewDate(value?: string | null) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("zh-CN", { year: "numeric", month: "short", day: "numeric" });
+}
+
 export default function AppDetailClient({ slug }: { slug: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -178,8 +216,11 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [scrolledHeader, setScrolledHeader] = useState(false);
   const [notice, setNotice] = useState("");
   const [app, setApp] = useState<AppDetail | null>(null);
-  const [reviews, setReviews] = useState<{ id: string; rating: number; body: string; created_at: string; profiles?: { nickname?: string } }[]>([]);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [myReview, setMyReview] = useState<ReviewItem | null>(null);
+  const [editingReview, setEditingReview] = useState(false);
   const [ratingBreakdown, setRatingBreakdown] = useState<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+  const [subscoreAverages, setSubscoreAverages] = useState<{ smoothness: number | null; design: number | null; value: number | null; count: number }>({ smoothness: null, design: null, value: null, count: 0 });
   const [reviewSort, setReviewSort] = useState<"latest" | "highest" | "lowest">("latest");
   const [relatedApps, setRelatedApps] = useState<{ id: string; slug: string; name: string; tagline: string; iconUrl: string | null; pricingType: string }[]>([]);
   const [linkedPosts, setLinkedPosts] = useState<{ id: string; client_id: number | null; title: string }[]>([]);
@@ -199,7 +240,6 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const clientPlatform = useMemo(() => detectClientPlatform(), []);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewBody, setReviewBody] = useState("");
-  const [hasMyReview, setHasMyReview] = useState(false);
   const [lastDownload, setLastDownload] = useState<{ url: string; fileName?: string; sha256?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [isTeam, setIsTeam] = useState(false);
@@ -222,10 +262,11 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       const data = await publicRequest<{
         app: AppDetail;
         redirectedFrom?: string | null;
-        reviews: typeof reviews;
+        reviews: ReviewItem[];
         ratingBreakdown?: Record<number, number>;
+        subscoreAverages?: { smoothness: number | null; design: number | null; value: number | null; count: number };
         relatedApps?: typeof relatedApps;
-        myReview?: { rating: number; body: string } | null;
+        myReview?: ReviewItem | null;
         linkedPosts: typeof linkedPosts;
         linkedProducts: LinkedProduct[];
         favorited: boolean;
@@ -236,13 +277,24 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setApp(data.app);
       setReviews(data.reviews || []);
       if (data.ratingBreakdown) setRatingBreakdown(data.ratingBreakdown);
+      if (data.subscoreAverages) setSubscoreAverages(data.subscoreAverages);
       setRelatedApps(data.relatedApps || []);
       if (data.myReview) {
-        setHasMyReview(true);
+        setMyReview(data.myReview);
         setReviewRating(data.myReview.rating || 5);
         setReviewBody(data.myReview.body || "");
+        setSubScores({
+          smoothness: data.myReview.smoothness || 5,
+          design: data.myReview.design || 5,
+          value: data.myReview.value || 5,
+        });
+        setEditingReview(false);
       } else {
-        setHasMyReview(false);
+        setMyReview(null);
+        setReviewRating(5);
+        setReviewBody("");
+        setSubScores({ smoothness: 5, design: 5, value: 5 });
+        setEditingReview(false);
       }
       if (data.redirectedFrom && typeof window !== "undefined") {
         window.history.replaceState(null, "", `/apps/${encodeURIComponent(data.app.slug)}${suffix}`);
@@ -286,6 +338,15 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const totalRated = useMemo(() => Object.values(ratingBreakdown).reduce((acc, n) => acc + Number(n || 0), 0), [ratingBreakdown]);
+  const visibleReviews = useMemo(() => {
+    const list = reviews.filter((r) => r.id !== myReview?.id && (starFilter === null || r.rating === starFilter));
+    return list.sort((a, b) =>
+      reviewSort === "highest" ? b.rating - a.rating
+        : reviewSort === "lowest" ? a.rating - b.rating
+        : (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
+  }, [reviews, myReview?.id, starFilter, reviewSort]);
 
   const primaryChannel = useMemo(
     () => app?.channels.find((c) => c.id === selectedChannelId) || app?.channels[0] || null,
@@ -397,9 +458,13 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         action: "review",
         rating: reviewRating,
         body: reviewBody.trim(),
+        smoothness: subScores.smoothness,
+        design: subScores.design,
+        value: subScores.value,
         versionName: app.versions[0]?.versionName || null,
       });
-      setNotice("评价已提交");
+      setNotice(myReview ? "评价已更新" : "评价已提交");
+      setEditingReview(false);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "评价提交失败");
@@ -415,9 +480,11 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     setBusy(true);
     try {
       await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, { action: "delete_review" });
-      setHasMyReview(false);
+      setMyReview(null);
+      setEditingReview(false);
       setReviewBody("");
       setReviewRating(5);
+      setSubScores({ smoothness: 5, design: 5, value: 5 });
       setNotice("已删除评价");
       await load();
     } catch (e) {
@@ -1110,128 +1177,243 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               </section>
             )}
 
-            <section className="apps-panel">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>用户评价（{reviews.length}）</h2>
+            <section className="apps-panel apps-reviews">
+              <div className="apps-reviews-head">
+                <div className="apps-reviews-title">
+                  <h2>用户评价</h2>
+                  {reviews.length > 0 && (
+                    <span className="apps-reviews-inline">
+                      <Stars value={app.ratingAverage} size={12} />
+                      {app.ratingAverage.toFixed(1)} · {app.ratingCount || totalRated || reviews.length} 条
+                    </span>
+                  )}
+                </div>
                 {reviews.length > 1 && (
-                  <div style={{ display: "flex", gap: 4 }}>
+                  <div className="apps-sort-tabs" role="group" aria-label="评价排序">
                     {([["latest", "最新"], ["highest", "高分"], ["lowest", "低分"]] as const).map(([k, lbl]) => (
-                      <button key={k} type="button" className={reviewSort === k ? "apps-btn-primary" : "apps-btn-ghost"} style={{ fontSize: 11.5, padding: "4px 9px" }} onClick={() => setReviewSort(k)}>{lbl}</button>
+                      <button key={k} type="button" className={reviewSort === k ? "is-active" : ""} onClick={() => setReviewSort(k)} aria-pressed={reviewSort === k}>{lbl}</button>
                     ))}
                   </div>
                 )}
               </div>
+
               {reviews.length > 0 && (
-                <div className="apps-rating-overview">
-                  <div className="apps-rating-big">
+                <div className="apps-rating-card">
+                  <div className="apps-rating-hero">
                     <strong>{app.ratingAverage.toFixed(1)}</strong>
-                    <span style={{ fontSize: 11, color: "var(--apps-ink-3)" }}>满分 5 分</span>
-                    <span style={{ display: "block", fontSize: 11, color: "var(--apps-ink-2)", marginTop: 2 }}>{reviews.length} 条评价</span>
+                    <Stars value={app.ratingAverage} size={13} />
+                    <span>{app.ratingCount || totalRated || reviews.length} 条评价</span>
                   </div>
-                  <div style={{ display: "grid", gap: 5, fontSize: 11, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                  <div className="apps-rating-dist">
                     {[5, 4, 3, 2, 1].map((star) => {
                       const cnt = ratingBreakdown[star] || 0;
-                      const pct = reviews.length ? Math.round((cnt / reviews.length) * 100) : 0;
+                      const base = app.ratingCount || totalRated || reviews.length || 1;
+                      const pct = Math.min(100, Math.round((cnt / base) * 100));
                       return (
                         <button
                           key={star}
                           type="button"
+                          className={`apps-rating-row${starFilter === star ? " is-active" : ""}`}
                           onClick={() => setStarFilter((prev) => (prev === star ? null : star))}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            border: 0,
-                            background: starFilter === star ? "var(--apps-surface-2)" : "transparent",
-                            borderRadius: 6,
-                            padding: "2px 4px",
-                            color: "inherit",
-                            cursor: "pointer",
-                          }}
                           aria-pressed={starFilter === star}
+                          aria-label={`筛选 ${star} 星评价`}
                         >
-                          <span style={{ width: 24, display: "inline-flex", alignItems: "center", gap: 2 }}>{star}<IpStar color="var(--apps-gold)" size={10} fill="currentColor" /></span>
-                          <div className="apps-rating-bar"><div className="apps-rating-bar-fill" style={{ width: `${pct}%` }} /></div>
-                          <span style={{ width: 24, textAlign: "right" }}>{cnt}</span>
+                          <span className="apps-rating-row-label">{star}<IpStar size={10} color="var(--apps-gold)" fill="currentColor" /></span>
+                          <span className="apps-rating-bar"><i style={{ width: `${pct}%` }} /></span>
+                          <span className="apps-rating-row-count">{cnt}</span>
                         </button>
                       );
                     })}
                   </div>
-                </div>
-              )}
-              <form onSubmit={(e) => void submitReview(e)} style={{ display: "grid", gap: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={`apps-star-btn${reviewRating >= n ? " filled" : ""}`}
-                      onClick={() => setReviewRating(n)}
-                      aria-label={`${n} 星`}
-                    >
-                      <IpStar color="var(--apps-gold)" size={19} fill={reviewRating >= n ? "currentColor" : "none"} />
-                    </button>
-                  ))}
-                  <span style={{ fontSize: 12, color: "var(--apps-ink-2)", marginLeft: 6 }}>
-                    {["", "很差", "较差", "一般", "推荐", "强烈推荐"][reviewRating]}
-                  </span>
-                </div>
-                <div className="apps-subscore-row">
-                  {([["smoothness", "流畅度"], ["design", "颜值"], ["value", "性价比"]] as const).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className="apps-subscore-chip"
-                      onClick={() => setSubScores((prev) => ({ ...prev, [key]: prev[key] <= 1 ? 5 : prev[key] - 1 }))}
-                      aria-label={`切换${label}评分`}
-                    >
-                      <span>{label}</span>
-                      <strong>{subScores[key]}.0</strong>
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="apps-btn-ghost"
-                    style={{ fontSize: 11, padding: "3px 8px" }}
-                    onClick={() => {
-                      const prefix = `[v${latestVersion} · 流畅${subScores.smoothness} / 颜值${subScores.design} / 性价比${subScores.value}] `;
-                      setReviewBody((prev) => (prev.startsWith("[v") ? prev : `${prefix}${prev}`));
-                    }}
-                  >
-                    填入评测模板
-                  </button>
-                </div>
-                <textarea className="apps-textarea" rows={3} value={reviewBody} onChange={(e) => setReviewBody(e.target.value)} placeholder="写下真实使用体验（至少 2 个字）…" maxLength={1000} />
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-                  <span>{reviewBody.trim().length > 0 && reviewBody.trim().length < 2 ? "至少输入 2 个字" : ""}</span>
-                  <span>{reviewBody.length} / 1000</span>
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="submit" className="apps-btn-primary" disabled={busy || reviewBody.trim().length < 2}>{hasMyReview ? "更新评价" : "提交评价"}</button>
-                  {hasMyReview && (
-                    <button type="button" className="apps-btn-ghost" disabled={busy} onClick={() => void deleteMyReview()}>
-                      <IpDelete size={13} /> 删除
-                    </button>
+                  {(subscoreAverages.smoothness != null || subscoreAverages.design != null || subscoreAverages.value != null) && (
+                    <div className="apps-rating-dims">
+                      {REVIEW_DIMENSIONS.map(([key, label]) => (
+                        <div key={key} className="apps-rating-dim">
+                          <span>{label}</span>
+                          <strong>{subscoreAverages[key] != null ? Number(subscoreAverages[key]).toFixed(1) : "—"}</strong>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
-              </form>
-              {starFilter !== null && (
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, color: "var(--apps-ink-2)" }}>
-                  <span>当前筛选：{starFilter} 星评价</span>
-                  <button type="button" className="apps-btn-ghost" style={{ fontSize: 11, padding: "2px 8px" }} onClick={() => setStarFilter(null)}>清除筛选</button>
+              )}
+
+              {myReview && !editingReview ? (
+                <article className="apps-my-review">
+                  <div className="apps-my-review-head">
+                    <div className="apps-my-review-label">
+                      <span className="apps-my-badge">我的评价</span>
+                      <span className="apps-review-date">{myReview.version_name ? `v${String(myReview.version_name).replace(/^v/i, "")} · ` : ""}{reviewDate(myReview.created_at)}</span>
+                    </div>
+                    <div className="apps-my-review-actions">
+                      <button
+                        type="button"
+                        className="apps-text-action"
+                        disabled={busy}
+                        onClick={() => {
+                          setReviewRating(myReview.rating || 5);
+                          setReviewBody(myReview.body || "");
+                          setSubScores({ smoothness: myReview.smoothness || 5, design: myReview.design || 5, value: myReview.value || 5 });
+                          setEditingReview(true);
+                        }}
+                      >
+                        编辑
+                      </button>
+                      <button type="button" className="apps-text-action is-danger" disabled={busy} onClick={() => void deleteMyReview()}>
+                        <IpDelete size={13} /> 删除
+                      </button>
+                    </div>
+                  </div>
+                  <div className="apps-review-card-meta">
+                    <span className="apps-review-rating"><Stars value={myReview.rating} size={13} /><em>{myReview.rating}.0</em></span>
+                    {(myReview.smoothness != null || myReview.design != null || myReview.value != null) && (
+                      <div className="apps-dim-chips">
+                        {myReview.smoothness != null && <span>流畅 {myReview.smoothness}</span>}
+                        {myReview.design != null && <span>颜值 {myReview.design}</span>}
+                        {myReview.value != null && <span>性价比 {myReview.value}</span>}
+                      </div>
+                    )}
+                  </div>
+                  <p className="apps-review-body">{myReview.body}</p>
+                </article>
+              ) : editingReview ? (
+                <form className="apps-review-form" onSubmit={(e) => void submitReview(e)}>
+                  <div className="apps-review-form-head">
+                    <strong>{myReview ? "编辑评价" : "写评价"}</strong>
+                    {latestVersion && <span className="apps-review-version">v{latestVersion}</span>}
+                  </div>
+                  <div className="apps-review-rating-line">
+                    <span>总体评分</span>
+                    <div className="apps-review-stars-input">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`apps-star-btn${reviewRating >= n ? " filled" : ""}`}
+                          onClick={() => setReviewRating(n)}
+                          aria-label={`${n} 星`}
+                          aria-pressed={reviewRating === n}
+                        >
+                          <IpStar color="var(--apps-gold)" size={22} fill={reviewRating >= n ? "currentColor" : "none"} />
+                        </button>
+                      ))}
+                    </div>
+                    <em>{["", "很差", "较差", "一般", "推荐", "强烈推荐"][reviewRating]}</em>
+                  </div>
+                  <div className="apps-dim-list">
+                    {REVIEW_DIMENSIONS.map(([key, label]) => (
+                      <div className="apps-dim-row" key={key}>
+                        <span>{label}</span>
+                        <div className="apps-dim-options" role="group" aria-label={`${label}评分`}>
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              className={subScores[key] === n ? "is-active" : ""}
+                              onClick={() => setSubScores((prev) => ({ ...prev, [key]: n }))}
+                              aria-pressed={subScores[key] === n}
+                              aria-label={`${label} ${n} 分`}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                        <em>{subScores[key]}.0</em>
+                      </div>
+                    ))}
+                  </div>
+                  <textarea
+                    className="apps-textarea"
+                    rows={4}
+                    value={reviewBody}
+                    onChange={(e) => setReviewBody(e.target.value)}
+                    placeholder="说说实际体验：哪里流畅、设计如何、值不值得用（至少 2 个字）…"
+                    maxLength={1000}
+                  />
+                  <div className="apps-review-count">
+                    <span>{reviewBody.trim().length > 0 && reviewBody.trim().length < 2 ? "至少输入 2 个字" : ""}</span>
+                    <span>{reviewBody.length} / 1000</span>
+                  </div>
+                  <div className="apps-review-form-actions">
+                    <button type="submit" className="apps-btn-primary" disabled={busy || reviewBody.trim().length < 2}>
+                      {myReview ? "保存修改" : "发布评价"}
+                    </button>
+                    <button
+                      type="button"
+                      className="apps-btn-ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditingReview(false);
+                        if (myReview) {
+                          setReviewRating(myReview.rating || 5);
+                          setReviewBody(myReview.body || "");
+                          setSubScores({ smoothness: myReview.smoothness || 5, design: myReview.design || 5, value: myReview.value || 5 });
+                        } else {
+                          setReviewRating(5);
+                          setReviewBody("");
+                          setSubScores({ smoothness: 5, design: 5, value: 5 });
+                        }
+                      }}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="apps-review-cta">
+                  <div className="apps-review-cta-stars">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className="apps-star-btn"
+                        onClick={() => { setReviewRating(n); setEditingReview(true); }}
+                        aria-label={`${n} 星评价`}
+                      >
+                        <IpStar color="var(--apps-gold)" size={20} fill={n <= reviewRating ? "currentColor" : "none"} />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="apps-review-cta-copy">
+                    <strong>写下你的评价</strong>
+                    <small>点星星选择评分，聊聊流畅度、颜值和性价比</small>
+                  </div>
+                  <button type="button" className="apps-btn-primary" onClick={() => setEditingReview(true)}>写评价</button>
                 </div>
               )}
-              {reviews.length ? [...reviews].filter((r) => starFilter === null || r.rating === starFilter).sort((a, b) => reviewSort === "highest" ? b.rating - a.rating : reviewSort === "lowest" ? a.rating - b.rating : (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0)).map((r) => (
-                <div key={r.id} className="apps-review-card">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                    <strong style={{ fontSize: 13 }}>{r.profiles?.nickname || "黑卡用户"}</strong>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 2, color: "var(--apps-gold)" }} aria-label={`${r.rating} 星`}>
-                      {Array.from({ length: r.rating }).map((_, idx) => <IpStar color="var(--apps-gold)" key={idx} size={12} fill="currentColor" />)}
-                    </span>
-                  </div>
-                  <p style={{ margin: 0, fontSize: 13, color: "var(--apps-ink-2)", lineHeight: 1.55 }}>{r.body}</p>
+
+              {starFilter !== null && (
+                <div className="apps-review-filter-bar">
+                  <span>正在查看 {starFilter} 星评价</span>
+                  <button type="button" className="apps-btn-ghost" onClick={() => setStarFilter(null)}>清除筛选</button>
                 </div>
-              )) : <small style={{ color: "var(--apps-ink-3)" }}>暂无评价</small>}
+              )}
+
+              <div className="apps-review-list">
+                {visibleReviews.length > 0 ? visibleReviews.map((r) => (
+                  <article key={r.id} className="apps-review-card">
+                    <header className="apps-review-card-head">
+                      <strong>{r.profiles?.nickname || "黑卡用户"}</strong>
+                      <Stars value={r.rating} size={12} />
+                    </header>
+                    <div className="apps-review-card-meta">
+                      {(r.smoothness != null || r.design != null || r.value != null) && (
+                        <div className="apps-dim-chips">
+                          {r.smoothness != null && <span>流畅 {r.smoothness}</span>}
+                          {r.design != null && <span>颜值 {r.design}</span>}
+                          {r.value != null && <span>性价比 {r.value}</span>}
+                        </div>
+                      )}
+                      <span className="apps-review-date">{r.version_name ? `v${String(r.version_name).replace(/^v/i, "")} · ` : ""}{reviewDate(r.created_at)}</span>
+                    </div>
+                    <p className="apps-review-body">{r.body}</p>
+                  </article>
+                )) : (
+                  <p className="apps-review-empty">
+                    {starFilter !== null ? "该星级下暂无其他评价" : reviews.length > 0 ? "暂时没有其他评价" : "还没有评价，来写下第一条真实体验吧"}
+                  </p>
+                )}
+              </div>
             </section>
 
             {relatedApps.length > 0 && (

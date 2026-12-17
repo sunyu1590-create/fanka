@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.62",
+    date: "2026.12.17",
+    notes: [
+      { category: "新功能", text: "应用中心评价体系升级：新增「流畅度 / 颜值 / 性价比」三维评分，接口与数据库同步支持；旧评价自动兼容解析，历史分数回填。" },
+      { category: "体验优化", text: "应用中心评分区全面重做：大分数摘要卡、可点击筛选的星级分布条、三维均分，已发布评价收束为单一「我的评价」卡（编辑 / 删除），编辑态一次完成总体星级、三维评分与正文修改。" },
+      { category: "新功能", text: "网页端全局图片查看器：Markdown 正文图片与私聊图片可双指 / 滚轮缩放、拖拽、双击放大、多图切换，并支持下载保存。" },
+      { category: "体验优化", text: "应用详情接口评价统计改为统一查询，删除与提交评价后自动同步应用总评分与评价数。" },
+      { category: "问题修复", text: "图片查看器交互与样式统一，导出下载失败时自动降级新窗口打开。" },
+    ],
+  },
+  {
     version: "2.78.61",
     date: "2026.12.17",
     notes: [

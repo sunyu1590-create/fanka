@@ -68,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.heika.nativeapp.ui.HeikaReadingType
 import com.heika.nativeapp.ui.heikaReadingPalette
@@ -224,20 +225,24 @@ fun PostDetailScreen(
     val listState = rememberLazyListState()
     var articleHeight by remember { mutableFloatStateOf(0f) }
     val readable = headings.size >= 3
-    val scrolled by remember { derivedStateOf {
+    // 滚动状态只在真正需要时（绘制进度条 / 打开目录 / 停手写盘）才读取，
+    // 避免滚动时触发整页详情页重组导致掉帧。
+    fun computeScrolled(): Float {
         val info = listState.layoutInfo
-        val first = info.visibleItemsInfo.firstOrNull() ?: return@derivedStateOf 0f
-        if (first.index == 0) (-first.offset).toFloat() else articleHeight
-    } }
+        val first = info.visibleItemsInfo.firstOrNull() ?: return 0f
+        return if (first.index == 0) (-first.offset).toFloat() else articleHeight
+    }
     // 进度按「已读过的可滚动距离」算：顶部 0、读到末尾 1，不会一进来就显示一半。
-    val progress by remember { derivedStateOf {
+    fun computeProgress(): Float {
         val viewport = listState.layoutInfo.viewportEndOffset.toFloat()
         val span = articleHeight - viewport
-        if (articleHeight <= 0f || span <= 0f) 0f else (scrolled / span).coerceIn(0f, 1f)
-    } }
-    val currentHeading by remember { derivedStateOf {
-        headingOffsets.entries.filter { it.value <= scrolled + 140f }.maxByOrNull { it.value }?.key ?: -1
-    } }
+        if (articleHeight <= 0f || span <= 0f) return 0f
+        return (computeScrolled() / span).coerceIn(0f, 1f)
+    }
+    fun computeCurrentHeading(): Int {
+        val scrolledNow = computeScrolled()
+        return headingOffsets.entries.filter { it.value <= scrolledNow + 140f }.maxByOrNull { it.value }?.key ?: -1
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val headerOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { 78.dp.toPx() }
 
@@ -272,15 +277,18 @@ fun PostDetailScreen(
             )
         }
     }
-    // 进度写盘做节流：只在停手 1.2s 后写一次，且变化超过 2%。
+    // 进度写盘做节流：只在停手 1.2s 后写一次，且变化超过 2%；用 snapshotFlow 监听避免整页重组。
     var lastSaved by remember(state.post?.cloudId, post?.cloudId) { mutableFloatStateOf(-1f) }
-    LaunchedEffect(progress, readable) {
+    LaunchedEffect(readable, state.post?.cloudId, post?.cloudId) {
         val id = state.post?.cloudId ?: post?.cloudId ?: return@LaunchedEffect
-        if (!readable || progress <= 0.02f) return@LaunchedEffect
-        if (lastSaved > 0f && kotlin.math.abs(progress - lastSaved) < 0.02f) return@LaunchedEffect
-        delay(1200)
-        lastSaved = progress
-        viewModel.recordReadingProgress(id, progress)
+        if (!readable) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { computeProgress() }.collectLatest { p ->
+            if (p <= 0.02f) return@collectLatest
+            if (lastSaved > 0f && kotlin.math.abs(p - lastSaved) < 0.02f) return@collectLatest
+            delay(1200)
+            lastSaved = p
+            viewModel.recordReadingProgress(id, p)
+        }
     }
     LaunchedEffect(state.commentSubmitted) {
         if (state.commentSubmitted > 0) {
@@ -804,7 +812,7 @@ fun PostDetailScreen(
     // 模糊层过去会一路盖到封面和正文顶部，滚动时正文还会透色。
     ReadingTopBar(
         brand = if (visiblePost?.channel == "ai") "AI · HEIKA" else "黑卡 HEIKA",
-        progress = if (readable) progress else 0f,
+        progress = { if (readable) computeProgress() else 0f },
         showToc = headings.size >= 3,
         showProgress = readingProgressVisible && readable,
         onBack = onBack,
@@ -928,7 +936,7 @@ fun PostDetailScreen(
         BackHandler { tocOpen = false }
         ReadingTocSheet(
             headings = headings,
-            currentOrdinal = currentHeading,
+            currentOrdinal = { computeCurrentHeading() },
             onSelect = { heading ->
                 tocOpen = false
                 val target = headingOffsets[heading.ordinal] ?: 0f

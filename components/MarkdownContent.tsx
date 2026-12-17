@@ -128,7 +128,7 @@ function inline(text: string): ReactNode[] {
     if (token.startsWith("![")) {
       const image = token.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
       const src = image && safeHref(image[2]);
-      nodes.push(src ? <img key={index} src={src} alt={image?.[1] || ""} loading="lazy" decoding="async"/> : image?.[1] || token);
+      nodes.push(src ? <img key={index} src={src} alt={image?.[1] || ""} loading="lazy" decoding="async" data-heika-viewer="true" data-heika-viewer-group="md"/> : image?.[1] || token);
     }
     else if (token.startsWith("$$")) {
       const tex = token.slice(2, -2).trim();
@@ -417,7 +417,7 @@ export function MarkdownContent({ source, className }: { source: string; classNa
         const src = safeHref(soloImage[2]);
         if (src) {
           out.push(<figure className="md-figure" key={`figure-${index}`}>
-            <img src={src} alt={soloImage[1]} loading="lazy" decoding="async" />
+            <img src={src} alt={soloImage[1]} loading="lazy" decoding="async" data-heika-viewer="true" data-heika-viewer-group="md" />
             {soloImage[1].trim() && <figcaption>{soloImage[1]}</figcaption>}
           </figure>);
         } else {
@@ -453,5 +453,5 @@ export function MarkdownContent({ source, className }: { source: string; classNa
     return out;
   }, [source]);
 
-  return <div className={className ? `markdown-content ${className}` : "markdown-content"}>{blocks}</div>;
+  return <div className={className ? `markdown-content ${className}` : "markdown-content"} data-heika-viewer-scope="md">{blocks}</div>;
 }

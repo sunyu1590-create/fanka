@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -51,6 +52,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.heika.nativeapp.BuildConfig
+import com.heika.nativeapp.feature.detail.ImagePreviewOverlay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * 轻量 Markdown 渲染器：标题、列表、引用、代码块、分割线，以及行内的
@@ -334,19 +337,24 @@ fun HeikaMarkdown(
     var previewImage by remember { mutableStateOf<String?>(null) }
     var headingOrdinal by remember(source) { mutableStateOf(0) }
 
+    val hiddenImages by ImageLocalHideStore.hidden.collectAsStateWithLifecycle()
+    val visibleImageUrls = remember(blocks, hiddenImages) {
+        blocks.filterIsInstance<MdBlock.Image>()
+            .map { resolveMdImageUrl(it.url) }
+            .filterNot { it in hiddenImages }
+    }
     previewImage?.let { url ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { previewImage = null }) {
-            Box(
-                Modifier.fillMaxWidth().heightIn(max = 640.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black).clickable { previewImage = null },
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = url,
-                    contentDescription = "图片预览",
-                    imageLoader = LocalHeikaImageLoader.current,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentScale = ContentScale.Fit,
+        val dialogUrls = if (visibleImageUrls.isEmpty()) listOf(url) else visibleImageUrls
+        val previewIndex = dialogUrls.indexOf(url).coerceAtLeast(0)
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { previewImage = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                ImagePreviewOverlay(
+                    urls = dialogUrls,
+                    initialIndex = previewIndex,
+                    onClose = { previewImage = null },
                 )
             }
         }
@@ -434,7 +442,7 @@ fun HeikaMarkdown(
                 } else {
                     MdCodeBlock(block, baseSize, palette)
                 }
-                is MdBlock.Image -> MdImage(block, palette, onClick = { previewImage = it })
+                is MdBlock.Image -> if (resolveMdImageUrl(block.url) !in hiddenImages) MdImage(block, palette, onClick = { previewImage = resolveMdImageUrl(it) })
                 is MdBlock.Math -> MdMath(block, baseSize, palette)
                 is MdBlock.Table -> MdTable(block, baseSize, palette, onLinkClick)
                 is MdBlock.Task -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -457,6 +465,9 @@ fun HeikaMarkdown(
         }
     }
 }
+
+private fun resolveMdImageUrl(raw: String): String =
+    if (raw.startsWith("/")) BuildConfig.API_BASE_URL + raw else raw
 
 /** 正文插图：按宽度铺满、限制最大高度，点击可全屏查看。 */
 @Composable

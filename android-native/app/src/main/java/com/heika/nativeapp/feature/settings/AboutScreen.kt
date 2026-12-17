@@ -43,6 +43,12 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(155, "2026.12.17", listOf(
+        "应用中心评价升级：三维评分与重做后的评分区，支持我的评价编辑与删除。",
+        "应用中心首页 / 发现页顶栏与分类筛选固定，仅下方内容随滑动滚动。",
+        "全应用图片查看器：缩放、多图、下载、转发、本地删除与全套编辑（裁剪、旋转、翻转、滤镜、调节、标注）。",
+        "Markdown 正文与私聊图片接入统一查看器；移除发布页长条玻璃顶栏，保留搜索页玻璃搜索条；详情页滚动减少重组。",
+    )),
     NativeRelease(154, "2026.12.16", listOf(
         "搜索首页对齐网页端：黑卡热搜、热门作品、热门合集、热门话题与 AI 资源，保留最近搜索胶囊。",
         "发现页新增最近翻开的卡继续阅读；排序条常驻，补信息流标题、篇数与刷新；关注流未登录提示。",

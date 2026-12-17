@@ -1777,8 +1777,10 @@ export default function Messages({
                             src={media[m.id]}
                             alt="聊天图片"
                             loading="lazy"
+                            data-heika-viewer="true"
+                            data-heika-viewer-group="chat"
                             onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }}
-                            style={{ maxWidth: "100%", maxHeight: 300, objectFit: "contain" }}
+                            style={{ maxWidth: "100%", maxHeight: 300, objectFit: "contain", cursor: "zoom-in" }}
                           />
                         )}
                         {m.edited_at && <small className="message-edited">已编辑</small>}

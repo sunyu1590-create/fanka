@@ -473,89 +473,12 @@ fun AppDetailScreen(
 
                         // 5. 评分与评价
                         item {
-                            Column(
+                            AppReviewsSection(
+                                detail = detail,
+                                state = state,
+                                viewModel = viewModel,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp),
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("评分与结构化评测", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                    val totalReviews = detail.ratingBreakdown.values.sum().coerceAtLeast(1)
-                                    (5 downTo 1).forEach { star ->
-                                        val count = detail.ratingBreakdown[star] ?: 0
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text("$star★", color = p.gold, fontSize = 11.sp, modifier = Modifier.width(24.dp))
-                                            LinearProgressIndicator(
-                                                progress = { count.toFloat() / totalReviews.toFloat() },
-                                                color = p.gold,
-                                                trackColor = p.surface3,
-                                                modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)),
-                                            )
-                                            Text("$count", color = p.ink3, fontSize = 11.sp, modifier = Modifier.width(24.dp))
-                                        }
-                                    }
-
-                                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("我的评分：", color = p.ink2, fontSize = 12.sp)
-                                        (1..5).forEach { star ->
-                                            Icon(
-                                                imageVector = if (star <= state.reviewRating) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
-                                                contentDescription = "$star 星",
-                                                tint = if (star <= state.reviewRating) p.gold else p.ink3,
-                                                modifier = Modifier.size(20.dp).clickable { viewModel.setReviewRating(star) },
-                                            )
-                                        }
-                                    }
-                                    OutlinedTextField(
-                                        value = state.reviewBody,
-                                        onValueChange = { if (it.length <= 1000) viewModel.setReviewBody(it) },
-                                        placeholder = { Text("写下使用体验、兼容性反馈或功能建议...", fontSize = 12.sp) },
-                                        minLines = 2,
-                                        maxLines = 4,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = p.primaryBg,
-                                            modifier = Modifier.clickable(enabled = !state.reviewBusy) { viewModel.submitReview() },
-                                        ) {
-                                            Text(
-                                                text = if (detail.myReview != null) "更新评价" else "发布评价",
-                                                color = p.primaryInk,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                            )
-                                        }
-                                        if (detail.myReview != null) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = p.surface2,
-                                                modifier = Modifier.clickable { viewModel.deleteReview() },
-                                            ) {
-                                                Text("删除评价", color = p.danger, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                                            }
-                                        }
-                                    }
-
-                                    if (detail.reviews.isNotEmpty()) {
-                                        HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                        detail.reviews.forEachIndexed { idx, rev ->
-                                            if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(rev.nickname.ifBlank { "黑卡用户" }, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                    Text("★ ${rev.rating}", color = p.gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                                }
-                                                Text(rev.body, color = p.ink2, fontSize = 12.sp)
-                                                if (rev.version.isNotBlank()) {
-                                                    Text("版本 ${rev.version}", color = p.ink3, fontSize = 10.sp)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            )
                         }
 
                         // 6. 关联社区内容
@@ -910,6 +833,491 @@ fun AppDetailScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AppReviewStars(
+    rating: Int,
+    size: Int = 14,
+    activeColor: Color,
+    inactiveColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+        (1..5).forEach { star ->
+            Icon(
+                imageVector = if (star <= rating) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
+                contentDescription = null,
+                tint = if (star <= rating) activeColor else inactiveColor,
+                modifier = Modifier.size(size.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppReviewDimChips(
+    smoothness: Int?,
+    design: Int?,
+    value: Int?,
+    p: AppsPalette,
+    modifier: Modifier = Modifier,
+) {
+    if (smoothness == null && design == null && value == null) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (smoothness != null) ReviewDimChip("流畅 $smoothness", p)
+        if (design != null) ReviewDimChip("颜值 $design", p)
+        if (value != null) ReviewDimChip("性价比 $value", p)
+    }
+}
+
+@Composable
+private fun ReviewDimChip(text: String, p: AppsPalette) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(p.surface3)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(text, color = p.ink2, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun ReviewDimSelector(
+    label: String,
+    score: Int,
+    onSelect: (Int) -> Unit,
+    p: AppsPalette,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(label, color = p.ink2, fontSize = 12.sp, modifier = Modifier.width(52.dp))
+        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            (1..5).forEach { n ->
+                val active = score == n
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (active) p.gold else p.surface2)
+                        .clickable { onSelect(n) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = n.toString(),
+                        color = if (active) p.primaryInk else p.ink2,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+        Text("$score.0", color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(28.dp), textAlign = TextAlign.End)
+    }
+}
+
+@Composable
+private fun AppReviewsSection(
+    detail: com.heika.nativeapp.data.AppDetail,
+    state: AppDetailState,
+    viewModel: AppDetailViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val p = rememberAppsPalette()
+    var confirmDelete by remember { mutableStateOf(false) }
+    val totalCount = detail.ratingBreakdown.values.sum().coerceAtLeast(1)
+    val myReview = detail.myReview
+    val otherReviews = remember(detail.reviews, myReview?.id) {
+        detail.reviews.filter { it.id != myReview?.id }
+    }
+    val versionLabel = detail.app.versions.firstOrNull { it.latest }?.name ?: detail.app.versions.firstOrNull()?.name.orEmpty()
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(p.surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 标题 + 概要
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("评分与评价", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (detail.app.ratingCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    AppReviewStars(rating = detail.app.rating.toInt().coerceIn(1, 5), size = 11, activeColor = p.gold, inactiveColor = p.ink3)
+                    Text(
+                        text = String.format("%.1f", detail.app.rating) + " · " + detail.app.ratingCount + " 条",
+                        color = p.ink3,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+        }
+
+        // 摘要卡：左均分 / 右分布 / 下维度均分
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.surface2)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Column(
+                    modifier = Modifier.width(84.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (detail.app.ratingCount > 0) String.format("%.1f", detail.app.rating) else "—",
+                        color = p.ink,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    AppReviewStars(
+                        rating = detail.app.rating.toInt().coerceIn(0, 5),
+                        size = 11,
+                        activeColor = p.gold,
+                        inactiveColor = p.ink3,
+                    )
+                    Text("${detail.app.ratingCount} 条评价", color = p.ink3, fontSize = 10.sp)
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    (5 downTo 1).forEach { star ->
+                        val count = detail.ratingBreakdown[star] ?: 0
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("$star★", color = p.gold, fontSize = 10.sp, modifier = Modifier.width(22.dp))
+                            LinearProgressIndicator(
+                                progress = { count.toFloat() / totalCount.toFloat() },
+                                color = p.gold,
+                                trackColor = p.surface3,
+                                modifier = Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)),
+                            )
+                            Text("$count", color = p.ink3, fontSize = 10.sp, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
+                        }
+                    }
+                }
+            }
+            val subs = detail.subscoreAverages
+            if (subs != null && (subs.smoothness != null || subs.design != null || subs.value != null)) {
+                HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        "流畅度" to subs.smoothness,
+                        "颜值" to subs.design,
+                        "性价比" to subs.value,
+                    ).forEach { (label, score) ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(p.surface3.copy(alpha = 0.55f))
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(label, color = p.ink3, fontSize = 10.sp)
+                            Text(
+                                text = if (score != null) String.format("%.1f", score) else "—",
+                                color = p.ink,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = p.line, thickness = 0.5.dp)
+
+        // 我的评价 / 编辑表单 / 写评价入口
+        when {
+            myReview != null && !state.editingReview -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.gold.copy(alpha = 0.08f))
+                        .then(Modifier),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(p.gold.copy(alpha = 0.2f))
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                            ) {
+                                Text("我的评价", color = p.gold, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                text = (if (myReview.version.isNotBlank()) "v${myReview.version.trimStart('v', 'V')} · " else "") + myReview.createdAt.take(10).replace("-", "."),
+                                color = p.ink3,
+                                fontSize = 10.sp,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "编辑",
+                                color = p.ink2,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !state.reviewBusy) { viewModel.openReviewEditor() }
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                            )
+                            Text(
+                                text = "删除",
+                                color = p.danger,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !state.reviewBusy) { confirmDelete = true }
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppReviewStars(rating = myReview.rating, size = 13, activeColor = p.gold, inactiveColor = p.ink3)
+                            Text("${myReview.rating}.0", color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        AppReviewDimChips(myReview.smoothness, myReview.design, myReview.value, p)
+                        Text(myReview.body, color = p.ink2, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    }
+                }
+            }
+            state.editingReview -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.surface2)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(if (myReview != null) "编辑评价" else "写评价", color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        if (versionLabel.isNotBlank()) {
+                            Text(
+                                "v${versionLabel.trimStart('v', 'V')}",
+                                color = p.ink3,
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(p.surface3)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("总体评分", color = p.ink2, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            (1..5).forEach { star ->
+                                Icon(
+                                    imageVector = if (star <= state.reviewRating) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
+                                    contentDescription = "$star 星",
+                                    tint = if (star <= state.reviewRating) p.gold else p.ink3,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clickable { viewModel.setReviewRating(star) },
+                                )
+                            }
+                        }
+                        Text(
+                            listOf("", "很差", "较差", "一般", "推荐", "强烈推荐")[state.reviewRating.coerceIn(0, 5)],
+                            color = p.ink2,
+                            fontSize = 11.sp,
+                        )
+                    }
+                    ReviewDimSelector("流畅度", state.reviewSmoothness, viewModel::setReviewSmoothness, p)
+                    ReviewDimSelector("颜值", state.reviewDesign, viewModel::setReviewDesign, p)
+                    ReviewDimSelector("性价比", state.reviewValue, viewModel::setReviewValue, p)
+                    OutlinedTextField(
+                        value = state.reviewBody,
+                        onValueChange = { if (it.length <= 1000) viewModel.setReviewBody(it) },
+                        placeholder = { Text("写下真实使用体验（至少 2 个字）…", fontSize = 12.sp) },
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            if (state.reviewBody.trim().isNotEmpty() && state.reviewBody.trim().length < 2) "至少输入 2 个字" else "",
+                            color = p.danger,
+                            fontSize = 10.5.sp,
+                        )
+                        Text("${state.reviewBody.length} / 1000", color = p.ink3, fontSize = 10.5.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (state.reviewBusy || state.reviewBody.trim().length < 2) p.ink3 else p.primaryBg)
+                                .clickable(enabled = !state.reviewBusy && state.reviewBody.trim().length >= 2) { viewModel.submitReview() }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                        ) {
+                            Text(
+                                text = if (state.reviewBusy) "提交中…" else if (myReview != null) "保存修改" else "发布评价",
+                                color = p.primaryInk,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(p.surface3)
+                                .clickable(enabled = !state.reviewBusy) { viewModel.cancelReviewEditor() }
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                        ) {
+                            Text("取消", color = p.ink2, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+            else -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.surface2)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        (1..5).forEach { star ->
+                            Icon(
+                                imageVector = if (star <= state.reviewRating) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
+                                contentDescription = "$star 星评价",
+                                tint = if (star <= state.reviewRating) p.gold else p.ink3,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clickable {
+                                        viewModel.setReviewRating(star)
+                                        viewModel.openReviewEditor()
+                                    },
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("写下你的评价", color = p.ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("点星星选择评分，聊聊流畅度、颜值和性价比", color = p.ink3, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(p.primaryBg)
+                            .clickable { viewModel.openReviewEditor() }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text("写评价", color = p.primaryInk, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        if (otherReviews.isNotEmpty()) {
+            HorizontalDivider(color = p.line, thickness = 0.5.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                otherReviews.forEach { rev ->
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(rev.nickname.ifBlank { "黑卡用户" }, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            AppReviewStars(rating = rev.rating, size = 12, activeColor = p.gold, inactiveColor = p.ink3)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            AppReviewDimChips(rev.smoothness, rev.design, rev.value, p)
+                            Text(
+                                text = listOfNotNull(
+                                    rev.version.takeIf { it.isNotBlank() }?.let { "v${it.trimStart('v', 'V')}" },
+                                    rev.createdAt.take(10).takeIf { it.isNotBlank() }?.replace("-", "."),
+                                ).joinToString(" · "),
+                                color = p.ink3,
+                                fontSize = 10.sp,
+                            )
+                        }
+                        Text(rev.body, color = p.ink2, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    }
+                }
+            }
+        } else if (detail.reviews.isEmpty()) {
+            Text("还没有评价，来写下第一条真实体验吧。", color = p.ink3, fontSize = 11.5.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), textAlign = TextAlign.Center)
+        }
+    }
+
+    if (confirmDelete) {
+        com.heika.nativeapp.ui.HeikaAlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除评价", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = { Text("确认删除你发布的这条评价？删除后评分统计会同步更新。", color = p.ink2, fontSize = 13.sp, lineHeight = 20.sp) },
+            confirmButton = {
+                Text(
+                    "删除",
+                    color = p.danger,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            confirmDelete = false
+                            viewModel.deleteReview()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            },
+            dismissButton = {
+                Text(
+                    "取消",
+                    color = p.ink2,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { confirmDelete = false }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            },
+        )
     }
 }
 

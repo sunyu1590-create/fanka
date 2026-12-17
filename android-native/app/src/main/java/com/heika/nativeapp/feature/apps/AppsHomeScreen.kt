@@ -139,15 +139,80 @@ fun AppsHomeScreen(
         out
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(p.bg),
     ) {
-        // 滚动内容作为离屏采样源
+        // 顶部固定液态玻璃壳（不随内容滚动）
+        AppsShellHeader(
+            hazeState = hazeState,
+            showSearchButton = true,
+            onSearch = onOpenSearch,
+            onPublish = onOpenPublish,
+            onOpenCollections = { viewModel.openCollections() },
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+        )
+
+        // 固定分类 Tab + 筛选入口：只固定在原位置，不随列表滚动
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val tabs = remember(state.categories) { listOf("all" to "推荐") + state.categories.map { it.slug to it.name } }
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                items(tabs, key = { it.first }) { (slug, label) ->
+                    val active = state.activeCategory == slug
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .clickable { viewModel.selectCategory(slug) },
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) p.ink else p.ink2,
+                            fontSize = 14.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            Modifier
+                                .width(16.dp)
+                                .height(2.dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(if (active) p.gold else Color.Transparent),
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(p.surface)
+                    .clickable { onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = Color(0xFFE4E4E7), modifier = Modifier.size(17.dp))
+            }
+        }
+
+        // 仅下方内容区域随滑动滚动
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .hazeSource(hazeState),
         ) {
             PullToRefreshBox(
@@ -158,66 +223,11 @@ fun AppsHomeScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = rememberAppsTopContentPadding(),
+                    top = 6.dp,
                     bottom = rememberAppsBottomContentPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // 1. 纯文字分类 Tab + 渐变遮罩 + 筛选入口
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val tabs = remember(state.categories) { listOf("all" to "推荐") + state.categories.map { it.slug to it.name } }
-                        LazyRow(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        ) {
-                            items(tabs, key = { it.first }) { (slug, label) ->
-                                val active = state.activeCategory == slug
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .clickable { viewModel.selectCategory(slug) },
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (active) p.ink else p.ink2,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1,
-                                    )
-                                    Spacer(Modifier.height(5.dp))
-                                    Box(
-                                        Modifier
-                                            .width(16.dp)
-                                            .height(2.dp)
-                                            .clip(RoundedCornerShape(1.dp))
-                                            .background(if (active) p.gold else Color.Transparent),
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.surface)
-                                .clickable { onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "") },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = Color(0xFFE4E4E7), modifier = Modifier.size(17.dp))
-                        }
-                    }
-                }
-
                 // 加载 / 错误 / 维护状态
                 when {
                     !state.enabled -> item {
@@ -381,18 +391,6 @@ fun AppsHomeScreen(
             }
             }
         }
-
-        // 顶部悬浮液态玻璃壳
-        AppsShellHeader(
-            hazeState = hazeState,
-            showSearchButton = true,
-            onSearch = onOpenSearch,
-            onPublish = onOpenPublish,
-            onOpenCollections = { viewModel.openCollections() },
-            onBackToMain = onBackToMain,
-            onOpenMall = onOpenMall,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
 
         if (state.collectionsOpen) {
             AppsCollectionsDialog(

@@ -5,6 +5,7 @@ import InAppDialogHost from '../components/InAppDialogHost';
 import NativeSessionBridge from '../components/NativeSessionBridge';
 import LiteRuntimeBridge from '../components/LiteRuntimeBridge';
 import PlatformTransitionOverlay from '../components/PlatformTransitionOverlay';
+import ImageViewerHost from '../components/ImageViewerHost';
 import './tokens.css';
 import './style.css';
 import './design-system.css';
@@ -100,6 +101,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <NativeSessionBridge />
         <LiteRuntimeBridge />
         <InAppDialogHost />
+        <ImageViewerHost />
         <PlatformTransitionOverlay />
         <ServiceWorkerRegistration />
       </body>

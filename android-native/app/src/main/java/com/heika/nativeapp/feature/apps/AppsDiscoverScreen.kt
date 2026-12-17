@@ -115,132 +115,144 @@ fun AppsDiscoverScreen(
             .fillMaxSize()
             .background(p.bg),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(hazeState),
-        ) {
-            LazyColumn(
-                state = discoverListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = rememberAppsTopContentPadding(),
-                    bottom = rememberAppsBottomContentPadding(),
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                // 第一行：搜索框 + 筛选图标；第二行：排序文字 Tab + 数量 + 视图切换
-                item(key = "discover-head") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(p.bg)
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 顶部固定液态玻璃壳（不随内容滚动）
+            AppsShellHeader(
+                hazeState = hazeState,
+                showSearchButton = false,
+                onPublish = onOpenPublish,
+                onOpenCollections = { viewModel.openCollections(null) },
+                onBackToMain = onBackToMain,
+                onOpenMall = onOpenMall,
+            )
+
+            // 搜索 + 筛选 + 排序 Tab 固定在顶部，仅下方内容随滑动滚动
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(p.bg)
+                        .padding(horizontal = 16.dp)
+                    .padding(top = 4.dp, bottom = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(p.surface)
+                                .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(p.surface)
-                                    .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(16.dp))
-                                BasicTextField(
-                                    value = state.query,
-                                    onValueChange = { viewModel.updateQuery(it) },
-                                    singleLine = true,
-                                    cursorBrush = SolidColor(p.gold),
-                                    textStyle = TextStyle(color = p.ink, fontSize = 14.sp),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
-                                    decorationBox = { inner ->
-                                        if (state.query.isEmpty()) Text("搜索应用、开发者或关键词", color = p.ink3, fontSize = 14.sp)
-                                        inner()
+                            Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(16.dp))
+                            BasicTextField(
+                                value = state.query,
+                                onValueChange = { viewModel.updateQuery(it) },
+                                singleLine = true,
+                                cursorBrush = SolidColor(p.gold),
+                                textStyle = TextStyle(color = p.ink, fontSize = 14.sp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
+                                decorationBox = { inner ->
+                                    if (state.query.isEmpty()) Text("搜索应用、开发者或关键词", color = p.ink3, fontSize = 14.sp)
+                                    inner()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.query.isNotEmpty()) {
+                                Icon(
+                                    imageVector = HeikaIcons.Close,
+                                    contentDescription = "清空",
+                                    tint = p.ink3,
+                                    modifier = Modifier.size(15.dp).clickable {
+                                        viewModel.updateQuery("")
+                                        viewModel.submitSearch()
                                     },
-                                    modifier = Modifier.weight(1f),
                                 )
-                                if (state.query.isNotEmpty()) {
-                                    Icon(
-                                        imageVector = HeikaIcons.Close,
-                                        contentDescription = "清空",
-                                        tint = p.ink3,
-                                        modifier = Modifier.size(15.dp).clickable {
-                                            viewModel.updateQuery("")
-                                            viewModel.submitSearch()
-                                        },
-                                    )
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(p.surface)
-                                    .clickable { viewModel.setFilterSheetOpen(true) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(HeikaIcons.Filter, contentDescription = "多维筛选", tint = Color(0xFFE4E4E7), modifier = Modifier.size(18.dp))
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(36.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(p.surface)
+                                .clickable { viewModel.setFilterSheetOpen(true) },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                val sorts = listOf("latest" to "最新", "popular" to "最多获取", "rating" to "最高评分", "featured" to "精选")
-                                sorts.forEach { (key, label) ->
-                                    val active = state.sort == key
-                                    Column(
-                                        modifier = Modifier.fillMaxHeight().clickable { viewModel.selectSort(key) },
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Text(label, color = if (active) p.ink else p.ink3, fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
-                                        Spacer(Modifier.height(4.dp))
-                                        Box(Modifier.width(14.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(if (active) p.gold else Color.Transparent))
-                                    }
+                            Icon(HeikaIcons.Filter, contentDescription = "多维筛选", tint = Color(0xFFE4E4E7), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(36.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            val sorts = listOf("latest" to "最新", "popular" to "最多获取", "rating" to "最高评分", "featured" to "精选")
+                            sorts.forEach { (key, label) ->
+                                val active = state.sort == key
+                                Column(
+                                    modifier = Modifier.fillMaxHeight().clickable { viewModel.selectSort(key) },
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(label, color = if (active) p.ink else p.ink3, fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(Modifier.width(14.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(if (active) p.gold else Color.Transparent))
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("共 ${state.total} 款", color = p.ink3, fontSize = 11.5.sp, maxLines = 1)
-                                Row(
-                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(p.surface).padding(2.dp),
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("共 ${state.total} 款", color = p.ink3, fontSize = 11.5.sp, maxLines = 1)
+                            Row(
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(p.surface).padding(2.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(width = 28.dp, height = 26.dp).clip(RoundedCornerShape(6.dp))
+                                        .background(if (state.viewMode != "card") p.surface3 else Color.Transparent)
+                                        .clickable { viewModel.setViewMode("list") },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(
-                                        modifier = Modifier.size(width = 28.dp, height = 26.dp).clip(RoundedCornerShape(6.dp))
-                                            .background(if (state.viewMode != "card") p.surface3 else Color.Transparent)
-                                            .clickable { viewModel.setViewMode("list") },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text("☰", color = if (state.viewMode != "card") p.gold else p.ink3, fontSize = 13.sp)
-                                    }
-                                    Box(
-                                        modifier = Modifier.size(width = 28.dp, height = 26.dp).clip(RoundedCornerShape(6.dp))
-                                            .background(if (state.viewMode == "card") p.surface3 else Color.Transparent)
-                                            .clickable { viewModel.setViewMode("card") },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text("▦", color = if (state.viewMode == "card") p.gold else p.ink3, fontSize = 13.sp)
-                                    }
+                                    Text("☰", color = if (state.viewMode != "card") p.gold else p.ink3, fontSize = 13.sp)
+                                }
+                                Box(
+                                    modifier = Modifier.size(width = 28.dp, height = 26.dp).clip(RoundedCornerShape(6.dp))
+                                        .background(if (state.viewMode == "card") p.surface3 else Color.Transparent)
+                                        .clickable { viewModel.setViewMode("card") },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("▦", color = if (state.viewMode == "card") p.gold else p.ink3, fontSize = 13.sp)
                                 }
                             }
                         }
                     }
                 }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .hazeSource(hazeState),
+            ) {
+                LazyColumn(
+                    state = discoverListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = 8.dp,
+                        bottom = rememberAppsBottomContentPadding(),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
 
                 when {
                     state.loading -> items(6) {
@@ -311,18 +323,6 @@ fun AppsDiscoverScreen(
                     }
                 }
             }
-        }
-
-        // 顶部悬浮液态玻璃壳
-        AppsShellHeader(
-            hazeState = hazeState,
-            showSearchButton = false,
-            onPublish = onOpenPublish,
-            onOpenCollections = { viewModel.openCollections(null) },
-            onBackToMain = onBackToMain,
-            onOpenMall = onOpenMall,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
 
         // 悬浮应用对比栏（选中 ≥ 1 款时出现）
         if (state.compareItems.isNotEmpty()) {
@@ -455,6 +455,7 @@ fun AppsDiscoverScreen(
                     CompareMetricRow("开源", state.compareItems.map { if (it.openSource) "开源" else "闭源" })
                     CompareMetricRow("分类", state.compareItems.map { it.category?.name ?: "工具" })
                 }
+                }
             }
         }
 
@@ -470,6 +471,7 @@ fun AppsDiscoverScreen(
                 onDelete = { viewModel.deleteCollection(it) },
                 onOpenDiscover = { viewModel.closeCollections() },
             )
+        }
         }
     }
 }

@@ -1037,76 +1037,80 @@ private fun PublishWizardTopBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        HeikaLiquidGlassBox(
-            hazeState = hazeState,
-            modifier = Modifier.fillMaxWidth(),
-            tier = LiquidGlassTier.Navigation,
-            shape = RoundedCornerShape(18.dp),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            glassColor = glassBg,
-            shadowElevation = 6.dp,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 34.dp, glassEnabled = glassEnabled) {
-                            Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(16.dp))
-                        }
-                        Text("发布应用", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = p.surface2,
-                        border = BorderStroke(0.6.dp, p.lineStrong),
-                        modifier = Modifier.clickable(onClick = onTogglePreview),
-                    ) {
-                        Text("👁 预览", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                    }
-                }
+        // 顶栏只保留悬浮胶囊：返回圆钮 + 居中标题胶囊 + 预览/提交按钮，不再使用整条长玻璃底栏。
+        Box(Modifier.fillMaxWidth().height(46.dp)) {
+            HeikaLiquidGlassIconButton(
+                onClick = onBack,
+                hazeState = hazeState,
+                size = 36.dp,
+                glassEnabled = glassEnabled,
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(17.dp))
+            }
+            HeikaLiquidGlassBox(
+                hazeState = hazeState,
+                modifier = Modifier.align(Alignment.Center).height(36.dp),
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(999.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+                glassColor = glassBg,
+                refractionHeight = 7.dp,
+                refractionAmount = 9.dp,
+                dispersionAmount = 1.2.dp,
+                shadowElevation = 5.dp,
+                rimWidth = 0.7.dp,
+            ) {
+                Text("发布应用", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = p.surface2,
+                border = BorderStroke(0.6.dp, p.lineStrong),
+                modifier = Modifier.align(Alignment.CenterEnd).clickable(onClick = onTogglePreview),
+            ) {
+                Text("预览", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+        }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppFilterPill("分步", viewMode == "step") { onToggleViewMode("step") }
+                AppFilterPill("全览", viewMode == "all") { onToggleViewMode("all") }
+                val scoreColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = scoreColor.copy(alpha = 0.16f),
+                    border = BorderStroke(0.6.dp, scoreColor.copy(alpha = 0.45f)),
+                    modifier = Modifier.clickable {
+                        onToggleViewMode("step")
+                        onSelectStep(4)
+                    },
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppFilterPill("分步", viewMode == "step") { onToggleViewMode("step") }
-                        AppFilterPill("全览", viewMode == "all") { onToggleViewMode("all") }
-                        val scoreColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = scoreColor.copy(alpha = 0.16f),
-                            border = BorderStroke(0.6.dp, scoreColor.copy(alpha = 0.45f)),
-                            modifier = Modifier.clickable {
-                                onToggleViewMode("step")
-                                onSelectStep(4)
-                            },
-                        ) {
-                            Text(
-                                text = "预审 $precheckScore 分",
-                                color = scoreColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = p.surface2,
-                        border = BorderStroke(0.6.dp, p.lineStrong),
-                        modifier = Modifier.clickable(onClick = onFillDemo),
-                    ) {
-                        Text("✨ 填入示例", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
-                    }
+                    Text(
+                        text = "预审 $precheckScore 分",
+                        color = scoreColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
                 }
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = p.surface2,
+                border = BorderStroke(0.6.dp, p.lineStrong),
+                modifier = Modifier.clickable(onClick = onFillDemo),
+            ) {
+                Text("✨ 填入示例", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
             }
         }
 

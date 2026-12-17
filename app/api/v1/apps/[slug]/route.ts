@@ -3,6 +3,7 @@ import { ApiError, context, dbError, jsonBody, respond, textField } from "@/lib/
 import { adminClient } from "@/lib/server/admin-client";
 import { publicAppDTO, resolveUserStoreEntitlementsForApp, validateSafeExternalUrl } from "@/lib/server/apps";
 import { checkAppTransferEligibility, notifyTransferEvent } from "@/lib/server/app-transfers";
+import { REVIEW_SELECT, loadReviewStats, normalizeAppReview, parseSubScores } from "@/lib/app-reviews";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +67,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       app.category_id ? admin.from("app_categories").select("id,slug,name").eq("id", app.category_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       admin.from("app_versions").select("*").eq("app_id", app.id).eq("status", "active").order("version_code", { ascending: false }).limit(20),
       admin.from("app_channels").select("*").eq("app_id", app.id).eq("is_available", true).neq("safety_status", "blocked").order("priority"),
-      admin.from("app_reviews").select("id,user_id,rating,body,version_name,created_at,profiles(nickname)").eq("app_id", app.id).eq("status", "visible").order("created_at", { ascending: false }).limit(30),
+      admin.from("app_reviews").select(REVIEW_SELECT).eq("app_id", app.id).eq("status", "visible").order("created_at", { ascending: false }).limit(30),
       admin.from("post_app_links").select("post_id,posts(id,client_id,title,channel,status,created_at)").eq("app_id", app.id).limit(12),
       user ? admin.from("app_favorites").select("app_id").eq("user_id", user.id).eq("app_id", app.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       resolveUserStoreEntitlementsForApp(user?.id || null, app.id),
@@ -120,14 +121,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       .map((row: Record<string, unknown>) => row.posts as Record<string, unknown> | null)
       .filter((p): p is Record<string, unknown> => Boolean(p && p.status === "published"));
 
-    const reviewsList = revListRes.data || [];
-    const myReview = user ? reviewsList.find((r: Record<string, unknown>) => r.user_id === user.id) || null : null;
-
-    const ratingBreakdown: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    for (const r of reviewsList as { rating?: number }[]) {
-      const k = Number(r.rating || 0);
-      if (k >= 1 && k <= 5) ratingBreakdown[k] = (ratingBreakdown[k] || 0) + 1;
-    }
+    const reviewsList = ((revListRes.data || []) as Record<string, unknown>[]).map(normalizeAppReview);
+    const myReview = user ? reviewsList.find((r) => r.user_id === user.id) || null : null;
+    const stats = await loadReviewStats(admin, app.id);
+    const ratingBreakdown = stats.ratingBreakdown;
 
     let myClaim: Record<string, unknown> | null = null;
     if (user) {
@@ -151,6 +148,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       redirectedFrom,
       reviews: reviewsList,
       ratingBreakdown,
+      subscoreAverages: stats.subscoreAverages,
+      ratingCount: stats.ratingCount,
+      ratingAverage: stats.ratingAverage,
       relatedApps,
       myReview,
       linkedPosts,
@@ -190,29 +190,34 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
       const rating = Number(body.rating);
       if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new ApiError(400, "评分需为 1–5 星");
       const reviewBody = textField(body.body, "评价内容", 2, 1000);
+      let scores: ReturnType<typeof parseSubScores>;
+      try {
+        scores = parseSubScores(body);
+      } catch (err) {
+        throw new ApiError(400, err instanceof Error ? err.message : "维度评分无效");
+      }
       const { error } = await admin.from("app_reviews").upsert({
         app_id: app.id,
         user_id: user!.id,
         rating,
         body: reviewBody,
         version_name: typeof body.versionName === "string" ? body.versionName.slice(0, 40) : null,
+        smoothness: scores.smoothness,
+        design_score: scores.design_score,
+        value_score: scores.value_score,
         updated_at: new Date().toISOString(),
       }, { onConflict: "app_id,user_id" });
       dbError(error);
-      const { data: allReviews } = await admin.from("app_reviews").select("rating").eq("app_id", app.id).eq("status", "visible");
-      const list = allReviews || [];
-      const sum = list.reduce((acc, r) => acc + Number(r.rating || 0), 0);
-      await admin.from("apps").update({ rating_sum: sum, rating_count: list.length }).eq("id", app.id);
-      return { saved: true, ratingCount: list.length, ratingAverage: list.length ? Number((sum / list.length).toFixed(2)) : 0 };
+      const stats = await loadReviewStats(admin, app.id);
+      await admin.from("apps").update({ rating_sum: stats.ratingAverage * stats.ratingCount, rating_count: stats.ratingCount }).eq("id", app.id);
+      return { saved: true, ratingCount: stats.ratingCount, ratingAverage: stats.ratingAverage, subscoreAverages: stats.subscoreAverages };
     }
 
     if (action === "delete_review") {
       await admin.from("app_reviews").delete().eq("app_id", app.id).eq("user_id", user!.id);
-      const { data: allReviews } = await admin.from("app_reviews").select("rating").eq("app_id", app.id).eq("status", "visible");
-      const list = allReviews || [];
-      const sum = list.reduce((acc, r) => acc + Number(r.rating || 0), 0);
-      await admin.from("apps").update({ rating_sum: sum, rating_count: list.length }).eq("id", app.id);
-      return { deleted: true, ratingCount: list.length, ratingAverage: list.length ? Number((sum / list.length).toFixed(2)) : 0 };
+      const stats = await loadReviewStats(admin, app.id);
+      await admin.from("apps").update({ rating_sum: stats.ratingAverage * stats.ratingCount, rating_count: stats.ratingCount }).eq("id", app.id);
+      return { deleted: true, ratingCount: stats.ratingCount, ratingAverage: stats.ratingAverage, subscoreAverages: stats.subscoreAverages };
     }
 
     if (action === "claim_ownership") {
