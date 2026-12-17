@@ -16,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +49,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -257,9 +259,11 @@ fun PublishScreen(
         )
     } else {
         val hazeState = rememberHazeState()
+        val darkPublish = com.heika.nativeapp.ui.LocalHeikaDark.current
         val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HeikaSpacing.headerHeight + 6.dp
         val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 132.dp
-        Box(Modifier.fillMaxSize()) {
+        // 浅色模式下页面铺暖灰底，白色卡片才有明确边界，不再是白叠白的一整片。
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
                 if (state.error == "登录后可以发布内容") {
                     Column(Modifier.fillMaxWidth().padding(top = topInset + 20.dp, start = 28.dp, end = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -280,8 +284,7 @@ fun PublishScreen(
                         // 1) 发布状态：压缩成一行提示，不再占用大卡片
                         item {
                             Column(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 10.dp),
+                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,8 +331,7 @@ fun PublishScreen(
                         // 2) 标题：无边框大标题
                         item {
                             Column(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 12.dp),
+                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
                             ) {
                                 BasicTextField(
                                     value = state.title,
@@ -357,8 +359,7 @@ fun PublishScreen(
                         // 3) 正文：写作/预览分段 + 常驻格式条 + 无边框编辑器
                         item {
                             Column(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 12.dp),
+                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("正文", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
@@ -393,7 +394,12 @@ fun PublishScreen(
                                                 label,
                                                 Modifier
                                                     .clip(RoundedCornerShape(999.dp))
-                                                    .background(MaterialTheme.colorScheme.background)
+                                                    .background(MaterialTheme.colorScheme.surface)
+                                                    .border(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = if (darkPublish) .34f else .82f),
+                                                        RoundedCornerShape(999.dp),
+                                                    )
                                                     .clickable(enabled = enabled) {
                                                         when (token) {
                                                             "{{undo}}" -> {
@@ -414,7 +420,7 @@ fun PublishScreen(
                                                         }
                                                     }
                                                     .padding(horizontal = 11.dp, vertical = 6.dp),
-                                                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f),
+                                                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
                                                 fontSize = 11.sp,
                                             )
                                         }
@@ -446,8 +452,7 @@ fun PublishScreen(
                                 }
                                 if (state.images.isEmpty()) {
                                     Row(
-                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.surface)
+                                        Modifier.fillMaxWidth().publishCard(RoundedCornerShape(12.dp))
                                             .clickable { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                                             .padding(horizontal = 13.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -535,8 +540,7 @@ fun PublishScreen(
                         // 5) 发布设置：单行列表 + 右箭头，逐项打开面板
                         item {
                             Column(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surface),
+                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)),
                             ) {
                                 SettingRow("分类", state.category.ifBlank { "请选择内容分类" }) { sheet = "category" }
                                 SettingRow("话题", viewModel.currentTopics().takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" } ?: "添加话题标签（最多 5 个）") { sheet = "topics" }
@@ -562,8 +566,7 @@ fun PublishScreen(
                         // 6) AI 创作工具入口
                         item {
                             Column(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surface),
+                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)),
                             ) {
                                 SettingRow("AI 创作工作台", "润色、扩写、标题与话题建议（原稿确认后才写入）") { sheet = "ai" }
                                 SettingRow("保存草稿", if (state.saving) "保存中…" else "草稿已自动保存在此设备 · 点击立即保存") {
@@ -644,14 +647,20 @@ fun PublishScreen(
                     shape = RoundedCornerShape(26.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     shadowElevation = 8.dp,
+                    // 浅色模式下玻璃几乎和白底融为一体：改用高不透明度白底 + 清晰描边，按钮层级更清楚。
+                    glassColor = if (darkPublish) null else MaterialTheme.colorScheme.surface,
+                    tintAlpha = if (darkPublish) null else .95f,
+                    borderColor = if (darkPublish) null else MaterialTheme.colorScheme.outline.copy(alpha = .82f),
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (state.saving) "保存中…" else "本地已存", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+                        Text(if (state.saving) "保存中…" else "本地已存", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .92f), fontSize = 10.5.sp)
                         Spacer(Modifier.weight(1f))
                         OutlinedButton(
                             onClick = openMarkdownOptimize,
                             enabled = !state.publishing && !mdBusy,
                             shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (darkPublish) .45f else .85f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier.padding(end = 8.dp),
                         ) { Text(if (mdBusy) "优化中…" else "Markdown 优化", fontSize = 11.sp) }
@@ -1275,6 +1284,19 @@ fun PublishScreen(
         }
     }
     if (state.publishing) NativePublishProgressDialog(state)
+}
+
+/** 发布页卡片统一容器：浅色模式下区分页面底色与卡片，并加清晰描边避免“一坨”。 */
+@Composable
+private fun Modifier.publishCard(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
+    return this
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surface)
+        .then(
+            if (dark) Modifier
+            else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .82f), shape),
+        )
 }
 
 @Composable

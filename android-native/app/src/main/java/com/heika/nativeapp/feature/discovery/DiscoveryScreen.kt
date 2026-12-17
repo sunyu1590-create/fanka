@@ -642,10 +642,9 @@ internal fun DiscoveryFilterPanel(
 ) {
     // 筛选区不再吸顶、不做方向判断显隐：它作为信息流首项固定在列表最上方，
     // 停在顶部时在原位显示，上滑随卡片一起滚走，只有滑回顶部才会重新出现。
+    // 不再自带底色：保持页面背景的通透与统一，浅色模式下不会出现一块灰米色遮罩。
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxWidth(),
     ) {
                     // 分类由 AI 自动打，长尾分类默认收进「更多」；与网页端保持同一套交互。
                     val primaryCategories = categories.take(3)

@@ -27,12 +27,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -167,6 +170,8 @@ fun PostDetailScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // 详情页内容延伸到状态栏后方：顶栏按钮按该高度还原原位，头图从屏幕最上缘开始铺。
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val shareState by viewModel.shareState.collectAsStateWithLifecycle()
     val readingMode by viewModel.readingMode.collectAsStateWithLifecycle()
     val readingProgressVisible by viewModel.readingProgressVisible.collectAsStateWithLifecycle()
@@ -324,20 +329,25 @@ fun PostDetailScreen(
     ReadingBackgroundLayer(config = readingBg)
     Column(Modifier.fillMaxSize()) {
         if (state.loading && visiblePost == null) {
-            HeikaPulsePage(cards = 2, cardHeight = 132.dp)
+            HeikaPulsePage(modifier = Modifier.padding(top = statusBarTop + 58.dp), cards = 2, cardHeight = 132.dp)
         } else if (visiblePost == null) {
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = statusBarTop + 64.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(state.error ?: "内容暂时无法显示", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = viewModel::reload) { Icon(HeikaIcons.Retry, null); Text("重试") }
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
             val item = visiblePost
+            val hasHeroImage = item.images.isNotEmpty()
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                // 底部留出操作栏高度 + 安全区，正文最后一行不会被底栏压住。
-                contentPadding = PaddingValues(top = 64.dp, bottom = 128.dp),
+                // 有头图时把图片顶到屏幕最上缘（顶栏按钮悬浮在图片之上）；
+                // 无头图时正文从顶栏下方开始，不会被按钮压住。底部留出操作栏高度 + 安全区。
+                contentPadding = PaddingValues(
+                    top = if (hasHeroImage) 0.dp else statusBarTop + 64.dp,
+                    bottom = 128.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(13.dp),
             ) {
                 item {
@@ -817,7 +827,7 @@ fun PostDetailScreen(
         showProgress = readingProgressVisible && readable,
         onBack = onBack,
         onToc = { tocOpen = true },
-        modifier = Modifier.align(Alignment.TopCenter),
+        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
         customPalette = reading,
         hazeState = dockHaze,
         trailing = { glassEnabled ->

@@ -318,8 +318,10 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
         tween(HeikaMotion.control),
         label = "filter-chip-background",
     )
+    val chipDark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val chipBorder by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+        else MaterialTheme.colorScheme.outline.copy(alpha = if (chipDark) 0.55f else 0.82f),
         tween(HeikaMotion.control),
         label = "filter-chip-border",
     )

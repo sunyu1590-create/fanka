@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.66",
+    date: "2026.12.17",
+    notes: [
+      { category: "体验优化", text: "APP 个人主页、文章详情与合集详情的封面/头图延伸到屏幕最顶部，状态栏图标与顶部按钮保持在原位，不再被图片遮挡；浅色模式顶部改为白色薄纱过渡。" },
+      { category: "体验优化", text: "发现页与 AI 页筛选区去掉额外底色，保持页面通透统一，浅色模式下不再出现灰米色遮罩。" },
+      { category: "体验优化", text: "发布页浅色模式整体优化：页面铺暖灰底、卡片加清晰描边、格式工具条与底部操作栏提升对比度，告别白叠白的一整片。" },
+    ],
+  },
+  {
     version: "2.78.65",
     date: "2026.12.17",
     notes: [

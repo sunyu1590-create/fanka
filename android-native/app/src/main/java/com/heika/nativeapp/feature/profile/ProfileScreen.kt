@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -147,6 +151,8 @@ fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // 页面已经延伸到状态栏后方：封面顶到屏幕最上缘，顶栏按钮按该高度还原到原位。
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember(userId) { mutableStateOf("works") }
     var hasResumedOnce by remember(userId) { mutableStateOf(false) }
@@ -169,7 +175,7 @@ fun ProfileScreen(
 
     if (state.loading && state.profile == null) {
         Column(Modifier.fillMaxSize()) {
-            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground) else BackHeader("用户主页", onBack)
+            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground, topInset = statusBarTop) else BackHeader("用户主页", onBack)
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically) {
                     SkeletonBlock(62.dp, CircleShape)
@@ -195,7 +201,7 @@ fun ProfileScreen(
     }
     if (state.profile == null) {
         Column(Modifier.fillMaxSize()) {
-            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground) else BackHeader("用户主页", onBack)
+            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground, topInset = statusBarTop) else BackHeader("用户主页", onBack)
             Column(Modifier.fillMaxWidth().padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(state.error ?: "个人主页暂不可用", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (state.error?.contains("登录") == true) "登录" else "重试", Modifier.clickable { if (state.error?.contains("登录") == true) onLogin() else viewModel.load(userId, force = true) }.padding(12.dp), color = MaterialTheme.colorScheme.primary)
@@ -287,7 +293,7 @@ fun ProfileScreen(
                             // 既不会横向溢出到屏幕外，也不会缩放后盖住头像与正文。
                             Box(
                                 Modifier.fillMaxWidth()
-                                    .height(280.dp + coverPullDp)
+                                    .height(280.dp + statusBarTop + coverPullDp)
                                     .clipToBounds()
                                     .background(MaterialTheme.colorScheme.surfaceVariant),
                             ) {
@@ -328,7 +334,7 @@ fun ProfileScreen(
                                 }
                                 if (coverPull > 16f || state.loading) {
                                     Box(
-                                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp)
+                                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp + statusBarTop)
                                             .clip(RoundedCornerShape(999.dp))
                                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
                                             .padding(horizontal = 12.dp, vertical = 5.dp),
@@ -345,15 +351,24 @@ fun ProfileScreen(
                                         )
                                     }
                                 }
-                                // 顶部压暗必须覆盖「状态栏 + 58dp 顶栏」，约封面高度的 30%；
-                                // 旧版只压到 20%，顶栏文字直接压在亮图上，看起来像没有遮罩。
+                                // 顶部渐变必须覆盖「状态栏 + 58dp 顶栏」，约封面高度的 30%：
+                                // 深色模式压暗保证白色状态栏图标可读，浅色模式用白色薄纱保证深色图标可读。
+                                val topLight = !com.heika.nativeapp.ui.LocalHeikaDark.current
                                 Box(
                                     Modifier.fillMaxSize().background(
-                                        Brush.verticalGradient(
-                                            0f to Color.Black.copy(alpha = .54f),
-                                            0.16f to Color.Black.copy(alpha = .34f),
-                                            0.32f to Color.Transparent,
-                                        ),
+                                        if (topLight) {
+                                            Brush.verticalGradient(
+                                                0f to Color.White.copy(alpha = .52f),
+                                                0.16f to Color.White.copy(alpha = .26f),
+                                                0.32f to Color.Transparent,
+                                            )
+                                        } else {
+                                            Brush.verticalGradient(
+                                                0f to Color.Black.copy(alpha = .54f),
+                                                0.16f to Color.Black.copy(alpha = .34f),
+                                                0.32f to Color.Transparent,
+                                            )
+                                        },
                                     ),
                                 )
                                 // 底部只留最后 22% 过渡到页面底色，避免整块黑布压在封面下半部。
@@ -368,7 +383,7 @@ fun ProfileScreen(
                                     ),
                                 )
                             }
-                            Column(Modifier.fillMaxWidth().padding(top = 238.dp + coverPullDp, start = 18.dp, end = 18.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(top = 238.dp + statusBarTop + coverPullDp, start = 18.dp, end = 18.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         Modifier.clip(CircleShape)
@@ -557,6 +572,7 @@ fun ProfileScreen(
             Box(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
+                    .statusBarsPadding()
                     .zIndex(3f),
             ) {
                 ProfileTabBar(selected, modifier = Modifier.fillMaxWidth(), compact = true) {
@@ -577,12 +593,13 @@ fun ProfileScreen(
                 onSettings = onSettings,
                 onOpenBackground = onOpenBackground,
                 onMembership = onMembership,
+                topInset = statusBarTop,
                 hazeState = profileHaze,
                 glassEnabled = glassActive,
                 modifier = headerModifier,
             )
         } else if (userId != null) {
-            BackHeader("用户主页", onBack, modifier = headerModifier, hazeState = profileHaze, glassEnabled = glassActive)
+            BackHeader("用户主页", onBack, modifier = headerModifier.statusBarsPadding(), hazeState = profileHaze, glassEnabled = glassActive)
         }
     }
     LaunchedEffect(selected, gridState, state.own, state.hasMoreWorks, state.hasMoreBookmarks, state.hasMoreLiked, state.loadingMore) {

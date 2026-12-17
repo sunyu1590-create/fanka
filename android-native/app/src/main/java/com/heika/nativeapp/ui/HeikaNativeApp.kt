@@ -369,11 +369,16 @@ fun HeikaNativeApp(
                 openDestination(post.destination())
             }
         }
-        // 所有顶层页面统一扣状态栏：个人页顶栏已改回实心条，不再需要把封面
-        // 顶到状态栏后面，也就不必为它单独放宽 Top inset。
+        // 带头图 / 封面的页面（个人主页、他人主页、文章详情、合集详情）允许内容延伸到状态栏后面，
+        // 由页面内部把顶栏按钮按 statusBarsPadding 还原到原位，避免图片被顶部黑条截断；
+        // 其余页面继续由壳层统一扣掉状态栏，保证普通顶栏不被遮挡。
         var transitionScale by remember { mutableFloatStateOf(1f) }
         var transitionBlurDp by remember { mutableFloatStateOf(0f) }
-        val pageSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+        val navEntry by nav.currentBackStackEntryAsState()
+        val currentRoute = navEntry?.destination?.route
+        val immersiveTopRoutes = remember { setOf("profile", "user/{userId}", "collection/{seriesId}", postDetailRoute) }
+        val underStatusBar = currentRoute in immersiveTopRoutes
+        val pageSides = if (underStatusBar) WindowInsetsSides.Horizontal else WindowInsetsSides.Top + WindowInsetsSides.Horizontal
         Box(
             Modifier.fillMaxSize()
                 .heikaAmbientBackground()
