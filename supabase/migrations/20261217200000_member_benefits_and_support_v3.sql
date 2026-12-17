@@ -130,7 +130,7 @@ alter table public.profiles
   add column if not exists pinned_post_ids uuid[] not null default '{}',
   add column if not exists priority_dm_enabled boolean not null default false,
   add column if not exists early_access boolean not null default false,
-  add column if not null member_badge text;
+  add column if not exists member_badge text;
 
 -- ==================================================================
 -- 5) 草稿版本历史
