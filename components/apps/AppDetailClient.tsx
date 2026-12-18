@@ -1120,7 +1120,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                             {v.minOs && <span className="apps-tag-pill">{v.minOs}</span>}
                             {v.architectures?.map((arch) => <span key={arch} className="apps-tag-pill">{arch}</span>)}
                           </div>
-                          {v.changelog && <p className="apps-timeline-notes">{v.changelog}</p>}
+                          {v.changelog && <div className="apps-timeline-notes"><MarkdownContent source={v.changelog} /></div>}
                         </div>
                       </div>
                     ))}

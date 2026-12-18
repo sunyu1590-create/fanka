@@ -3085,3 +3085,130 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   color: var(--ab-ink) !important;
   cursor: pointer;
 }
+
+
+/* === Round 11: 管理后台全端移动端防溢出与视觉精修 === */
+.admin-shell,
+.admin-shell .ab-main,
+.admin-shell .admin-apps-review-wrap,
+.admin-shell .admin-review-split,
+.admin-shell .admin-review-list,
+.admin-shell .admin-review-detail {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.admin-shell .admin-apps-review-wrap {
+  overflow-x: clip;
+}
+.admin-shell .admin-apps-tabs {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  padding-right: 18px !important;
+}
+.admin-shell .admin-review-item,
+.admin-shell .admin-review-detail,
+.admin-shell .admin-review-item-head,
+.admin-shell .admin-review-item-meta,
+.admin-shell .admin-review-item-foot,
+.admin-shell .apps-precheck-card,
+.admin-shell .apps-precheck-head {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.admin-shell .admin-review-item-icon,
+.admin-shell .admin-review-detail-icon {
+  overflow: hidden;
+  display: block;
+}
+.admin-shell .admin-review-item-foot {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.admin-shell .apps-precheck-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+.admin-shell .apps-precheck-score {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.35;
+}
+.admin-shell .apps-precheck-row {
+  min-width: 0;
+  word-break: break-word;
+}
+.admin-shell .admin-review-detail-head {
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+}
+.admin-shell .admin-review-actions {
+  width: 100%;
+}
+.admin-shell .admin-review-actions > button {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .admin-shell .admin-review-split {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px !important;
+  }
+  .admin-shell .admin-review-kv-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@media (max-width: 767px) {
+  /* 审核应用顶部 3 项统计改为紧凑等宽 3 列，消除 2+1 孤儿格 */
+  .admin-shell .admin-apps-review-wrap .admin-users-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .admin-shell .admin-apps-review-wrap .admin-users-stat-card {
+    padding: 11px 10px !important;
+    border-radius: 14px !important;
+    min-width: 0 !important;
+  }
+  .admin-shell .admin-apps-review-wrap .admin-users-stat-card strong {
+    font-size: 18px !important;
+    line-height: 1.2 !important;
+  }
+  .admin-shell .admin-apps-review-wrap .admin-users-stat-card span {
+    font-size: 11px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+  }
+  .admin-shell .admin-review-item {
+    padding: 12px !important;
+    border-radius: 16px !important;
+  }
+  .admin-shell .admin-review-detail {
+    padding: 13px !important;
+    border-radius: 18px !important;
+  }
+  .admin-shell .admin-review-item-meta span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+  }
+  .admin-shell .admin-review-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .admin-shell p,
+  .admin-shell dd,
+  .admin-shell td,
+  .admin-shell small,
+  .admin-shell .admin-review-desc {
+    overflow-wrap: anywhere;
+  }
+}

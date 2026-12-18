@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AppImage } from "./AppImage";
 import { IpChevronLeft, IpChevronRight, IpClose, IpLayers, IpPreviewOpen, IpSparkles } from "./IconParkIcons";
 
 export type GallerySlide = {
@@ -121,16 +122,12 @@ export function AppGallery({
       .filter((u, idx, arr) => arr.indexOf(u) === idx);
     const defaults = buildDefaultSlides(appName, tagline, features);
     if (!urls.length) return defaults;
-    const realSlides: GallerySlide[] = urls.map((src, i) => ({
+    return urls.map((src, i) => ({
       id: `img-${i}`,
       src,
       caption: `${appName} 预览 ${i + 1}`,
       theme: i % 3 === 0 ? "overview" : i % 3 === 1 ? "workflow" : "sync",
     }));
-    while (realSlides.length < 3) {
-      realSlides.push(defaults[realSlides.length]);
-    }
-    return realSlides;
   }, [appName, tagline, coverUrl, screenshots, features]);
 
   useEffect(() => {
@@ -186,18 +183,12 @@ export function AppGallery({
               aria-label={`放大查看 ${slide.caption}`}
             >
               {showImg ? (
-                <img
+                <AppImage
                   src={slide.src!}
                   alt={slide.caption}
                   className="apps-gallery-img"
-                  loading="lazy"
-                  onLoad={(e) => {
-                    const img = e.currentTarget;
-                    if (img.naturalHeight > img.naturalWidth) {
-                      setPortrait((prev) => (prev[slide.id] ? prev : { ...prev, [slide.id]: true }));
-                    }
-                  }}
-                  onError={() => setBrokenIds((prev) => ({ ...prev, [slide.id]: true }))}
+                  fallbackSize={26}
+                  artboardTitle={appName}
                 />
               ) : (
                 <DefaultArtboardSlide slide={slide} appName={appName} />
@@ -226,7 +217,7 @@ export function AppGallery({
                 style={hasThumbImg ? { padding: 0, overflow: "hidden", width: 36, height: 22 } : undefined}
               >
                 {hasThumbImg ? (
-                  <img src={s.src!} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                  <AppImage src={s.src!} alt="" fallbackSize={10} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                 ) : (
                   idx + 1
                 )}
@@ -304,9 +295,10 @@ export function AppGallery({
               </button>
               <div style={{ flex: 1, minWidth: 0, height: "min(62vh, 420px)", borderRadius: 14, overflow: "hidden", background: "var(--apps-bg)" }}>
                 {slides[lightboxIdx].src && !brokenIds[slides[lightboxIdx].id] ? (
-                  <img
+                  <AppImage
                     src={slides[lightboxIdx].src!}
                     alt={slides[lightboxIdx].caption}
+                    fallbackSize={28}
                     style={{ width: "100%", height: "100%", objectFit: "contain", background: "var(--apps-bg)" }}
                   />
                 ) : (
@@ -354,12 +346,11 @@ export function AppHeroMultiPreview({
     const src = imgs[slotIdx];
     if (src && !broken[slotIdx]) {
       return (
-        <img
+        <AppImage
           src={src}
           alt={`${appName} 预览 ${slotIdx + 1}`}
+          fallbackSize={18}
           style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-          loading="lazy"
-          onError={() => setBroken((prev) => ({ ...prev, [slotIdx]: true }))}
         />
       );
     }

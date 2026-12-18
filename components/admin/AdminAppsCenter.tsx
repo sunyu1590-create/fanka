@@ -17,7 +17,9 @@ import { cloudRequest } from "@/lib/cloud";
 import { runAppPrecheck } from "@/lib/apps-precheck";
 import { promptInApp } from "@/lib/in-app-dialog";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
+import { AppImage } from "../apps/AppImage";
 import "../apps/apps.css";
+import "../../app/admin-apps-review.css";
 
 type PendingRevision = {
   id: string;
@@ -144,6 +146,12 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
   const [maxMb, setMaxMb] = useState("100");
   const [appSearch, setAppSearch] = useState("");
   const [appStatusFilter, setAppStatusFilter] = useState("all");
+  const [releaseBusy, setReleaseBusy] = useState(false);
+  const [releaseItems, setReleaseItems] = useState<{ appId: string; name: string; repo: string; currentVersion: string; latestVersion: string | null; hasUpdate: boolean; htmlUrl: string; status: string; error?: string }[]>([]);
+  const [releaseChecked, setReleaseChecked] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkItems, setLinkItems] = useState<{ channelId: string; appName: string; label: string; url: string; status: string; httpStatus: number | null; latencyMs: number }[]>([]);
+  const [linkChecked, setLinkChecked] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -276,7 +284,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                     >
                       <div className="admin-review-item-head">
                         {rev.icon_url ? (
-                          <img src={rev.icon_url} alt={rev.name} className="admin-review-item-icon" />
+                          <AppImage src={rev.icon_url} alt={rev.name} className="admin-review-item-icon" squircle fallbackSize={18} />
                         ) : (
                           <span className="admin-review-item-icon placeholder">
                             <IpApplication size={18} />
@@ -315,7 +323,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                     <div className="admin-review-detail-head">
                       <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                         {selectedRev.icon_url ? (
-                          <img src={selectedRev.icon_url} alt={selectedRev.name} className="admin-review-detail-icon" />
+                          <AppImage src={selectedRev.icon_url} alt={selectedRev.name} className="admin-review-detail-icon" squircle fallbackSize={22} />
                         ) : (
                           <span className="admin-review-detail-icon placeholder">
                             <IpApplication size={22} />
@@ -472,7 +480,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                               className="admin-review-thumb"
                               onClick={() => setLightboxImg(m.url)}
                             >
-                              <img src={m.url} alt={`${selectedRev.name} ${m.label}`} />
+                              <AppImage src={m.url} alt={`${selectedRev.name} ${m.label}`} fallbackSize={20} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                               <span>{m.label}</span>
                             </button>
                           ))}
@@ -527,7 +535,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                         <h4>精选播放预览（由偏好设置控制）</h4>
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                           {resolvedCover.visible && resolvedCover.imageUrl ? (
-                            <img src={resolvedCover.imageUrl} alt="精选封面预览" style={{ width: 96, height: 54, objectFit: "cover", borderRadius: 10 }} />
+                            <AppImage src={resolvedCover.imageUrl} alt="精选封面预览" fallbackSize={18} style={{ width: 96, height: 54, objectFit: "cover", borderRadius: 10 }} />
                           ) : null}
                           <div style={{ fontSize: 12.5 }}>
                             <strong>{selectedRev.name}</strong>
@@ -637,6 +645,105 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
         </section>
       ) : activeTab === "safety" ? (
         <>
+          <section className="admin-user-detail-section" style={{ display: "grid", gap: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div>
+                <h3 style={{ margin: 0 }}>上游 Release 自动巡检</h3>
+                <small style={{ color: "var(--muted)" }}>对比所有 GitHub 搬运应用的最新 Release 标签，发现新版即时提醒</small>
+              </div>
+              <button
+                type="button"
+                className="soft-button"
+                disabled={releaseBusy}
+                onClick={async () => {
+                  setReleaseBusy(true);
+                  try {
+                    const res = (await cloudRequest("/api/v1/admin/apps/health", { action: "check_upstream_releases" })) as { checked?: number; updates?: number; items?: typeof releaseItems } | null;
+                    setReleaseItems(res?.items || []);
+                    setReleaseChecked(true);
+                    setNotice(`已完成 ${res?.checked || 0} 个仓库巡检，发现 ${res?.updates || 0} 个可更新版本`);
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : "巡检失败");
+                  } finally {
+                    setReleaseBusy(false);
+                  }
+                }}
+              >
+                <IpRefresh size={13} /> {releaseBusy ? "巡检中…" : "立即巡检"}
+              </button>
+            </div>
+            {releaseChecked && releaseItems.length === 0 && (
+              <p className="moderation-empty" style={{ margin: 0 }}>暂无绑定 GitHub 的搬运应用</p>
+            )}
+            {releaseItems.length > 0 && (
+              <div style={{ display: "grid", gap: 8 }}>
+                {releaseItems.map((it) => (
+                  <div key={it.appId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 8, fontSize: 12.5 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <strong>{it.name}</strong> <small style={{ color: "var(--muted)" }}>({it.repo})</small>
+                      <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>
+                        当前 {it.currentVersion} → 上游 {it.latestVersion || (it.status === "no_release" ? "无 Release" : it.error || "未知")}
+                      </div>
+                    </div>
+                    <span className={`admin-review-pill${it.hasUpdate ? "" : " subtle"}`}>
+                      {it.hasUpdate ? "有新版" : it.status === "up_to_date" ? "最新" : it.status === "no_release" ? "无发布" : "异常"}
+                    </span>
+                    <a href={it.htmlUrl} target="_blank" rel="noreferrer" className="soft-button" style={{ fontSize: 11.5, padding: "4px 10px", textDecoration: "none" }}>
+                      <IpExternal size={12} /> 查看
+                    </a>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="admin-user-detail-section" style={{ display: "grid", gap: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div>
+                <h3 style={{ margin: 0 }}>失效外链检查</h3>
+                <small style={{ color: "var(--muted)" }}>并发探测各应用下载/官网渠道可用性（HEAD + GET 回退，5 秒超时）</small>
+              </div>
+              <button
+                type="button"
+                className="soft-button"
+                disabled={linkBusy}
+                onClick={async () => {
+                  setLinkBusy(true);
+                  try {
+                    const res = (await cloudRequest("/api/v1/admin/apps/health", { action: "check_channel_health" })) as { checked?: number; broken?: number; items?: typeof linkItems } | null;
+                    setLinkItems(res?.items || []);
+                    setLinkChecked(true);
+                    setNotice(`已检测 ${res?.checked || 0} 条外链，发现 ${res?.broken || 0} 条异常或超时`);
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : "外链检查失败");
+                  } finally {
+                    setLinkBusy(false);
+                  }
+                }}
+              >
+                <IpRefresh size={13} /> {linkBusy ? "检测中…" : "检查外链"}
+              </button>
+            </div>
+            {linkChecked && linkItems.length === 0 && (
+              <p className="moderation-empty" style={{ margin: 0 }}>暂无可检测的外部渠道链接</p>
+            )}
+            {linkItems.length > 0 && (
+              <div style={{ display: "grid", gap: 8 }}>
+                {linkItems.map((l) => (
+                  <div key={l.channelId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 8, fontSize: 12.5 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <strong>{l.appName}</strong> <small style={{ color: "var(--muted)" }}>· {l.label}</small>
+                      <div style={{ fontSize: 11, color: "var(--muted)", overflowWrap: "anywhere" }}>{l.url}</div>
+                    </div>
+                    <span className="admin-review-pill subtle" style={{ color: l.status === "ok" ? "#34D399" : l.status === "redirect" ? "#FBBF24" : "#F87171" }}>
+                      {l.status === "ok" ? `正常 ${l.httpStatus}` : l.status === "redirect" ? `跳转 ${l.httpStatus}` : l.status === "broken" ? `失效 ${l.httpStatus}` : "超时"} · {l.latencyMs}ms
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section className="admin-user-detail-section">
             <h3>待人工安全放行安装包（{data.quarantinedFiles?.length || 0}）</h3>
             {data.quarantinedFiles && data.quarantinedFiles.length > 0 ? data.quarantinedFiles.map((f) => (
@@ -888,7 +995,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
           <button type="button" className="admin-review-lightbox-close" aria-label="关闭预览" onClick={() => setLightboxImg(null)}>
             <IpClose size={18} />
           </button>
-          <img src={lightboxImg} alt="应用核验大图" onClick={(e) => e.stopPropagation()} />
+          <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: "92vw", maxHeight: "88vh" }}><AppImage src={lightboxImg} alt="应用核验大图" fallbackSize={28} style={{ maxWidth: "92vw", maxHeight: "88vh", objectFit: "contain" }} /></div>
         </div>
       )}
     </div>

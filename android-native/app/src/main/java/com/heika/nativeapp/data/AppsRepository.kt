@@ -602,8 +602,8 @@ class AppsRepository @Inject constructor(
                         name = r.optString("name"),
                         tagline = r.optString("tagline"),
                         description = r.optString("description"),
-                        iconUrl = r.optString("icon_url").takeIf { s -> s.isNotBlank() && s != "null" },
-                        coverUrl = r.optString("cover_url").takeIf { s -> s.isNotBlank() && s != "null" },
+                        iconUrl = resolveAppMediaUrl(r.optString("icon_url")),
+                        coverUrl = resolveAppMediaUrl(r.optString("cover_url")),
                         reviewNote = r.optString("review_note").takeIf { s -> s.isNotBlank() && s != "null" },
                     )
                 },
@@ -697,6 +697,18 @@ class AppsRepository @Inject constructor(
 
     suspend fun initiateTransfer(appId: String, targetUserId: String, reason: String = ""): JSONObject =
         developerAction(JSONObject().put("action", "initiate_transfer").put("appId", appId).put("targetUserId", targetUserId).put("reason", reason))
+
+    suspend fun syncGithubRepo(repoUrl: String): JSONObject =
+        developerAction(JSONObject().put("action", "sync_github_repo").put("repoUrl", repoUrl))
+
+    suspend fun aiRepostGithub(repoUrl: String, useAi: Boolean = true, mirrorImages: Boolean = true): JSONObject =
+        developerAction(
+            JSONObject()
+                .put("action", "ai_repost_github")
+                .put("repoUrl", repoUrl)
+                .put("useAi", useAi)
+                .put("mirrorImages", mirrorImages),
+        )
 
     suspend fun registerDeveloper(displayName: String, bio: String, websiteUrl: String, contactEmail: String): JSONObject =
         developerAction(
@@ -811,6 +823,14 @@ class AppsRepository @Inject constructor(
         updatedAt = row.optString("updatedAt"),
     )
 
+    private fun resolveAppMediaUrl(raw: String?): String? {
+        val v = raw?.trim().orEmpty()
+        if (v.isBlank() || v == "null") return null
+        if (v.startsWith("http://") || v.startsWith("https://")) return v
+        val base = BuildConfig.API_BASE_URL.trimEnd('/')
+        return if (v.startsWith("/")) "$base$v" else "$base/$v"
+    }
+
     private fun strings(array: JSONArray?): List<String> =
         if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optString(it).takeIf { s -> s.isNotBlank() && s != "null" } }
 
@@ -820,9 +840,9 @@ class AppsRepository @Inject constructor(
         name = row.optString("name"),
         tagline = row.optString("tagline"),
         description = row.optString("description"),
-        iconUrl = row.optString("iconUrl").takeIf { it.isNotBlank() && it != "null" },
-        coverUrl = row.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
-        screenshots = strings(row.optJSONArray("screenshots")),
+        iconUrl = resolveAppMediaUrl(row.optString("iconUrl")),
+        coverUrl = resolveAppMediaUrl(row.optString("coverUrl")),
+        screenshots = strings(row.optJSONArray("screenshots")).mapNotNull(::resolveAppMediaUrl),
         videoUrl = row.optString("videoUrl").takeIf { it.isNotBlank() && it != "null" },
         features = strings(row.optJSONArray("features")),
         privacySummary = row.optString("privacySummary"),

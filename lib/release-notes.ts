@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.82",
+    date: "2026.12.19",
+    notes: [
+      { category: "体验优化", text: "应用中心修复画廊缩略图与时间线排版：全部图片统一走 AppImage 并精简占位画板，修复左侧贴边不平衡，更新日志改用 Markdown 渲染。" },
+      { category: "体验优化", text: "管理后台应用审核移动端适配：窄屏改单列布局、统计卡片三等分、标签栏渐隐提示；后台裸图片全部替换为 AppImage。" },
+      { category: "新功能", text: "应用发布新增 GitHub 一键导入（仓库自动识别）、DeepSeek 中文精编与图片转存开关，支持一次粘贴多个链接批量创建草稿（最多 10 条）。" },
+      { category: "新功能", text: "后台新增上游 Release 自动巡检与失效外链检查接口，并在「安全与举报」页签展示巡检结果。" },
+      { category: "安全优化", text: "应用媒体请求自动附带登录凭证；后台审核专属样式拆分至独立样式表，减轻应用中心主样式负担。" },
+    ],
+  },
+  {
     version: "2.78.81",
     date: "2026.12.18",
     notes: [

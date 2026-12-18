@@ -12,7 +12,10 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Scale
+import com.heika.nativeapp.BuildConfig
+import com.heika.nativeapp.auth.AuthRepository
 import com.heika.nativeapp.data.imageCacheKey
+import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toOkioPath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -36,7 +39,27 @@ class HeikaImageCache @Inject constructor(
     @ApplicationContext private val context: Context,
     private val client: OkHttpClient,
     private val preferences: NativePreferences,
+    private val auth: AuthRepository,
 ) {
+    private val imageClient: OkHttpClient by lazy {
+        val apiBase = BuildConfig.API_BASE_URL.trimEnd('/')
+        client.newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val url = req.url.toString()
+                val isPrivateMedia = url.startsWith(apiBase) && url.contains("/api/v1/media")
+                if (isPrivateMedia && req.header("Authorization") == null) {
+                    val token = runCatching { runBlocking { auth.currentToken() } }.getOrNull()
+                    if (!token.isNullOrBlank()) {
+                        return@addInterceptor chain.proceed(
+                            req.newBuilder().header("Authorization", "Bearer $token").build(),
+                        )
+                    }
+                }
+                chain.proceed(req)
+            }
+            .build()
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val retiredLoaders = java.util.concurrent.CopyOnWriteArrayList<ImageLoader>()
     private val mutableLoader = MutableStateFlow(create(256))
@@ -105,7 +128,7 @@ class HeikaImageCache @Inject constructor(
                 .maxSizeBytes(mb.toLong() * 1024 * 1024)
                 .build()
         }
-        .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { imageClient })) }
         .build()
 }
 

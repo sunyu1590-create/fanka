@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,7 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaMarkdown
+import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.heikaElasticPress
@@ -234,7 +236,7 @@ fun AppsPublishScreen(
             )
         } else {
             // 四步向导 / 全览主表单（接入 hazeSource + 液态玻璃顶底栏）
-            val topPad = rememberAppsTopContentPadding(if (state.viewMode == "step") 146.dp else 98.dp)
+            val topPad = rememberAppsTopContentPadding(96.dp)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -257,6 +259,84 @@ fun AppsPublishScreen(
                 if (showStep1) {
                     item {
                         PublishSectionCard(title = "作品定位与基础信息") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = p.gold.copy(alpha = 0.08f),
+                                border = BorderStroke(0.7.dp, p.goldLine.copy(alpha = 0.65f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    var ghUseAi by rememberSaveable { mutableStateOf(true) }
+                                    var ghMirror by rememberSaveable { mutableStateOf(true) }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("GitHub 链接一键导入", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("DeepSeek 精编 · 自动查重", color = p.ink3, fontSize = 10.5.sp)
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        OutlinedTextField(
+                                            value = state.githubRepoUrl,
+                                            onValueChange = { v -> viewModel.update { it.copy(githubRepoUrl = v) } },
+                                            placeholder = { Text("https://github.com/owner/repo", fontSize = 12.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (state.syncingGithub) p.surface3 else p.gold,
+                                            modifier = Modifier.clickable(enabled = !state.syncingGithub) {
+                                                viewModel.syncGithubRepo(useAi = ghUseAi, mirrorImages = ghMirror)
+                                            },
+                                        ) {
+                                            Text(
+                                                text = if (state.syncingGithub) "导入中" else if (ghUseAi) "AI 导入" else "导入",
+                                                color = if (state.syncingGithub) p.ink2 else Color.Black,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            )
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (ghUseAi) p.gold.copy(alpha = 0.16f) else p.surface2,
+                                            border = BorderStroke(0.6.dp, if (ghUseAi) p.goldLine else p.lineStrong),
+                                            modifier = Modifier.clickable { ghUseAi = !ghUseAi },
+                                        ) {
+                                            Text(
+                                                if (ghUseAi) "DeepSeek 精编 · 开" else "DeepSeek 精编 · 关",
+                                                color = if (ghUseAi) p.gold else p.ink3,
+                                                fontSize = 10.5.sp,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (ghMirror) p.jade.copy(alpha = 0.14f) else p.surface2,
+                                            border = BorderStroke(0.6.dp, if (ghMirror) p.jade.copy(alpha = 0.5f) else p.lineStrong),
+                                            modifier = Modifier.clickable { ghMirror = !ghMirror },
+                                        ) {
+                                            Text(
+                                                if (ghMirror) "转存图片 · 开" else "转存图片 · 关",
+                                                color = if (ghMirror) p.jade else p.ink3,
+                                                fontSize = 10.5.sp,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             PublishFieldLabel("应用名称")
                             OutlinedTextField(
                                 value = state.name,
@@ -427,6 +507,7 @@ fun AppsPublishScreen(
                                         if (!state.coverUrl.isNullOrBlank()) {
                                             AsyncImage(
                                                 model = state.coverUrl,
+                                                imageLoader = LocalHeikaImageLoader.current,
                                                 contentDescription = "封面图",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize(),
@@ -507,6 +588,7 @@ fun AppsPublishScreen(
                                         ) {
                                             AsyncImage(
                                                 model = shotUrl,
+                                                imageLoader = LocalHeikaImageLoader.current,
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize(),
@@ -1091,49 +1173,78 @@ private fun PublishWizardTopBar(
             }
         }
 
+        var controlsExpanded by rememberSaveable { mutableStateOf(false) }
+        val stepLabels = listOf(1 to "定位", 2 to "视觉", 3 to "渠道", 4 to "提交")
+        val currentLabel = stepLabels.firstOrNull { it.first == currentStep }?.second ?: "定位"
+        val scoreColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                PublishTopChip("分步", viewMode == "step") { onToggleViewMode("step") }
-                PublishTopChip("全览", viewMode == "all") { onToggleViewMode("all") }
-                val scoreColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = scoreColor.copy(alpha = 0.16f),
-                    border = BorderStroke(0.6.dp, scoreColor.copy(alpha = 0.45f)),
-                    modifier = Modifier.clickable {
-                        onToggleViewMode("step")
-                        onSelectStep(4)
-                    },
-                ) {
-                    Text(
-                        text = "预审 $precheckScore 分",
-                        color = scoreColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = p.surface2.copy(alpha = if (p.dark) 0.62f else 0.78f),
+                border = BorderStroke(0.7.dp, if (controlsExpanded) p.goldLine else p.lineStrong.copy(alpha = 0.75f)),
+                modifier = Modifier.clickable { controlsExpanded = !controlsExpanded },
+            ) {
+                Text(
+                    text = if (viewMode == "step") "$currentStep/4 $currentLabel ${if (controlsExpanded) "▴" else "▾"}" else "全览模式 ${if (controlsExpanded) "▴" else "▾"}",
+                    color = p.ink,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
             }
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = p.surface2.copy(alpha = if (p.dark) 0.42f else 0.62f),
-                border = BorderStroke(0.7.dp, p.lineStrong.copy(alpha = 0.80f)),
-                modifier = Modifier.clickable(onClick = onFillDemo),
+                color = scoreColor.copy(alpha = 0.14f),
+                border = BorderStroke(0.6.dp, scoreColor.copy(alpha = 0.42f)),
+                modifier = Modifier.clickable {
+                    onToggleViewMode("step")
+                    onSelectStep(4)
+                },
             ) {
-                Text("✨ 填入示例", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                Text(
+                    text = "预审 $precheckScore 分",
+                    color = scoreColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
             }
         }
 
-        if (viewMode == "step") {
+        if (controlsExpanded) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PublishTopChip("分步", viewMode == "step") { onToggleViewMode("step") }
+                    PublishTopChip("全览", viewMode == "all") { onToggleViewMode("all") }
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = p.surface2.copy(alpha = if (p.dark) 0.42f else 0.62f),
+                    border = BorderStroke(0.7.dp, p.lineStrong.copy(alpha = 0.80f)),
+                    modifier = Modifier.clickable {
+                        onFillDemo()
+                        controlsExpanded = false
+                    },
+                ) {
+                    Text("填入示例", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                }
+            }
+        }
+
+        if (controlsExpanded && viewMode == "step") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                listOf(1 to "定位", 2 to "视觉", 3 to "渠道", 4 to "提交").forEach { (step, label) ->
+                stepLabels.forEach { (step, label) ->
                     val active = currentStep == step
                     val done = currentStep > step
                     Surface(
@@ -1328,6 +1439,7 @@ private fun PublishPreviewCard(
             ) {
                 AsyncImage(
                     model = activeUrl,
+                    imageLoader = LocalHeikaImageLoader.current,
                     contentDescription = "应用截图预览",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

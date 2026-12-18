@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.heika.nativeapp.ui.HeikaMarkdown
+import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaGlassSurface
@@ -272,12 +274,14 @@ fun AppDetailScreen(
                                         itemsIndexed(app.screenshots) { index, imgUrl ->
                                             Box(
                                                 modifier = Modifier
-                                                    .size(width = 300.dp, height = 180.dp)
+                                                    .size(width = 316.dp, height = 198.dp)
                                                     .clip(RoundedCornerShape(12.dp))
+                                                    .background(p.surface2)
                                                     .clickable { viewModel.setPreviewImageUrl(imgUrl) },
                                             ) {
                                                 AsyncImage(
                                                     model = imgUrl,
+                                                    imageLoader = LocalHeikaImageLoader.current,
                                                     contentDescription = "应用截图 ${index + 1}",
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize(),
@@ -462,7 +466,7 @@ fun AppDetailScreen(
                                                 }
                                                 if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = p.ink3, fontSize = 10.5.sp)
                                                 if (ver.changelog.isNotBlank()) {
-                                                    Text(ver.changelog, color = p.ink2, fontSize = 12.sp)
+                                                    HeikaMarkdown(source = ver.changelog, modifier = Modifier.fillMaxWidth())
                                                 }
                                             }
                                         }
@@ -827,6 +831,7 @@ fun AppDetailScreen(
             ) {
                 AsyncImage(
                     model = imgUrl,
+                    imageLoader = LocalHeikaImageLoader.current,
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().padding(16.dp),

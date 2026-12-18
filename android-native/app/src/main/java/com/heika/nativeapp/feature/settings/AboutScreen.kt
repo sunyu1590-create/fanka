@@ -44,6 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(178, "2026.12.19", listOf("应用中心图片请求统一携带登录凭证、补全媒体相对地址并复用全局图片缓存；详情更新日志支持 Markdown，发布页顶栏改为紧凑折叠胶囊", "液态玻璃扩展为 8 套光学预设，设置页重做为对称 2×4 色板卡片网格", "应用发布接入 DeepSeek 中文精编与图片转存，支持批量粘贴链接导入草稿")),
     NativeRelease(177, "2026.12.18", listOf("黑卡推荐公告移到筛选条下方最顶部，不再排在最近翻开与为你推荐后面", "最近翻开的卡右侧「随时回来继续阅读」移至最右侧对齐", "恢复信息流卡片到详情页的共享元素连贯转场动画（封面、标签、评分与作者）")),
     NativeRelease(176, "2026.12.18", listOf("液态玻璃通透重调：强模糊优先级不变，Vision/Clear/Crystal/Vivid 预设改用低底色与更强边缘高光", "性能优化：AGSL 镜头效果缓存 RenderEffect、图片采样降低并关闭淡入、探索页取消悬停模糊", "消息页改为整页采样液态玻璃顶栏：标题独立胶囊、搜索栏与分段条实时折射，去掉副标题并保留未读 tab 与红点")),
     NativeRelease(173, "2026.12.18", listOf("分享海报三套模板改版：正文节选、标签与日期胶囊", "他人主页视觉收敛：封面过渡、统计卡片与按钮比例", "私聊缓存秒出并立即云端同步，已读状态更及时", "液态玻璃模糊半径上限提升至 56dp，顶栏与详情页优化")),

@@ -246,6 +246,14 @@ export default function AppsPublishClient() {
   const [versionName, setVersionName] = useState("1.0.0");
   const [githubSyncUrl, setGithubSyncUrl] = useState("");
   const [githubSyncBusy, setGithubSyncBusy] = useState(false);
+  const [ghUseAi, setGhUseAi] = useState(true);
+  const [ghMirrorImgs, setGhMirrorImgs] = useState(true);
+  const [ghRiskHints, setGhRiskHints] = useState<string[]>([]);
+  const [ghDupHint, setGhDupHint] = useState<string>("");
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchText, setBatchText] = useState("");
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchResults, setBatchResults] = useState<{ repoUrl: string; status: string; name?: string; message?: string }[]>([]);
   const [scheduledReleaseAt, setScheduledReleaseAt] = useState("");
   const [versionChangelog, setVersionChangelog] = useState("");
   const [versionMinOs, setVersionMinOs] = useState("");
@@ -1346,6 +1354,171 @@ export default function AppsPublishClient() {
                       <h2 className="apps-pub-stage-title">作品定位与基础信息</h2>
                     </div>
                   )}
+                  <div className="apps-field" style={{ padding: "12px", borderRadius: 12, background: "rgba(212, 175, 55, 0.06)", border: "1px solid rgba(212, 175, 55, 0.24)", display: "grid", gap: 8 }}>
+                    <div className="apps-label-row" style={{ flexWrap: "wrap", gap: 6 }}>
+                      <span className="apps-label" style={{ color: "var(--apps-gold)" }}>GitHub 链接一键导入</span>
+                      <button
+                        type="button"
+                        className="apps-choice-chip"
+                        style={{ padding: "2px 9px", fontSize: 11.5 }}
+                        onClick={() => setBatchOpen((v) => !v)}
+                      >
+                        {batchOpen ? "收起批量" : "批量粘贴（≤10）"}
+                      </button>
+                    </div>
+                    <div className="apps-gh-sync-row" style={{ flexWrap: "wrap" }}>
+                      <input
+                        className="apps-input"
+                        value={githubSyncUrl}
+                        onChange={(e) => setGithubSyncUrl(e.target.value)}
+                        placeholder="粘贴 GitHub 仓库链接，如 https://github.com/owner/repo"
+                        style={{ flex: 1, minWidth: 190 }}
+                      />
+                      <button
+                        type="button"
+                        className="apps-btn-primary"
+                        disabled={githubSyncBusy || !githubSyncUrl.trim()}
+                        onClick={async () => {
+                          setGithubSyncBusy(true);
+                          setErrorMsg("");
+                          setGhRiskHints([]);
+                          setGhDupHint("");
+                          try {
+                            const res = (await cloudRequest("/api/v1/apps/developer", {
+                              action: "ai_repost_github",
+                              repoUrl: githubSyncUrl.trim(),
+                              useAi: ghUseAi,
+                              mirrorImages: ghMirrorImgs,
+                            })) as {
+                              name?: string;
+                              tagline?: string;
+                              description?: string;
+                              categoryId?: string;
+                              privacySummary?: string;
+                              license?: string;
+                              tags?: string[];
+                              iconUrl?: string;
+                              coverUrl?: string;
+                              screenshots?: string[];
+                              features?: string[];
+                              channels?: ChannelDraft[];
+                              versionName?: string;
+                              changelog?: string;
+                              aiEnriched?: boolean;
+                              mirroredImages?: number;
+                              riskHints?: string[];
+                              duplicate?: { slug?: string; status?: string } | null;
+                            } | null;
+                            if (!res) throw new Error("未获取到仓库信息");
+                            if (res.name) setAppName(res.name);
+                            if (res.tagline) setAppTagline(res.tagline);
+                            if (res.description) setAppDesc(res.description);
+                            if (res.categoryId) setAppCategoryId(res.categoryId);
+                            if (res.privacySummary) setPrivacySummary(res.privacySummary);
+                            if (res.license) {
+                              const presetLicenses = ["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause"];
+                              setLicenseMode(presetLicenses.includes(res.license) ? "oss_preset" : "oss_custom");
+                              setAppLicense(res.license);
+                            }
+                            if (Array.isArray(res.tags) && res.tags.length) setAppTags(res.tags.slice(0, 8));
+                            if (res.iconUrl) setAppIconUrl(res.iconUrl);
+                            if (res.coverUrl) setAppCoverUrl(res.coverUrl);
+                            if (Array.isArray(res.screenshots) && res.screenshots.length) setScreenshots(res.screenshots.slice(0, 8));
+                            if (Array.isArray(res.features) && res.features.length) setFeatureItems(res.features.slice(0, 8));
+                            if (Array.isArray(res.channels) && res.channels.length) setChannelsList(res.channels);
+                            if (res.versionName) setVersionName(res.versionName);
+                            if (res.changelog) setVersionChangelog(res.changelog);
+                            if (Array.isArray(res.riskHints)) setGhRiskHints(res.riskHints);
+                            if (res.duplicate?.slug) setGhDupHint(`检测到疑似已收录应用：${res.duplicate.slug}（${res.duplicate.status || "existing"}）`);
+                            const aiTag = res.aiEnriched ? " · DeepSeek 已精编" : "";
+                            const mirTag = res.mirroredImages ? ` · 已转存 ${res.mirroredImages} 张图` : "";
+                            setFeedback(`已导入 ${res.name || "仓库"} v${res.versionName || "1.0.0"}${aiTag}${mirTag}`);
+                          } catch (e) {
+                            setErrorMsg(e instanceof Error ? e.message : "GitHub 一键导入失败");
+                          } finally {
+                            setGithubSyncBusy(false);
+                          }
+                        }}
+                      >
+                        {githubSyncBusy ? "导入中…" : ghUseAi ? "AI 一键导入" : "一键导入"}
+                      </button>
+                    </div>
+                    <div className="apps-chip-row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`apps-choice-chip${ghUseAi ? " active" : ""}`}
+                        style={{ padding: "3px 10px", fontSize: 11.5 }}
+                        onClick={() => setGhUseAi((v) => !v)}
+                      >
+                        DeepSeek 中文精编{ghUseAi ? " · 开" : " · 关"}
+                      </button>
+                      <button
+                        type="button"
+                        className={`apps-choice-chip${ghMirrorImgs ? " active" : ""}`}
+                        style={{ padding: "3px 10px", fontSize: 11.5 }}
+                        onClick={() => setGhMirrorImgs((v) => !v)}
+                      >
+                        转存图片到黑卡{ghMirrorImgs ? " · 开" : " · 关"}
+                      </button>
+                    </div>
+                    {ghDupHint && <div className="apps-notice-bar error" style={{ padding: "6px 10px", fontSize: 12 }}>{ghDupHint}</div>}
+                    {ghRiskHints.length > 0 && (
+                      <div style={{ fontSize: 11.5, color: "#FBBF24", lineHeight: 1.5 }}>
+                        预审提醒：{ghRiskHints.join(" · ")}
+                      </div>
+                    )}
+                    {batchOpen && (
+                      <div style={{ display: "grid", gap: 8, paddingTop: 6, borderTop: "1px dashed rgba(212,175,55,0.28)" }}>
+                        <textarea
+                          className="apps-input"
+                          rows={4}
+                          value={batchText}
+                          onChange={(e) => setBatchText(e.target.value)}
+                          placeholder={"每行粘贴一个 GitHub 仓库链接，最多 10 个\nhttps://github.com/owner/repo1\nhttps://github.com/owner/repo2"}
+                        />
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+                          <span style={{ fontSize: 11.5, color: "var(--apps-ink-3)" }}>自动查重并跳过已收录仓库，完成后进入草稿箱复核</span>
+                          <button
+                            type="button"
+                            className="apps-btn-primary"
+                            disabled={batchBusy || !batchText.trim()}
+                            onClick={async () => {
+                              setBatchBusy(true);
+                              setBatchResults([]);
+                              try {
+                                const res = (await cloudRequest("/api/v1/apps/developer", {
+                                  action: "batch_repost_github",
+                                  repoUrls: batchText,
+                                  useAi: ghUseAi,
+                                  mirrorImages: ghMirrorImgs,
+                                  createDrafts: true,
+                                })) as { results?: { repoUrl: string; status: string; name?: string; message?: string }[] } | null;
+                                setBatchResults(res?.results || []);
+                                const created = (res?.results || []).filter((r) => r.status === "created").length;
+                                setFeedback(`批量任务完成：成功新建 ${created} 个草稿`);
+                              } catch (e) {
+                                setErrorMsg(e instanceof Error ? e.message : "批量导入失败");
+                              } finally {
+                                setBatchBusy(false);
+                              }
+                            }}
+                          >
+                            {batchBusy ? "批量导入中…" : "批量生成草稿"}
+                          </button>
+                        </div>
+                        {batchResults.length > 0 && (
+                          <div style={{ display: "grid", gap: 4 }}>
+                            {batchResults.map((r, i) => (
+                              <div key={i} style={{ fontSize: 11.5, color: r.status === "created" ? "var(--apps-jade)" : r.status === "duplicate" ? "#FBBF24" : "#F87171" }}>
+                                {r.name || r.repoUrl}：{r.message || r.status}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="apps-field">
                     <label className="apps-label" htmlFor="pub-name">应用名称</label>
                     <input id="pub-name" className="apps-input" value={appName} onChange={(e) => setAppName(e.target.value)} placeholder="输入应用名称" />
@@ -1621,7 +1794,7 @@ export default function AppsPublishClient() {
                         {screenshots.map((url, idx) => (
                           <div key={`${url}-${idx}`} className="apps-shot-item">
                             <div className="apps-shot-thumb-wrap">
-                              <img src={url} alt={`展示图 ${idx + 1}`} className="apps-shot-thumb" />
+                              <AppImage src={url} alt={`展示图 ${idx + 1}`} className="apps-shot-thumb" fallbackSize={18} />
                               <span className={idx === 0 ? "apps-badge-gold apps-shot-badge" : "apps-shot-badge"}>
                                 {idx === 0 ? "首图" : `#${idx + 1}`}
                               </span>

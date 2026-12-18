@@ -3,6 +3,7 @@ import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "
 import { adminClient } from "@/lib/server/admin-client";
 import { validateSafeExternalUrl, validateSafeMediaUrl } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
+import { checkDuplicateApp, parseGithubRepoUrl, runRepostPipeline } from "@/lib/server/apps-repost-ai";
 
 export const dynamic = "force-dynamic";
 
@@ -721,6 +722,260 @@ export async function POST(req: NextRequest) {
         reason: "开发者主动移除应用",
       });
       return { deleted: true, appId };
+    }
+
+
+    if (action === "check_repost_duplicate") {
+      const repoUrl = String(body.repoUrl || "").trim();
+      const parsed = parseGithubRepoUrl(repoUrl);
+      if (!parsed) throw new ApiError(400, "请输入有效的 GitHub 仓库地址");
+      const duplicate = await checkDuplicateApp(admin, parsed.owner, parsed.repo, parsed.repo);
+      return { duplicate };
+    }
+
+    if (action === "ai_repost_github") {
+      const repoUrl = String(body.repoUrl || "").trim();
+      const useAi = body.useAi !== false;
+      const mirrorImages = body.mirrorImages !== false;
+      return await runRepostPipeline(admin, user!.id, repoUrl, { useAi, mirrorImages });
+    }
+
+    if (action === "batch_repost_github") {
+      const rawList = Array.isArray(body.repoUrls)
+        ? body.repoUrls.map((x) => String(x || "").trim()).filter(Boolean)
+        : String(body.repoUrls || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const uniqueUrls = Array.from(new Set(rawList)).slice(0, 10);
+      if (!uniqueUrls.length) throw new ApiError(400, "请至少提供 1 个 GitHub 仓库链接");
+      const useAi = body.useAi !== false;
+      const mirrorImages = body.mirrorImages !== false;
+      const createDrafts = body.createDrafts !== false;
+      const results: { repoUrl: string; status: "created" | "duplicate" | "failed"; name?: string; appId?: string; message?: string }[] = [];
+
+      for (const repoUrl of uniqueUrls) {
+        try {
+          const item = await runRepostPipeline(admin, user!.id, repoUrl, { useAi, mirrorImages });
+          if (item.duplicate) {
+            results.push({ repoUrl, status: "duplicate", name: item.name, appId: item.duplicate.appId, message: `已存在（${item.duplicate.slug}）` });
+            continue;
+          }
+          if (!createDrafts) {
+            results.push({ repoUrl, status: "created", name: item.name, message: "已完成解析" });
+            continue;
+          }
+          const slug = slugify(item.name);
+          const { data: createdApp, error: appErr } = await admin
+            .from("apps")
+            .insert({
+              developer_id: dev.id,
+              owner_user_id: user!.id,
+              slug,
+              status: "draft",
+              source_type: "repost",
+              original_author: item.originalAuthor,
+              original_url: item.originalUrl,
+              is_open_source: item.isOpenSource,
+              license: item.license || null,
+              pricing_type: "free",
+              price_coins: 0,
+            })
+            .select("id")
+            .single();
+          if (appErr || !createdApp) throw new Error(appErr?.message || "创建应用记录失败");
+          await admin.from("app_revisions").insert({
+            app_id: createdApp.id,
+            revision_number: 1,
+            status: "draft",
+            name: item.name,
+            tagline: item.tagline || item.name,
+            description: item.description || item.tagline || "",
+            category_id: item.categoryId || null,
+            tags: item.tags,
+            features: item.features,
+            icon_url: item.iconUrl || null,
+            cover_url: item.coverUrl || null,
+            screenshots: item.screenshots,
+            privacy_summary: item.privacySummary || "",
+            channels: item.channels,
+          });
+          results.push({ repoUrl, status: "created", name: item.name, appId: createdApp.id, message: item.aiEnriched ? "已由 DeepSeek 精编并创建草稿" : "已创建草稿" });
+        } catch (err) {
+          results.push({ repoUrl, status: "failed", message: err instanceof Error ? err.message : "导入失败" });
+        }
+      }
+      return { total: uniqueUrls.length, results };
+    }
+
+    if (action === "sync_github_repo") {
+      const repoUrl = String(body.repoUrl || "").trim();
+      const match = repoUrl.match(/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i);
+      if (!match) throw new ApiError(400, "请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）");
+      const owner = match[1];
+      const repo = match[2].replace(/\.git$/i, "");
+      const cacheKey = `${owner}/${repo}`.toLowerCase();
+      const g = globalThis as typeof globalThis & { __heikaGhRepoCache?: Map<string, { exp: number; data: Record<string, unknown> }> };
+      if (!g.__heikaGhRepoCache) g.__heikaGhRepoCache = new Map();
+      const cached = g.__heikaGhRepoCache.get(cacheKey);
+      if (cached && cached.exp > Date.now()) {
+        return cached.data;
+      }
+
+      const headers: Record<string, string> = {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "HEIKA-Apps-Studio/1.0",
+      };
+      const ghToken = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+      if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const [repoRes, relRes, readmeRes] = await Promise.all([
+          fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers, signal: ctrl.signal }),
+          fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, { headers, signal: ctrl.signal }).catch(() => null),
+          fetch(`https://api.github.com/repos/${owner}/${repo}/readme`, { headers, signal: ctrl.signal }).catch(() => null),
+        ]);
+        if (!repoRes.ok) {
+          throw new ApiError(502, `GitHub 仓库读取失败（HTTP ${repoRes.status}）`);
+        }
+        const meta = (await repoRes.json()) as {
+          name?: string;
+          full_name?: string;
+          description?: string;
+          html_url?: string;
+          homepage?: string;
+          default_branch?: string;
+          topics?: string[];
+          license?: { spdx_id?: string | null; name?: string | null } | null;
+          owner?: { login?: string; avatar_url?: string } | null;
+          stargazers_count?: number;
+        };
+
+        const branch = meta.default_branch || "main";
+        let versionName = "1.0.0";
+        let changelog = "";
+        let releaseAssets: { name: string; url: string; sizeBytes: number }[] = [];
+        if (relRes && relRes.ok) {
+          const rel = (await relRes.json()) as {
+            tag_name?: string;
+            name?: string;
+            body?: string;
+            assets?: { name?: string; browser_download_url?: string; size?: number }[];
+          };
+          versionName = String(rel.tag_name || rel.name || "1.0.0").replace(/^v/i, "");
+          changelog = String(rel.body || "").slice(0, 3000);
+          releaseAssets = (rel.assets || []).slice(0, 8).map((a) => ({
+            name: String(a.name || "package"),
+            url: String(a.browser_download_url || ""),
+            sizeBytes: Number(a.size || 0),
+          }));
+        }
+
+        let readmeMd = "";
+        if (readmeRes && readmeRes.ok) {
+          const rm = (await readmeRes.json()) as { content?: string; encoding?: string };
+          if (rm.content && rm.encoding === "base64") {
+            readmeMd = Buffer.from(rm.content.replace(/\n/g, ""), "base64").toString("utf8");
+          }
+        }
+
+        const toRawUrl = (raw: string): string => {
+          const u = raw.trim().replace(/^<|>$/g, "");
+          if (!u) return "";
+          if (/^https?:\/\//i.test(u)) return u;
+          if (u.startsWith("//")) return `https:${u}`;
+          const cleaned = u.replace(/^\.\//, "").replace(/^\//, "");
+          return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${cleaned}`;
+        };
+
+        // 转换 README 内的相对图片链接
+        if (readmeMd) {
+          readmeMd = readmeMd.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, alt, url) => {
+            return `![${alt}](${toRawUrl(url)})`;
+          });
+        }
+
+        // 过滤 badge 提取真实截图（最多 8 张）
+        const isBadgeUrl = (u: string) =>
+          /(shields\.io|badgen\.net|badge\.svg|travis-ci|codecov|github\.com\/.*\/workflows\/|actions\/workflows|star-history|komarev|visitor-badge|img\.shields)/i.test(u);
+        const extractedShots: string[] = [];
+        const imgMatches = [...readmeMd.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gi)];
+        for (const m of imgMatches) {
+          const u = m[1];
+          if (!isBadgeUrl(u) && !extractedShots.includes(u)) {
+            extractedShots.push(u);
+          }
+          if (extractedShots.length >= 8) break;
+        }
+        if (extractedShots.length < 8) {
+          const htmlImgs = [...readmeMd.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)];
+          for (const m of htmlImgs) {
+            const u = toRawUrl(m[1]);
+            if (u && !isBadgeUrl(u) && !extractedShots.includes(u)) {
+              extractedShots.push(u);
+            }
+            if (extractedShots.length >= 8) break;
+          }
+        }
+
+        // 提取亮点 bullet（最多 8 条）
+        const features: string[] = [];
+        for (const line of readmeMd.split(/\r?\n/)) {
+          const trimmed = line.trim();
+          const m = trimmed.match(/^[-*]\s+(.{4,80})$/);
+          if (m) {
+            const text = m[1].replace(/\*\*|`|\[(.*?)\]\([^)]*\)/g, "$1").trim();
+            if (text.length >= 4 && text.length <= 72 && !/^http/i.test(text) && !features.includes(text)) {
+              features.push(text);
+            }
+          }
+          if (features.length >= 8) break;
+        }
+
+        const htmlUrl = meta.html_url || `https://github.com/${owner}/${repo}`;
+        const channels: { channelType: string; label: string; url: string }[] = [
+          { channelType: "github", label: "GitHub 仓库 / Releases", url: htmlUrl },
+        ];
+        if (meta.homepage && /^https?:\/\//i.test(meta.homepage.trim())) {
+          channels.unshift({ channelType: "web_app", label: "官方网站 / 在线体验", url: meta.homepage.trim() });
+        }
+        for (const a of releaseAssets.slice(0, 4)) {
+          if (!a.url) continue;
+          const lower = a.name.toLowerCase();
+          if (lower.endsWith(".apk")) {
+            channels.push({ channelType: "android_apk", label: `Android APK (${a.name})`, url: a.url });
+          } else if (/(dmg|exe|msi|appimage|deb|zip|tar\.gz)$/.test(lower)) {
+            channels.push({ channelType: "direct_download", label: a.name, url: a.url });
+          }
+        }
+
+        const spdx = meta.license?.spdx_id && meta.license.spdx_id !== "NOASSERTION" ? meta.license.spdx_id : "";
+        const resultData: Record<string, unknown> = {
+          repo: `${owner}/${repo}`,
+          name: String(meta.name || repo),
+          tagline: String(meta.description || "").slice(0, 120),
+          description: readmeMd.slice(0, 6000),
+          license: spdx,
+          isOpenSource: Boolean(spdx || true),
+          tags: Array.isArray(meta.topics) ? meta.topics.slice(0, 8) : [],
+          iconUrl: meta.owner?.avatar_url || "",
+          coverUrl: `https://opengraph.githubassets.com/1/${owner}/${repo}`,
+          screenshots: extractedShots,
+          features,
+          channels: channels.slice(0, 6),
+          versionName,
+          changelog,
+          htmlUrl,
+          assets: releaseAssets,
+          sourceType: "repost",
+          originalAuthor: meta.owner?.login || owner,
+          originalUrl: htmlUrl,
+          stars: Number(meta.stargazers_count || 0),
+        };
+        g.__heikaGhRepoCache.set(cacheKey, { exp: Date.now() + 10 * 60 * 1000, data: resultData });
+        return resultData;
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     if (action === "sync_github_release") {

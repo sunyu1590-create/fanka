@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
+import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.data.AppCollectionItem
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaAppleGlass
@@ -493,16 +494,19 @@ fun AppSquircleIcon(
 ) {
     val p = rememberAppsPalette()
     val shape = RoundedCornerShape(cornerRadius)
+    val imageLoader = LocalHeikaImageLoader.current
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(p.surface2),
+            .background(p.surface2)
+            .border(0.6.dp, p.lineStrong.copy(alpha = 0.65f), shape),
         contentAlignment = Alignment.Center,
     ) {
         if (!iconUrl.isNullOrBlank()) {
             AsyncImage(
                 model = iconUrl,
+                imageLoader = imageLoader,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

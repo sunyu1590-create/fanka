@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -395,26 +396,46 @@ fun LiquidGlassSettingsScreen(
                 }
             }
 
-            // 4 套一键快捷预设（2×2 整齐网格）
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("快捷预设", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            // 8 套光学质感快捷预设（2×4 对称网格，附光学色板与说明）
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("光学预设", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Text("${LiquidGlassPreset.entries.size} 套精选", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), fontSize = 11.sp)
+                }
                 val rows = LiquidGlassPreset.entries.chunked(2)
                 rows.forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         pair.forEach { preset ->
                             val selected = preset.id == config.presetId
                             val interaction = remember(preset.id) { MutableInteractionSource() }
                             val pressed by interaction.collectIsPressedAsState()
-                            val shape = RoundedCornerShape(12.dp)
+                            val shape = RoundedCornerShape(16.dp)
+                            val (swatchColors, accent) = when (preset) {
+                                LiquidGlassPreset.Vision -> listOf(Color(0xFF60A5FA), Color(0xFFE0F2FE)) to accentBlue
+                                LiquidGlassPreset.Clear -> listOf(Color(0xFF38BDF8), Color(0xFFBAE6FD)) to Color(0xFF38BDF8)
+                                LiquidGlassPreset.Crystal -> listOf(Color(0xFFE2E8F0), Color(0xFF93C5FD)) to Color(0xFF93C5FD)
+                                LiquidGlassPreset.Amber -> listOf(Color(0xFFD4AF37), Color(0xFFFDE68A)) to Color(0xFFD4AF37)
+                                LiquidGlassPreset.Aurora -> listOf(Color(0xFF34D399), Color(0xFFA78BFA)) to Color(0xFFA78BFA)
+                                LiquidGlassPreset.Obsidian -> listOf(Color(0xFF334155), Color(0xFF0F172A)) to Color(0xFF94A3B8)
+                                LiquidGlassPreset.Frosted -> listOf(Color(0xFFCBD5E1), Color(0xFF64748B)) to Color(0xFFCBD5E1)
+                                LiquidGlassPreset.Lite -> listOf(Color(0xFF52525B), Color(0xFF27272A)) to MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                             Row(
                                 Modifier
                                     .weight(1f)
                                     .heikaElasticPress(pressed, pressedScale = 0.96f, inflateOnPress = false)
                                     .clip(shape)
-                                    .background(if (selected) accentBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
+                                    .background(
+                                        if (selected) accent.copy(alpha = 0.14f)
+                                        else MaterialTheme.colorScheme.surface,
+                                    )
                                     .border(
-                                        width = if (selected) 1.dp else 0.7.dp,
-                                        color = if (selected) accentBlue.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+                                        width = if (selected) 1.1.dp else 0.7.dp,
+                                        color = if (selected) accent.copy(alpha = 0.78f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.24f),
                                         shape = shape,
                                     )
                                     .clickable(
@@ -422,18 +443,34 @@ fun LiquidGlassSettingsScreen(
                                         indication = null,
                                         onClick = { onSelectPreset(preset.id) },
                                     )
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text(
-                                    preset.label,
-                                    color = if (selected) accentBlue else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(swatchColors))
+                                        .border(0.8.dp, Color.White.copy(alpha = if (selected) 0.75f else 0.30f), CircleShape),
                                 )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        preset.label,
+                                        color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        preset.subtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                    )
+                                }
                                 if (selected) {
-                                    Box(Modifier.size(8.dp).clip(CircleShape).background(accentBlue))
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
                                 }
                             }
                         }

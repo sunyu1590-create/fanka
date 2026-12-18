@@ -918,17 +918,17 @@
 }
 .heika-apps-shell .apps-gallery-track {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  margin: 0 -16px;
-  padding: 0 16px 4px;
+  margin: 0;
+  padding: 0 6px 4px;
 }
 .heika-apps-shell .apps-gallery-track::-webkit-scrollbar { display: none; }
 .heika-apps-shell .apps-gallery-slide {
-  flex: 0 0 84%;
-  scroll-snap-align: start;
+  flex: 0 0 90%;
+  scroll-snap-align: center;
   aspect-ratio: 16 / 10;
   padding: 0;
   border: 0;
@@ -1002,6 +1002,49 @@
 .heika-apps-shell .apps-rating-overview { background: var(--apps-surface); border-radius: 12px; padding: 12px; }
 .heika-apps-shell .apps-security-report { background: var(--apps-surface); border-radius: 8px; }
 .heika-apps-shell .apps-version-timeline { background: transparent; }
+.heika-apps-shell .apps-timeline-notes {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--apps-ink-2);
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.heika-apps-shell .apps-timeline-notes h1,
+.heika-apps-shell .apps-timeline-notes h2,
+.heika-apps-shell .apps-timeline-notes h3 {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--apps-ink);
+  margin: 8px 0 4px;
+}
+.heika-apps-shell .apps-timeline-notes p { margin: 4px 0; }
+.heika-apps-shell .apps-timeline-notes ul,
+.heika-apps-shell .apps-timeline-notes ol {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.heika-apps-shell .apps-timeline-notes li { margin: 2px 0; }
+.heika-apps-shell .apps-timeline-notes blockquote {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-left: 2px solid var(--apps-gold-line);
+  color: var(--apps-ink-2);
+  background: color-mix(in srgb, var(--apps-gold) 5%, transparent);
+  border-radius: 0 6px 6px 0;
+}
+.heika-apps-shell .apps-timeline-notes code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--apps-gold);
+}
+.heika-apps-shell .apps-timeline-notes a {
+  color: var(--apps-gold);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 /* 底部固定操作栏：左 28% 辅操作 + 右 72% 主操作 */
 .heika-apps-shell .apps-detail-sticky-bar {

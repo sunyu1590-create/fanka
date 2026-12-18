@@ -149,10 +149,11 @@ enum class LiquidGlassPressPreset(
     }
 }
 
-/** 4 quick one-tap presets in Android Settings -> 液态玻璃效果. */
+/** 8 refined optical presets in Android Settings -> 液态玻璃效果 (2×4 balanced grid). */
 enum class LiquidGlassPreset(
     val id: String,
     val label: String,
+    val subtitle: String,
     val blurMul: Float,
     val alphaOffset: Float,
     val refractionMul: Float,
@@ -164,6 +165,7 @@ enum class LiquidGlassPreset(
     Vision(
         id = "vision",
         label = "2.3 Vision",
+        subtitle = "默认均衡折射",
         blurMul = 0.85f,
         alphaOffset = -0.10f,
         refractionMul = 1.38f,
@@ -184,6 +186,7 @@ enum class LiquidGlassPreset(
     Clear(
         id = "clear",
         label = "清透液态",
+        subtitle = "通透高可读",
         blurMul = 1.0f,
         alphaOffset = 0.0f,
         refractionMul = 1.15f,
@@ -204,6 +207,7 @@ enum class LiquidGlassPreset(
     Crystal(
         id = "crystal",
         label = "冰晶高透",
+        subtitle = "极透冷白高光",
         blurMul = 0.80f,
         alphaOffset = -0.14f,
         refractionMul = 1.42f,
@@ -221,16 +225,38 @@ enum class LiquidGlassPreset(
             shadersEnabled = true,
         ),
     ),
-    Vivid(
-        id = "vivid",
-        label = "炫彩强折射",
+    Amber(
+        id = "amber",
+        label = "黑卡流金",
+        subtitle = "暖金奢感镜面",
+        blurMul = 0.90f,
+        alphaOffset = -0.06f,
+        refractionMul = 1.30f,
+        rimMul = 1.36f,
+        shadersEnabled = true,
+        defaultConfig = LiquidGlassConfig(
+            presetId = "amber",
+            refractionStrength = 1.28f,
+            dispersionStrength = 0.55f,
+            blurRadiusDp = 27f,
+            tintAlpha = 0.20f,
+            rimBrightness = 1.34f,
+            jellyStrength = 1.10f,
+            pressBloomStrength = 1.20f,
+            shadersEnabled = true,
+        ),
+    ),
+    Aurora(
+        id = "aurora",
+        label = "极光棱镜",
+        subtitle = "强色散幻彩",
         blurMul = 0.72f,
         alphaOffset = -0.18f,
         refractionMul = 1.72f,
         rimMul = 1.52f,
         shadersEnabled = true,
         defaultConfig = LiquidGlassConfig(
-            presetId = "vivid",
+            presetId = "aurora",
             refractionStrength = 1.65f,
             dispersionStrength = 1.35f,
             blurRadiusDp = 22f,
@@ -241,9 +267,52 @@ enum class LiquidGlassPreset(
             shadersEnabled = true,
         ),
     ),
+    Obsidian(
+        id = "obsidian",
+        label = "墨曜深邃",
+        subtitle = "OLED 护眼暗透",
+        blurMul = 1.10f,
+        alphaOffset = +0.10f,
+        refractionMul = 1.05f,
+        rimMul = 1.08f,
+        shadersEnabled = true,
+        defaultConfig = LiquidGlassConfig(
+            presetId = "obsidian",
+            refractionStrength = 0.98f,
+            dispersionStrength = 0.18f,
+            blurRadiusDp = 32f,
+            tintAlpha = 0.34f,
+            rimBrightness = 1.05f,
+            jellyStrength = 0.90f,
+            pressBloomStrength = 0.95f,
+            shadersEnabled = true,
+        ),
+    ),
+    Frosted(
+        id = "frosted",
+        label = "雾面柔光",
+        subtitle = "柔和磨砂质感",
+        blurMul = 1.28f,
+        alphaOffset = +0.06f,
+        refractionMul = 0.85f,
+        rimMul = 0.96f,
+        shadersEnabled = true,
+        defaultConfig = LiquidGlassConfig(
+            presetId = "frosted",
+            refractionStrength = 0.82f,
+            dispersionStrength = 0.12f,
+            blurRadiusDp = 38f,
+            tintAlpha = 0.30f,
+            rimBrightness = 0.94f,
+            jellyStrength = 0.80f,
+            pressBloomStrength = 0.85f,
+            shadersEnabled = true,
+        ),
+    ),
     Lite(
         id = "lite",
         label = "轻量关闭",
+        subtitle = "省电极致流畅",
         blurMul = 0.75f,
         alphaOffset = +0.34f,
         refractionMul = 0f,
@@ -265,6 +334,7 @@ enum class LiquidGlassPreset(
     companion object {
         fun fromId(id: String?): LiquidGlassPreset = when (id) {
             "readable" -> Clear
+            "vivid" -> Aurora
             else -> entries.firstOrNull { it.id == id } ?: Vision
         }
     }

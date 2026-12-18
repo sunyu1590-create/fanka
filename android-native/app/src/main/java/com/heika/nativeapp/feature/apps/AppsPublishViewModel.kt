@@ -424,6 +424,91 @@ class AppsPublishViewModel @Inject constructor(
         }
     }
 
+
+    fun syncGithubRepo(useAi: Boolean = true, mirrorImages: Boolean = true) {
+        val raw = _state.value.githubRepoUrl.trim()
+        val match = Regex("github\\.com/([^/\\s]+)/([^/\\s?#]+)").find(raw)
+        if (match == null) {
+            HeikaNoticeBus.show("请输入有效的 GitHub 仓库地址")
+            return
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(syncingGithub = true) }
+            runCatching { repo.aiRepostGithub(raw, useAi = useAi, mirrorImages = mirrorImages) }
+                .onSuccess { obj ->
+                    val name = obj.optString("name").takeIf { it.isNotBlank() }
+                    val tagline = obj.optString("tagline").takeIf { it.isNotBlank() }
+                    val desc = obj.optString("description").takeIf { it.isNotBlank() }
+                    val lic = obj.optString("license").takeIf { it.isNotBlank() && it != "null" }
+                    val iconUrl = obj.optString("iconUrl").takeIf { it.isNotBlank() && it != "null" }
+                    val coverUrl = obj.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" }
+                    val versionName = obj.optString("versionName").takeIf { it.isNotBlank() }
+                    val changelog = obj.optString("changelog").takeIf { it.isNotBlank() }
+                    val categoryId = obj.optString("categoryId").takeIf { it.isNotBlank() && it != "null" }
+                    val privacySummary = obj.optString("privacySummary").takeIf { it.isNotBlank() && it != "null" }
+                    val aiEnriched = obj.optBoolean("aiEnriched", false)
+                    val mirrored = obj.optInt("mirroredImages", 0)
+                    val dupSlug = obj.optJSONObject("duplicate")?.optString("slug").orEmpty()
+                    val tagsArr = obj.optJSONArray("tags")
+                    val tags = if (tagsArr != null) {
+                        (0 until tagsArr.length()).mapNotNull { tagsArr.optString(it).takeIf { s -> s.isNotBlank() } }.take(8)
+                    } else emptyList()
+                    val shotsArr = obj.optJSONArray("screenshots")
+                    val shots = if (shotsArr != null) {
+                        (0 until shotsArr.length()).mapNotNull { shotsArr.optString(it).takeIf { s -> s.isNotBlank() } }.take(8)
+                    } else emptyList()
+                    val featsArr = obj.optJSONArray("features")
+                    val feats = if (featsArr != null) {
+                        (0 until featsArr.length()).mapNotNull { featsArr.optString(it).takeIf { s -> s.isNotBlank() } }.take(8)
+                    } else emptyList()
+                    val chArr = obj.optJSONArray("channels")
+                    val channels = if (chArr != null) {
+                        (0 until chArr.length()).mapNotNull { idx ->
+                            val c = chArr.optJSONObject(idx) ?: return@mapNotNull null
+                            val url = c.optString("url")
+                            if (url.isBlank()) null else PublishChannelDraft(
+                                type = c.optString("channelType", "github"),
+                                label = c.optString("label", "GitHub"),
+                                url = url,
+                            )
+                        }
+                    } else emptyList()
+                    _state.update { s ->
+                        s.copy(
+                            syncingGithub = false,
+                            name = name ?: s.name,
+                            tagline = tagline ?: s.tagline,
+                            description = desc ?: s.description,
+                            openSourceMode = if (lic != null) {
+                                if (lic in listOf("MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause")) "osi" else "custom"
+                            } else s.openSourceMode,
+                            license = lic ?: s.license,
+                            tags = if (tags.isNotEmpty()) tags else s.tags,
+                            iconUrl = iconUrl ?: s.iconUrl,
+                            coverUrl = coverUrl ?: s.coverUrl,
+                            screenshots = if (shots.isNotEmpty()) shots else s.screenshots,
+                            features = if (feats.isNotEmpty()) feats else s.features,
+                            channels = if (channels.isNotEmpty()) channels else s.channels,
+                            categoryId = categoryId ?: s.categoryId,
+                            privacySummary = privacySummary ?: s.privacySummary,
+                            versionName = versionName ?: s.versionName,
+                            changelog = changelog ?: s.changelog,
+                        )
+                    }
+                    val suffix = buildString {
+                        if (aiEnriched) append(" · AI 已精编")
+                        if (mirrored > 0) append(" · 已转存 $mirrored 图")
+                        if (dupSlug.isNotBlank()) append(" · 疑似已收录:$dupSlug")
+                    }
+                    HeikaNoticeBus.show("已导入 ${name ?: "仓库"}$suffix")
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(syncingGithub = false) }
+                    HeikaNoticeBus.show(err.message ?: "GitHub 一键导入失败")
+                }
+        }
+    }
+
     fun syncGithubRelease() {
         val raw = _state.value.githubRepoUrl.trim()
         val match = Regex("github\\.com/([^/\\s]+)/([^/\\s?#]+)").find(raw)
