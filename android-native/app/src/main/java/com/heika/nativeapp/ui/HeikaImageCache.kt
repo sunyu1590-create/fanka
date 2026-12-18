@@ -118,9 +118,9 @@ fun heikaThumbnailRequest(
     uri: String,
     postId: String,
     variant: String = "feed-thumb",
-    maxWidth: Int = 640,
-    maxHeight: Int = 960,
-    crossfadeMs: Int = 180,
+    maxWidth: Int = 480,
+    maxHeight: Int = 720,
+    crossfadeMs: Int = 0,
 ): ImageRequest {
     val key = imageCacheKey(postId, uri, variant)
     return ImageRequest.Builder(context)

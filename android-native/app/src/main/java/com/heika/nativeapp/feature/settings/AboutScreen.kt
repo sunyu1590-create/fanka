@@ -44,6 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(176, "2026.12.18", listOf("液态玻璃通透重调：强模糊优先级不变，Vision/Clear/Crystal/Vivid 预设改用低底色与更强边缘高光", "性能优化：AGSL 镜头效果缓存 RenderEffect、图片采样降低并关闭淡入、探索页取消悬停模糊", "消息页改为整页采样液态玻璃顶栏：标题独立胶囊、搜索栏与分段条实时折射，去掉副标题并保留未读 tab 与红点")),
     NativeRelease(173, "2026.12.18", listOf("分享海报三套模板改版：正文节选、标签与日期胶囊", "他人主页视觉收敛：封面过渡、统计卡片与按钮比例", "私聊缓存秒出并立即云端同步，已读状态更及时", "液态玻璃模糊半径上限提升至 56dp，顶栏与详情页优化")),
     NativeRelease(172, "2026.12.18", listOf("认证设置改版：兑换成功恭喜卡片与友好错误提示", "相关推荐双列方框卡片并支持换一批", "网页容器按路径单次加载，票据变化不再触发二次重载", "移除重复会话自检并优化液态玻璃与分享海报")),
     NativeRelease(171, "2026.12.18", listOf("退出登录同步清理 WebView Cookie 与本地存储，避免切换账号串号", "网页容器启动过渡页升级：暗金场景图标与平滑进度插值", "同步网页端客服中心、探索中心与会员权益最新改动")),

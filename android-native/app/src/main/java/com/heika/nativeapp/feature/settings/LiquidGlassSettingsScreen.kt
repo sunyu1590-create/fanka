@@ -359,22 +359,39 @@ fun LiquidGlassSettingsScreen(
                             }
                         }
                     }
-                    Row(
-                        Modifier
+                    HeikaLiquidGlassBox(
+                        hazeState = previewHaze,
+                        modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(10.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .clickable { previewDark = !previewDark }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .clickable { previewDark = !previewDark },
+                        tier = LiquidGlassTier.Navigation,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
+                        refractionHeight = 6.dp,
+                        refractionAmount = 8.dp,
+                        dispersionAmount = 1.4.dp,
+                        shadowElevation = 4.dp,
                     ) {
                         Text(
                             if (previewDark) "深色预览" else "浅色预览",
-                            color = Color.White,
+                            color = if (dark) Color.White else HeikaAppleGlass.LightInk,
                             fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
+                    Text(
+                        "左右拖动体验折射",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 10.sp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.34f))
+                            .padding(horizontal = 9.dp, vertical = 2.dp),
+                    )
                 }
             }
 

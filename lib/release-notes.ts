@@ -5,7 +5,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 
 // Historical entries are imported from the previous About page; new releases
 // are added here so the UI and version metadata stay centralized.
-export const RELEASES: Release[] = [
+  {
+    version: "2.78.81",
+    date: "2026.12.18",
+    notes: [
+      { category: "体验优化", text: "液态玻璃通透重调：保持最高优先级强模糊，Vision、Clear、Crystal、Vivid 预设改用更低底色浓度与更强棱边高光、边缘折射，去灰提亮。" },
+      { category: "体验优化", text: "液态玻璃设置页预览区深/浅切换按钮改为玻璃胶囊样式，与整体材质统一。" },
+      { category: "体验优化", text: "消息页顶部改版：移除标题下方「私信与官方通知」小字，消息标题独立为液态玻璃胶囊，搜索栏与未读分段条实时透出下方滚动内容，保留未读数字与红点。" },
+      { category: "体验优化", text: "性能优化：AGSL 镜头效果缓存 RenderEffect 减少重复创建，探索页顶栏取消额外悬停模糊，信息流封面图降低解码尺寸并关闭淡入以改善滑动流畅度。" },
+    ],
+  },
+  {
+    version: "2.78.80",
   {
     version: "2.78.80",
     date: "2026.12.18",

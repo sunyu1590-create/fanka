@@ -274,192 +274,60 @@ fun MessagesScreen(
                 null -> Unit
             }
         } else if (state.activeId == null) {
-            Row(
-                Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("消息", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp)
-                    val unreadCount = state.conversations.sumOf { it.unread } + state.notificationUnread
-                    Text(
-                        if (unreadCount > 0) "$unreadCount 条未读消息" else "私信与官方通知",
-                        color = if (unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.5.sp,
-                    )
-                }
-                Box {
-                    HeikaLiquidGlassIconButton(onClick = onNotifications, hazeState = hazeState, size = 36.dp) {
-                        Icon(HeikaIcons.Notifications, "通知", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
-                    }
-                    // 系统通知有未读时铃铛亮红点：与消息列表「系统通知」入口行同一份数据。
-                    if (state.notificationUnread > 0) {
-                        Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
-                    }
-                }
-                // 精简顶栏：消息请求 / 刷新 / 聊天设置收进一个「更多」菜单，减少顶部按钮密度。
-                var moreMenuOpen by remember { mutableStateOf(false) }
-                Box {
-                    HeikaLiquidGlassIconButton(onClick = { moreMenuOpen = true }, hazeState = hazeState, size = 36.dp) {
-                        Icon(HeikaIcons.More, "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
-                    }
-                    if (state.pendingRequestCount > 0 || state.notificationUnread > 0) {
-                        Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
-                    }
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = moreMenuOpen,
-                        onDismissRequest = { moreMenuOpen = false },
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        @androidx.compose.runtime.Composable
-                        fun menuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                        Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onBackground)
-                                        Text(label, fontSize = 13.sp)
-                                    }
-                                },
-                                onClick = onClick,
-                            )
+            val inboxHazeState = rememberHazeState()
+            val showInboxChrome = state.error?.contains("登录") != true
+            val floatingHeaderHeight = if (showInboxChrome) 166.dp else 64.dp
+            Box(Modifier.fillMaxSize()) {
+                // 底层可滚动内容区：挂载 hazeSource，使会话列表滚入顶部「消息」胶囊与搜索栏后方时产生实时液态玻璃折射。
+                Box(Modifier.fillMaxSize().hazeSource(inboxHazeState)) {
+                    if (!showInboxChrome) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(top = floatingHeaderHeight + 20.dp, start = 26.dp, end = 26.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(state.error!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick = onLogin) { Text("登录") }
                         }
-                        menuRow(HeikaIcons.UserSearch, "消息请求${if (state.pendingRequestCount > 0) " · ${state.pendingRequestCount} 条待处理" else ""}") { moreMenuOpen = false; overlay = ChatOverlay.Requests }
-                        menuRow(HeikaIcons.Retry, "刷新消息") { moreMenuOpen = false; viewModel.load() }
-                        menuRow(HeikaIcons.Settings, "聊天设置") { moreMenuOpen = false; overlay = ChatOverlay.Settings }
-                    }
-                }
-            }
-            if (state.error?.contains("登录") == true) {
-                Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(state.error!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = onLogin) { Text("登录") }
-                }
-            } else {
-                HeikaLiquidGlassBox(
-                    hazeState = hazeState,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    tier = LiquidGlassTier.Navigation,
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
-                    refractionHeight = 6.dp,
-                    refractionAmount = 8.dp,
-                    dispersionAmount = 1.0.dp,
-                    shadowElevation = 0.dp,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Icon(if (peopleMode) HeikaIcons.Profile else HeikaIcons.Search, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Box(Modifier.weight(1f)) {
-                            if (state.query.isBlank()) Text(
-                                if (peopleMode) "搜索昵称，发现新朋友" else "搜索会话昵称或最近消息",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .78f),
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            BasicTextField(
-                                value = state.query,
-                                onValueChange = { if (peopleMode) viewModel.search(it) else viewModel.setQuery(it) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            )
+                    } else if (peopleMode && state.query.length >= 2 && state.people.isNotEmpty()) {
+                        LazyColumn(
+                            state = peopleListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = floatingHeaderHeight + 6.dp, bottom = 128.dp),
+                        ) {
+                            item(key = "people-header") {
+                                Text("用户", Modifier.padding(start = 5.dp, bottom = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            }
+                            items(state.people.distinctBy { it.id }, key = { it.id }) { peer -> PeerRow(peer) { viewModel.openPeer(peer) } }
                         }
-                        if (state.query.isNotBlank()) {
-                            Icon(
-                                HeikaIcons.Close,
-                                "清空搜索",
-                                modifier = Modifier.size(15.dp).clickable { viewModel.setQuery("") },
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    } else if (peopleMode && state.query.length >= 2 && state.searchingPeople) {
+                        HeikaPulseLines(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = floatingHeaderHeight + 12.dp), lines = 4, lineHeight = 12.dp)
+                    } else if (!peopleMode && state.loading && state.conversations.isEmpty()) {
+                        HeikaPulsePage(Modifier.fillMaxSize().padding(top = floatingHeaderHeight), cards = 4, cardHeight = 64.dp, horizontalPadding = 16.dp)
+                    } else if (peopleMode && state.query.length < 2) {
+                        Text("搜索昵称，发现新朋友", Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = floatingHeaderHeight + 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (peopleMode && state.query.length >= 2 && state.people.isEmpty() && !state.searchingPeople) {
+                        Text("没有找到用户", Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = floatingHeaderHeight + 18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (!peopleMode && state.conversations.isEmpty()) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(start = 30.dp, end = 30.dp, top = floatingHeaderHeight + 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("暂无会话", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         }
-                    }
-                }
-                val unreadCount = state.conversations.sumOf { it.unread } + state.notificationUnread
-                val tabLabels = remember(unreadCount) {
-                    listOf("全部消息", if (unreadCount > 0) "未读 $unreadCount" else "未读", "找人")
-                }
-                val selectedTabIndex = when {
-                    peopleMode -> 2
-                    unreadOnly -> 1
-                    else -> 0
-                }
-                com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
-                    labels = tabLabels,
-                    selectedIndex = selectedTabIndex,
-                    onSelect = { idx ->
-                        when (idx) {
-                            0 -> { peopleMode = false; unreadOnly = false }
-                            1 -> { peopleMode = false; unreadOnly = true }
-                            else -> { peopleMode = true }
-                        }
-                        viewModel.setQuery("")
-                    },
-                    hazeState = hazeState,
-                    height = 38.dp,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 4.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                )
-                if (!peopleMode && state.query.trim().length >= 2) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = .08f))
-                            .clickable { overlayQuery = state.query.trim(); searchScope = null; overlay = ChatOverlay.Search }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(HeikaIcons.Search, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text("在聊天记录中搜索「${state.query.trim()}」", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(HeikaIcons.Forward, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                state.error?.let { message ->
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
-                        TextButton(onClick = {
-                            if (state.query.trim().length >= 2) viewModel.search(state.query) else viewModel.load()
-                        }) { Text("重试") }
-                    }
-                }
-                if (peopleMode && state.query.length >= 2 && state.people.isNotEmpty()) {
-                    Text("用户", Modifier.padding(start = 21.dp, top = 14.dp, bottom = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                    LazyColumn(state = peopleListState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 128.dp)) {
-                        items(state.people.distinctBy { it.id }, key = { it.id }) { peer -> PeerRow(peer) { viewModel.openPeer(peer) } }
-                    }
-                } else if (peopleMode && state.query.length >= 2 && state.searchingPeople) {
-                    HeikaPulseLines(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), lines = 4, lineHeight = 12.dp)
-                } else if (!peopleMode && state.loading && state.conversations.isEmpty()) {
-                    HeikaPulsePage(Modifier.fillMaxSize(), cards = 4, cardHeight = 64.dp, horizontalPadding = 16.dp)
-                } else if (peopleMode && state.query.length < 2) {
-                    Text("搜索昵称，发现新朋友", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.weight(1f))
-                } else if (peopleMode && state.query.length >= 2 && state.people.isEmpty() && !state.searchingPeople) {
-                    Text("没有找到用户", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.weight(1f))
-                } else if (!peopleMode && state.conversations.isEmpty()) {
-                    Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("暂无会话", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    }
-                    Spacer(Modifier.weight(1f))
-                } else {
-                    PullToRefreshBox(
-                        isRefreshing = state.loading && state.conversations.isNotEmpty(),
-                        onRefresh = { viewModel.load() },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    ) {
-                    LazyColumn(
-                        state = inboxListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 128.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+                    } else {
+                        PullToRefreshBox(
+                            isRefreshing = state.loading && state.conversations.isNotEmpty(),
+                            onRefresh = { viewModel.load() },
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            LazyColumn(
+                                state = inboxListState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = floatingHeaderHeight + 4.dp, bottom = 128.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                         val query = state.query.trim().lowercase()
                         val conversations = state.conversations.filter { item ->
                             (!unreadOnly || item.unread > 0 || item.manualUnread) &&
@@ -501,7 +369,179 @@ fun MessagesScreen(
                                 }
                             }
                         }
+                            }
+                        }
                     }
+                }
+
+                // 顶层悬浮液态玻璃顶栏：去掉「私信与官方通知」副标题，为「消息」胶囊与搜索/分段条启用实时液态玻璃。
+                Column(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.42f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        )
+                        .padding(bottom = 6.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().height(HeikaSpacing.headerHeight).padding(horizontal = HeikaSpacing.pageHorizontal),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        HeikaLiquidGlassBox(
+                            hazeState = inboxHazeState,
+                            tier = LiquidGlassTier.Navigation,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+                            refractionHeight = 8.dp,
+                            refractionAmount = 12.dp,
+                            dispersionAmount = 2.2.dp,
+                            shadowElevation = 6.dp,
+                        ) {
+                            Text(
+                                "消息",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = .4.sp,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box {
+                            HeikaLiquidGlassIconButton(onClick = onNotifications, hazeState = inboxHazeState, size = 36.dp) {
+                                Icon(HeikaIcons.Notifications, "通知", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                            }
+                            if (state.notificationUnread > 0) {
+                                Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
+                            }
+                        }
+                        var moreMenuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            HeikaLiquidGlassIconButton(onClick = { moreMenuOpen = true }, hazeState = inboxHazeState, size = 36.dp) {
+                                Icon(HeikaIcons.More, "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                            }
+                            if (state.pendingRequestCount > 0 || state.notificationUnread > 0) {
+                                Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = moreMenuOpen,
+                                onDismissRequest = { moreMenuOpen = false },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                @androidx.compose.runtime.Composable
+                                fun menuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                                Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onBackground)
+                                                Text(label, fontSize = 13.sp)
+                                            }
+                                        },
+                                        onClick = onClick,
+                                    )
+                                }
+                                menuRow(HeikaIcons.UserSearch, "消息请求${if (state.pendingRequestCount > 0) " · ${state.pendingRequestCount} 条待处理" else ""}") { moreMenuOpen = false; overlay = ChatOverlay.Requests }
+                                menuRow(HeikaIcons.Retry, "刷新消息") { moreMenuOpen = false; viewModel.load() }
+                                menuRow(HeikaIcons.Settings, "聊天设置") { moreMenuOpen = false; overlay = ChatOverlay.Settings }
+                            }
+                        }
+                    }
+                    if (showInboxChrome) {
+                        HeikaLiquidGlassBox(
+                            hazeState = inboxHazeState,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            tier = LiquidGlassTier.Navigation,
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                            refractionHeight = 7.dp,
+                            refractionAmount = 10.dp,
+                            dispersionAmount = 1.6.dp,
+                            shadowElevation = 4.dp,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Icon(if (peopleMode) HeikaIcons.Profile else HeikaIcons.Search, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Box(Modifier.weight(1f)) {
+                                    if (state.query.isBlank()) Text(
+                                        if (peopleMode) "搜索昵称，发现新朋友" else "搜索会话昵称或最近消息",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .78f),
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    BasicTextField(
+                                        value = state.query,
+                                        onValueChange = { if (peopleMode) viewModel.search(it) else viewModel.setQuery(it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    )
+                                }
+                                if (state.query.isNotBlank()) {
+                                    Icon(
+                                        HeikaIcons.Close,
+                                        "清空搜索",
+                                        modifier = Modifier.size(15.dp).clickable { viewModel.setQuery("") },
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        val unreadCount = state.conversations.sumOf { it.unread } + state.notificationUnread
+                        val tabLabels = remember(unreadCount) {
+                            listOf("全部消息", if (unreadCount > 0) "未读 $unreadCount" else "未读", "找人")
+                        }
+                        val selectedTabIndex = when {
+                            peopleMode -> 2
+                            unreadOnly -> 1
+                            else -> 0
+                        }
+                        com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
+                            labels = tabLabels,
+                            selectedIndex = selectedTabIndex,
+                            onSelect = { idx ->
+                                when (idx) {
+                                    0 -> { peopleMode = false; unreadOnly = false }
+                                    1 -> { peopleMode = false; unreadOnly = true }
+                                    else -> { peopleMode = true }
+                                }
+                                viewModel.setQuery("")
+                            },
+                            hazeState = inboxHazeState,
+                            height = 38.dp,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                        )
+                        if (!peopleMode && state.query.trim().length >= 2) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .12f))
+                                    .clickable { overlayQuery = state.query.trim(); searchScope = null; overlay = ChatOverlay.Search }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(HeikaIcons.Search, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text("在聊天记录中搜索「${state.query.trim()}」", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(HeikaIcons.Forward, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        state.error?.let { message ->
+                            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                                TextButton(onClick = {
+                                    if (state.query.trim().length >= 2) viewModel.search(state.query) else viewModel.load()
+                                }) { Text("重试") }
+                            }
+                        }
                     }
                 }
             }

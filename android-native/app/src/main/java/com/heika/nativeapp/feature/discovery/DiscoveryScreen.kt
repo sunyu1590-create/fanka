@@ -112,6 +112,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.util.Locale
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.heika.nativeapp.ui.HeikaFeedSkeletonGrid
 import com.heika.nativeapp.ui.HeikaImageShimmerPlaceholder
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
@@ -153,7 +154,6 @@ fun DiscoveryScreen(
     val posts = viewModel.posts.collectAsLazyPagingItems()
     val communityGrid = rememberLazyStaggeredGridState()
     val aiGrid = rememberLazyStaggeredGridState()
-    val badgeHazeState = rememberHazeState()
     val filter = state.filter
     LaunchedEffect(adViewModel) { adViewModel.refresh() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -175,7 +175,7 @@ fun DiscoveryScreen(
         BrandHeader(
             onSearch = onSearch,
             onNotifications = onNotifications,
-            hazeState = badgeHazeState,
+            hazeState = null,
             trailing = {
                 val channelIndex = when {
                     seriesActive -> 2
@@ -202,7 +202,7 @@ fun DiscoveryScreen(
                             else -> onOpenMall()
                         }
                     },
-                    hazeState = badgeHazeState,
+                    hazeState = null,
                     height = 34.dp,
                     innerPad = 3.dp,
                     fontSize = 10.5.sp,
@@ -217,14 +217,14 @@ fun DiscoveryScreen(
             SeriesChannelPane(
                 onOpenSeries = onOpenSeries,
                 onLogin = onLogin,
-                modifier = Modifier.fillMaxSize().hazeSource(badgeHazeState),
+                modifier = Modifier.fillMaxSize(),
             )
         } else {
             val gridState = if (filter.channel == "community") communityGrid else aiGrid
             PullToRefreshBox(
                 isRefreshing = posts.itemCount > 0 && posts.loadState.refresh is LoadState.Loading,
                 onRefresh = { posts.refresh(); adViewModel.refresh() },
-                modifier = Modifier.fillMaxSize().hazeSource(badgeHazeState),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 FeedGrid(
                     posts = posts,
@@ -234,7 +234,7 @@ fun DiscoveryScreen(
                     modifier = Modifier.fillMaxSize(),
                     filter = filter,
                     onSortChange = viewModel::selectSort,
-                    hazeState = badgeHazeState,
+                    hazeState = null,
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     sharedElementsEnabled = sharedElementsEnabled,
@@ -250,7 +250,7 @@ fun DiscoveryScreen(
                                     thickness = 0.5.dp,
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                 )
-                                AiResourceSpaceEntry(hazeState = badgeHazeState, onClick = onAiResources)
+                                AiResourceSpaceEntry(hazeState = hazeState, onClick = onAiResources)
                                 HorizontalDivider(
                                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                                     thickness = 0.5.dp,
@@ -276,7 +276,7 @@ fun DiscoveryScreen(
                             onCategoryExpandedChange = { categoryExpanded = it },
                             onExtraFiltersExpandedChange = { extraFiltersExpanded = it },
                             onSearch = onSearch,
-                            badgeHazeState = badgeHazeState,
+                            badgeHazeState = hazeState,
                         )
                     },
                 )
@@ -831,7 +831,7 @@ internal fun FeedGrid(
     modifier: Modifier = Modifier,
     filter: FeedFilter,
     onSortChange: (String) -> Unit,
-    hazeState: HazeState,
+    hazeState: HazeState? = null,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     sharedElementsEnabled: Boolean,
@@ -853,6 +853,7 @@ internal fun FeedGrid(
         if (posts.itemCount <= 0) return@LaunchedEffect
         val prefetched = HashSet<String>(64)
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .distinctUntilChanged()
             .collect { lastIndex ->
                 if (lastIndex < 0) return@collect
                 val start = (lastIndex + 1).coerceAtMost(posts.itemCount)
@@ -920,10 +921,11 @@ internal fun FeedGrid(
         items(
             count = if (!loggedIn) minOf(posts.itemCount, GUEST_EXPLORE_LIMIT) else posts.itemCount,
             key = posts.itemKey { it.cloudId },
-            contentType = { "feed-card" },
+            contentType = { index -> if (posts.peek(index)?.thumbnail != null) "feed-image" else "feed-text" },
         ) { index ->
             val post = posts[index] ?: return@items
-            FeedCard(post, onClick = { onPost(post) }, hazeState = hazeState, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
+            // 瀑布流列表禁用每卡常驻 sharedElement，避免 LazyVerticalStaggeredGrid 每帧触发 Lookahead 二次测量导致掉帧。
+            FeedCard(post, onClick = { onPost(post) }, hazeState = null, sharedTransitionScope = null, animatedVisibilityScope = null, sharedElementsEnabled = false)
         }
         // 游客探索页只放行前 8 张，后面换成登录墙（与网页端口径一致）。
         if (!loggedIn && posts.itemCount > 0) item(span = StaggeredGridItemSpan.FullLine) {
@@ -994,32 +996,32 @@ internal fun FeedCard(
 ) {
     val image = post.thumbnail
     val titleScale = LocalHeikaTitleTextScale.current
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val photoShadow = heikaPhotoTextShadow()
-    // 标题共享已撤掉（卡面 15sp 与详情 22sp 差距太大，中途字号会跳），
-    // 改由标签、评分、作者名做等比共享。
-    val metaSharedReady = sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null
-    val tagSharedModifier = if (metaSharedReady) with(sharedTransitionScope!!) {
-        Modifier.heikaSharedPostMeta(this, animatedVisibilityScope!!, post.sharedTagKey())
-    } else Modifier
-    val ratingSharedModifier = if (metaSharedReady) with(sharedTransitionScope!!) {
-        Modifier.heikaSharedPostMeta(this, animatedVisibilityScope!!, post.sharedRatingKey())
-    } else Modifier
-    val authorSharedModifier = if (metaSharedReady) with(sharedTransitionScope!!) {
-        Modifier.heikaSharedPostMeta(this, animatedVisibilityScope!!, post.sharedAuthorKey())
-    } else Modifier
-    val cardShape = RoundedCornerShape(HeikaRadii.feedCard)
+    val cardShape = remember { RoundedCornerShape(HeikaRadii.feedCard) }
+    val titleScrimBrush = remember {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.Transparent,
+                0.42f to Color.Black.copy(alpha = 0.28f),
+                1.0f to Color.Black.copy(alpha = 0.72f),
+            ),
+        )
+    }
+    // 性能优化：移除每张卡片上 3 个高频元数据共享元素追踪节点（标签/评分/作者），避免满屏 24+ 共享节点每帧重算坐标导致掉帧。
     Column(
         modifier.fillMaxWidth()
             .clip(cardShape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (com.heika.nativeapp.ui.LocalHeikaDark.current) .55f else .95f), cardShape),
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (dark) .55f else .95f), cardShape),
     ) {
         if (image != null) {
             var imageFailed by remember(image, post.cloudId) { mutableStateOf(false) }
-            var imageLoading by remember(image, post.cloudId) { mutableStateOf(true) }
             var imageRetry by remember(image, post.cloudId) { mutableStateOf(0) }
-            var ratio by remember(post.cloudId, image, post.imageRatio) {
-                mutableFloatStateOf((HeikaImageRatioCache.get(post.cloudId) ?: post.imageRatio ?: .8f).coerceIn(.45f, 2.4f))
+            // 性能优化：锁定稳定的首帧宽高比（优先使用缓存或服务端比例，否则使用 0.82f），
+            // 图片加载完成仅写入缓存供下次复用，绝不在滚动中途修改 aspectRatio 引发瀑布流全局重排跳动。
+            val stableRatio = remember(post.cloudId, image, post.imageRatio) {
+                (HeikaImageRatioCache.get(post.cloudId) ?: post.imageRatio ?: 0.82f).coerceIn(0.56f, 1.85f)
             }
             val sharedImageModifier = if (sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) {
                 with(sharedTransitionScope) {
@@ -1034,37 +1036,30 @@ internal fun FeedCard(
             } else Modifier
             Box(
                 Modifier.fillMaxWidth().clickable(onClick = onClick)
-                    .background(MaterialTheme.colorScheme.surfaceVariant).aspectRatio(ratio),
+                    .background(MaterialTheme.colorScheme.surfaceVariant).aspectRatio(stableRatio),
             ) {
                 val context = LocalContext.current
-                val motion = LocalHeikaMotion.current
-                val crossfadeMs = if (motion.mode == "reduce" || motion.mode == "lite") 0 else 180
-                val request = remember(image, post.cloudId, imageRetry, crossfadeMs) {
-                    heikaThumbnailRequest(context, image, post.cloudId, "feed-thumb", crossfadeMs = crossfadeMs)
+                val request = remember(image, post.cloudId, imageRetry) {
+                    heikaThumbnailRequest(context, image, post.cloudId, "feed-thumb", maxWidth = 480, maxHeight = 720, crossfadeMs = 0)
                 }
                 Box(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)
-                        .then(sharedImageModifier),
+                    Modifier.fillMaxSize().then(sharedImageModifier),
                 ) {
                     AsyncImage(
                         request,
                         contentDescription = post.title,
                         imageLoader = LocalHeikaImageLoader.current,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                        onState = { state ->
-                            imageLoading = state is AsyncImagePainter.State.Loading
-                            imageFailed = state is AsyncImagePainter.State.Error
-                            if (state is AsyncImagePainter.State.Success) {
-                                val size = state.painter.intrinsicSize
-                                if (size.width.isFinite() && size.height.isFinite() && size.width > 0f && size.height > 0f) {
-                                    HeikaImageRatioCache.remember(post.cloudId, size.width, size.height)
-                                    ratio = (size.width / size.height).coerceIn(.45f, 2.4f)
-                                }
+                        contentScale = ContentScale.Crop,
+                        onError = { imageFailed = true },
+                        onSuccess = { result ->
+                            if (imageFailed) imageFailed = false
+                            val size = result.painter.intrinsicSize
+                            if (size.width.isFinite() && size.height.isFinite() && size.width > 0f && size.height > 0f) {
+                                HeikaImageRatioCache.remember(post.cloudId, size.width, size.height)
                             }
                         },
                     )
-                    HeikaImageShimmerPlaceholder(visible = imageLoading && !imageFailed, modifier = Modifier.fillMaxSize())
                     if (imageFailed) {
                         Text(
                             "图片暂不可用",
@@ -1077,25 +1072,17 @@ internal fun FeedCard(
                     }
                 }
                 HeikaSolidBadgeSurface(
-                    hazeState = hazeState,
+                    hazeState = null,
                     modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
                     shape = RoundedCornerShape(HeikaRadii.categoryTag),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
-                    Text(post.tag, tagSharedModifier, color = MaterialTheme.colorScheme.onSurface, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(post.tag, color = MaterialTheme.colorScheme.onSurface, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                RatingTag(post, Modifier.align(Alignment.TopEnd).padding(5.dp), hazeState = hazeState, contentColor = MaterialTheme.colorScheme.onSurface, contentModifier = ratingSharedModifier)
+                RatingTag(post, Modifier.align(Alignment.TopEnd).padding(5.dp), hazeState = null, contentColor = MaterialTheme.colorScheme.onSurface)
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.54f)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.42f to Color.Black.copy(alpha = 0.28f),
-                                    1.0f to Color.Black.copy(alpha = 0.72f),
-                                )
-                            )
-                        )
+                        .background(titleScrimBrush)
                 )
                 Text(post.title, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White, fontSize = 15.sp * titleScale, lineHeight = 20.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
@@ -1117,24 +1104,27 @@ internal fun FeedCard(
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(post.tag, tagSharedModifier, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    Text(post.tag, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    RatingTag(post, hazeState = hazeState, contentColor = MaterialTheme.colorScheme.onSurface, contentModifier = ratingSharedModifier)
+                    RatingTag(post, hazeState = null, contentColor = MaterialTheme.colorScheme.onSurface)
                 }
                 Text(post.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp * titleScale, lineHeight = 20.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 Text(post.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
             }
         }
         // 底部操作区：左侧作者与认证标识，右侧精巧克制的点赞与分享图标，两列卡片统一比例。
+        val defaultBadgeColor = MaterialTheme.colorScheme.primary
         Row(
             Modifier.fillMaxWidth().padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp).heightIn(min = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(post.author, Modifier.then(authorSharedModifier), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(post.author, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 post.authorBadges.take(3).forEach { badge ->
-                    val badgeTint = runCatching { Color(android.graphics.Color.parseColor(badge.color)) }.getOrDefault(MaterialTheme.colorScheme.primary)
+                    val badgeTint = remember(badge.color, defaultBadgeColor) {
+                        runCatching { Color(android.graphics.Color.parseColor(badge.color)) }.getOrDefault(defaultBadgeColor)
+                    }
                     Icon(HeikaIcons.Shield, contentDescription = "${badge.label}认证", tint = badgeTint, modifier = Modifier.size(12.5.dp))
                 }
             }
@@ -1172,6 +1162,9 @@ internal fun FeedCard(
     }
 }
 
+private val FeedRatingShape = RoundedCornerShape(HeikaRadii.ratingTag)
+private val FeedRatingPadding = PaddingValues(horizontal = 5.dp, vertical = 2.5.dp)
+
 @Composable
 private fun RatingTag(
     post: HeikaPost,
@@ -1180,16 +1173,19 @@ private fun RatingTag(
     contentColor: Color = Color.White,
     contentModifier: Modifier = Modifier,
 ) {
+    val label = remember(post.hasRating, post.ratingAverage) {
+        if (post.hasRating) String.format(Locale.US, "%.1f", post.ratingAverage) else "待评级"
+    }
     HeikaSolidBadgeSurface(
         hazeState = hazeState,
         modifier = modifier,
-        shape = RoundedCornerShape(HeikaRadii.ratingTag),
-        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.5.dp),
+        shape = FeedRatingShape,
+        contentPadding = FeedRatingPadding,
     ) {
         Row(contentModifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
             Icon(HeikaIcons.StarOutline, contentDescription = null, tint = HeikaGold, modifier = Modifier.size(9.5.dp))
             Text(
-                if (post.hasRating) String.format(Locale.US, "%.1f", post.ratingAverage) else "待评级",
+                label,
                 color = contentColor,
                 fontSize = 8.5.sp,
                 lineHeight = 11.sp,

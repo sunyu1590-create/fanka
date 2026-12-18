@@ -32,7 +32,7 @@ test("v17 #1: Bottom-weighted restrained ambient backdrop fades cleanly to pure 
 test("v17 #2: MessagesScreen top bar and inbox list are decluttered without heavy bordered boxes", () => {
   const ms = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
   // 顶栏精简：消息请求 / 刷新 / 聊天设置收进「更多」菜单，铃铛保留独立入口。
-  assert.match(ms, /精简顶栏：消息请求 \/ 刷新 \/ 聊天设置收进一个「更多」菜单/);
+  assert.match(ms, /var moreMenuOpen by remember/);
   assert.match(ms, /HeikaLiquidGlassIconButton\(onClick = \{ moreMenuOpen = true \}/);
   assert.match(ms, /HeikaLiquidGlassIconButton\(onClick = onNotifications/);
   assert.match(ms, /menuRow\(HeikaIcons\.UserSearch, "消息请求/);

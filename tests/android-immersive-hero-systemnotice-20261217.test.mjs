@@ -43,10 +43,10 @@ test("详情页头图下移 + 滚动渐移 + 同图模糊延伸补偿", async ()
 test("顶栏液态玻璃去实底：模糊折射保留，tint 通透、不再闪黑色长条", async () => {
   const glass = await read(`${android}/ui/LiquidGlass.kt`);
   // 采样失败/玻璃关闭时不再兜底成实底。
-  assert.match(glass, /fallbackTint = HazeTint\(baseColor\.copy\(alpha = effectiveAlpha\.coerceAtLeast\(0\.78f\)\)\)/);
+  assert.match(glass, /fallbackTint = HazeTint\(baseColor\.copy\(alpha = effectiveAlpha\.coerceAtLeast\(0\.68f\)\)\)/);
   assert.doesNotMatch(glass, /fallbackTint = HazeTint\(baseColor\.copy\(alpha = if \(dark\) 0\.88f else 0\.94f\)\)/);
   // 显式 tintAlpha 一律尊重，回退透明度下限放宽。
-  assert.match(glass, /!glassOn -> rawAlpha\.coerceIn\(0\.28f, 0\.96f\)/);
+  assert.match(glass, /!glassOn -> rawAlpha\.coerceIn\(0\.24f, 0\.96f\)/);
 
   const components = await read(`${android}/ui/HeikaComponents.kt`);
   const seg = components.slice(components.indexOf("fun HeikaLiquidSegmentedBar"));
