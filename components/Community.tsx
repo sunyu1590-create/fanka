@@ -6,6 +6,9 @@ import LoginWall from "./LoginWall";
 import HomeBannerCarousel from "./HomeBannerCarousel";
 import AdSlot from "./AdSlot";
 import ReadingBackgroundPanel from "./ReadingBackgroundPanel";
+import ExploreQuickControls from "./ExploreQuickControls";
+import { bindFlipRetryListeners, enqueueFlipRetry } from "@/lib/flip-retry-queue";
+import { applyQuietModeToDom, readExploreFeatureState, subscribeExploreFeatures, writeExploreFeatureState } from "@/lib/explore-features";
 import { isLightHexColor, useReadingBackground, useChatBackground } from "@/lib/readingBackground";
 import { IpChevronRight, IpDownload, IpLayers, IpSparkles, IpUpload } from "./apps/IconParkIcons";
 import { flushSync } from "react-dom";
@@ -707,6 +710,11 @@ export default function Community({
   const [topicEvents, setTopicEvents] = useState<TopicEvent[]>([]);
   const [appDownloadUrl, setAppDownloadUrl] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<{ title: string; body: string; version: number; category: AnnouncementCategory } | null>(null);
+  const [quietModeActive, setQuietModeActive] = useState<boolean>(() => readExploreFeatureState().quietMode);
+  useEffect(() => {
+    applyQuietModeToDom(quietModeActive);
+    return subscribeExploreFeatures((next) => setQuietModeActive(next.quietMode));
+  }, []);
   // 公告受众：all 全域 / logged_in 仅登录用户 / guest 仅游客。
   // 游客受限操作统一走登录墙；详情页用一条可关闭的悬浮提示条。
   const [loginWall, setLoginWall] = useState<{ title: string; description: string } | null>(null);
@@ -1626,6 +1634,52 @@ export default function Community({
   const membershipTier = experienceSummary.membershipTier || "free";
   const memberFlipAllowance = baseDailyFlipAllowance(membershipTier);
   const dailyAllowance = memberFlipAllowance + luckyBonusToday;
+
+  // 翻卡离线静默重试队列监听（网络恢复/回到前台自动补发）
+  useEffect(() => {
+    if (!accountId) return;
+    return bindFlipRetryListeners();
+  }, [accountId]);
+
+  // APP ↔ WebView 单点会话自检：若宿主传入的原生用户与网页登录态不一致，立即清理残留态避免串号
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("app") !== "1") return;
+    const nativeBridge = (window as unknown as { HeikaNative?: { session?: () => string } }).HeikaNative;
+    if (!nativeBridge?.session) return;
+    try {
+      const raw = nativeBridge.session();
+      if (!raw) {
+        if (accountId) {
+          void import("@/lib/browser-db").then(async ({ browserDb }) => {
+            const db = await browserDb();
+            await db.auth.signOut({ scope: "local" }).catch(() => {});
+          });
+        }
+        return;
+      }
+      const parsed = JSON.parse(raw) as { userId?: string; user?: { id?: string }; access_token?: string };
+      let nativeUid = parsed.userId || parsed.user?.id || "";
+      if (!nativeUid && parsed.access_token && parsed.access_token.includes(".")) {
+        try {
+          const payload = JSON.parse(atob(parsed.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+          if (typeof payload?.sub === "string") nativeUid = payload.sub;
+        } catch {
+          // 忽略 JWT 解码异常
+        }
+      }
+      if (nativeUid && accountId && nativeUid !== accountId) {
+        void import("@/lib/browser-db").then(async ({ browserDb }) => {
+          const db = await browserDb();
+          await db.auth.signOut({ scope: "local" }).catch(() => {});
+          window.location.reload();
+        });
+      }
+    } catch {
+      // 原生会话桥尚未就绪时静默跳过
+    }
+  }, [accountId]);
   const candidatePosts = state.cardIds.map(
     (id) =>
       state.revealed[id] ||
@@ -2002,6 +2056,23 @@ export default function Community({
     } catch {}
   }, []);
   const update = (fn: (s: State) => State) => setState((s) => fn({ ...s }));
+  const runSilentBatchFlip = useCallback((batchCount: 5 | 10 | 20): number => {
+    const candidates = all.filter((post) => !(state.opened[post.id] && state.opened[post.id].length > 0)).slice(0, batchCount);
+    if (!candidates.length) return 0;
+    const nowTs = Date.now();
+    update((s) => {
+      const nextOpened: Record<string, number[]> = { ...s.opened };
+      const nextRevealed: Record<string, Post> = { ...s.revealed };
+      for (const post of candidates) {
+        nextOpened[post.id] = [...(nextOpened[post.id] || []), nowTs];
+        if (!nextRevealed[post.id]) {
+          nextRevealed[post.id] = post;
+        }
+      }
+      return { ...s, opened: nextOpened, revealed: nextRevealed };
+    });
+    return candidates.length;
+  }, [all, state.opened]);
   const openSettingsDetail = (detail: SettingsDetail | "feedbackAdmin", returnTab: "settings" | "mine" = "settings") => {
     scrollPositions.current[returnTab] = window.scrollY;
     pushAppPageHistorySnapshot(
@@ -3091,11 +3162,14 @@ export default function Community({
       // 失败原因贴在按钮旁常驻展示（13.3），不再用一闪而过的 toast 重复播报。
       const message = error instanceof Error ? error.message : "内容加载失败，请重试";
       const network = error instanceof TypeError || /failed to fetch|network/i.test(message);
+      if (accountId && network) {
+        enqueueFlipRetry(id, `flip:${today}:${id}`);
+      }
       setFlipError(
         /登录|会话/.test(message)
           ? message
           : network
-            ? "网络异常，未能确认翻开结果；重试不会重复扣除次数。"
+            ? "网络波动，已加入后台静默重试队列；也可点击立即重试。"
             : message,
       );
     } finally {
@@ -6382,6 +6456,7 @@ export default function Community({
             onOpenResource={openSharedResource}
             onExitAuth={() => setTab("today")}
             initialAuthView={initialAuthView}
+            signupOnly={initialAuthView === "signup"}
             messageNotificationsEnabled={state.notifications.messages}
           />
         </div>
@@ -6754,7 +6829,19 @@ export default function Community({
           </div>
         </section>
       )}
-      {tab === "exploration-center" && (
+      {quietModeActive ? (
+        <button
+          type="button"
+          className="quiet-mode-exit-pill"
+          onClick={() => {
+            writeExploreFeatureState({ quietMode: false });
+            toast("已退出专注模式");
+          }}
+        >
+          专注中 · 退出
+        </button>
+      ) : null}
+            {tab === "exploration-center" && (
         <section className="page exploration-center-page explore-page">
           <header className="explore-hero">
             <span className="explore-hero-kicker">探索档案</span>
@@ -6794,6 +6881,8 @@ export default function Community({
               <ChevronRight size={16} />
             </button>
           </div>
+
+          <ExploreQuickControls signedIn={Boolean(accountId)} onSilentBatchFlip={runSilentBatchFlip} dailyFlipped={(state.opened[today] || []).length} dailyTarget={dailyAllowance} />
 
           <section className="explore-block explore-section-card" aria-label="最近发现">
             <div className="explore-block-head">

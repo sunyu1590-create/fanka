@@ -215,11 +215,6 @@ export default function MembershipCenter({ tier, dailyAllowance, usedFlips, acco
       <Link className="heika-membership-student-entry" href="/membership/student">开始答题 <ArrowUpRight size={16}/></Link>
     </section>
 
-    <section className="heika-membership-module heika-membership-support hm-panel" id="heika-membership-support">
-      <h3>支持黑卡</h3>
-      <a className="heika-membership-support-button" href={afdianUrl} target="_blank" rel="noopener noreferrer">前往爱发电支持 <ArrowUpRight size={17}/></a>
-    </section>
-
     <section className="heika-membership-activation hm-panel">
       <div><h3>已获得会员激活码？</h3></div>
       <Link href="/membership/redeem">立即兑换 <ArrowUpRight size={16}/></Link>

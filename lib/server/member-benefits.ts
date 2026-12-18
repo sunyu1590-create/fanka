@@ -207,6 +207,10 @@ export async function resolveMemberBenefits(
   const featureFlags = (flagsRes.data || [])
     .filter((row) => isAdmin || TIER_ORDER[String(row.tier || "pro")] <= tierRank || earlyAccess)
     .map((row) => ({ key: String(row.key), title: String(row.title), description: String(row.description) }));
+  if (featureFlags.some((f) => f.key === "batch_flip" || f.key === "silent_flip")) {
+    unlockedKeys.add("silent_flip");
+    unlockedKeys.add("batch_flip");
+  }
 
   return {
     tier,

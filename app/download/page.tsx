@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { readFile } from 'node:fs/promises';
 import { headers } from 'next/headers';
-import { AlertTriangle, Clock3, Download, Info, ShieldCheck, Smartphone } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock3, Download, Globe, Info, ShieldCheck, Smartphone } from 'lucide-react';
 import AdSlot from '@/components/AdSlot';
 import styles from './download.module.css';
 
@@ -67,7 +67,7 @@ function badgeOf(kind: ReleaseKind, release: Release) {
   if (release.frozen) return { text: '兼容版 · 已停止更新', icon: <Clock3 size={12} /> };
   if (kind === 'lite') return { text: '轻量版 · 低配与平板', icon: <Download size={12} /> };
   if (kind === 'webview') return { text: '兼容版', icon: <Clock3 size={12} /> };
-  return { text: '原生版 · 推荐', icon: <Smartphone size={12} /> };
+  return { text: 'APP 正式版 · 推荐', icon: <CheckCircle2 size={12} /> };
 }
 
 function ReleaseCard({ release, primary, kind }: { release: Release; primary: boolean; kind: ReleaseKind }) {
@@ -170,7 +170,23 @@ export default async function DownloadPage() {
           <li><b>轻量版</b>：安装包很小，适合低性能手机、旧设备与平板；与原生版共用同一账号，可同时安装。</li>
           <li><b>兼容版</b>：早期设备的备用安装包，已停止更新。</li>
         </ul>
-        <AdSlot slot="AD-07" surface="web" variant="banner" />
+        <section className={styles.card}>
+        <div className={styles.cardHead}>
+          <div className={styles.version}>
+            黑卡网页端
+            <small>无需安装，浏览器即开即用</small>
+          </div>
+          <span className={`${styles.badge} ${styles.badgeMuted}`}>
+            <Globe size={12} />
+            beta版
+          </span>
+        </div>
+        <Link className={`${styles.download} ${styles.downloadGhost}`} href="/">
+          <Globe size={16} />
+          直接访问网页版（beta版）
+        </Link>
+      </section>
+      <AdSlot slot="AD-07" surface="web" variant="banner" />
         <div className={styles.sectionTitle}><ShieldCheck size={13} />安装说明</div>
         <ol className={styles.steps}>
           <li>点击下载后，浏览器会提示「<b>下载文件</b>」，确认保存。</li>

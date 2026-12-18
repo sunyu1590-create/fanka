@@ -138,6 +138,7 @@ export default function Messages({
   isActive = true,
   onExitAuth,
   initialAuthView,
+  signupOnly = false,
 }: {
   initialPeer?: string | null;
   onPeerOpened?: () => void;
@@ -153,6 +154,7 @@ export default function Messages({
   onExitAuth?: () => void;
   /** 初始账号视图（APP 内嵌注册页用 auth=signup 直达注册）。 */
   initialAuthView?: AuthView;
+  signupOnly?: boolean;
 }) {
   const [db, setDb] = useState<SupabaseClient>(),
     [user, setUser] = useState<User | null>(null),
@@ -878,6 +880,7 @@ export default function Messages({
       setCaptchaOpen(false);
       setPhoneOpen(false);
     }
+    if (signupOnly && next === "login") return;
     setAuthView(next);
   };
   const open = async (peer: Profile) => {
@@ -1446,7 +1449,7 @@ export default function Messages({
       try { window.localStorage.removeItem("heika:pending-invitation"); } catch {}
       window.dispatchEvent(new Event("heika:pending-invitation"));
     }} />;
-  if (!user || authView === "reset") {
+  if (!user || authView === "reset" || signupOnly) {
     const isTabView = authView === "login" || authView === "signup" || authView === "otp-login";
     const tab: "login" | "signup" = authView === "signup" ? "signup" : "login";
     const title =
@@ -1675,7 +1678,7 @@ export default function Messages({
             )}
             {authView === "signup" && (
               <div className="auth-links is-center">
-                <span className="auth-links-text">已有账号</span>
+                {!signupOnly ? <span className="auth-links-text">已有账号</span> : null}
                 <button type="button" className="auth-link" onClick={() => switchAuthView("login")}>直接登录</button>
               </div>
             )}

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { context, dbError, respond } from "@/lib/server/api";
+import { ApiError, context, dbError, respond } from "@/lib/server/api";
+import { resolveMemberBenefits } from "@/lib/server/member-benefits";
 import { libraryFields, presentMany, type LibraryRow } from "@/lib/server/library";
 
 const TIME_ZONE = "Asia/Shanghai";
@@ -101,6 +102,90 @@ export async function GET(req: NextRequest) {
       if (!post) return [];
       return [{ date: localDate(row.opened_at), openedAt: row.opened_at, post }];
     });
+
+    const requestedRange = req.nextUrl.searchParams.get("range");
+    if (requestedRange === "quarter" || requestedRange === "year") {
+      const benefits = await resolveMemberBenefits(db, me);
+      const allowedReport = benefits.isUnlimited || benefits.featureFlags.some((flag) => flag.key === "long_report");
+      if (!allowedReport) {
+        throw new ApiError(403, "长周期探索报告尚未对你开放，升级或等待灰度开启后可查看");
+      }
+      const spanDays = requestedRange === "quarter" ? 90 : 365;
+      const monthCount = requestedRange === "quarter" ? 3 : 12;
+      const startIso = shiftDays(now, -spanDays).toISOString();
+      const midTime = now.getTime() - (spanDays * 86400 * 1000) / 2;
+      const rangeRows = rows.filter((row) => row.opened_at >= startIso);
+      const activeDaySet = new Set(rangeRows.map((row) => localDate(row.opened_at)));
+
+      const monthMap = new Map<string, number>();
+      for (let i = monthCount - 1; i >= 0; i -= 1) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        monthMap.set(key, 0);
+      }
+      for (const row of rangeRows) {
+        const mKey = localDate(row.opened_at).slice(0, 7);
+        if (monthMap.has(mKey)) monthMap.set(mKey, (monthMap.get(mKey) ?? 0) + 1);
+      }
+
+      const rangeIds = [...new Set(rangeRows.map((row) => row.post_id))];
+      const tagByPostId = new Map<string, string>();
+      if (rangeIds.length) {
+        const tagRes = await db.from("posts").select("id,tag").in("id", rangeIds);
+        dbError(tagRes.error);
+        for (const row of (tagRes.data ?? []) as Array<{ id: string; tag?: string | null }>) {
+          if (row.tag) tagByPostId.set(String(row.id), String(row.tag));
+        }
+      }
+
+      const tagCounts = new Map<string, number>();
+      const earlyTags = new Map<string, number>();
+      const lateTags = new Map<string, number>();
+      for (const row of rangeRows) {
+        const tag = tagByPostId.get(row.post_id);
+        if (!tag) continue;
+        tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+        const ts = new Date(row.opened_at).getTime();
+        if (ts >= midTime) lateTags.set(tag, (lateTags.get(tag) ?? 0) + 1);
+        else earlyTags.set(tag, (earlyTags.get(tag) ?? 0) + 1);
+      }
+
+      const topTags = [...tagCounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([tag, count]) => ({ tag, count }));
+
+      const allTagKeys = new Set([...earlyTags.keys(), ...lateTags.keys()]);
+      const deltas = [...allTagKeys].map((tag) => ({
+        tag,
+        delta: (lateTags.get(tag) ?? 0) - (earlyTags.get(tag) ?? 0),
+      }));
+      const rising = deltas.filter((d) => d.delta > 0).sort((a, b) => b.delta - a.delta).slice(0, 3).map((d) => d.tag);
+      const fading = deltas.filter((d) => d.delta < 0).sort((a, b) => a.delta - b.delta).slice(0, 3).map((d) => d.tag);
+
+      return {
+        month,
+        timeZone: TIME_ZONE,
+        today,
+        streak,
+        lifetimeTotal,
+        days: [...counts].map(([date, count]) => ({ date, count })),
+        windowDays,
+        records,
+        recentRecords,
+        total: records.length,
+        report: {
+          range: requestedRange,
+          periodLabel: requestedRange === "quarter" ? "近 90 天季度报告" : "近 365 天年度报告",
+          totalFlips: rangeRows.length,
+          activeDays: activeDaySet.size,
+          streak,
+          topTags,
+          monthlySeries: [...monthMap.entries()].map(([m, count]) => ({ month: m, count })),
+          drift: { rising, fading },
+        },
+      };
+    }
 
     return {
       month,

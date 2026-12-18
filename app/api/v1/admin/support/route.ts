@@ -151,26 +151,31 @@ export async function POST(req: NextRequest) {
 
     if (action === "claim") {
       const ticketId = String(body.ticketId || "");
-      const { data, error } = await db
+      if (!ticketId) throw new ApiError(400, "缺少工单编号");
+      const { data, error } = await admin
         .from("support_tickets")
         .update({ assignee_id: user.id, status: "claimed", updated_at: new Date().toISOString() })
         .eq("id", ticketId)
-        .select("id,status,assignee_id")
-        .single();
+        .select("id,status,assignee_id,user_id,subject")
+        .maybeSingle();
       dbError(error);
+      if (!data) throw new ApiError(404, "工单不存在或状态已变更，请刷新后重试");
+      await notifyTicketStatusChanged(data.user_id, data.id, "claimed", data.subject || "");
       return data;
     }
 
     if (action === "assign") {
       const ticketId = String(body.ticketId || "");
       const assigneeId = String(body.assigneeId || "");
-      const { data, error } = await db
+      if (!ticketId) throw new ApiError(400, "缺少工单编号");
+      const { data, error } = await admin
         .from("support_tickets")
         .update({ assignee_id: assigneeId || null, status: assigneeId ? "claimed" : "open", updated_at: new Date().toISOString() })
         .eq("id", ticketId)
         .select("id,status,assignee_id")
-        .single();
+        .maybeSingle();
       dbError(error);
+      if (!data) throw new ApiError(404, "工单不存在或状态已变更，请刷新后重试");
       return data;
     }
 
@@ -204,14 +209,17 @@ export async function POST(req: NextRequest) {
 
     if (action === "close") {
       const ticketId = String(body.ticketId || "");
+      if (!ticketId) throw new ApiError(400, "缺少工单编号");
       const nowIso = new Date().toISOString();
-      const { data, error } = await db
+      const { data, error } = await admin
         .from("support_tickets")
         .update({ status: "closed", resolved_at: nowIso, updated_at: nowIso })
         .eq("id", ticketId)
-        .select("id,status")
-        .single();
+        .select("id,status,user_id,subject")
+        .maybeSingle();
       dbError(error);
+      if (!data) throw new ApiError(404, "工单不存在或已关闭，请刷新后重试");
+      await notifyTicketStatusChanged(data.user_id, data.id, "closed", data.subject || "");
       return data;
     }
 
@@ -230,8 +238,9 @@ export async function POST(req: NextRequest) {
         .update(patch)
         .eq("id", id)
         .select("id,user_id,kind,status,note,updated_at")
-        .single();
+        .maybeSingle();
       dbError(error);
+      if (!data) throw new ApiError(404, "导出申请不存在或状态已变更");
       await admin.from("moderation_audit_logs").insert({
         actor_id: user.id,
         action: "data_export_status_updated",
@@ -322,7 +331,7 @@ async function notifyTicketResolved(ticketId: string, reply: string) {
       entityId: ticket.id,
       title: "客服已回复你的工单",
       body: reply.slice(0, 200),
-      link: "/support?ticket=" + ticket.id,
+      link: "/support?section=support-ticket&ticket=" + ticket.id,
     });
   } catch {
     /* 通知失败不影响工单本身 */
@@ -340,9 +349,30 @@ async function notifyExportUpdated(userId: string, requestId: string, status: st
       entityId: requestId,
       title: status === "done" ? "你的数据导出申请已处理完成" : "你的数据导出申请状态已更新",
       body: note || (status === "done" ? "导出包已准备好，请查收绑定邮箱或前往客服中心查看处理说明。" : "本次数据导出申请未通过，请前往客服中心查看原因。"),
-      link: "/support",
+      link: "/support?section=support-self-service",
     });
   } catch {
     /* 通知失败不影响导出状态更新 */
+  }
+}
+
+/** 工单认领/关闭状态通知，点击直达客服中心对应工单二级页。 */
+async function notifyTicketStatusChanged(userId: string | null | undefined, ticketId: string, status: "claimed" | "closed", subject: string) {
+  if (!userId) return;
+  try {
+    const { sendResultNotification } = await import("@/lib/server/result-notification");
+    const isClaimed = status === "claimed";
+    await sendResultNotification({
+      userId,
+      type: "support_reply",
+      entityId: ticketId,
+      title: isClaimed ? "客服已认领你的工单" : "你的工单已处理并关闭",
+      body: isClaimed
+        ? `工单「${subject || "人工客服"}」已由客服接单处理，有新回复将第一时间通知你。`
+        : `工单「${subject || "人工客服"}」已关闭，点击可查看处理记录或发起新咨询。`,
+      link: `/support?section=support-ticket&ticket=${ticketId}`,
+    });
+  } catch {
+    /* 通知失败不影响工单操作 */
   }
 }

@@ -198,7 +198,7 @@ test("帮助中心升级：分区导航 + 分类扩充 + 多轮 AI 答复", () =
   assert.match(route, /modelUnavailable: true/);
 
   const page = read("components/SupportCenter.tsx");
-  assert.match(page, /support-nav/);
+  assert.match(page, /support-hub-grid/);
   assert.match(page, /support-guide-search/);
   assert.match(page, /support-chat/);
   assert.match(page, /support-chat-row/);

@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.78",
+    date: "2026.12.18",
+    notes: [
+      { category: "新功能", text: "客服中心新增中心首页：快速搜索、自助答疑、AI 客服、自助工具、黑卡动态与工单/申诉入口卡片化，常用功能一步直达。" },
+      { category: "新功能", text: "探索中心新增快捷控制：静默模式、批量翻卡与静默翻卡开关本地即时生效；翻卡失败进入离线重试队列，网络恢复后自动静默补发。" },
+      { category: "体验优化", text: "下载页新增网页版直达入口，原生版标注为 APP 正式版；会员权益面板与服务端权益解析同步优化。" },
+      { category: "体验优化", text: "安卓网页容器启动过渡页升级为暗金场景图标与平滑进度；退出登录同步清理 WebView Cookie 与本地存储，避免账号串用。" },
+    ],
+  },  {
     version: "2.78.77",
     date: "2026.12.18",
     notes: [

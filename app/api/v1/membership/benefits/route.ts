@@ -222,6 +222,18 @@ export async function POST(req: NextRequest) {
       return { ok: true, earlyAccess: next };
     }
 
+    if (action === "quiet_mode.toggle") {
+      const allowed = benefits.isUnlimited || benefits.featureFlags.some((flag) => flag.key === "quiet_mode");
+      if (!allowed) throw new ApiError(403, "专注模式暂未对你开放或已在后台关闭");
+      return { ok: true, key: "quiet_mode", enabled: body.value !== false };
+    }
+
+    if (action === "silent_flip.toggle") {
+      const allowed = benefits.isUnlimited || benefits.featureFlags.some((flag) => flag.key === "batch_flip" || flag.key === "silent_flip");
+      if (!allowed) throw new ApiError(403, "静默批量翻卡暂未对你开放或已在后台关闭");
+      return { ok: true, key: "batch_flip", enabled: body.value !== false };
+    }
+
     if (action === "priority_dm.toggle") {
       const next = body.value !== false;
       const { error } = await admin.from("profiles").update({ priority_dm_enabled: next }).eq("id", user!.id);

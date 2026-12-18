@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, Headphones, MessageSquare, RotateCcw, Search, Send, ShieldAlert, UserRound } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, ChevronRight, Clock3, Download, Headphones, MessageCircle, MessageSquare, RotateCcw, Search, Send, ShieldAlert, UserRound } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 import AppealCenter from "./AppealCenter";
@@ -91,6 +91,7 @@ export default function SupportCenter() {
   const [timeline, setTimeline] = useState<{ kind: string; ref_id: string; title: string; excerpt: string; category: string; published_at: string }[]>([]);
   const [selfServiceBusy, setSelfServiceBusy] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const loadFaqs = useCallback(async () => {
@@ -130,11 +131,37 @@ export default function SupportCenter() {
 
   useEffect(() => { void loadFaqs(); void loadTickets(); void loadTimeline(); }, [loadFaqs, loadTickets, loadTimeline]);
 
+  // 模块深链：/support?section=<模块 id> 或 /support?ticket=<工单 id> 直达对应二级界面
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const sec = params.get("section");
+    const ticketId = params.get("ticket");
+    if (sec && SECTION_IDS.some((item) => item.id === sec)) {
+      setActiveSection(sec);
+    } else if (ticketId) {
+      setActiveSection("support-ticket");
+    }
+  }, []);
+
+  // 工单深链：加载完列表后自动定位到目标工单
+  useEffect(() => {
+    if (typeof window === "undefined" || !tickets.length) return;
+    const ticketId = new URLSearchParams(window.location.search).get("ticket");
+    if (!ticketId) return;
+    const matched = tickets.find((item) => item.id === ticketId);
+    if (matched && activeTicket?.id !== matched.id) {
+      setActiveSection("support-ticket");
+      setActiveTicket(matched);
+    }
+  }, [tickets, activeTicket?.id]);
+
   // FAQ 深链：/?support?faq=<问题 id> 直接定位并展开对应问答。
   useEffect(() => {
     if (!faqs.length) return;
     const target = new URLSearchParams(window.location.search).get("faq");
     if (!target) return;
+    setActiveSection("support-guide");
     const node = document.querySelector(`[data-faq-id="${CSS.escape(target)}"]`);
     if (!node) return;
     const details = node.querySelector("details");
@@ -346,19 +373,71 @@ export default function SupportCenter() {
   return (
     <main className="page support-page">
       <div className="support-shell">
-        <Link href="/" className="support-back"><ArrowLeft size={16} />返回黑卡</Link>
+        {activeSection ? (
+          <button type="button" className="support-back" onClick={() => setActiveSection(null)} style={{ background: "none", border: 0, cursor: "pointer", padding: 0 }}>
+            <ArrowLeft size={16} />返回客服中心
+          </button>
+        ) : (
+          <Link href="/" className="support-back"><ArrowLeft size={16} />返回黑卡</Link>
+        )}
 
         <header className="support-head">
-          <h1><Headphones size={22} />客服中心</h1>
+          <h1><Headphones size={22} />{activeSection ? (SECTION_IDS.find((s) => s.id === activeSection)?.label || "客服中心") : "客服中心"}</h1>
         </header>
 
-        <nav className="support-nav" aria-label="客服中心分区">
-          {SECTION_IDS.map((section) => (
-            <button key={section.id} type="button" onClick={() => scrollToSection(section.id)}>{section.label}</button>
-          ))}
-        </nav>
+        {!activeSection ? (
+          <div className="support-hub-v2">
+            <label className="support-hub-search" aria-label="快速搜索问题">
+              <Search size={16} />
+              <input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (e.target.value.trim()) setActiveSection("support-guide");
+                }}
+                placeholder={`搜索 ${faqs.length || 69} 个常见问题…`}
+              />
+            </label>
+            <div className="support-hub-grid">
+              <button type="button" className="support-hub-card" onClick={() => setActiveSection("support-guide")}>
+                <span className="support-hub-icon"><Search size={18} /></span>
+                <strong>自助答疑</strong>
+                <small>{faqs.length || 69} 个常见问题</small>
+              </button>
+              <button type="button" className="support-hub-card" onClick={() => setActiveSection("support-chat")}>
+                <span className="support-hub-icon"><MessageCircle size={18} /></span>
+                <strong>AI 客服</strong>
+                <small>即时解答与转人工</small>
+              </button>
+              <button type="button" className="support-hub-card" onClick={() => setActiveSection("support-self-service")}>
+                <span className="support-hub-icon"><Download size={18} /></span>
+                <strong>快捷自助</strong>
+                <small>数据导出与隐私</small>
+              </button>
+              <button type="button" className="support-hub-card" onClick={() => setActiveSection("support-timeline")}>
+                <span className="support-hub-icon"><Clock3 size={18} /></span>
+                <strong>黑卡动态</strong>
+                <small>更新日志与公告</small>
+              </button>
+            </div>
+            <button type="button" className="support-hub-bar" onClick={() => setActiveSection("support-ticket")}>
+              <div>
+                <strong>联系人工客服 / 我的工单</strong>
+                <small>{tickets.length ? `当前有 ${tickets.length} 条工单记录` : "提交问题，客服 24 小时内答复"}</small>
+              </div>
+              <ChevronRight size={17} />
+            </button>
+            <button type="button" className="support-hub-bar" onClick={() => setActiveSection("support-appeal")}>
+              <div>
+                <strong>申诉与反馈</strong>
+                <small>账号/内容处置申诉与产品建议</small>
+              </div>
+              <ChevronRight size={17} />
+            </button>
+          </div>
+        ) : null}
 
-        <section className="support-section support-card" id="support-guide" aria-label="自助答疑">
+        <section className="support-section support-card" id="support-guide" hidden={activeSection !== "support-guide"} aria-label="自助答疑">
           <div className="support-section-head">
             <h2>自助答疑</h2>
             <span>{totalMatches} 个问题</span>
@@ -421,7 +500,7 @@ export default function SupportCenter() {
           {!totalMatches ? <p className="support-empty">没有匹配的问题。</p> : null}
         </section>
 
-        <section className="support-section support-card support-chat" id="support-chat" aria-label="AI 客服">
+        <section className="support-section support-card support-chat" id="support-chat" hidden={activeSection !== "support-chat"} aria-label="AI 客服">
           <div className="support-section-head">
             <h2>AI 客服</h2>
           </div>
@@ -510,7 +589,7 @@ export default function SupportCenter() {
           </div>
         </section>
 
-        <section className="support-section support-card" id="support-self-service" aria-label="快捷自助">
+        <section className="support-section support-card" id="support-self-service" hidden={activeSection !== "support-self-service"} aria-label="快捷自助">
           <div className="support-section-head">
             <h2>快捷自助</h2>
           </div>
@@ -562,7 +641,7 @@ export default function SupportCenter() {
           ) : null}
         </section>
 
-        <section className="support-section support-card" id="support-timeline" aria-label="黑卡动态">
+        <section className="support-section support-card" id="support-timeline" hidden={activeSection !== "support-timeline"} aria-label="黑卡动态">
           <div className="support-section-head">
             <h2>黑卡动态</h2>
             <span>{timeline.length} 条</span>
@@ -585,7 +664,7 @@ export default function SupportCenter() {
           )}
         </section>
 
-        <section className="support-section support-card" id="support-ticket" aria-label="人工客服">
+        <section className="support-section support-card" id="support-ticket" hidden={activeSection !== "support-ticket"} aria-label="人工客服">
           <div className="support-section-head">
             <h2>人工客服</h2>
           </div>
@@ -658,7 +737,7 @@ export default function SupportCenter() {
           </div>
         </section>
 
-        <section className="support-section support-card" id="support-appeal" aria-label="申诉与反馈">
+        <section className="support-section support-card" id="support-appeal" hidden={activeSection !== "support-appeal"} aria-label="申诉与反馈">
           <div className="support-section-head">
             <h2>申诉与反馈</h2>
           </div>

@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -334,6 +336,16 @@ class AuthRepository @Inject constructor(
         store.clear()
         mutableSession.value = null
         restored = true
+        // 同步清空 WebView Cookie 与 localStorage，防止重新登录或点击「创建账号」时串到旧账号网页态
+        runCatching {
+            withContext(Dispatchers.Main) {
+                CookieManager.getInstance().apply {
+                    removeAllCookies(null)
+                    flush()
+                }
+                WebStorage.getInstance().deleteAllData()
+            }
+        }
     }
 
     private fun parseJson(raw: String) = (parseValue(raw) as? JSONObject) ?: JSONObject()

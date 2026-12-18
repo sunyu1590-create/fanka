@@ -21,7 +21,15 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -343,14 +351,50 @@ fun NativeWebScreen(
                     )
                 }
             }
-            // 过渡页只在「还没有真实进度」或加载未完成时出现，进度是真实值。
+            // 过渡页：平滑插值进度 + 对应场景的暗金矢量图标，消除生硬跳变。
+            val targetProgress = if (!sessionReady) 0.24f else maxOf(0.24f, progress.coerceIn(0f, 1f))
+            val smoothProgress by animateFloatAsState(
+                targetValue = targetProgress,
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                label = "heika-web-smooth-progress",
+            )
             if ((progress < 1f || !sessionReady) && failed == null) {
+                val lowerPath = path.lowercase()
+                val stageIcon = when {
+                    !sessionReady -> HeikaIcons.Shield
+                    lowerPath.contains("support") || lowerPath.contains("help") -> HeikaIcons.Messages
+                    lowerPath.contains("member") || lowerPath.contains("decor") || lowerPath.contains("vip") -> HeikaIcons.StarFilled
+                    lowerPath.contains("download") -> HeikaIcons.Download
+                    else -> HeikaIcons.Discovery
+                }
+                val goldAccent = Color(0xFFD8BA7A)
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-                    HeikaLoadingIndicator(
-                        text = if (!sessionReady) stageText ?: "正在同步登录状态…" else "正在打开「$title」 ${(progress * 100).toInt()}%",
-                        progress = if (!sessionReady) null else progress.coerceIn(0.02f, 1f),
-                        barWidth = 168.dp,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(goldAccent.copy(alpha = 0.14f))
+                                .border(1.dp, goldAccent.copy(alpha = 0.36f), RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(stageIcon),
+                                contentDescription = null,
+                                tint = goldAccent,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        HeikaLoadingIndicator(
+                            text = if (!sessionReady) stageText ?: "正在同步网页登录态…" else "正在打开「$title」 ${(smoothProgress * 100).toInt()}%",
+                            progress = smoothProgress,
+                            color = goldAccent,
+                            barWidth = 176.dp,
+                        )
+                    }
                 }
             }
             if (failed != null) {

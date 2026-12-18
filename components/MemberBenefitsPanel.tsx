@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Check, CircleAlert, Gauge, Lock, Sparkles, Zap } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
+import { notify } from "@/lib/notify";
+import { readExploreFeatureState, subscribeExploreFeatures, writeExploreFeatureState, type ExploreFeatureState } from "@/lib/explore-features";
 
 /**
  * 会员权益中心：把 Pro / Plus 的能力集中呈现。
@@ -45,6 +47,8 @@ export default function MemberBenefitsPanel({ onOpenMembership }: { onOpenMember
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [acting, setActing] = useState("");
+  const [exploreState, setExploreState] = useState<ExploreFeatureState>(() => readExploreFeatureState());
+  useEffect(() => subscribeExploreFeatures((next) => setExploreState(next)), []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -214,6 +218,40 @@ export default function MemberBenefitsPanel({ onOpenMembership }: { onOpenMember
                 {flag.key === "multi_model_workbench" ? (
                   <button type="button" className="member-benefits-act" onClick={() => openFeature(flag.key)}>
                     立即进入 <ArrowUpRight size={13} style={{ verticalAlign: "-2px" }} />
+                  </button>
+                ) : flag.key === "quiet_mode" ? (
+                  <button
+                    type="button"
+                    className="member-benefits-act"
+                    onClick={() => {
+                      const next = !exploreState.quietMode;
+                      writeExploreFeatureState({ quietMode: next });
+                      notify(next ? "专注模式已开启" : "已退出专注模式", { kind: "success" });
+                    }}
+                  >
+                    {exploreState.quietMode ? "已开启" : "立即开启"}
+                  </button>
+                ) : (flag.key === "batch_flip" || flag.key === "silent_flip") ? (
+                  <button
+                    type="button"
+                    className="member-benefits-act"
+                    onClick={() => {
+                      const next = !exploreState.silentFlip;
+                      writeExploreFeatureState({ silentFlip: next });
+                      notify(next ? "静默连翻已开启（可在探索中心使用）" : "已关闭静默连翻", { kind: "success" });
+                    }}
+                  >
+                    {exploreState.silentFlip ? "已开启" : "立即开启"}
+                  </button>
+                ) : flag.key === "long_report" ? (
+                  <button
+                    type="button"
+                    className="member-benefits-act"
+                    onClick={() => {
+                      notify("请前往「探索中心 → 长周期探索报告」查看", { kind: "general" });
+                    }}
+                  >
+                    去查看 <ArrowUpRight size={13} style={{ verticalAlign: "-2px" }} />
                   </button>
                 ) : null}
               </li>

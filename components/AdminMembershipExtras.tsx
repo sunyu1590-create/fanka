@@ -359,13 +359,16 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
                     onChange={(value) => void call("flag.save", { key: flag.key, title: flag.title, description: flag.description, tier: value, enabled: flag.enabled, sortOrder: flag.sort_order }, `${flag.title} 可用等级已更新`)}
                     options={TIER_OPTIONS}
                   />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void call("flag.save", { key: flag.key, title: flag.title, description: flag.description, tier: flag.tier, enabled: !flag.enabled, sortOrder: flag.sort_order }, `${flag.title} 已${flag.enabled ? "关闭" : "开启"}`)}
-                  >
-                    {flag.enabled ? "关闭功能" : "开启功能"}
-                  </button>
+                  <label className="membership-extras-toggle" style={{ marginLeft: "auto" }}>
+                    <input
+                      type="checkbox"
+                      data-tone="gold"
+                      disabled={busy}
+                      checked={flag.enabled}
+                      onChange={() => void call("flag.save", { key: flag.key, title: flag.title, description: flag.description, tier: flag.tier, enabled: !flag.enabled, sortOrder: flag.sort_order }, `${flag.title} 已${flag.enabled ? "关闭" : "开启"}`)}
+                    />
+                    <span>{flag.enabled ? "已开启" : "已关闭"}</span>
+                  </label>
                 </div>
               </article>
             ))}

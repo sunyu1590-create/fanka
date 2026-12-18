@@ -241,13 +241,33 @@ export async function POST(req: NextRequest) {
       dbError(statsError);
       const ratingCount = stats?.rating_count || 0;
       const rarityTier = cardRarityTier(ratingCount ? stats!.rating_sum / ratingCount : 0, ratingCount);
-      const confirmed = await db.rpc("confirm_daily_flip", {
+      // 幂等预写入 opened_at，彻底消除新账号/首次翻卡触发 card has not been opened 的时序竞态
+      await db
+        .from("user_interactions")
+        .upsert(
+          { user_id: user!.id, post_id: row.id, opened_at: new Date().toISOString() },
+          { onConflict: "user_id,post_id", ignoreDuplicates: true },
+        );
+      let confirmed = await db.rpc("confirm_daily_flip", {
         p_post_id: row.id,
         p_idempotency_key: idempotencyKey,
       });
+      if (confirmed.error?.message.includes("card has not been opened")) {
+        await db
+          .from("user_interactions")
+          .upsert(
+            { user_id: user!.id, post_id: row.id, opened_at: new Date().toISOString() },
+            { onConflict: "user_id,post_id" },
+          );
+        confirmed = await db.rpc("confirm_daily_flip", {
+          p_post_id: row.id,
+          p_idempotency_key: idempotencyKey,
+        });
+      }
       if (confirmed.error?.message.includes("daily_flip_limit_reached")) throw new ApiError(409, "今天的翻卡次数已用完");
       if (confirmed.error?.message.includes("daily_card_unavailable")) throw new ApiError(404, "卡片内容已不可用");
       if (confirmed.error?.message.includes("idempotency_key_reused")) throw new ApiError(409, "翻卡请求编号已被使用，请重新打开卡片");
+      if (confirmed.error?.message.includes("card has not been opened")) throw new ApiError(409, "翻卡状态同步中，请稍后重试");
       dbError(confirmed.error);
       let experience: unknown = null;
       if (row.author_id !== user!.id) {
