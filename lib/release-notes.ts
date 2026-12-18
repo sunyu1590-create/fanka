@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.79",
+    date: "2026.12.18",
+    notes: [
+      { category: "体验优化", text: "认证码兑换页与 APP 认证设置改版：兑换成功展示恭喜卡片，错误提示更友好，输入自动去除空格。" },
+      { category: "体验优化", text: "发现卡片纯文本样式不再重复渲染标题；相关推荐改为双列方框卡片并支持换一批。" },
+      { category: "体验优化", text: "APP 内嵌网页隐藏多余的返回首页与退出按钮；仅注册场景精简登录页元素。" },
+      { category: "体验优化", text: "APP 网页容器严格按路径与重载标记单次加载，登录态票据变化不再触发二次加载；会话桥改为无感刷新。" },
+      { category: "问题修复", text: "移除重复的会话自检逻辑，避免切换账号时的闪烁与串号；调整液态玻璃兜底透明度减少闪黑。" },
+    ],
+  },  {
     version: "2.78.78",
     date: "2026.12.18",
     notes: [

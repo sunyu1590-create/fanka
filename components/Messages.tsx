@@ -1478,19 +1478,21 @@ export default function Messages({
     return (
       <section className="page auth-page" aria-label="账号">
         <div className="auth-shell">
-          <header className="auth-top">
-            {onExitAuth && (
-              <button type="button" className="auth-exit" onClick={onExitAuth}>返回首页</button>
-            )}
-          </header>
-          {isTabView && (
+          {!signupOnly && (
+            <header className="auth-top">
+              {onExitAuth && (
+                <button type="button" className="auth-exit" onClick={onExitAuth}>返回首页</button>
+              )}
+            </header>
+          )}
+          {isTabView && !signupOnly && (
             <div className="auth-tabs" role="tablist" aria-label="登录或注册">
               <button type="button" role="tab" aria-selected={tab === "login"} className={tab === "login" ? "is-active" : ""} onClick={() => switchAuthView(authView === "otp-login" ? "otp-login" : "login")}>登录</button>
               <button type="button" role="tab" aria-selected={tab === "signup"} className={tab === "signup" ? "is-active" : ""} onClick={() => switchAuthView("signup")}>注册</button>
             </div>
           )}
           <div className="auth-heading">
-            {!isTabView && (
+            {!isTabView && !signupOnly && (
               <button type="button" className="auth-back" onClick={() => switchAuthView("login")}>返回登录</button>
             )}
             <h1>{title}</h1>
@@ -1676,9 +1678,9 @@ export default function Messages({
                 </div>
               </>
             )}
-            {authView === "signup" && (
+            {authView === "signup" && !signupOnly && (
               <div className="auth-links is-center">
-                {!signupOnly ? <span className="auth-links-text">已有账号</span> : null}
+                <span className="auth-links-text">已有账号</span>
                 <button type="button" className="auth-link" onClick={() => switchAuthView("login")}>直接登录</button>
               </div>
             )}
@@ -1699,7 +1701,7 @@ export default function Messages({
             )}
           </form>
           <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
-          <p className="auth-footnote">登录即表示遵守黑卡社区规范</p>
+          <p className="auth-footnote">{signupOnly ? "注册即表示遵守黑卡社区规范" : "登录即表示遵守黑卡社区规范"}</p>
         </div>
         {captchaOpen && (
           <div className="captcha-backdrop" role="dialog" aria-modal="true" aria-label="人机验证">

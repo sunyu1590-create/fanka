@@ -51,7 +51,8 @@ export default function NativeSessionBridge() {
           if (cancelled) return;
           url.searchParams.delete("bridge_ticket");
           window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-          window.location.replace(url.pathname + url.search + url.hash);
+          // 仅静默替换地址栏并广播会话就绪事件，由 Supabase onAuthStateChange 无感刷新组件状态，避免整页二次重载。
+          window.dispatchEvent(new CustomEvent("heika-session-ready"));
         } catch {
           if (cancelled) return;
           url.searchParams.delete("bridge_ticket");
@@ -84,7 +85,7 @@ export default function NativeSessionBridge() {
         if (!nativeUser || !webUser || nativeUser === webUser) return;
         // 网页里是另一个账号：清掉本地会话，让登录门重新出现，避免串号写入。
         await db.auth.signOut({ scope: "local" });
-        if (!cancelled) window.location.reload();
+        if (!cancelled) window.dispatchEvent(new CustomEvent("heika-session-cleared"));
       } catch {
         /* 桥接失败不阻塞网页自身的登录与浏览 */
       }

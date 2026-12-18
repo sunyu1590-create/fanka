@@ -1641,45 +1641,7 @@ export default function Community({
     return bindFlipRetryListeners();
   }, [accountId]);
 
-  // APP ↔ WebView 单点会话自检：若宿主传入的原生用户与网页登录态不一致，立即清理残留态避免串号
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("app") !== "1") return;
-    const nativeBridge = (window as unknown as { HeikaNative?: { session?: () => string } }).HeikaNative;
-    if (!nativeBridge?.session) return;
-    try {
-      const raw = nativeBridge.session();
-      if (!raw) {
-        if (accountId) {
-          void import("@/lib/browser-db").then(async ({ browserDb }) => {
-            const db = await browserDb();
-            await db.auth.signOut({ scope: "local" }).catch(() => {});
-          });
-        }
-        return;
-      }
-      const parsed = JSON.parse(raw) as { userId?: string; user?: { id?: string }; access_token?: string };
-      let nativeUid = parsed.userId || parsed.user?.id || "";
-      if (!nativeUid && parsed.access_token && parsed.access_token.includes(".")) {
-        try {
-          const payload = JSON.parse(atob(parsed.access_token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-          if (typeof payload?.sub === "string") nativeUid = payload.sub;
-        } catch {
-          // 忽略 JWT 解码异常
-        }
-      }
-      if (nativeUid && accountId && nativeUid !== accountId) {
-        void import("@/lib/browser-db").then(async ({ browserDb }) => {
-          const db = await browserDb();
-          await db.auth.signOut({ scope: "local" }).catch(() => {});
-          window.location.reload();
-        });
-      }
-    } catch {
-      // 原生会话桥尚未就绪时静默跳过
-    }
-  }, [accountId]);
+
   const candidatePosts = state.cardIds.map(
     (id) =>
       state.revealed[id] ||

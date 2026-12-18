@@ -38,6 +38,8 @@ data class SharePosterInput(
     val author: String = "",
     val source: String = "黑卡 HEIKA",
     val coverUrl: String? = null,
+    val aiSummary: String = "",
+    val hasAiSummary: Boolean = false,
 )
 
 enum class SharePosterTemplate(val label: String) {
@@ -243,10 +245,33 @@ object SharePosterRenderer {
             cursor += metaH + 30f
         }
 
-        val blurbPaint = textPaint(34f, 0xFFA39E93.toInt(), regular)
-        val blurbBudget = FOOTER_TOP - 24f - cursor
-        val blurbMax = (blurbBudget / lineHeight(blurbPaint)).toInt().coerceIn(0, 3)
-        drawText(canvas, input.blurb, MARGIN, cursor, contentW, blurbPaint, blurbMax)
+        // 中部 AI 总结 / 导读摘要卡片：自然填充封面与二维码之间的视觉空间，超长自动截断。
+        val summaryText = input.aiSummary.trim().ifBlank { input.blurb.trim() }
+        val availableH = FOOTER_TOP - 32f - cursor
+        if (summaryText.isNotBlank() && availableH >= 96f) {
+            val boxTop = cursor + 4f
+            val boxBottom = (FOOTER_TOP - 30f).coerceAtMost(boxTop + 260f)
+            val boxBg = fillPaint(0xFF171A21.toInt())
+            val boxBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.8f
+                color = 0x42C5A665
+            }
+            canvas.drawRoundRect(MARGIN, boxTop, WIDTH - MARGIN, boxBottom, 22f, 22f, boxBg)
+            canvas.drawRoundRect(MARGIN, boxTop, WIDTH - MARGIN, boxBottom, 22f, 22f, boxBorder)
+            // 左侧暗金细竖条
+            canvas.drawRoundRect(MARGIN + 22f, boxTop + 24f, MARGIN + 28f, boxBottom - 24f, 3f, 3f, fillPaint(0xFFD8BA7A.toInt()))
+
+            val labelText = if (input.hasAiSummary) "AI 总结" else "内容导读"
+            val labelPaint = textPaint(24f, 0xFFD8BA7A.toInt(), bold)
+            drawText(canvas, labelText, MARGIN + 48f, boxTop + 24f, contentW - 76f, labelPaint, 1)
+
+            val summaryPaint = textPaint(30f, 0xFFD2D5DC.toInt(), regular)
+            val textTop = boxTop + 66f
+            val textBudget = (boxBottom - 20f - textTop).coerceAtLeast(0f)
+            val maxLines = (textBudget / lineHeight(summaryPaint)).toInt().coerceIn(1, 4)
+            drawText(canvas, summaryText, MARGIN + 48f, textTop, contentW - 76f, summaryPaint, maxLines)
+        }
 
         canvas.drawRect(MARGIN, FOOTER_TOP, WIDTH - MARGIN, FOOTER_TOP + 2.2f, fillPaint(0x1FFFFFFF))
         drawText(canvas, "黑卡 HEIKA", MARGIN, 1173f, contentW - 255f, textPaint(33f, 0xFFF4F1EA.toInt(), bold), 1)

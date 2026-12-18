@@ -336,6 +336,7 @@ class AuthRepository @Inject constructor(
         store.clear()
         mutableSession.value = null
         restored = true
+        com.heika.nativeapp.feature.web.WebSessionSyncTracker.lastSyncedUserId = null
         // 同步清空 WebView Cookie 与 localStorage，防止重新登录或点击「创建账号」时串到旧账号网页态
         runCatching {
             withContext(Dispatchers.Main) {

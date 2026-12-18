@@ -20,6 +20,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,14 +98,69 @@ fun RelatedBlocks(
             }
         }
         groups.forEach { (title, posts, label) ->
-            Column {
-                BlockTitle(title, "${posts.size} 篇")
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+            var page by remember(title, posts.size) { mutableIntStateOf(0) }
+            val pageCount = (posts.size + 1) / 2
+            val start = (page % pageCount.coerceAtLeast(1)) * 2
+            val pair = posts.drop(start).take(2)
+            val isDark = com.heika.nativeapp.ui.LocalHeikaDark.current
+            val frameShape = RoundedCornerShape(18.dp)
+            val frameBg = if (isDark) Color(0xFF121419) else Color(0xFFF3F4F6)
+            val frameBorder = if (isDark) Color(0x2EC5A665) else Color.Black.copy(alpha = 0.08f)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(frameShape)
+                    .background(frameBg)
+                    .border(0.85.dp, frameBorder, frameShape)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    items(posts, key = { "$title-${it.id}" }) { post ->
-                        RelatedCard(post, label) { onOpenPost(post.id) }
+                    Text(
+                        title,
+                        Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (posts.size > 2) {
+                        Text(
+                            "换一批",
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { page += 1 }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    } else {
+                        Text(
+                            "${posts.size} 篇",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEach { post ->
+                        RelatedCard(
+                            post = post,
+                            label = label,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpenPost(post.id) },
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Box(Modifier.weight(1f))
                     }
                 }
             }
@@ -157,14 +216,13 @@ private fun NavCard(kicker: String, title: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun RelatedCard(post: HeikaRelatedPost, label: String, onClick: () -> Unit) {
+private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     val isDark = com.heika.nativeapp.ui.LocalHeikaDark.current
-    val cardBg = if (isDark) Color(0xFF14161B) else Color(0xFFF7F8FA)
+    val cardBg = if (isDark) Color(0xFF181B22) else Color(0xFFFFFFFF)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
     Column(
-        Modifier
-            .width(164.dp)
+        modifier
             .clip(shape)
             .background(cardBg)
             .border(0.75.dp, borderColor, shape)

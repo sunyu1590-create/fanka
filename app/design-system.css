@@ -11826,3 +11826,49 @@ html[data-quiet-mode="on"] .detail-body {
   opacity: 0.65;
   cursor: wait;
 }
+
+
+/* === ROUND 6: TWO-COLUMN FRAMED RECOMMENDATIONS + IN-APP BACK HIDE === */
+.related-group-frame {
+  padding: 14px;
+  border-radius: var(--radius-16, 16px);
+  border: 1px solid color-mix(in srgb, var(--color-gold, #C5A665) 22%, var(--line));
+  background: color-mix(in srgb, var(--surface, #14161B) 88%, transparent);
+}
+.related-strip.related-strip-two-col {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  overflow: visible !important;
+  padding-bottom: 0 !important;
+}
+.related-strip.related-strip-two-col .related-card {
+  width: 100% !important;
+  min-width: 0 !important;
+  flex: none !important;
+}
+.related-shuffle-btn {
+  border: 0;
+  background: transparent;
+  color: var(--color-gold-bright, #E0C382);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+html.heika-in-app .support-back.is-root-home,
+html.heika-in-app .auth-exit {
+  display: none !important;
+}
+
+/* === ROUND 6B: TEXT-ONLY DISCOVERY CARD NO UNDERLINE === */
+.heika-discovery-card a,
+.heika-discovery-card .discovery-unified-cover,
+.heika-discovery-card .discovery-unified-cover *,
+.heika-discovery-card .discovery-text-cover,
+.heika-discovery-card .discovery-text-cover * {
+  text-decoration: none !important;
+}
+.heika-discovery-card.is-text-only .discovery-post-meta {
+  padding-top: 8px;
+}

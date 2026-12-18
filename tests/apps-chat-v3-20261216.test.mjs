@@ -97,11 +97,11 @@ test("Android 端应用中心与聊天页同步重构", () => {
   const about = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
   assert.match(about, /NativeRelease\(152/);
   const gradle = read("android-native/app/build.gradle.kts");
-  assert.match(gradle, /versionCode = 171/);
-  assert.match(gradle, /versionName = "2.40.36"/);
+  assert.match(gradle, /versionCode = 172/);
+  assert.match(gradle, /versionName = "2.40.37"/);
   const notes = read("lib/release-notes.ts");
-  assert.match(notes, /version: "2\.78\.78"/);
-  assert.match(read("package.json"), /"version": "2\.78\.78"/);
+  assert.match(notes, /version: "2\.78\.79"/);
+  assert.match(read("package.json"), /"version": "2\.78\.79"/);
 });
 
 test("v3.1 液态玻璃回归、多模板精选与横幅修复", () => {

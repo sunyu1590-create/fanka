@@ -97,24 +97,134 @@ data class SettingsEntry(val key: String, val title: String, val iconRes: Int)
 
 private val LocalSettingsHighlight = compositionLocalOf<String?> { null }
 
+private fun formatFriendlyCertError(raw: String): String {
+    val cleaned = raw
+        .replace(Regex("^HEIKA\s+API\s+[A-Z]+\s+\S+\s+返回\s+HTTP\s+\d+[：:]\s*"), "")
+        .replace(Regex("^HTTP\s+\d+[：:]\s*"), "")
+        .trim()
+    return when {
+        cleaned.isBlank() -> "认证码校验未通过，请核对后重试"
+        cleaned.contains("Failed to connect", ignoreCase = true) || cleaned.contains("Unable to resolve", ignoreCase = true) ->
+            "网络连接异常，请检查网络后重试"
+        else -> cleaned
+    }
+}
+
 @Composable
 private fun CertificationSettingsContent() {
     val profileViewModel: ProfileViewModel = hiltViewModel()
     val state by profileViewModel.state.collectAsStateWithLifecycle()
     var code by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+    var congratsMessage by remember { mutableStateOf<String?>(null) }
+    var submitted by remember { mutableStateOf(false) }
+
     LaunchedEffect(profileViewModel) { profileViewModel.load(null, force = true) }
+    LaunchedEffect(state.notice, state.saving) {
+        val notice = state.notice
+        if (submitted && !state.saving && !notice.isNullOrBlank()) {
+            congratsMessage = notice
+            submitted = false
+        }
+    }
+
+    val goldAccent = Color(0xFFD8BA7A)
+    if (congratsMessage != null) {
+        val latestBadge = state.badges.firstOrNull()?.label ?: "专属认证标识"
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(HeikaRadii.group))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, goldAccent.copy(alpha = 0.38f), RoundedCornerShape(HeikaRadii.group))
+                .padding(horizontal = 20.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(60.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(goldAccent.copy(alpha = 0.16f))
+                    .border(1.dp, goldAccent.copy(alpha = 0.42f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(HeikaIcons.Shield, null, tint = goldAccent, modifier = Modifier.size(28.dp))
+            }
+            Text("恭喜完成认证", color = MaterialTheme.colorScheme.onSurface, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(
+                congratsMessage ?: "已成功点亮「$latestBadge」",
+                color = goldAccent,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "你的认证标识已同步生效，将自动展示在公开主页与私信资料旁。",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+            Button(
+                onClick = { congratsMessage = null },
+                modifier = Modifier.padding(top = 6.dp),
+            ) {
+                Text("查看我的认证标识")
+            }
+        }
+        return
+    }
+
+    val displayError = localError ?: state.error?.let { formatFriendlyCertError(it) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.group)).background(MaterialTheme.colorScheme.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("输入管理员发放的认证码。兑换成功后，认证标识会显示在你的公开主页和私信资料旁。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
-        OutlinedTextField(code, { code = it.uppercase().take(24) }, Modifier.fillMaxWidth(), label = { Text("认证码") }, placeholder = { Text("HEIKA-XXXX-XXXX-XXXX") }, singleLine = true)
-        Button(enabled = !state.saving && code.isNotBlank(), onClick = { profileViewModel.redeemCertificationCode(code); code = "" }) { Text(if (state.saving) "兑换中…" else "兑换认证") }
-        state.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp) }
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        OutlinedTextField(
+            value = code,
+            onValueChange = {
+                code = it.replace(" ", "").uppercase().take(32)
+                localError = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("认证码") },
+            placeholder = { Text("HEIKA-XXXX-XXXX-XXXX") },
+            singleLine = true,
+            isError = displayError != null,
+        )
+        Button(
+            enabled = !state.saving && code.isNotBlank(),
+            onClick = {
+                val trimmed = code.trim()
+                if (trimmed.length < 6) {
+                    localError = "认证码长度不足，请完整粘贴后再试（形如 HEIKA-XXXX-XXXX-XXXX）"
+                } else {
+                    localError = null
+                    submitted = true
+                    profileViewModel.redeemCertificationCode(trimmed)
+                    code = ""
+                }
+            },
+        ) {
+            Text(if (state.saving) "兑换中…" else "兑换认证")
+        }
+        displayError?.let { msg ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
+                    .border(0.8.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(msg, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
         HorizontalDivider()
         Text("我的认证标识", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         if (state.badges.isEmpty()) Text("暂时没有认证标识。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         state.badges.forEach { badge ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(HeikaIcons.Shield, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                Icon(HeikaIcons.Shield, null, tint = goldAccent, modifier = Modifier.size(15.dp))
                 Text(badge.label, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }

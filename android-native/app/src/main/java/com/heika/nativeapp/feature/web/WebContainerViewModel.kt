@@ -46,13 +46,27 @@ class WebContainerViewModel @Inject constructor(
                     .put("user_id", it.userId)
                     .toString()
             }
+            val alreadySynced = current != null && WebSessionSyncTracker.lastSyncedUserId == current.userId
+            if (current == null || alreadySynced) {
+                // 未登录或当前账号已同步到 WebView：直接秒开目标页，不重复换票、不触发二次加载。
+                _state.value = WebContainerState(
+                    ready = true,
+                    sessionJson = sessionJson,
+                    ticket = null,
+                    stage = "ready",
+                )
+                return@launch
+            }
             _state.value = WebContainerState(
                 sessionJson = sessionJson,
-                stage = if (current == null) "finishing" else "ticket",
+                stage = "ticket",
             )
-            val ticket = if (current == null) null else runCatching {
+            val ticket = runCatching {
                 auth.webSessionTicket(current.accessToken)
             }.getOrNull()
+            if (!ticket.isNullOrBlank()) {
+                WebSessionSyncTracker.lastSyncedUserId = current.userId
+            }
             _state.value = WebContainerState(
                 ready = true,
                 sessionJson = sessionJson,
@@ -61,4 +75,11 @@ class WebContainerViewModel @Inject constructor(
             )
         }
     }
+}
+
+
+/** 记录当前已同步到 WebView 的账号 ID，同账号二次打开网页直接复用本地会话，退出登录时重置。 */
+object WebSessionSyncTracker {
+    @Volatile
+    var lastSyncedUserId: String? = null
 }

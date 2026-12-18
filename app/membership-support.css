@@ -1545,3 +1545,73 @@
   border-color: color-mix(in srgb, var(--line) 90%, transparent);
   color: var(--muted);
 }
+
+/* === ROUND 6: CERTIFICATION CONGRATS PAGE & FRIENDLY ERROR === */
+.cert-congrats-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 28px 20px;
+  border-radius: var(--radius-16, 16px);
+  border: 1px solid color-mix(in srgb, var(--color-gold, #C5A665) 42%, transparent);
+  background:
+    radial-gradient(100% 70% at 50% 0%, rgba(197, 166, 101, 0.18) 0%, transparent 62%),
+    var(--surface, #14161B);
+}
+.cert-congrats-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  color: #E2C585;
+  background: rgba(197, 166, 101, 0.16);
+  border: 1px solid rgba(197, 166, 101, 0.42);
+}
+.cert-congrats-card h2 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  color: var(--ink);
+}
+.cert-congrats-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(197, 166, 101, 0.16);
+  border: 1px solid rgba(197, 166, 101, 0.34);
+  color: #E2C585;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cert-congrats-desc {
+  margin: 0;
+  max-width: 280px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.cert-congrats-btn {
+  margin-top: 8px;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #E2C585, #C5A665);
+  color: #15120B;
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.cert-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.cert-error-banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}

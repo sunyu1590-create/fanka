@@ -92,6 +92,17 @@ export default function SupportCenter() {
   const [selfServiceBusy, setSelfServiceBusy] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<string | null>(null);
+  const [isInApp, setIsInApp] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const inApp = params.get("app") === "1" || "HeikaNative" in window || document.documentElement.classList.contains("heika-in-app");
+    if (inApp) {
+      setIsInApp(true);
+      document.documentElement.classList.add("heika-in-app");
+    }
+  }, []);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const loadFaqs = useCallback(async () => {
@@ -378,7 +389,7 @@ export default function SupportCenter() {
             <ArrowLeft size={16} />返回客服中心
           </button>
         ) : (
-          <Link href="/" className="support-back"><ArrowLeft size={16} />返回黑卡</Link>
+          !isInApp ? <Link href="/" className="support-back is-root-home"><ArrowLeft size={16} />返回黑卡</Link> : null
         )}
 
         <header className="support-head">

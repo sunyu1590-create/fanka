@@ -74,9 +74,11 @@ export default function DiscoveryPostCard({
     [onOpen]
   );
 
+  const hasVisual = Boolean(post.image || post.images?.[0] || post.video || post.videos?.[0]);
+
   return (
     <article
-      className="post-card editorial-post discover-content-card heika-discovery-card"
+      className={`post-card editorial-post discover-content-card heika-discovery-card${hasVisual ? "" : " is-text-only"}`}
       data-discover-id={post.id}
     >
       <CardCover
@@ -97,22 +99,24 @@ export default function DiscoveryPostCard({
         coverClassName="discovery-unified-cover"
         borderRadius={9}
       >
-        {/* 标题：玩家一眼知道这篇内容讲什么（只要标题，不显示正文摘要） */}
-        <div className="discovery-post-body">
-          {detailHref ? (
-            <a
-              className="discovery-post-title"
-              href={detailHref}
-              onClick={(event) => {
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                event.preventDefault();
-                onOpen(event.currentTarget);
-              }}
-            >{post.title}</a>
-          ) : (
-            <button type="button" className="discovery-post-title" onClick={(event) => onOpen(event.currentTarget)}>{post.title}</button>
-          )}
-        </div>
+        {/* 有封面图/视频时才在底部展示标题；纯文本卡片已在封面区展示完整标题与摘要，不再重复渲染第二遍标题 */}
+        {hasVisual ? (
+          <div className="discovery-post-body">
+            {detailHref ? (
+              <a
+                className="discovery-post-title"
+                href={detailHref}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                  event.preventDefault();
+                  onOpen(event.currentTarget);
+                }}
+              >{post.title}</a>
+            ) : (
+              <button type="button" className="discovery-post-title" onClick={(event) => onOpen(event.currentTarget)}>{post.title}</button>
+            )}
+          </div>
+        ) : null}
         {/* 封面下方元信息与互动区域 */}
         <div className="discovery-post-meta">
           {post.authorId ? (

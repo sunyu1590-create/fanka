@@ -250,6 +250,12 @@ fun NativeShareSheet(
                 }
             }
             if (tab == 1) {
+            val posterAiText = post.aiSummary
+                ?.replace(Regex("[#>*_`\[\]()]"), " ")
+                ?.replace(Regex("\s+"), " ")
+                ?.trim()
+                .orEmpty()
+            val posterSummary = if (posterAiText.isNotBlank()) posterAiText.take(160) else source.take(160)
             SharePosterBlock(
                 input = SharePosterInput(
                     title = cleanTitle,
@@ -258,6 +264,8 @@ fun NativeShareSheet(
                     author = post.author,
                     source = "黑卡 HEIKA",
                     coverUrl = post.thumbnail ?: post.images.firstOrNull(),
+                    aiSummary = posterSummary,
+                    hasAiSummary = posterAiText.isNotBlank(),
                 ),
                 palette = palette,
                 onRecord = onRecord,

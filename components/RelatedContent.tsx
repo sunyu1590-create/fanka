@@ -37,11 +37,22 @@ function Cover({ item }: { item: Card }) {
 }
 
 function Strip({ title, hint, items, onOpen }: { title: string; hint?: string; items: Card[]; onOpen: (id: string) => void }) {
+  const [page, setPage] = useState(0);
   if (!items.length) return null;
-  return <div className="related-group">
-    <div className="related-group-head"><strong>{title}</strong>{hint && <small>{hint}</small>}</div>
-    <div className="related-strip">
-      {items.map((item) => <button key={item.id} type="button" className="related-card" onClick={() => onOpen(item.id)}>
+  const pageCount = Math.max(1, Math.ceil(items.length / 2));
+  const start = (page % pageCount) * 2;
+  const pair = items.slice(start, start + 2);
+  return <div className="related-group related-group-frame">
+    <div className="related-group-head">
+      <strong>{title}</strong>
+      {items.length > 2 ? (
+        <button type="button" className="related-shuffle-btn" onClick={() => setPage((p) => p + 1)}>换一批</button>
+      ) : (
+        hint ? <small>{hint}</small> : null
+      )}
+    </div>
+    <div className="related-strip related-strip-two-col">
+      {pair.map((item) => <button key={item.id} type="button" className="related-card" onClick={() => onOpen(item.id)}>
         <span className="related-card-cover">
           <Cover item={item} />
           <i className="related-card-badge">{item.tag || (item.channel === "ai" ? "AI 资源" : "精选")}</i>

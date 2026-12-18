@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.heika.nativeapp.BuildConfig
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLoadingIndicator
@@ -144,7 +145,35 @@ fun NativeWebScreen(
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
-        if (showHeader) BackHeader(title, onBack)
+        if (showHeader) {
+            BackHeader(
+                title = title,
+                onBack = onBack,
+                trailing = {
+                    HeikaLiquidGlassIconButton(
+                        onClick = {
+                            failed = null
+                            progress = 0.05f
+                            val currentView = webView
+                            if (currentView != null && !currentView.url.isNullOrBlank()) {
+                                currentView.reload()
+                            } else {
+                                reloadKey++
+                            }
+                        },
+                        hazeState = null,
+                        size = 38.dp,
+                    ) {
+                        Icon(
+                            imageVector = HeikaIcons.Retry,
+                            contentDescription = "刷新",
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                },
+            )
+        }
         Box(Modifier.fillMaxSize()) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -318,7 +347,10 @@ fun NativeWebScreen(
                             override fun onPageFinished(view: WebView, url: String?) {
                                 progress = 1f
                                 // 双保险：即使网页没读到 app=1，也不显示重复导航。
-                                view.evaluateJavascript(themeSyncJs(themeName, themeColorHex), null)
+                                view.evaluateJavascript(
+                                    "try{document.documentElement.classList.add('heika-in-app');}catch(e){};" + themeSyncJs(themeName, themeColorHex),
+                                    null,
+                                )
                             }
 
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -330,9 +362,13 @@ fun NativeWebScreen(
                 },
                 update = { view -> webView = view },
             )
-            LaunchedEffect(path, bridgeTicket, reloadKey, sessionReady) {
-                // 等待登录态与票据就绪后只加载一次，消除加载→拿票据→整页重载的二次闪屏。
+            var lastLoadedKey by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(path, reloadKey, sessionReady) {
+                // 等待登录态就绪后按 (path, reloadKey) 严格单次加载，避免重组或票据波动触发二次 loadUrl。
                 if (!sessionReady) return@LaunchedEffect
+                val loadKey = "$path#$reloadKey"
+                if (lastLoadedKey == loadKey) return@LaunchedEffect
+                lastLoadedKey = loadKey
                 progress = 0f
                 failed = null
                 val base = BuildConfig.API_BASE_URL.trimEnd('/') + path
