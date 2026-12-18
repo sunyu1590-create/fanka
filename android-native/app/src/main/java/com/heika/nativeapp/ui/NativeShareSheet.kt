@@ -251,8 +251,8 @@ fun NativeShareSheet(
             }
             if (tab == 1) {
             val posterAiText = post.aiSummary
-                ?.replace(Regex("[#>*_`\[\]()]"), " ")
-                ?.replace(Regex("\s+"), " ")
+                ?.replace(Regex("[#>*_`\\[\\]()]"), " ")
+                ?.replace(Regex("\\s+"), " ")
                 ?.trim()
                 .orEmpty()
             val posterSummary = if (posterAiText.isNotBlank()) posterAiText.take(160) else source.take(160)

@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -99,8 +100,8 @@ private val LocalSettingsHighlight = compositionLocalOf<String?> { null }
 
 private fun formatFriendlyCertError(raw: String): String {
     val cleaned = raw
-        .replace(Regex("^HEIKA\s+API\s+[A-Z]+\s+\S+\s+返回\s+HTTP\s+\d+[：:]\s*"), "")
-        .replace(Regex("^HTTP\s+\d+[：:]\s*"), "")
+        .replace(Regex("^HEIKA\\s+API\\s+[A-Z]+\\s+\\S+\\s+返回\\s+HTTP\\s+\\d+[：:]\\s*"), "")
+        .replace(Regex("^HTTP\\s+\\d+[：:]\\s*"), "")
         .trim()
     return when {
         cleaned.isBlank() -> "认证码校验未通过，请核对后重试"
