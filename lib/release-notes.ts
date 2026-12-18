@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.76",
+    date: "2026.12.18",
+    notes: [
+      { category: "新功能", text: "管理后台补齐会员管理、客服工单、数据导出与多模型工作台能力，权限与统计统一由服务端校验。" },
+      { category: "体验优化", text: "管理后台启用 OLED Bento 2.0 视觉规范：统一卡片、间距与深色层次，会员分栏与导航入口同步调整。" },
+      { category: "问题修复", text: "修复 daily_flip_state 误用 max(boolean) 导致 /api/v1/me 与 library-state 接口 400、管理员入口与权限判定失效的问题。" },
+    ],
+  },  {
     version: "2.78.75",
     date: "2026.12.18",
     notes: [
