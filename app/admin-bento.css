@@ -1502,3 +1502,451 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   .ab-task-type { min-height: 88px; padding: 10px; }
   .ab-task-type small { font-size: 10px; }
 }
+
+/* ============================================================================
+   OLED Bento 2.0 统一视觉规范（对齐「媒体服务 / 资源管理 / AI 审核中心」标准范例）
+   - 极黑画布 #070709 + 深炭灰卡片 #141519 + 极克制 1px 半透明细描边
+   - 角落径向氛围光（emerald / blue / violet / gold / amber / coral）
+   - 统一胶囊分段器、环形/分段进度条、无框指标矩阵、iOS 分组列表卡
+   - 全量覆盖 .ab-legacy 旧模块，确保 74 个后台子页视觉 100% 一致
+   ============================================================================ */
+
+:root[data-theme="dark"] .admin-shell {
+  --ab-bg: #070709;
+  --ab-surface: #141519;
+  --ab-surface-2: #1c1d22;
+  --ab-fill: rgba(255, 255, 255, 0.06);
+  --ab-fill-strong: rgba(255, 255, 255, 0.11);
+  --ab-ink: #F5F6F8;
+  --ab-ink-2: #B4B7BF;
+  --ab-ink-3: #838792;
+  --ab-line: rgba(255, 255, 255, 0.075);
+  --ab-line-strong: rgba(255, 255, 255, 0.14);
+  --ab-gold: #D4B475;
+  --ab-gold-ink: #1B150A;
+  --ab-violet: #B69CFF;
+  --ab-blue: #6AA8FF;
+  --ab-emerald: #3FD19C;
+  --ab-amber: #F0B45E;
+  --ab-coral: #FF7B72;
+  --ab-glass: rgba(18, 19, 23, 0.78);
+  --ab-glass-brd: rgba(255, 255, 255, 0.09);
+  --ab-radius: 22px;
+  --ab-radius-sm: 14px;
+}
+
+/* 角落径向氛围光（Ambient Glow）——还原标准范例「今日上传 / 今日下载 / 审核概况」质感 */
+:root[data-theme="dark"] .admin-shell .ab-card {
+  border-color: var(--ab-line);
+  border-radius: 22px;
+  background: var(--ab-surface);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .admin-shell .ab-card.tone-emerald {
+  background: radial-gradient(95% 110% at 96% 100%, rgba(63, 209, 156, 0.19) 0%, rgba(20, 21, 25, 0) 62%), var(--ab-surface);
+}
+:root[data-theme="dark"] .admin-shell .ab-card.tone-blue {
+  background: radial-gradient(95% 110% at 96% 100%, rgba(106, 168, 255, 0.2) 0%, rgba(20, 21, 25, 0) 62%), var(--ab-surface);
+}
+:root[data-theme="dark"] .admin-shell .ab-card.tone-violet {
+  background: radial-gradient(95% 110% at 96% 100%, rgba(182, 156, 255, 0.2) 0%, rgba(20, 21, 25, 0) 62%), var(--ab-surface);
+}
+:root[data-theme="dark"] .admin-shell .ab-card.tone-gold {
+  background: radial-gradient(95% 110% at 96% 100%, rgba(212, 180, 117, 0.18) 0%, rgba(20, 21, 25, 0) 62%), var(--ab-surface);
+}
+:root[data-theme="dark"] .admin-shell .ab-card.tone-amber {
+  background: radial-gradient(95% 110% at 96% 100%, rgba(240, 180, 94, 0.18) 0%, rgba(20, 21, 25, 0) 62%), var(--ab-surface);
+}
+:root[data-theme="dark"] .admin-shell .ab-card.tone-coral {
+  background: radial-gradient(95% 110% at 96% 100%, rgba(255, 123, 114, 0.18) 0%, rgba(20, 21, 25, 0) 62%), var(--ab-surface);
+}
+
+:root[data-theme="dark"] .admin-shell .ab-group {
+  background: var(--ab-surface);
+  border-color: var(--ab-line);
+  border-radius: 22px;
+  box-shadow: none;
+}
+
+/* 共享 OLED Bento 组合件 */
+.ab-bento-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ab-seg-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.ab-seg-row .ab-seg {
+  width: 100%;
+  background: var(--ab-surface);
+  border: 1px solid var(--ab-line);
+  padding: 4px;
+  border-radius: 15px;
+}
+.ab-overview-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 4px 0 2px;
+}
+.ab-overview-metrics {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.ab-overview-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ab-overview-metrics b {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ab-ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.ab-overview-metrics span {
+  font-size: 11px;
+  color: var(--ab-ink-3);
+}
+.ab-hero-kpi-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 4px 0 2px;
+}
+.ab-hero-kpi-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ab-stacked-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ab-fill-strong);
+  gap: 2px;
+}
+.ab-stacked-bar > i {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  border-radius: 999px;
+  transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.ab-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 11.5px;
+  color: var(--ab-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.ab-legend-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ab-legend-row em {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  display: inline-block;
+  flex: none;
+}
+.ab-caption {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ab-ink-3);
+}
+
+/* ---------- 悬浮底栏与顶栏精修 ---------- */
+:root[data-theme="dark"] .admin-shell .ab-topbar {
+  background: rgba(7, 7, 9, 0.86);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+:root[data-theme="dark"] .admin-shell .ab-bottomnav {
+  left: 12px;
+  right: 12px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  border-radius: 26px;
+  background: rgba(18, 19, 23, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+.ab-row__icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+/* ---------- 全站 .ab-legacy 统一 OLED Bento 适配层 ---------- */
+.admin-shell .ab-legacy {
+  gap: 14px;
+}
+
+/* 所有旧版面板 / 卡片统一成 20px 深炭灰圆角 + 1px 细描边 */
+.admin-shell .ab-legacy .membership-admin-panel,
+.admin-shell .ab-legacy .membership-extras-card,
+.admin-shell .ab-legacy .membership-extras-plan,
+.admin-shell .ab-legacy .membership-extras-form,
+.admin-shell .ab-legacy .membership-extras-row,
+.admin-shell .ab-legacy .membership-extras-question,
+.admin-shell .ab-legacy .membership-extras-notice-item,
+.admin-shell .ab-legacy .membership-extras-flag,
+.admin-shell .ab-legacy .membership-extras-grant-row,
+.admin-shell .ab-legacy .membership-admin-order,
+.admin-shell .ab-legacy .membership-admin-batch,
+.admin-shell .ab-legacy .membership-admin-user-row,
+.admin-shell .ab-legacy .attachment-quota-editor,
+.admin-shell .ab-legacy .support-admin-ticket,
+.admin-shell .ab-legacy .support-admin-faq-form,
+.admin-shell .ab-legacy .support-admin-faq-list > article,
+.admin-shell .ab-legacy .support-admin-topfaq,
+.admin-shell .ab-legacy .support-admin-stat-grid > div,
+.admin-shell .ab-legacy .community-access-panel,
+.admin-shell .ab-legacy .admin-ai-center-panel,
+.admin-shell .ab-legacy .admin-topic-event-form,
+.admin-shell .ab-legacy .admin-topic-event-row,
+.admin-shell .ab-legacy .admin-ai-settings,
+.admin-shell .ab-legacy .admin-module-card,
+.admin-shell .ab-legacy .admin-user-row,
+.admin-shell .ab-legacy .moderation-item,
+.admin-shell .ab-legacy .report-overview,
+.admin-shell .ab-legacy .cc-panel,
+.admin-shell .ab-legacy .cc-card {
+  background: var(--ab-surface) !important;
+  border: 1px solid var(--ab-line) !important;
+  border-radius: 20px !important;
+  box-shadow: none !important;
+  color: var(--ab-ink);
+}
+
+/* 统计小格统一 */
+.admin-shell .ab-legacy .membership-admin-stats > div,
+.admin-shell .ab-legacy .report-overview-counts > div,
+.admin-shell .ab-legacy .support-admin-stat-grid > div {
+  background: var(--ab-surface) !important;
+  border: 1px solid var(--ab-line) !important;
+  border-radius: 18px !important;
+  padding: 13px 14px !important;
+}
+
+/* 统一分段按钮 / 筛选标签 */
+.admin-shell .ab-legacy .membership-extras-tabs,
+.admin-shell .ab-legacy .support-admin-tabs,
+.admin-shell .ab-legacy .moderation-filters {
+  background: var(--ab-surface);
+  border: 1px solid var(--ab-line);
+  border-radius: 15px;
+  padding: 4px;
+  gap: 4px;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.admin-shell .ab-legacy .membership-extras-tabs::-webkit-scrollbar,
+.admin-shell .ab-legacy .support-admin-tabs::-webkit-scrollbar,
+.admin-shell .ab-legacy .moderation-filters::-webkit-scrollbar {
+  display: none;
+}
+.admin-shell .ab-legacy .membership-extras-tabs button,
+.admin-shell .ab-legacy .support-admin-tabs button,
+.admin-shell .ab-legacy .moderation-filters button {
+  background: transparent;
+  border: 0;
+  border-radius: 11px;
+  color: var(--ab-ink-2);
+  font-size: 12.5px;
+  font-weight: 550;
+  padding: 8px 12px;
+  white-space: nowrap;
+  flex: none;
+}
+.admin-shell .ab-legacy .membership-extras-tabs button.is-active,
+.admin-shell .ab-legacy .support-admin-tabs button.is-active,
+.admin-shell .ab-legacy .moderation-filters button.selected {
+  background: var(--ab-surface-2) !important;
+  color: var(--ab-ink) !important;
+  box-shadow: inset 0 0 0 1px var(--ab-line-strong);
+}
+
+/* 统一表单输入与选择控件 */
+.admin-shell .ab-legacy input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.admin-shell .ab-legacy textarea,
+.admin-shell .ab-legacy select {
+  background: var(--ab-surface-2) !important;
+  border: 1px solid var(--ab-line) !important;
+  border-radius: 12px !important;
+  color: var(--ab-ink) !important;
+  font-size: 13px;
+  padding: 9px 12px;
+  outline: none;
+}
+.admin-shell .ab-legacy input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+.admin-shell .ab-legacy textarea:focus,
+.admin-shell .ab-legacy select:focus {
+  border-color: color-mix(in srgb, var(--ab-gold) 65%, transparent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ab-gold) 15%, transparent);
+}
+
+/* 统一按钮质感 */
+.admin-shell .ab-legacy button[type="submit"],
+.admin-shell .ab-legacy .primary-button {
+  background: var(--ab-gold) !important;
+  color: var(--ab-gold-ink) !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  font-weight: 650 !important;
+  padding: 9px 14px;
+}
+.admin-shell .ab-legacy .soft-button,
+.admin-shell .ab-legacy .support-admin-ticket-actions button,
+.admin-shell .ab-legacy .membership-admin-user-controls button:not([type="submit"]) {
+  background: var(--ab-fill) !important;
+  color: var(--ab-ink) !important;
+  border: 1px solid var(--ab-line) !important;
+  border-radius: 11px !important;
+  font-size: 12px;
+  padding: 7px 11px;
+}
+
+/* 表格容器移动端横向顺滑滚动 + 极简暗线 */
+.admin-shell .ab-legacy .cc-tablewrap {
+  background: var(--ab-surface);
+  border: 1px solid var(--ab-line);
+  border-radius: 20px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.admin-shell .ab-legacy .cc-table th,
+.admin-shell .ab-legacy table th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ab-ink-3);
+  border-bottom: 1px solid var(--ab-line);
+  padding: 10px 12px;
+  white-space: nowrap;
+}
+.admin-shell .ab-legacy .cc-table td,
+.admin-shell .ab-legacy table td {
+  font-size: 12.5px;
+  color: var(--ab-ink-2);
+  border-bottom: 1px solid var(--ab-line);
+  padding: 11px 12px;
+}
+.admin-shell .ab-legacy .cc-table tr:last-child td,
+.admin-shell .ab-legacy table tr:last-child td {
+  border-bottom: 0;
+}
+
+/* 状态药丸统一 */
+.admin-shell .ab-legacy .cc-state,
+.admin-shell .cc-state {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.admin-shell .cc-state.ok {
+  background: color-mix(in srgb, var(--ab-emerald) 16%, transparent);
+  color: var(--ab-emerald);
+}
+.admin-shell .cc-state.warn {
+  background: color-mix(in srgb, var(--ab-amber) 16%, transparent);
+  color: var(--ab-amber);
+}
+.admin-shell .cc-state.bad,
+.admin-shell .cc-state.error {
+  background: color-mix(in srgb, var(--ab-coral) 16%, transparent);
+  color: var(--ab-coral);
+}
+
+/* 移动端紧凑排版防溢出 */
+@media (max-width: 767px) {
+  .admin-shell .ab-main {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .admin-shell .ab-legacy .membership-admin-stats,
+  .admin-shell .ab-legacy .support-admin-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .admin-shell .ab-legacy .membership-extras-plans {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .admin-shell .ab-legacy .support-admin-ticket header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .admin-shell .ab-legacy .support-admin-export-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .admin-shell .ab-legacy .support-admin-ticket-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .admin-shell .ab-legacy .membership-admin-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .admin-shell .ab-legacy .membership-admin-user-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+  }
+  .admin-shell .ab-legacy .ab-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+/* 也为非 .ab-legacy 的半迁移组件（AdminNetwork / AdminAccess / AdminServer / AdminTraffic / AdminLogs / AdminTrash / AdminAlertRules）同步 cc-* 卡片 */
+.admin-shell .cc-panel,
+.admin-shell .cc-card {
+  background: var(--ab-surface);
+  border: 1px solid var(--ab-line);
+  border-radius: 20px;
+  box-shadow: none;
+}
+.admin-shell .cc-tablewrap {
+  background: var(--ab-surface);
+  border: 1px solid var(--ab-line);
+  border-radius: 20px;
+  overflow-x: auto;
+}
+.admin-shell .cc-note {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ab-ink-3);
+}

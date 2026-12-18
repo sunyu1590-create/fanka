@@ -1,12 +1,14 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, jsonBody, respond } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
 import { markdownPreservationIssues } from "@/lib/markdown-preservation.mjs";
 import { completeAiChat } from "@/lib/server/ai-provider";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
+import { resolveMemberBenefits } from "@/lib/server/member-benefits";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const modes = {
   title: { label: "标题建议", instruction: "给这篇内容提供 5 个简洁、真实、不标题党的中文标题。每行一个。" },
@@ -16,6 +18,48 @@ const modes = {
   markdown: { label: "Markdown 优化", instruction: "只优化 Markdown 结构与排版，保持原意。必须逐字保留代码块及语言标识、表格中的数据、链接地址和图片地址；不得重写代码逻辑、删除结构或补造内容。" },
   topics: { label: "推荐话题", instruction: "推荐最多 5 个适合这篇内容的中文话题，每行一个，格式为 #话题。只返回话题。" },
 } as const;
+
+type WorkbenchModel = {
+  id: string;
+  label: string;
+  description: string;
+  tier: "free" | "pro";
+};
+
+const DEFAULT_WORKBENCH_MODELS: WorkbenchModel[] = [
+  { id: "deepseek-chat", label: "DeepSeek Chat", description: "均衡流畅，适合日常润色、标题与续写", tier: "free" },
+  { id: "deepseek-reasoner", label: "DeepSeek Reasoner", description: "深度推理，适合提纲拆解与逻辑梳理", tier: "pro" },
+];
+
+async function listWorkbenchModels(): Promise<WorkbenchModel[]> {
+  const admin = adminClient();
+  const { data } = await admin.from("ai_model_configs").select("model");
+  const extraIds = [...new Set((data || []).map((row) => String(row.model || "").trim()).filter(Boolean))]
+    .filter((id) => !DEFAULT_WORKBENCH_MODELS.some((m) => m.id === id));
+  return [
+    ...DEFAULT_WORKBENCH_MODELS,
+    ...extraIds.map((id) => ({ id, label: id, description: "后台已配置模型", tier: "pro" as const })),
+  ];
+}
+
+export async function GET(req: NextRequest) {
+  return respond(async () => {
+    const { db, user } = await context(req, false);
+    const [models, benefits] = await Promise.all([
+      listWorkbenchModels(),
+      user ? resolveMemberBenefits(db, user.id) : Promise.resolve(null),
+    ]);
+    const multiModelAllowed = Boolean(
+      benefits && (benefits.isUnlimited || benefits.featureFlags.some((f) => f.key === "multi_model_workbench")),
+    );
+    return {
+      models,
+      multiModelAllowed,
+      tier: benefits?.tier || "free",
+      aiCredits: benefits?.aiCredits || { total: 0, used: 0, remaining: 0, period: "" },
+    };
+  });
+}
 
 export async function POST(req: NextRequest) {
   return respond(async () => {
@@ -37,28 +81,103 @@ export async function POST(req: NextRequest) {
       const text = item.content.trim().slice(0, 2400);
       return text ? [{ role: item.role, content: text } as { role: "user" | "assistant"; content: string }] : [];
     }) : [];
+
+    const availableModels = await listWorkbenchModels();
+    const availableIds = new Set(availableModels.map((m) => m.id));
+    const modelLabelMap = Object.fromEntries(availableModels.map((m) => [m.id, m.label]));
+
+    const requestedModels = Array.isArray(body.models)
+      ? [...new Set(body.models.map((item: unknown) => String(item || "").trim()).filter((id: string) => availableIds.has(id)))].slice(0, 2)
+      : typeof body.model === "string" && availableIds.has(body.model.trim())
+        ? [body.model.trim()]
+        : [];
+
+    const wantsMultiOrProModel = requestedModels.length > 1 || requestedModels.some((id) => id !== "deepseek-chat");
+    if (wantsMultiOrProModel) {
+      const benefits = await resolveMemberBenefits(db, user!.id);
+      const allowedMulti = benefits.isUnlimited || benefits.featureFlags.some((f) => f.key === "multi_model_workbench");
+      if (!allowedMulti) {
+        throw new ApiError(403, "多模型创作工作台是 Pro 会员专属权益，升级后可切换并对比多个模型结果");
+      }
+    }
+
     const { data: allowed, error: quotaError } = await db.rpc("consume_ai_workbench_slot", { p_user_id: user!.id });
     if (quotaError) throw new ApiError(503, "AI 调用额度校验失败，请稍后重试");
     if (!allowed) throw new ApiError(429, "AI 请求太频繁了，请稍后再试；每分钟最多 4 次，每日最多 60 次");
+
+    const purpose = mode === "markdown" ? "markdown" : mode === "title" ? "title" : "polish";
+    // 推理模型会先消耗一轮推理 token；给足额度，避免正文被截成空字符串。
+    const maxTokens = mode === "markdown" ? 4000 : mode === "polish" ? 3000 : mode === "continue" ? 2000 : 1000;
+    const chatMessages = [
+      { role: "system" as const, content: `你是黑卡 HEIKA 的中文创作助手。${modes[mode].instruction}不输出英文解释，不要声称内容已发布。` },
+      { role: "user" as const, content: `当前草稿上下文（仅供理解，只有明确要求时才修改）：\n分类：${category}\n标题：${title || "（未填写）"}\n正文：${content || "（未填写）"}` },
+      ...history,
+      { role: "user" as const, content: prompt || `请根据上面的当前草稿执行「${modes[mode].label}」。只返回结果。` },
+    ];
+
+    if (requestedModels.length > 1) {
+      const settled = await Promise.allSettled(
+        requestedModels.map(async (modelId) => {
+          const res = await completeAiChat({
+            purpose,
+            model: modelId,
+            maxTokens,
+            temperature: 0.7,
+            messages: chatMessages,
+          });
+          const preservationIssues = mode === "markdown" && content ? markdownPreservationIssues(content, res.output) : [];
+          return {
+            model: res.model,
+            label: modelLabelMap[modelId] || res.model,
+            output: res.output,
+            warning: preservationIssues.length ? `检测到${preservationIssues.join("、")}，替换前请核对。` : undefined,
+            requestId: res.requestId,
+            usage: { inputTokens: res.inputTokens, outputTokens: res.outputTokens, elapsedMs: res.elapsedMs },
+          };
+        }),
+      );
+
+      const results = settled.map((item, idx) => {
+        const modelId = requestedModels[idx];
+        if (item.status === "fulfilled") return { ...item.value, error: undefined };
+        return {
+          model: modelId,
+          label: modelLabelMap[modelId] || modelId,
+          output: "",
+          warning: undefined,
+          requestId: "",
+          usage: undefined,
+          error: item.reason instanceof Error ? item.reason.message : "该模型暂时响应失败",
+        };
+      });
+      const primary = results.find((r) => r.output.trim());
+      if (!primary) throw new ApiError(502, results[0]?.error || "多模型均未返回可用结果，请重试");
+
+      return {
+        output: primary.output,
+        mode,
+        multiModel: true,
+        results,
+        warning: primary.warning,
+        requestId: primary.requestId,
+        model: primary.model,
+        usage: primary.usage,
+      };
+    }
+
     const result = await completeAiChat({
-      purpose: mode === "markdown" ? "markdown" : mode === "title" ? "title" : "polish",
-      // 推理模型会先消耗一轮推理 token；给足额度，避免正文被截成空字符串。
-      maxTokens: mode === "markdown" ? 4000 : mode === "polish" ? 3000 : mode === "continue" ? 2000 : 1000,
+      purpose,
+      model: requestedModels[0],
+      maxTokens,
       temperature: 0.7,
-      messages: [
-        { role: "system", content: `你是黑卡 HEIKA 的中文创作助手。${modes[mode].instruction}不输出英文解释，不要声称内容已发布。` },
-        { role: "user", content: `当前草稿上下文（仅供理解，只有明确要求时才修改）：\n分类：${category}\n标题：${title || "（未填写）"}\n正文：${content || "（未填写）"}` },
-        ...history,
-        { role: "user", content: prompt || `请根据上面的当前草稿执行「${modes[mode].label}」。只返回结果。` },
-      ],
+      messages: chatMessages,
     });
     const output = result.output;
-    // 结构校验只做提示，不再 422 直接吞掉结果。
-    // 旧逻辑里模型只要把 ```js 写成 ```javascript，整次优化就失败，用户看到的是“没有输出”。
     const preservationIssues = mode === "markdown" && content ? markdownPreservationIssues(content, output) : [];
     return {
       output,
       mode,
+      multiModel: false,
       warning: preservationIssues.length ? `已生成，但检测到${preservationIssues.join("、")}；替换前请核对代码块、链接与表格。` : undefined,
       preservationIssues,
       requestId: result.requestId,

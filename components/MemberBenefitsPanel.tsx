@@ -83,6 +83,14 @@ export default function MemberBenefitsPanel({ onOpenMembership }: { onOpenMember
     } finally { setActing(""); }
   };
 
+  const openFeature = (key: string) => {
+    if (key === "multi_model_workbench") {
+      window.location.href = "/?openWorkbench=1&multiModel=1";
+      return;
+    }
+    void act("feature.toggle", { key });
+  };
+
   if (loading) {
     return (
       <section className="member-benefits-panel is-loading" aria-label="会员权益">
@@ -130,8 +138,10 @@ export default function MemberBenefitsPanel({ onOpenMembership }: { onOpenMember
             <div className="member-benefits-usage-label"><Sparkles size={14} /><span>优先体验</span></div>
             <strong>{data.featureFlags.length} 项</strong>
             {data.featureFlags.length ? (
-              <button type="button" className="member-benefits-act" disabled={acting === "feature.toggle"} onClick={() => void act("feature.toggle", { key: data.featureFlags[0].key })}>
-                {acting === "feature.toggle" ? "切换中…" : `开启${data.featureFlags[0].title}`}
+              <button type="button" className="member-benefits-act" disabled={acting === "feature.toggle"} onClick={() => openFeature(data.featureFlags[0].key)}>
+                {data.featureFlags[0].key === "multi_model_workbench"
+                  ? "打开多模型工作台"
+                  : acting === "feature.toggle" ? "切换中…" : `开启${data.featureFlags[0].title}`}
               </button>
             ) : <small>暂未开放</small>}
           </div>
@@ -196,9 +206,16 @@ export default function MemberBenefitsPanel({ onOpenMembership }: { onOpenMember
           <h4>抢先体验</h4>
           <ul>
             {data.featureFlags.map((flag) => (
-              <li key={flag.key}>
-                <strong>{flag.title}</strong>
-                <small>{flag.description}</small>
+              <li key={flag.key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <div>
+                  <strong>{flag.title}</strong>
+                  <small style={{ display: "block" }}>{flag.description}</small>
+                </div>
+                {flag.key === "multi_model_workbench" ? (
+                  <button type="button" className="member-benefits-act" onClick={() => openFeature(flag.key)}>
+                    立即进入 <ArrowUpRight size={13} style={{ verticalAlign: "-2px" }} />
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>

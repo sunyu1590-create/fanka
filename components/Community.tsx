@@ -895,6 +895,14 @@ export default function Community({
     [aiWorkbenchMessages, setAiWorkbenchMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]),
     [aiWorkbenchOutput, setAiWorkbenchOutput] = useState(""),
     [aiWorkbenchBusy, setAiWorkbenchBusy] = useState(false),
+    [aiWorkbenchModels, setAiWorkbenchModels] = useState<Array<{ id: string; label: string; description: string; tier: string }>>([
+      { id: "deepseek-chat", label: "DeepSeek Chat", description: "均衡流畅", tier: "free" },
+      { id: "deepseek-reasoner", label: "DeepSeek Reasoner", description: "深度推理", tier: "pro" },
+    ]),
+    [aiMultiModelAllowed, setAiMultiModelAllowed] = useState(false),
+    [aiMultiModel, setAiMultiModel] = useState(false),
+    [aiSelectedModels, setAiSelectedModels] = useState<string[]>(["deepseek-chat"]),
+    [aiMultiResults, setAiMultiResults] = useState<Array<{ model: string; label: string; output: string; error?: string; warning?: string; usage?: { elapsedMs?: number; outputTokens?: number } }>>([]),
     [aiPreviousBody, setAiPreviousBody] = useState<string | null>(null),
     [aiPreviousTitle, setAiPreviousTitle] = useState<string | null>(null),
     [aiPreviousTopics, setAiPreviousTopics] = useState<string[] | null>(null),
@@ -4591,15 +4599,72 @@ export default function Community({
     } catch (error) { toast(error instanceof Error ? error.message : "话题创建失败"); }
     finally { setCreatingTopic(false); }
   };
+  useEffect(() => {
+    if (!aiWorkbenchOpen) return;
+    let active = true;
+    void cloudRequest("/api/v1/ai/workbench", undefined, "GET").then((res) => {
+      if (!active || !res || typeof res !== "object") return;
+      const data = res as { models?: typeof aiWorkbenchModels; multiModelAllowed?: boolean };
+      if (Array.isArray(data.models) && data.models.length) setAiWorkbenchModels(data.models);
+      setAiMultiModelAllowed(Boolean(data.multiModelAllowed));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [aiWorkbenchOpen, accountId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("openWorkbench") !== "1") return;
+    const wantsMulti = params.get("multiModel") === "1";
+    params.delete("openWorkbench");
+    params.delete("multiModel");
+    const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
+    window.history.replaceState({}, "", nextUrl);
+    void openComposer().then(() => {
+      setAiWorkbenchOpen(true);
+      if (wantsMulti) {
+        setAiMultiModel(true);
+        setAiSelectedModels(["deepseek-chat", "deepseek-reasoner"]);
+      }
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toggleWorkbenchModel = (modelId: string) => {
+    if (!aiMultiModel) {
+      if (modelId !== "deepseek-chat" && !aiMultiModelAllowed) {
+        toast("切换高级模型需要 Pro 会员，前往会员中心可立即解锁");
+        return;
+      }
+      setAiSelectedModels([modelId]);
+      return;
+    }
+    setAiSelectedModels((prev) => {
+      if (prev.includes(modelId)) return prev.length > 1 ? prev.filter((id) => id !== modelId) : prev;
+      return [...prev, modelId].slice(-2);
+    });
+  };
+
   const generateAiWorkbench = async () => {
     if (!accountId) { promptLogin("登录后可以使用 AI 创作工作台", "AI 创作会消耗账号额度，登录后即可使用。"); return; }
     const prompt = aiWorkbenchPrompt.trim();
-    setAiWorkbenchBusy(true); setAiWorkbenchOutput(""); setAiResultApplied(false);
+    const modelsToRun = aiMultiModel && aiMultiModelAllowed
+      ? (aiSelectedModels.length >= 2 ? aiSelectedModels.slice(0, 2) : aiWorkbenchModels.slice(0, 2).map((m) => m.id))
+      : [aiSelectedModels[0] || "deepseek-chat"];
+    setAiWorkbenchBusy(true); setAiWorkbenchOutput(""); setAiMultiResults([]); setAiResultApplied(false);
     try {
-      setAiWorkbenchOutput("");
-      const result = await cloudRequest("/api/v1/ai/workbench", { mode: aiWorkbenchMode, title, content: body, category: writeTag, prompt, messages: aiWorkbenchMessages }) as { output?: unknown; warning?: unknown } | null;
+      const result = await cloudRequest("/api/v1/ai/workbench", {
+        mode: aiWorkbenchMode,
+        title,
+        content: body,
+        category: writeTag,
+        prompt,
+        messages: aiWorkbenchMessages,
+        models: modelsToRun,
+      }) as { output?: unknown; warning?: unknown; multiModel?: boolean; results?: typeof aiMultiResults } | null;
       if (typeof result?.output !== "string" || !result.output.trim()) throw new Error("登录状态已失效或 AI 没有返回内容，请重试");
       setAiWorkbenchOutput(result.output);
+      if (result.multiModel && Array.isArray(result.results)) setAiMultiResults(result.results);
       if (typeof result.warning === "string" && result.warning.trim()) toast(result.warning);
       const userMessage = prompt || `请根据当前稿件执行${({ title: "标题建议", outline: "写作提纲", polish: "润色正文", continue: "内容续写", markdown: "Markdown 优化", topics: "推荐话题" } as const)[aiWorkbenchMode]}。`;
       setAiWorkbenchMessages((current) => [...current, { role: "user" as const, content: userMessage }, { role: "assistant" as const, content: result.output as string }].slice(-12));
@@ -4607,24 +4672,25 @@ export default function Community({
     } catch (error) { toast(error instanceof Error ? error.message : "AI 生成失败，请稍后重试"); }
     finally { setAiWorkbenchBusy(false); }
   };
-  const applyAiWorkbenchResult = () => {
-    if (!aiWorkbenchOutput.trim()) return;
+  const applyAiWorkbenchText = (sourceText: string) => {
+    if (!sourceText.trim()) return;
     setAiPreviousBody(body);
     setAiPreviousTitle(title);
     setAiPreviousTopics(writeTopics);
     if (aiWorkbenchMode === "title") {
-      const suggestion = aiWorkbenchOutput.split("\n").map((line) => line.replace(/^\s*(?:#{1,6}\s*|\d+[.、)）]\s*|[-*+]\s*)/, "").trim()).find(Boolean);
+      const suggestion = sourceText.split("\n").map((line) => line.replace(/^\s*(?:#{1,6}\s*|\d+[.、)）]\s*|[-*+]\s*)/, "").trim()).find(Boolean);
       if (suggestion) setTitle(suggestion.slice(0, 80));
-    } else if (aiWorkbenchMode === "polish" || aiWorkbenchMode === "markdown") setBody(aiWorkbenchOutput.trim());
+    } else if (aiWorkbenchMode === "polish" || aiWorkbenchMode === "markdown") setBody(sourceText.trim());
     else if (aiWorkbenchMode === "topics") {
       const knownTopics = new Set(topicChoices.map((item) => item.name));
-      const candidates = [...aiWorkbenchOutput.matchAll(/#([\u4e00-\u9fa5A-Za-z0-9_-]{2,20})/g)].map((match) => match[1]).filter((name) => knownTopics.has(name));
+      const candidates = [...sourceText.matchAll(/#([\u4e00-\u9fa5A-Za-z0-9_-]{2,20})/g)].map((match) => match[1]).filter((name) => knownTopics.has(name));
       if (!candidates.length) { toast("建议中的话题不在社区话题列表中，可手动搜索添加"); return; }
       setWriteTopics((current) => [...new Set([...current, ...candidates])].slice(0, 5));
-    } else setBody((current) => current.trim() ? `${current.trim()}\n\n${aiWorkbenchOutput.trim()}` : aiWorkbenchOutput.trim());
+    } else setBody((current) => current.trim() ? `${current.trim()}\n\n${sourceText.trim()}` : sourceText.trim());
     setAiResultApplied(true);
     toast("建议已放入编辑区，可以继续修改");
   };
+  const applyAiWorkbenchResult = () => applyAiWorkbenchText(aiWorkbenchOutput);
   const undoAiWorkbenchResult = () => {
     if (aiPreviousBody !== null) setBody(aiPreviousBody);
     if (aiPreviousTitle !== null) setTitle(aiPreviousTitle);
@@ -7765,14 +7831,68 @@ export default function Community({
                 <section className={`ai-workbench-demo${aiWorkbenchOpen ? " is-open" : ""}`} aria-label="AI 创作工作台">
                   <button type="button" className="ai-workbench-trigger" aria-expanded={aiWorkbenchOpen} onClick={() => setAiWorkbenchOpen((open) => !open)}><span><Sparkles size={17}/><strong>AI 创作工作台</strong></span><small>{aiWorkbenchOpen ? "收起工作台" : "润色、扩写、标题与话题建议"}</small><ChevronDown size={17}/></button>
                   {aiWorkbenchOpen && <div className="ai-workbench-body">
-                    <div className="ai-workbench-modes">{([["outline", "生成提纲"], ["title", "标题建议"], ["polish", "润色正文"], ["continue", "续写正文"], ["topics", "推荐话题"]] as const).map(([mode, label]) => <button type="button" className={aiWorkbenchMode === mode ? "selected" : ""} key={mode} onClick={() => { setAiWorkbenchMode(mode); setAiWorkbenchOutput(""); setAiWorkbenchMessages([]); setAiWorkbenchPrompt(""); setAiResultApplied(false); }}>{label}</button>)}</div>
+                    <div className="ai-workbench-modes">{([["outline", "生成提纲"], ["title", "标题建议"], ["polish", "润色正文"], ["continue", "续写正文"], ["topics", "推荐话题"]] as const).map(([mode, label]) => <button type="button" className={aiWorkbenchMode === mode ? "selected" : ""} key={mode} onClick={() => { setAiWorkbenchMode(mode); setAiWorkbenchOutput(""); setAiMultiResults([]); setAiWorkbenchMessages([]); setAiWorkbenchPrompt(""); setAiResultApplied(false); }}>{label}</button>)}</div>
+                    <div className="ai-workbench-model-bar">
+                      <div className="ai-workbench-model-pills">
+                        {aiWorkbenchModels.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={aiSelectedModels.includes(m.id) ? "selected" : ""}
+                            onClick={() => toggleWorkbenchModel(m.id)}
+                          >
+                            {m.label}{m.tier === "pro" ? " · Pro" : ""}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className={`ai-workbench-multi-toggle${aiMultiModel ? " is-active" : ""}`}
+                        onClick={() => {
+                          if (!aiMultiModelAllowed) {
+                            toast("多模型对比是 Pro 会员专属权益，升级后可同时对比两个模型结果");
+                            return;
+                          }
+                          setAiMultiModel((on) => {
+                            const next = !on;
+                            if (next && aiSelectedModels.length < 2) setAiSelectedModels(aiWorkbenchModels.slice(0, 2).map((m) => m.id));
+                            if (!next) setAiSelectedModels([aiSelectedModels[0] || "deepseek-chat"]);
+                            return next;
+                          });
+                        }}
+                      >
+                        <Sparkles size={13} />{aiMultiModel ? "多模型对比中（选 2 个）" : "多模型对比 · Pro"}
+                      </button>
+                    </div>
                     <p className="ai-workbench-guidance">当前标题与正文会作为上下文。你可以继续提出修改意见；原稿只有点击“使用此版本”后才会改变。整理正文排版请用底部的「Markdown 优化」。</p>
                     {aiWorkbenchMessages.length > 2 && <div className="ai-workbench-conversation" aria-label="此前的修改对话">{aiWorkbenchMessages.slice(0, -2).map((message, index) => <div className={`ai-workbench-turn ${message.role}`} key={`${index}-${message.role}`}><small>{message.role === "user" ? "你的要求" : "AI 修改结果"}</small><p>{message.content}</p></div>)}</div>}
                     {aiWorkbenchMessages.length >= 2 && <div className="ai-workbench-last-request"><small>本轮要求</small><p>{aiWorkbenchMessages.at(-2)?.content}</p></div>}
                     <label className="ai-workbench-prompt"><span>你希望怎么修改</span><textarea value={aiWorkbenchPrompt} onChange={(event) => setAiWorkbenchPrompt(event.target.value)} maxLength={2000} rows={3} placeholder="例如：保留原意，语气更自然一些；再补充一个具体步骤。" /></label>
                     <div className="ai-workbench-prompt-actions"><button type="button" className="soft-button" onClick={() => { setAiWorkbenchMessages([]); setAiWorkbenchOutput(""); setAiWorkbenchPrompt("请从当前正文开始，保留原意和事实，给出一版润色结果。"); setAiWorkbenchMode("polish"); }}>从当前正文开始润色</button><button type="button" className="soft-button" disabled={!aiWorkbenchMessages.length} onClick={() => { setAiWorkbenchMessages([]); setAiWorkbenchOutput(""); setAiWorkbenchPrompt(""); }}>清空对话</button></div>
                     <button type="button" className="primary-button full ai-workbench-generate" disabled={aiWorkbenchBusy || (!title.trim() && !body.trim() && !aiWorkbenchPrompt.trim())} onClick={() => void generateAiWorkbench()}><Sparkles size={15}/>{aiWorkbenchBusy ? "正在整理…" : aiWorkbenchMessages.length ? "继续修改" : "生成建议"}</button>
-                    {aiWorkbenchOutput && <><div className="ai-workbench-result"><small>生成结果 · 尚未写入正文</small><MarkdownContent source={aiWorkbenchOutput} className="ai-workbench-markdown"/></div><div className="ai-workbench-result-actions"><button type="button" className="ai-workbench-apply" onClick={applyAiWorkbenchResult}>{aiWorkbenchMode === "title" ? "使用首条标题" : aiWorkbenchMode === "topics" ? "添加有效话题" : aiWorkbenchMode === "polish" ? "使用此版本" : aiWorkbenchMode === "continue" ? "使用续写内容" : "插入写作提纲"}</button><button type="button" className="soft-button" onClick={() => void copyAiWorkbenchResult()}>复制</button>{aiResultApplied && <button type="button" className="soft-button" onClick={undoAiWorkbenchResult}>撤回</button>}</div></>}
+                    {aiMultiResults.length > 1 ? (
+                      <div className="ai-workbench-compare-grid">
+                        {aiMultiResults.map((item) => (
+                          <article key={item.model} className="ai-workbench-compare-card">
+                            <header>
+                              <strong>{item.label}</strong>
+                              <small>{item.usage?.elapsedMs ? `${(item.usage.elapsedMs / 1000).toFixed(1)}s` : ""}</small>
+                            </header>
+                            {item.error ? (
+                              <p className="ai-workbench-compare-error">{item.error}</p>
+                            ) : (
+                              <>
+                                <MarkdownContent source={item.output} className="ai-workbench-markdown" />
+                                <div className="ai-workbench-result-actions">
+                                  <button type="button" className="ai-workbench-apply" onClick={() => applyAiWorkbenchText(item.output)}>采用此版本</button>
+                                  <button type="button" className="soft-button" onClick={async () => { try { await navigator.clipboard.writeText(item.output); toast(`已复制 ${item.label} 的结果`); } catch { toast("复制失败"); } }}>复制</button>
+                                </div>
+                              </>
+                            )}
+                          </article>
+                        ))}
+                      </div>
+                    ) : aiWorkbenchOutput && <><div className="ai-workbench-result"><small>生成结果 · 尚未写入正文</small><MarkdownContent source={aiWorkbenchOutput} className="ai-workbench-markdown"/></div><div className="ai-workbench-result-actions"><button type="button" className="ai-workbench-apply" onClick={applyAiWorkbenchResult}>{aiWorkbenchMode === "title" ? "使用首条标题" : aiWorkbenchMode === "topics" ? "添加有效话题" : aiWorkbenchMode === "polish" ? "使用此版本" : aiWorkbenchMode === "continue" ? "使用续写内容" : "插入写作提纲"}</button><button type="button" className="soft-button" onClick={() => void copyAiWorkbenchResult()}>复制</button>{aiResultApplied && <button type="button" className="soft-button" onClick={undoAiWorkbenchResult}>撤回</button>}</div></>}
                     {!aiWorkbenchOutput && <div className="ai-workbench-placeholder">可直接输入修改要求，或从当前正文开始；生成结果会先预览，不会自动覆盖原稿。</div>}
                   </div>}
                 </section>

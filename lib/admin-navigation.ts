@@ -60,7 +60,9 @@ const SECTIONS_BY_TAB: Record<AdminTab, readonly string[]> = {
   ],
   business: ["business", "users", "community-access", "reports", "messages", "appeals", "comments", "app-download"],
   "business-ops": [
-    "business-ops", "ads", "ads-billing", "cost", "exploration-ad", "membership", "distribution",
+    "business-ops", "ads", "ads-billing", "cost", "exploration-ad",
+    "membership", "membership-benefits", "membership-sponsor", "membership-students", "membership-notices",
+    "support", "distribution",
     "home-banners", "topic-events", "official-notices",
     "store-overview", "store-products", "store-orders", "store-recharges", "store-refunds",
     "store-creators", "store-withdrawals", "store-channels", "store-settings", "store-reconcile", "store-audit",

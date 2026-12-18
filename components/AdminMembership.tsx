@@ -6,6 +6,7 @@ import { cloudRequest } from "@/lib/cloud";
 import { QUICK_EXPIRY_DAYS, defaultBatchExpiryInputValue, isFutureExpiry, localInputToISO, quickExpiryInputValue } from "@/lib/membership-batch-expiry";
 import ChoiceSelect from "./ChoiceSelect";
 import AdminMembershipExtras from "./AdminMembershipExtras";
+import { fmtNum } from "./admin/AdminUIKit";
 
 type Batch = { id: string; label: string; tier: string; duration_days: number; quantity: number; active: boolean; expires_at: string | null; unused: number; redeemed: number; disabled: number; codes: { id: string; status: string }[] };
 type Order = { id: string; provider_order_id: string; user_id: string; tier: string; duration_days: number; amount_cents: number; currency: string; status: string; verified_at: string | null; failure_reason: string | null; created_at: string };
@@ -92,7 +93,40 @@ export default function AdminMembership() {
     <div className="membership-admin-heading"><div><h2>会员与赞助管理</h2></div><button className="soft-button" type="button" onClick={() => void load()} disabled={loading}><RefreshCw size={14}/>刷新</button></div>
     {error && <p className="moderation-feedback error" role="alert">{error}</p>}{notice && <p className="moderation-feedback" role="status">{notice}</p>}
     {loading && !data ? <p className="moderation-empty">正在读取会员数据…</p> : <>
-      <div className="membership-admin-stats">{[[stats.free,"Free 用户"],[stats.plus,"Plus 会员"],[stats.pro,"Pro 会员"],[stats.active,"当前有效会员"],[stats.redemptionsThisMonth,"本月兑换"],[stats.unusedCodes,"未兑换卡密"],[stats.verifiedOrders,`已核验订单 · ¥${((stats.verifiedAmountCents || 0)/100).toFixed(2)}`],[stats.exceptionOrders,"异常订单"]].map(([value,labelText]) => <div key={String(labelText)}><strong>{Number(value || 0).toLocaleString("zh-CN")}</strong><span>{labelText}</span></div>)}</div>
+      {(() => {
+        const freeN = Number(stats.free || 0);
+        const plusN = Number(stats.plus || 0);
+        const proN = Number(stats.pro || 0);
+        const sumN = Math.max(1, freeN + plusN + proN);
+        const freePct = (freeN / sumN) * 100;
+        const plusPct = (plusN / sumN) * 100;
+        const proPct = (proN / sumN) * 100;
+        return (
+          <div className="ab-card tone-gold">
+            <div className="ab-card__head">
+              <span className="ab-card__title">会员规模与结构</span>
+              <span className="ab-card__badge">已核验 ¥{((stats.verifiedAmountCents || 0) / 100).toFixed(2)}</span>
+            </div>
+            <div className="ab-hero-kpi-row">
+              <div><b className="ab-kpi ab-kpi--lg">{fmtNum(stats.active)}</b><span className="ab-label">当前有效会员</span></div>
+              <div><b className="ab-kpi ab-kpi--sm">{fmtNum(stats.redemptionsThisMonth)}</b><span className="ab-label">本月兑换</span></div>
+              <div><b className="ab-kpi ab-kpi--sm">{fmtNum(stats.unusedCodes)}</b><span className="ab-label">未兑换卡密</span></div>
+            </div>
+            <div className="ab-stacked-bar" role="img" aria-label={`Free ${freeN}、Plus ${plusN}、Pro ${proN}`}>
+              <i style={{ width: `${freePct}%`, background: "var(--ab-blue)" }} />
+              <i style={{ width: `${plusPct}%`, background: "var(--ab-emerald)" }} />
+              <i style={{ width: `${proPct}%`, background: "var(--ab-gold)" }} />
+            </div>
+            <div className="ab-legend-row">
+              <span><em style={{ background: "var(--ab-blue)" }} />Free {fmtNum(freeN)}</span>
+              <span><em style={{ background: "var(--ab-emerald)" }} />Plus {fmtNum(plusN)}</span>
+              <span><em style={{ background: "var(--ab-gold)" }} />Pro {fmtNum(proN)}</span>
+              <span><em style={{ background: "var(--ab-coral)" }} />异常订单 {fmtNum(stats.exceptionOrders)}</span>
+            </div>
+            <p className="ab-caption">会员等级按有效订阅与核验订单实时统计；卡密明文仅在生成当次返回，数据库只存哈希。</p>
+          </div>
+        );
+      })()}
 
       <section className="membership-admin-panel"><h2>每日附件额度</h2><p className="membership-admin-muted">独立于每日翻卡次数，按账号和北京时间自然日计算。推荐初始值：Free 20、Plus 23、Pro 26。</p><div className="attachment-quota-editors">{data?.plans.map((plan) => <AttachmentAllowanceEditor key={plan.tier} plan={plan} onSaved={(message) => { setNotice(message); void load(); }}/>)}</div></section>
 

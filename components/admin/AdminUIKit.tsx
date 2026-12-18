@@ -52,8 +52,8 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "资金与结算", items: ["store-recharges", "store-refunds", "store-withdrawals", "store-reconcile", "store-settings", "store-channels", "store-audit"] },
     { title: "创作者", items: ["store-creators"] },
     { title: "广告商业化", items: ["ads", "ads-billing", "exploration-ad"] },
-    { title: "会员与分发", items: ["membership", "distribution", "cost"] },
-    { title: "客服中心", items: ["support"] },
+    { title: "会员与商业权益", items: ["membership", "membership-benefits", "membership-sponsor", "membership-students", "membership-notices", "distribution", "cost"] },
+    { title: "客服与合规", items: ["support"] },
     { title: "运营位管理", items: ["home-banners", "topic-events", "official-notices"] },
   ],
   media: [
@@ -96,7 +96,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   "super-appeals": "恢复申诉",
   "super-audit": "处置审计",
   "comm-center": "安全总览",
-  "support": "客服工作台",
+  "support": "客服与数据导出",
   "comm-events": "风险事件",
   "comm-shares": "分享管理",
   "comm-accounts": "账号风控",
@@ -142,7 +142,11 @@ export const ADMIN_TITLES: Record<string, string> = {
   comments: "评论管理",
   keywords: "关键词规则",
   users: "用户管理",
-  membership: "会员与激励",
+  membership: "会员与卡密",
+  "membership-benefits": "权益与 AI 额度",
+  "membership-sponsor": "赞赏码与打赏墙",
+  "membership-students": "学生计划与题库",
+  "membership-notices": "会员要闻",
   "community-access": "认证与入驻",
   "topic-events": "话题共创",
   "official-notices": "系统通知",
@@ -247,7 +251,7 @@ export function AdminShell({
 
   const navItems: Array<{ key: string; label: string; count?: number; icon?: typeof LayoutGrid }> = [];
   for (const item of ADMIN_NAV) {
-    navItems.push({ key: item.key, label: item.label, icon: item.icon, count: item.key === "review" ? counts?.review : item.key === "monitor" ? counts?.alerts : undefined });
+    navItems.push({ key: item.key, label: item.label, icon: item.icon, count: item.key === "review" ? counts?.review : item.key === "monitor" ? counts?.alerts : item.key === "business-ops" ? counts?.support : undefined });
   }
 
   return (
@@ -268,6 +272,7 @@ export function AdminShell({
                   </>
                 ) : null}
                 {item.key === "monitor" ? <LiveCount of="alerts" fallback={counts?.alerts} /> : null}
+                {item.key === "business-ops" && (counts?.support || 0) > 0 ? <span className="ab-side-item__count">{counts?.support}</span> : null}
               </button>
             );
           })}
@@ -280,6 +285,7 @@ export function AdminShell({
                   {key === "content" && (counts?.content || 0) > 0 ? <span className="ab-side-item__count">{counts?.content}</span> : null}
                   {key === "reports" && (counts?.reports || 0) > 0 ? <span className="ab-side-item__count">{counts?.reports}</span> : null}
                   {key === "apps-center" && (counts?.["apps-center"] || 0) > 0 ? <span className="ab-side-item__count">{counts?.["apps-center"]}</span> : null}
+                  {key === "support" && (counts?.support || 0) > 0 ? <span className="ab-side-item__count">{counts?.support}</span> : null}
                 </button>
               ))}
             </div>
@@ -405,6 +411,12 @@ export function AdminShell({
           { id: "adm-users", label: "用户管理", hint: "账号权限、会员与社区限制", group: "常用模块", icon: "dev", onSelect: () => onNavigate("users") },
           { id: "adm-reports", label: "内容举报", hint: "作品与评论举报处理", group: "常用模块", icon: "admin", onSelect: () => onNavigate("reports") },
           { id: "adm-services", label: "服务状态", hint: "实时探活与部署版本", group: "常用模块", icon: "discover", onSelect: () => onNavigate("services") },
+          { id: "adm-support", label: "客服与数据导出", hint: "工单处理、数据导出申请队列、FAQ 与快捷回复", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("support") },
+          { id: "adm-benefits", label: "权益与 AI 创作额度", hint: "配置 AI 创作额度、手动发放额度包、会员权益与灰度开关", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership-benefits") },
+          { id: "adm-sponsor", label: "赞赏码与打赏墙", hint: "微信/支付宝赞赏码上传与打赏墙录入", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership-sponsor") },
+          { id: "adm-students", label: "学生计划与题库", hint: "学生会员领取记录、答题记录与题库维护", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership-students") },
+          { id: "adm-notices", label: "会员要闻", hint: "发布与 AI 起草会员要闻", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership-notices") },
+          { id: "adm-membership", label: "会员与卡密", hint: "卡密生成、用户会员调整、订单核验与价格减免", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership") },
           { id: "adm-audit", label: "操作记录", hint: "管理员审计日志", group: "常用模块", icon: "download", onSelect: () => onNavigate("audit") },
         ] as CommandItem[])}
       />
