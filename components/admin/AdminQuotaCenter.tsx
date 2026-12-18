@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useAdminToastSync } from "./AdminUIKit";
 import { RefreshCw, ShieldCheck, Sliders } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "../ChoiceSelect";
@@ -136,6 +137,7 @@ export default function AdminQuotaCenter() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
 
   const [ovUserId, setOvUserId] = useState("");
   const [ovPolicy, setOvPolicy] = useState("daily_attachment");

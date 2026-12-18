@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { cloudRequest } from "@/lib/cloud";
-import { Collapse, Empty, fmtBytes, fmtNum } from "./admin/AdminUIKit";
+import { Collapse, Empty, fmtBytes, fmtNum , useAdminToastSync } from "./admin/AdminUIKit";
 import ChoiceSelect from "./ChoiceSelect";
 
 type Report = {
@@ -48,6 +48,7 @@ export default function AdminCost() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useAdminToastSync } from "./admin/AdminUIKit";
 import { Check, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 
@@ -19,6 +20,7 @@ export default function AdminAppeals({ canManageAccounts = false }: { canManageA
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const load = useCallback(async (nextPage = 1, append = false) => {
     setBusy(true); setError("");
     try { const result = await cloudRequest(`/api/v1/admin/appeals?status=${status}&page=${nextPage}&limit=20`) as Result; setItems((current) => append ? [...current, ...result.items] : result.items || []); setTotal(result.total || 0); setPage(nextPage); }

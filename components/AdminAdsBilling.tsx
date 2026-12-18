@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useAdminToastSync } from "./admin/AdminUIKit";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 
@@ -25,6 +26,7 @@ export default function AdminAdsBilling() {
   const [periodEnd, setPeriodEnd] = useState(today());
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {

@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ImagePlus, Plus, Save, Search, Sparkles, Trash2, Upload, Zap } from "lucide-react";
+import { ChevronRight, ImagePlus, Plus, Save, Search, Sparkles, Trash2, Upload, Zap } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
-import { fmtNum, Segmented } from "./admin/AdminUIKit";
+import { fmtNum, Segmented , useAdminToastSync } from "./admin/AdminUIKit";
 
 /**
  * 会员后台扩展面板：权益与 AI 创作额度、灰度功能开关、套餐价格与减免、赞赏码配置、打赏墙录入、学生记录与题库、会员要闻。
@@ -122,6 +122,7 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
 
   useEffect(() => {
     setTab(initialTab);
@@ -298,12 +299,12 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
                   </div>
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                     <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
-                      <input type="checkbox" checked={draft.active} onChange={(e) => setBenefitDrafts((prev) => ({ ...prev, [row.key]: { ...draft, active: e.target.checked } }))} />在前台展示
+                      <input type="checkbox" data-tone="gold" checked={draft.active} onChange={(e) => setBenefitDrafts((prev) => ({ ...prev, [row.key]: { ...draft, active: e.target.checked } }))} />在前台展示
                     </label>
                     <button type="button" disabled={busy} onClick={() => void call("benefit.save", {
                       key: row.key, title: draft.title, summary: draft.summary, tier: row.tier, category: row.category,
                       limitValue: draft.limit === "" ? null : Number(draft.limit), unit: draft.unit, sortOrder: row.sort_order, active: draft.active,
-                    }, `${row.tier.toUpperCase()} AI 创作额度配置已保存`)}><Save size={14} />保存额度</button>
+                    }, `${row.tier.toUpperCase()} AI 创作额度配置已保存`)} className="ab-btn-primary"><Save size={14} />保存额度</button>
                   </div>
                 </article>
               );
@@ -321,7 +322,7 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
               <button type="button" disabled={busy || !creditUserQuery.trim()} onClick={async () => {
                 await call("ai_credit.grant", { userQuery: creditUserQuery, amount: Number(creditAmount), validDays: creditValidDays.trim() ? Number(creditValidDays) : null }, "AI 创作额度包已发放");
                 setCreditUserQuery("");
-              }}><Plus size={14} />发放额度包</button>
+              }} className="ab-btn-primary"><Plus size={14} />发放额度包</button>
             </div>
             <div className="membership-extras-wall-list">
               <h4 style={{ margin: "0 0 8px", fontSize: 13.5 }}>最近发放记录（{grants.length}）</h4>
@@ -370,32 +371,49 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
             ))}
           </div>
 
-          <div className="membership-extras-plans">
-            <h4 style={{ gridColumn: "1 / -1", margin: "6px 0 0", fontSize: 14 }}>其他会员权益配置（{otherBenefits.length} 项）</h4>
-            {otherBenefits.map((row) => {
-              const draft = benefitDrafts[row.key] || { title: row.title, summary: row.summary, tier: row.tier, limit: row.limit_value == null ? "" : String(row.limit_value), unit: row.unit || "", active: row.active };
-              return (
-                <article key={row.key}>
-                  <header>
-                    <strong>{row.title}</strong>
-                    <span>{draft.tier.toUpperCase()} · {draft.active ? "启用" : "停用"}</span>
-                  </header>
-                  <div className="membership-extras-form-row">
-                    <label><span>说明</span><input value={draft.summary} onChange={(e) => setBenefitDrafts((prev) => ({ ...prev, [row.key]: { ...draft, summary: e.target.value } }))} /></label>
-                    <label><span>上限（可选）</span><input type="number" value={draft.limit} onChange={(e) => setBenefitDrafts((prev) => ({ ...prev, [row.key]: { ...draft, limit: e.target.value } }))} /></label>
-                  </div>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
-                      <input type="checkbox" checked={draft.active} onChange={(e) => setBenefitDrafts((prev) => ({ ...prev, [row.key]: { ...draft, active: e.target.checked } }))} />启用
-                    </label>
-                    <button type="button" disabled={busy} onClick={() => void call("benefit.save", {
-                      key: row.key, title: draft.title, summary: draft.summary, tier: draft.tier, category: row.category,
-                      limitValue: draft.limit === "" ? null : Number(draft.limit), unit: draft.unit, sortOrder: row.sort_order, active: draft.active,
-                    })}><Save size={14} />保存</button>
-                  </div>
-                </article>
-              );
-            })}
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div className="ab-section__head" style={{ padding: "0 4px" }}>
+              <h4 className="ab-section__title" style={{ fontSize: 14, margin: 0 }}>其他会员权益配置</h4>
+              <span className="ab-section__meta">{otherBenefits.length} 项 · 点击展开编辑</span>
+            </div>
+            <div className="ab-acc-group">
+              {otherBenefits.map((row) => {
+                const draft = benefitDrafts[row.key] || { title: row.title, summary: row.summary, tier: row.tier, limit: row.limit_value == null ? "" : String(row.limit_value), unit: row.unit || "", active: row.active };
+                return (
+                  <details key={row.key} className="ab-acc-item">
+                    <summary>
+                      <span className="ab-acc-summary-left">
+                        <strong>{row.title}</strong>
+                        <small>{draft.summary || "点击配置说明与上限"}{draft.limit ? ` · 上限 ${draft.limit}` : ""}</small>
+                      </span>
+                      <span className="ab-acc-summary-right">
+                        <span className={`ab-chip ${draft.active ? "ok" : "warn"}`}>{draft.tier.toUpperCase()} · {draft.active ? "启用" : "停用"}</span>
+                        <ChevronRight size={15} className="ab-acc-chev" aria-hidden="true" />
+                      </span>
+                    </summary>
+                    <div className="ab-acc-body">
+                      <label className="ab-acc-field">
+                        <span>展示说明</span>
+                        <input value={draft.summary} onChange={(e) => setBenefitDrafts((prev) => ({ ...prev, [row.key]: { ...draft, summary: e.target.value } }))} />
+                      </label>
+                      <label className="ab-acc-field">
+                        <span>上限（可选）</span>
+                        <input type="number" value={draft.limit} placeholder="留空表示不限" onChange={(e) => setBenefitDrafts((prev) => ({ ...prev, [row.key]: { ...draft, limit: e.target.value } }))} />
+                      </label>
+                      <div className="ab-acc-actions">
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                          <input type="checkbox" data-tone="gold" checked={draft.active} onChange={(e) => setBenefitDrafts((prev) => ({ ...prev, [row.key]: { ...draft, active: e.target.checked } }))} />启用此权益
+                        </label>
+                        <button type="button" disabled={busy} onClick={() => void call("benefit.save", {
+                          key: row.key, title: draft.title, summary: draft.summary, tier: draft.tier, category: row.category,
+                          limitValue: draft.limit === "" ? null : Number(draft.limit), unit: draft.unit, sortOrder: row.sort_order, active: draft.active,
+                        })} className="ab-btn-primary"><Save size={14} />保存</button>
+                      </div>
+                    </div>
+                  </details>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -419,7 +437,7 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
                   listPriceCents: draft.listPrice ? Math.round(Number(draft.listPrice) * 100) : null,
                   discountPercent: Number(draft.discount || 0),
                   discountNote: draft.note,
-                })}><Save size={14} />保存</button>
+                })} className="ab-btn-primary"><Save size={14} />保存</button>
               </article>
             );
           })}
@@ -434,7 +452,7 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
             <input value={codeDraft.title || ""} onChange={(event) => setCodeDraft((prev) => ({ ...prev, title: event.target.value }))} placeholder="标题，例如：微信赞赏码" />
             <input value={codeDraft.description || ""} onChange={(event) => setCodeDraft((prev) => ({ ...prev, description: event.target.value }))} placeholder="说明文案" />
             <input value={codeDraft.amount_hint || ""} onChange={(event) => setCodeDraft((prev) => ({ ...prev, amount_hint: event.target.value }))} placeholder="金额提示（选填）" />
-            <button type="button" disabled={busy || !codeDraft.title} onClick={() => void call("sponsor.save", { id: codeDraft.id, ...codeDraft })}><Save size={14} />保存</button>
+            <button type="button" disabled={busy || !codeDraft.title} onClick={() => void call("sponsor.save", { id: codeDraft.id, ...codeDraft })} className="ab-btn-primary"><Save size={14} />保存</button>
             {codeDraft.id ? <button type="button" onClick={() => setCodeDraft({ channel: "wechat", enabled: true, sort_order: 0 })}>取消编辑</button> : null}
           </div>
           <div className="membership-extras-code-list">
@@ -470,7 +488,7 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
             <ChoiceSelect label="渠道" value={wallDraft.channel || "wechat"} onChange={(value) => setWallDraft((prev) => ({ ...prev, channel: value }))} options={WALL_CHANNEL_OPTIONS} />
             <input value={wallDraft.amount_cents ? String(wallDraft.amount_cents / 100) : ""} onChange={(event) => setWallDraft((prev) => ({ ...prev, amount_cents: event.target.value ? Math.round(Number(event.target.value) * 100) : null }))} placeholder="金额（元，可选）" />
             <input value={wallDraft.message || ""} onChange={(event) => setWallDraft((prev) => ({ ...prev, message: event.target.value }))} placeholder="想说的话（可选）" />
-            <button type="button" disabled={busy || !wallDraft.sponsor_name} onClick={() => void call("wall.save", { id: wallDraft.id, ...wallDraft })}><Save size={14} />保存</button>
+            <button type="button" disabled={busy || !wallDraft.sponsor_name} onClick={() => void call("wall.save", { id: wallDraft.id, ...wallDraft })} className="ab-btn-primary"><Save size={14} />保存</button>
           </div>
           <div className="membership-extras-wall-list">
             {wall.map((entry) => (

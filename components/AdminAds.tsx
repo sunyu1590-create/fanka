@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useAdminToastSync } from "./admin/AdminUIKit";
 import { cloudRequest } from "@/lib/cloud";
 import { promptInApp } from "@/lib/in-app-dialog";
 import ChoiceSelect from "./ChoiceSelect";
@@ -24,6 +25,7 @@ export default function AdminAds() {
   const [todayClicks, setTodayClicks] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [busy, setBusy] = useState(false);
 
   const [advName, setAdvName] = useState("");
@@ -154,7 +156,7 @@ export default function AdminAds() {
           <div><strong>{pendingCreatives.length}</strong><span>待审素材</span></div>
         </div>
         {slotStats.length ? (
-          <table className="membership-admin-table">
+          <div className="sc-tablewrap"><table className="membership-admin-table sc-table">
             <thead><tr><th>位置</th><th>曝光</th><th>点击</th><th>CTR</th><th>去重人数</th><th>eCPM</th><th>填充率</th></tr></thead>
             <tbody>
               {slotStats.map((s) => (
@@ -166,7 +168,7 @@ export default function AdminAds() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         ) : <p className="membership-admin-empty">还没有数据</p>}
       </section>
 

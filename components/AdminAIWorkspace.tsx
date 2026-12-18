@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useAdminToastSync } from "./admin/AdminUIKit";
 import { Check, ChevronRight, Flag, RefreshCw, ShieldCheck, Sparkles, Star, Tag, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { MarkdownContent } from "./MarkdownContent";
@@ -47,6 +48,7 @@ export default function AdminAIWorkspace({ canManageCategories = true }: { canMa
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [draft, setDraft] = useState({ name: "", channel: "ai" as "community" | "ai", kind: "category" as "category" | "tag", description: "", sort_order: 100, parent_id: "" });
   const [mergeTarget, setMergeTarget] = useState<Record<number, string>>({});
   const [categorySearch, setCategorySearch] = useState("");

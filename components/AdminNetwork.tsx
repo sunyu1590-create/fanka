@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
-import { Empty, fmtBytes, fmtNum, fmtTime, Group, Segmented } from "./admin/AdminUIKit";
+import { Empty, fmtBytes, fmtNum, fmtTime, Group, Segmented , useAdminToastSync } from "./admin/AdminUIKit";
 
 type TcpTotals = { total: number; established: number; time_wait: number; close_wait: number; listen: number; by_state: Array<{ state: string; count: number }>; inbound: number; outbound: number };
 type TcpRow = { state: string; local_ip: string | null; local_port: number | null; remote_ip: string | null; remote_port: number | null; process: string | null; pid: number | null; direction: string | null; first_seen: string | null };
@@ -36,6 +36,7 @@ function NetworkNoticePanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  useAdminToastSync(message);
 
   const load = useCallback(async () => {
     setLoading(true); setMessage("");

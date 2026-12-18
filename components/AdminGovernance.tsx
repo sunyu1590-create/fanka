@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useAdminToastSync } from "./admin/AdminUIKit";
 import { Check, Edit3, Plus, RefreshCw, ShieldAlert, Trash2, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { userMessage } from "@/lib/user-message";
@@ -37,6 +38,7 @@ export default function AdminGovernance({ mode }: Props) {
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [keyword, setKeyword] = useState("");
   const [scopes, setScopes] = useState<Scope[]>(["post", "comment", "message", "profile"]);
   const [ruleEnabled, setRuleEnabled] = useState(true);

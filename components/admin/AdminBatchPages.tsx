@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FilePlus2, Layers, Pause, Play, RotateCcw, ShieldCheck, Sparkles, Square, Tags } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
-import { Collapse, Empty, fmtNum, fmtTime, Group, Segmented } from "./AdminUIKit";
+import { Collapse, Empty, fmtNum, fmtTime, Group, Segmented , useAdminToastSync } from "./AdminUIKit";
 
 type Batch = {
   id: string; task_type: string; status: string; config_snapshot: { model?: string };
@@ -39,6 +39,7 @@ export function AdminBatchTasks({ refreshKey = 0 }: { refreshKey?: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   // 历史批次默认折叠、展开后分页，避免 60 多个已完成任务一次铺开。
   const [historyLimit, setHistoryLimit] = useState(20);
 

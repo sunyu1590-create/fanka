@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Loader2, Play, Plus, RefreshCw, Square, Star, Trash
 import { cloudRequest } from "@/lib/cloud";
 import { userMessage } from "@/lib/user-message";
 import { confirmInApp } from "@/lib/in-app-dialog";
-import { Collapse, Empty, Group, fmtNum } from "./AdminUIKit";
+import { Collapse, Empty, Group, fmtNum , useAdminToastSync } from "./AdminUIKit";
 import ChoiceSelect from "../ChoiceSelect";
 
 /**
@@ -53,6 +53,7 @@ export default function AdminCoverTemplates({ refreshKey = 0 }: { refreshKey?: n
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [editing, setEditing] = useState<Template | null>(null);
   const [creating, setCreating] = useState(false);
 

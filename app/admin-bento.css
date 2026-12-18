@@ -1950,3 +1950,1138 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   line-height: 1.5;
   color: var(--ab-ink-3);
 }
+
+/* ============================================================================
+   OLED Bento 2.1 全站深度精修（修复圆角裁切、灰白按钮/粘连色块、表格竖排挤爆、
+   多行换行 Tab、输入框截断、3+1 孤儿网格、可折叠分组行）
+   ============================================================================ */
+
+/* 1. 修复所有把表单/头部/工具栏直接放在 <Group> 里的页面边角裁切（紧急控制、网络提示、IP分析、服务、日志等） */
+.admin-shell .ab-group:has(> .cc-form),
+.admin-shell .ab-group:has(> .ab-card__head),
+.admin-shell .ab-group:has(> .ab-toolbar),
+.admin-shell .ab-group:has(> .cc-featuregrid),
+.admin-shell .ab-group:has(> .cc-kv),
+.admin-shell .ab-group:has(> .cc-note) {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.admin-shell .ab-group > .ab-card__head {
+  margin-bottom: 0 !important;
+}
+.admin-shell .ab-group > .cc-tablewrap {
+  border-radius: 14px;
+}
+
+/* 2. 修复紧急控制等 .ab-segment 粘连灰块 → 独立暗黑圆角单选卡 */
+.admin-shell .ab-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.admin-shell .ab-segment > button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--ab-line);
+  background: var(--ab-surface-2);
+  color: var(--ab-ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.admin-shell .ab-segment > button small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ab-ink-3);
+  line-height: 1.4;
+}
+.admin-shell .ab-segment > button.active,
+.admin-shell .ab-segment > button[aria-checked="true"] {
+  border-color: color-mix(in srgb, var(--ab-gold) 65%, transparent);
+  background: radial-gradient(95% 120% at 96% 100%, rgba(212, 180, 117, 0.16) 0%, rgba(28, 29, 34, 0) 65%), var(--ab-surface-2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ab-gold) 25%, transparent);
+}
+.admin-shell .ab-segment > button.active small,
+.admin-shell .ab-segment > button[aria-checked="true"] small {
+  color: var(--ab-ink-2);
+}
+
+/* 3. 全站按钮、输入框、复选框、取色器统一 OLED 黑金规范（作用域覆盖整个 .admin-shell，不再局限于 .ab-legacy） */
+.admin-shell .primary-button,
+.admin-shell button[type="submit"],
+.admin-shell .cc-btn.primary,
+.admin-shell .sc-btn[data-tone="primary"],
+.admin-shell .ab-btn-primary {
+  background: var(--ab-gold) !important;
+  background-image: none !important;
+  color: var(--ab-gold-ink) !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  font-size: 13px;
+  font-weight: 650 !important;
+  min-height: 36px;
+  padding: 8px 15px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: none !important;
+}
+
+.admin-shell .soft-button,
+.admin-shell .cc-btn:not(.primary),
+.admin-shell .sc-btn:not([data-tone="primary"]):not([data-tone="danger"]),
+.admin-shell .moderation-actions button:not(.primary-button):not([data-tone="danger"]),
+.admin-shell .membership-extras button:not([role="tab"]):not(.ab-btn-primary):not([type="submit"]):not([data-tone="danger"]),
+.admin-shell .community-access-admin button:not([type="submit"]):not(.selected):not([data-tone="danger"]) {
+  background: rgba(255, 255, 255, 0.075) !important;
+  background-image: none !important;
+  color: var(--ab-ink) !important;
+  border: 1px solid var(--ab-line-strong) !important;
+  border-radius: 11px !important;
+  font-size: 12.5px;
+  font-weight: 550;
+  min-height: 36px;
+  padding: 7px 13px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: none !important;
+}
+
+.admin-shell .sc-btn[data-tone="danger"],
+.admin-shell button[data-tone="danger"],
+.admin-shell .moderation-reject,
+.admin-shell .membership-order-reject {
+  background: rgba(255, 123, 114, 0.14) !important;
+  background-image: none !important;
+  color: var(--ab-coral) !important;
+  border: 1px solid rgba(255, 123, 114, 0.34) !important;
+  border-radius: 11px !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  min-height: 36px;
+  padding: 7px 14px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: none !important;
+}
+
+/* 统一自定义暗色勾选框，彻底告别刺眼浏览器亮蓝方框 */
+.admin-shell input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 19px;
+  height: 19px;
+  min-width: 19px;
+  border-radius: 6px;
+  border: 1.5px solid var(--ab-line-strong);
+  background: var(--ab-surface-2);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  margin: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.admin-shell input[type="checkbox"]::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid var(--ab-gold-ink);
+  border-bottom: 2px solid var(--ab-gold-ink);
+  transform: rotate(-45deg) scale(0);
+  margin-top: -2px;
+  transition: transform 0.12s ease;
+}
+.admin-shell input[type="checkbox"]:checked {
+  background: var(--ab-gold);
+  border-color: var(--ab-gold);
+}
+.admin-shell input[type="checkbox"]:checked::after {
+  transform: rotate(-45deg) scale(1);
+}
+
+/* 防止颜色选择器在窄屏被挤成一根竖线 */
+.admin-shell input[type="color"] {
+  width: 48px !important;
+  min-width: 48px !important;
+  height: 38px !important;
+  padding: 3px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--ab-line-strong) !important;
+  background: var(--ab-surface-2) !important;
+  cursor: pointer;
+}
+
+/* 统一全站输入框（覆盖非 .ab-legacy 模块如审核应用、商城、工作台） */
+.admin-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+.admin-shell textarea,
+.admin-shell select {
+  background: var(--ab-surface-2);
+  border: 1px solid var(--ab-line);
+  border-radius: 12px;
+  color: var(--ab-ink);
+  font-size: 13px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+
+/* 4. 审核应用顶部 Tabs 单行胶囊滚动 + 隐藏手机端重复刷新按钮 */
+.admin-shell .admin-apps-topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+.admin-shell .admin-apps-tabs {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  width: 100%;
+  background: var(--ab-surface) !important;
+  border: 1px solid var(--ab-line) !important;
+  border-radius: 15px !important;
+  padding: 4px !important;
+  gap: 4px !important;
+}
+.admin-shell .admin-apps-tabs::-webkit-scrollbar { display: none; }
+.admin-shell .admin-apps-tab {
+  flex: none !important;
+  white-space: nowrap !important;
+  border-radius: 11px !important;
+  padding: 8px 13px !important;
+  font-size: 12.5px !important;
+  font-weight: 550;
+  color: var(--ab-ink-2) !important;
+  background: transparent !important;
+  border: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-shell .admin-apps-tab.active {
+  background: var(--ab-surface-2) !important;
+  color: var(--ab-ink) !important;
+  box-shadow: inset 0 0 0 1px var(--ab-line-strong);
+}
+
+/* 5. 可折叠 iOS 分组行（Accordion Row），解决十几个表单平铺占满整屏问题 */
+.ab-acc-group {
+  background: var(--ab-surface);
+  border: 1px solid var(--ab-line);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.ab-acc-item {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.ab-acc-item + .ab-acc-item {
+  border-top: 1px solid var(--ab-line) !important;
+}
+.ab-acc-item > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+  cursor: pointer;
+  user-select: none;
+}
+.ab-acc-item > summary::-webkit-details-marker { display: none; }
+.ab-acc-summary-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.ab-acc-summary-left strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ab-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ab-acc-summary-left small {
+  font-size: 11.5px;
+  color: var(--ab-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ab-acc-summary-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.ab-acc-chev {
+  color: var(--ab-ink-3);
+  transition: transform 0.18s ease;
+}
+.ab-acc-item[open] .ab-acc-chev {
+  transform: rotate(90deg);
+}
+.ab-acc-body {
+  padding: 0 15px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.06);
+  padding-top: 12px;
+}
+.ab-acc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ab-ink-3);
+}
+.ab-acc-field input,
+.ab-acc-field textarea,
+.ab-acc-field select {
+  width: 100%;
+}
+.ab-acc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.ab-acc-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 6. 全站表格防竖排挤爆 + 移动端卡片化 */
+.admin-shell .sc-tablewrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--ab-surface);
+  border: 1px solid var(--ab-line);
+  border-radius: 18px;
+}
+.admin-shell .sc-table,
+.admin-shell .cc-table {
+  width: 100%;
+  min-width: 540px;
+  border-collapse: collapse;
+}
+.admin-shell .sc-table th,
+.admin-shell .sc-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ab-line);
+  text-align: left;
+  vertical-align: top;
+  font-size: 12.5px;
+}
+.admin-shell .sc-table th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ab-ink-3);
+  white-space: nowrap;
+}
+.admin-shell .sc-table td:first-child,
+.admin-shell .sc-table td:nth-child(2) {
+  white-space: nowrap;
+}
+.admin-shell .sc-table td:last-child {
+  min-width: 200px;
+  white-space: normal;
+  line-height: 1.45;
+  color: var(--ab-ink-2);
+}
+.admin-shell .sc-table tr:last-child td {
+  border-bottom: 0;
+}
+
+/* 移动端「最近处置 / 处置审计」专属可读卡片列表（桌面端显示表格，手机端显示卡片） */
+.ab-mobile-records {
+  display: none;
+}
+@media (max-width: 767px) {
+  .ab-mobile-records {
+    display: flex;
+    flex-direction: column;
+    background: var(--ab-surface);
+    border: 1px solid var(--ab-line);
+    border-radius: 20px;
+    overflow: hidden;
+  }
+  .ab-mobile-records + .sc-tablewrap {
+    display: none;
+  }
+  .ab-mobile-record {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .ab-mobile-record + .ab-mobile-record {
+    border-top: 1px solid var(--ab-line);
+  }
+  .ab-mobile-record__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ab-mobile-record__meta {
+    font-size: 11.5px;
+    color: var(--ab-ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .ab-mobile-record__reason {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ab-ink-2);
+    word-break: break-word;
+  }
+
+  /* 隐藏手机端冗余页面内刷新按钮（顶栏已有全局刷新） */
+  .admin-shell .admin-apps-topbar > .soft-button,
+  .admin-shell .admin-ai-workspace-head > .soft-button,
+  .admin-shell .community-access-heading > .soft-button {
+    display: none !important;
+  }
+
+  /* 修复 IP 访问分析、工作台、审核应用等 KPI 网格 3+1 孤儿格 → 严格 2 列对齐 */
+  .admin-shell .ab-stat-grid,
+  .admin-shell .sc-stats,
+  .admin-shell .admin-users-stats {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  /* 所有旧表单在窄屏强制单列满宽，彻底消灭文字截断 */
+  .admin-shell .membership-extras-form-row,
+  .admin-shell .community-badge-editor,
+  .admin-shell .community-badge-create > div,
+  .admin-shell .community-access-form,
+  .admin-shell .community-notice-form {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+  }
+  .admin-shell .membership-extras-form-row > label,
+  .admin-shell .community-badge-editor > label,
+  .admin-shell .community-badge-create > div > label {
+    width: 100% !important;
+  }
+  .admin-shell .membership-extras-form-row input,
+  .admin-shell .community-badge-editor input:not([type="color"]),
+  .admin-shell .community-badge-create input:not([type="color"]) {
+    width: 100% !important;
+  }
+  .admin-shell .sc-locate {
+    display: flex !important;
+    gap: 8px !important;
+    align-items: stretch !important;
+  }
+  .admin-shell .sc-locate input {
+    flex: 1 !important;
+    min-width: 0 !important;
+  }
+  .admin-shell .cc-featuregrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* 7. 商城 2.0 / 通信安全 / 超级处置 / 广告与公告表单深度收口 */
+.admin-shell .ab-store {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+.admin-shell .store-admin-tabs {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  background: var(--ab-surface) !important;
+  border: 1px solid var(--ab-line) !important;
+  border-radius: 15px !important;
+  padding: 4px !important;
+  gap: 4px !important;
+}
+.admin-shell .store-admin-tabs::-webkit-scrollbar { display: none; }
+.admin-shell .store-admin-tabs button {
+  flex: none !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  border-radius: 11px !important;
+  background: transparent !important;
+  color: var(--ab-ink-2) !important;
+  font-size: 12.5px !important;
+  font-weight: 550;
+  padding: 8px 13px !important;
+  cursor: pointer;
+}
+.admin-shell .store-admin-tabs button.active {
+  background: var(--ab-surface-2) !important;
+  color: var(--ab-ink) !important;
+  box-shadow: inset 0 0 0 1px var(--ab-line-strong);
+}
+.admin-shell .store-admin-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+.admin-shell .store-admin-metrics > div,
+.admin-shell .sc-stat,
+.admin-shell .sc-block,
+.admin-shell .sc-card,
+.admin-shell .sc-form,
+.admin-shell .admin-user-detail-section,
+.admin-shell .admin-users-stat-card {
+  background: var(--ab-surface) !important;
+  border: 1px solid var(--ab-line) !important;
+  border-radius: 18px !important;
+  box-shadow: none !important;
+}
+.admin-shell .announcement-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 4px;
+}
+.admin-shell .announcement-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.admin-shell .announcement-admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ab-ink-2);
+}
+.admin-shell .announcement-admin-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--ab-line);
+  background: var(--ab-surface-2);
+  font-size: 13.5px;
+  color: var(--ab-ink);
+}
+
+
+/* ==========================================================================
+   OLED Bento 2.2 · 全量管理中心四维升级
+   1) iOS 胶囊开关（业务翠绿 #3FD19C / 会员香槟金 #D4B475，批量复选框独立）
+   2) 统一 OLED 毛玻璃悬浮 Toast 弹窗通知宿主
+   3) 手机端紧凑 (<768px) / 电脑端舒展 (>=1024px) 双密度排版
+   4) 骨架屏、统一空状态、等宽数字、悬浮批量条、一键复制编号
+   ========================================================================== */
+
+/* 1. iOS 胶囊开关（全局覆盖配置/启用类 checkbox，排除批量多选 .ab-batch-check） */
+.admin-shell input[type="checkbox"]:not(.ab-batch-check) {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-shrink: 0 !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  max-width: 44px !important;
+  height: 26px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: rgba(255, 255, 255, 0.10) !important;
+  cursor: pointer !important;
+  vertical-align: middle !important;
+  transition: background-color 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+              border-color 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+              box-shadow 0.24s ease !important;
+}
+.admin-shell input[type="checkbox"]:not(.ab-batch-check)::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 2px !important;
+  left: 2px !important;
+  width: 20px !important;
+  height: 20px !important;
+  border-radius: 999px !important;
+  background: #F5F6FA !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42), 0 0 1px rgba(0, 0, 0, 0.24) !important;
+  transition: transform 0.26s cubic-bezier(0.34, 1.45, 0.64, 1) !important;
+}
+.admin-shell input[type="checkbox"]:not(.ab-batch-check):checked {
+  background: #3FD19C !important;
+  border-color: rgba(63, 209, 156, 0.85) !important;
+  box-shadow: 0 0 12px rgba(63, 209, 156, 0.28) !important;
+}
+.admin-shell input[type="checkbox"]:not(.ab-batch-check):checked::after {
+  transform: translateX(18px) !important;
+}
+.admin-shell input[type="checkbox"]:not(.ab-batch-check):disabled {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+}
+.admin-shell input[type="checkbox"]:not(.ab-batch-check):focus-visible {
+  outline: 2px solid rgba(63, 209, 156, 0.65) !important;
+  outline-offset: 2px !important;
+}
+
+/* 会员/权益/卡密/品牌专属香槟金 iOS 开关 */
+.admin-shell input[type="checkbox"][data-tone="gold"]:checked,
+.admin-shell .membership-extras-panel input[type="checkbox"]:not(.ab-batch-check):checked,
+.admin-shell .membership-order-verify input[type="checkbox"]:not(.ab-batch-check):checked {
+  background: #D4B475 !important;
+  border-color: rgba(212, 180, 117, 0.90) !important;
+  box-shadow: 0 0 12px rgba(212, 180, 117, 0.30) !important;
+}
+
+/* 批量多选复选框（保持精致 OLED 圆角方框，与配置开关明确区分） */
+.admin-shell input[type="checkbox"].ab-batch-check {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  position: relative !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  flex-shrink: 0 !important;
+  width: 19px !important;
+  min-width: 19px !important;
+  height: 19px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 6px !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.24) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  cursor: pointer !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease !important;
+}
+.admin-shell input[type="checkbox"].ab-batch-check:checked {
+  background: #D4B475 !important;
+  border-color: #D4B475 !important;
+}
+.admin-shell input[type="checkbox"].ab-batch-check:checked::after {
+  content: "" !important;
+  width: 5px !important;
+  height: 9px !important;
+  border-right: 2px solid #0B0C0E !important;
+  border-bottom: 2px solid #0B0C0E !important;
+  transform: rotate(42deg) translate(-1px, -1px) !important;
+}
+
+/* ToggleSwitch 组件容器与旧 label 对齐 */
+.admin-shell .ab-switch-field,
+.admin-shell .admin-exploration-ad-switch,
+.admin-shell .admin-rule-enabled,
+.admin-shell .membership-extras-toggle {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  cursor: pointer;
+  color: var(--ab-ink);
+  font-size: 13px;
+  font-weight: 500;
+  user-select: none;
+}
+.admin-shell .ab-switch-field.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.admin-shell .ab-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.admin-shell .ab-switch-text strong {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ab-ink);
+}
+.admin-shell .ab-switch-text small {
+  font-size: 11.5px;
+  color: var(--ab-ink-2);
+}
+
+/* 紧急控制：业务功能卡片内嵌原生感 iOS 翠绿胶囊开关 */
+.admin-shell .cc-feature {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 11px 13px !important;
+  border-radius: 15px !important;
+  border: 1px solid rgba(63, 209, 156, 0.22) !important;
+  background: radial-gradient(120% 100% at 100% 0%, rgba(63, 209, 156, 0.08), transparent 62%), var(--ab-surface-2) !important;
+  color: var(--ab-ink) !important;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.14s ease !important;
+}
+.admin-shell .cc-feature:active {
+  transform: scale(0.985);
+}
+.admin-shell .cc-feature.off {
+  border-color: var(--ab-line) !important;
+  background: rgba(255, 255, 255, 0.025) !important;
+  color: var(--ab-ink-2) !important;
+}
+.admin-shell .cc-feature__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.admin-shell .cc-feature__meta > span {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ab-ink);
+  white-space: nowrap;
+}
+.admin-shell .cc-feature.off .cc-feature__meta > span {
+  color: var(--ab-ink-2);
+}
+.admin-shell .cc-feature__meta > small {
+  font-size: 11px;
+  color: #3FD19C;
+  font-weight: 500;
+}
+.admin-shell .cc-feature.off .cc-feature__meta > small {
+  color: var(--ab-ink-3);
+}
+.admin-shell .cc-feature__track {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: #3FD19C;
+  box-shadow: 0 0 10px rgba(63, 209, 156, 0.28);
+  transition: background-color 0.24s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.24s ease;
+}
+.admin-shell .cc-feature__track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #F5F6FA;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.40);
+  transform: translateX(16px);
+  transition: transform 0.26s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+.admin-shell .cc-feature.off .cc-feature__track {
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: none;
+}
+.admin-shell .cc-feature.off .cc-feature__track::after {
+  transform: translateX(0);
+}
+
+/* 2. 统一 OLED 毛玻璃悬浮胶囊 Toast 弹窗宿主 */
+.ab-toast-host {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 58px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(calc(100vw - 24px), 420px);
+  pointer-events: none;
+}
+@media (min-width: 1024px) {
+  .ab-toast-host {
+    top: 20px;
+    left: auto;
+    right: 24px;
+    transform: none;
+    align-items: flex-end;
+    width: min(380px, calc(100vw - 48px));
+  }
+}
+.ab-toast {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 10px 12px 10px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 21, 26, 0.88);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #F4F5F8;
+  font-size: 13px;
+  line-height: 1.35;
+  cursor: pointer;
+  animation: ab-toast-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.ab-toast.is-leaving {
+  animation: ab-toast-out 0.2s ease forwards;
+}
+.ab-toast--success {
+  border-color: rgba(63, 209, 156, 0.34);
+  background: radial-gradient(120% 100% at 0% 50%, rgba(63, 209, 156, 0.16), transparent 62%), rgba(18, 21, 24, 0.90);
+}
+.ab-toast--success .ab-toast__icon { color: #3FD19C; }
+.ab-toast--gold {
+  border-color: rgba(212, 180, 117, 0.38);
+  background: radial-gradient(120% 100% at 0% 50%, rgba(212, 180, 117, 0.18), transparent 62%), rgba(20, 20, 23, 0.90);
+}
+.ab-toast--gold .ab-toast__icon { color: #D4B475; }
+.ab-toast--error {
+  border-color: rgba(242, 116, 116, 0.42);
+  background: radial-gradient(120% 100% at 0% 50%, rgba(242, 116, 116, 0.18), transparent 62%), rgba(24, 18, 20, 0.92);
+}
+.ab-toast--error .ab-toast__icon { color: #F27474; }
+.ab-toast--info {
+  border-color: rgba(96, 165, 250, 0.34);
+  background: radial-gradient(120% 100% at 0% 50%, rgba(96, 165, 250, 0.16), transparent 62%), rgba(18, 20, 26, 0.90);
+}
+.ab-toast--info .ab-toast__icon { color: #60A5FA; }
+.ab-toast__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.ab-toast__body {
+  min-width: 0;
+  flex: 1;
+}
+.ab-toast__text {
+  display: block;
+  font-weight: 520;
+  word-break: break-word;
+}
+.ab-toast__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.65);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.ab-toast__close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+@keyframes ab-toast-in {
+  from { opacity: 0; transform: translateY(-12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ab-toast-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-8px) scale(0.96); }
+}
+
+/* 已被 Toast 接管的静态反馈条静默隐藏，消除页面内容跳动 */
+.admin-shell .ab-toast-suppressed,
+.admin-shell .moderation-feedback,
+.admin-shell .membership-extras-notice,
+.admin-shell .sc-notice {
+  display: none !important;
+}
+
+/* 3. 双密度排版：手机端紧凑高密度 (<768px) / 电脑端舒展呼吸感 (>=1024px) */
+@media (max-width: 767px) {
+  .admin-shell {
+    --ab-pad-x: 10px;
+    --ab-gap: 10px;
+  }
+  .admin-shell .ab-main {
+    padding: 8px 10px 92px !important;
+  }
+  .admin-shell .ab-topbar {
+    padding: 6px 8px !important;
+    min-height: 46px !important;
+  }
+  .admin-shell .ab-bento-stack,
+  .admin-shell .cc-stack,
+  .admin-shell .ab-store,
+  .admin-shell .membership-extras-panel {
+    gap: 10px !important;
+  }
+  .admin-shell .ab-group,
+  .admin-shell .ab-card,
+  .admin-shell .sc-block,
+  .admin-shell .sc-card,
+  .admin-shell .sc-form,
+  .admin-shell .admin-user-detail-section {
+    padding: 12px 13px !important;
+    border-radius: 17px !important;
+  }
+  .admin-shell .ab-card__head {
+    margin-bottom: 6px !important;
+  }
+  .admin-shell .ab-row {
+    min-height: 44px !important;
+    padding: 8px 10px !important;
+    gap: 10px !important;
+  }
+  .admin-shell .ab-row__icon {
+    width: 32px !important;
+    height: 32px !important;
+    border-radius: 10px !important;
+  }
+  .admin-shell .ab-acc-item > summary,
+  .admin-shell .ab-acc-head {
+    padding: 10px 12px !important;
+    min-height: 44px !important;
+  }
+  .admin-shell .ab-acc-body {
+    padding: 0 12px 12px !important;
+  }
+  .admin-shell .ab-kpi,
+  .admin-shell .store-admin-metrics > div,
+  .admin-shell .sc-stat,
+  .admin-shell .admin-users-stat-card {
+    padding: 10px 12px !important;
+    border-radius: 15px !important;
+  }
+  .admin-shell .ab-kpi__val,
+  .admin-shell .sc-stat strong {
+    font-size: 20px !important;
+    line-height: 1.15 !important;
+  }
+  .admin-shell .cc-btn,
+  .admin-shell .primary-button,
+  .admin-shell .soft-button,
+  .admin-shell .ghost-button,
+  .admin-shell .membership-extras-submit,
+  .admin-shell .membership-extras-btn {
+    min-height: 34px !important;
+    padding: 6px 12px !important;
+    font-size: 12.5px !important;
+    border-radius: 11px !important;
+  }
+  .admin-shell input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  .admin-shell select,
+  .admin-shell textarea {
+    padding: 8px 11px !important;
+    font-size: 13px !important;
+    border-radius: 11px !important;
+  }
+  .admin-shell .cc-featuregrid {
+    gap: 8px !important;
+  }
+  .admin-shell .cc-feature {
+    padding: 9px 10px !important;
+    border-radius: 13px !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  .admin-shell .ab-main {
+    max-width: 1280px;
+    padding: 24px 32px 56px !important;
+  }
+  .admin-shell .ab-bento-stack,
+  .admin-shell .cc-stack,
+  .admin-shell .ab-store,
+  .admin-shell .membership-extras-panel {
+    gap: 18px !important;
+  }
+  .admin-shell .ab-group,
+  .admin-shell .ab-card,
+  .admin-shell .sc-block,
+  .admin-shell .sc-card,
+  .admin-shell .sc-form {
+    padding: 20px 22px !important;
+    border-radius: 22px !important;
+  }
+  .admin-shell .store-admin-metrics,
+  .admin-shell .admin-users-stats,
+  .admin-shell .sc-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+  }
+  .admin-shell .cc-featuregrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+  .admin-shell .ab-acc-item > summary,
+  .admin-shell .ab-acc-head {
+    padding: 14px 18px !important;
+  }
+  .admin-shell .ab-acc-body {
+    padding: 0 18px 18px !important;
+  }
+}
+
+/* 4. 全量 UI 细节收口：等宽数字、骨架屏、统一空状态、悬浮批量条、一键复制短 ID */
+.admin-shell .ab-kpi__val,
+.admin-shell .ab-num,
+.admin-shell .sc-stat strong,
+.admin-shell .store-admin-metrics strong,
+.admin-shell .admin-users-stat-card strong,
+.admin-shell .ab-side-item__count,
+.admin-shell table td,
+.admin-shell time {
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* 暗色微光骨架屏 */
+.admin-shell .ab-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--ab-line);
+  background: var(--ab-surface);
+}
+.admin-shell .ab-skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.04) 75%);
+  background-size: 240% 100%;
+  animation: ab-shimmer 1.5s infinite linear;
+}
+.admin-shell .ab-skeleton--title {
+  height: 16px;
+  width: 38%;
+}
+.admin-shell .ab-skeleton--line {
+  height: 12px;
+}
+@keyframes ab-shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -120% 0; }
+}
+
+/* 统一空状态卡片 */
+.admin-shell .ab-empty,
+.admin-shell .admin-empty,
+.admin-shell .sc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 28px 18px !important;
+  border-radius: 16px;
+  border: 1px dashed rgba(255, 255, 255, 0.09);
+  background: radial-gradient(60% 70% at 50% 0%, rgba(212, 180, 117, 0.06), transparent 72%), rgba(255, 255, 255, 0.015);
+  color: var(--ab-ink-2);
+}
+
+/* 悬浮毛玻璃批量操作条（位于底部导航栏上方，避免遮挡与误触） */
+.admin-shell .sc-batch-bar,
+.admin-shell .ab-batch-bar,
+.admin-shell .admin-batch-bar,
+.admin-shell .admin-review-batch-bar {
+  position: sticky !important;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 78px) !important;
+  z-index: 60 !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  padding: 10px 14px !important;
+  margin-top: 10px !important;
+  border-radius: 18px !important;
+  border: 1px solid rgba(212, 180, 117, 0.30) !important;
+  background: rgba(20, 21, 26, 0.88) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
+  backdrop-filter: blur(20px) saturate(160%) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+@media (min-width: 1024px) {
+  .admin-shell .sc-batch-bar,
+  .admin-shell .ab-batch-bar,
+  .admin-shell .admin-batch-bar,
+  .admin-shell .admin-review-batch-bar {
+    bottom: 20px !important;
+  }
+}
+
+/* 一键复制短编号胶囊 */
+.admin-shell .ab-copy-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ab-ink-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+.admin-shell .ab-copy-id:hover {
+  border-color: rgba(212, 180, 117, 0.42);
+  color: var(--ab-ink);
+  background: rgba(212, 180, 117, 0.10);
+}
+.admin-shell .ab-copy-id.is-copied {
+  border-color: rgba(63, 209, 156, 0.48);
+  color: #3FD19C;
+  background: rgba(63, 209, 156, 0.12);
+}
+
+.admin-shell .announcement-admin-switch {
+  display: flex !important;
+  flex-direction: row-reverse !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 11px 13px !important;
+  margin-bottom: 10px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--ab-line) !important;
+  background: var(--ab-surface-2) !important;
+  font-size: 13px !important;
+  font-weight: 540 !important;
+  color: var(--ab-ink) !important;
+  cursor: pointer;
+}

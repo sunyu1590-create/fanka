@@ -49,7 +49,7 @@ import AdminReviewInsights from "./AdminReviewInsights";
 import AdminTrash from "./AdminTrash";
 import AdminTraffic from "./AdminTraffic";
 import AdminAlertRules from "./AdminAlertRules";
-import { AdminShell, ADMIN_HUB_GROUPS, type AdminTab } from "./admin/AdminUIKit";
+import { AdminShell, ADMIN_HUB_GROUPS, type AdminTab , useAdminToastSync } from "./admin/AdminUIKit";
 import { canonicalAdminSection } from "@/lib/admin-navigation";
 import AdminSuperCenter from "./admin/AdminSuperCenter";
 import AdminCommunicationCenter from "./admin/AdminCommunicationCenter";
@@ -114,6 +114,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [topicEvents, setTopicEvents] = useState<TopicEventAdmin[]>([]);
   const [topicTags, setTopicTags] = useState<TopicTag[]>([]);
   const [topicEventBusy, setTopicEventBusy] = useState(false);

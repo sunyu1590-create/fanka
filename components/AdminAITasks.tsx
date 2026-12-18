@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useAdminToastSync } from "./admin/AdminUIKit";
 import { Check, Pause, PenLine, Play, RotateCcw, ShieldCheck, Sparkles, Square, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
@@ -79,6 +80,7 @@ export default function AdminAITasks({ mode = "all" }: { mode?: "review" | "usag
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
 
   const load = useCallback(async () => {
     try {

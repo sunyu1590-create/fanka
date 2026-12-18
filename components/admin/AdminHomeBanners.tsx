@@ -9,7 +9,7 @@ import { cloudRequest } from "@/lib/cloud";
 import { browserDb } from "@/lib/browser-db";
 import { userMessage } from "@/lib/user-message";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
-import { Collapse, Empty, Group, Segmented, fmtNum, fmtPct } from "./AdminUIKit";
+import { Collapse, Empty, Group, Segmented, fmtNum, fmtPct , useAdminToastSync } from "./AdminUIKit";
 import ChoiceSelect from "../ChoiceSelect";
 
 /**
@@ -74,6 +74,7 @@ export default function AdminHomeBanners({ refreshKey = 0 }: { refreshKey?: numb
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [draft, setDraft] = useState<Partial<Banner> | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [device, setDevice] = useState<PreviewDevice>("mobile");

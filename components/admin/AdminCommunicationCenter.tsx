@@ -223,7 +223,7 @@ function Events({ flash }: { flash: (message: string) => void }) {
       {loading && !items.length ? <p className="moderation-empty"><Loader2 size={16} className="spin" /> 正在读取事件…</p> : null}
       {!loading && !items.length ? <p className="moderation-empty">当前筛选下没有风险事件。</p> : null}
       {items.length ? (
-        <table className="sc-table">
+        <div className="sc-tablewrap"><table className="sc-table">
           <thead><tr><th>等级</th><th>分类</th><th>发送者 → 接收者</th><th>置信度</th><th>来源</th><th>时间</th><th>操作</th></tr></thead>
           <tbody>
             {items.map((item) => (
@@ -238,7 +238,7 @@ function Events({ flash }: { flash: (message: string) => void }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       ) : null}
       <div className="sc-pager">
         <button type="button" className="sc-btn" disabled={page <= 1 || loading} onClick={() => void load(page - 1)}>上一页</button>
@@ -323,7 +323,7 @@ function Shares({ flash }: { flash: (message: string) => void }) {
       {loading && !items.length ? <p className="moderation-empty"><Loader2 size={16} className="spin" /> 正在读取分享记录…</p> : null}
       {!loading && !items.length ? <p className="moderation-empty">当前窗口没有分享记录。</p> : null}
       {items.length ? (
-        <table className="sc-table">
+        <div className="sc-tablewrap"><table className="sc-table">
           <thead><tr><th>资源</th><th>类型</th><th>传播次数</th><th>最近分享</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
             {items.map((row) => (
@@ -341,7 +341,7 @@ function Shares({ flash }: { flash: (message: string) => void }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       ) : null}
       <div className="sc-pager">
         <button type="button" className="sc-btn" disabled={page <= 1 || loading} onClick={() => void load(page - 1)}>上一页</button>
@@ -396,7 +396,7 @@ function Accounts({ flash }: { flash: (message: string) => void }) {
       <section className="sc-block">
         <div className="sc-block-head"><strong>有效通信限制</strong><small>仅限制私信能力，不等于全站封号</small></div>
         {data?.limits?.length ? (
-          <table className="sc-table">
+          <div className="sc-tablewrap"><table className="sc-table">
             <thead><tr><th>账号</th><th>风险事件 7d</th><th>限制至</th><th>原因</th><th>操作</th></tr></thead>
             <tbody>
               {data.limits.map((row) => (
@@ -409,13 +409,13 @@ function Accounts({ flash }: { flash: (message: string) => void }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         ) : <p className="moderation-empty">当前没有生效中的通信限制。</p>}
       </section>
       <section className="sc-block">
         <div className="sc-block-head"><strong>异常观察</strong><small>最近 7 天 L2/L3 事件发送者，仅用于人工判断</small></div>
         {data?.watchlist?.length ? (
-          <table className="sc-table">
+          <div className="sc-tablewrap"><table className="sc-table">
             <thead><tr><th>账号</th><th>风险事件 7d</th><th>状态</th><th>操作</th></tr></thead>
             <tbody>
               {data.watchlist.map((row) => (
@@ -427,7 +427,7 @@ function Accounts({ flash }: { flash: (message: string) => void }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         ) : <p className="moderation-empty">没有达到观察阈值的账号。</p>}
       </section>
 

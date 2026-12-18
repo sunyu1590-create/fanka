@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAdminToastSync } from "./AdminUIKit";
 import { BarChart3, Flame, RefreshCw, RotateCcw, Save, Search as SearchIcon, SlidersHorizontal, Star, TrendingUp } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { Empty, Group, fmtTime } from "../admin/AdminUIKit";
@@ -46,6 +47,7 @@ export default function AdminDistribution() {
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
 
   const load = useCallback(async () => {
     setLoading(true);

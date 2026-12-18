@@ -189,10 +189,25 @@ function EmergencyPanel({ onNotice }: { onNotice: (text: string) => void }) {
         <div className="ab-card__head" style={{ marginBottom: 8 }}><span className="ab-card__title">业务功能</span><span className="ab-card__badge">关闭后前端入口与后端接口同时生效</span></div>
         <div className="cc-featuregrid">
           {FEATURES.map(([key, label]) => {
+            const enabled = features[key] !== false;
             return (
-              <button key={key} type="button" className={`cc-feature${features[key] === false ? " off" : ""}`} onClick={() => setFeatures((current) => ({ ...current, [key]: current[key] === false }))}>
-                <span>{label}</span>
-                <i>{features[key] === false ? "关闭" : "开启"}</i>
+              <button
+                key={key}
+                type="button"
+                role="switch"
+                aria-checked={enabled}
+                className={`cc-feature${enabled ? "" : " off"}`}
+                onClick={() => {
+                  const next = !enabled;
+                  setFeatures((current) => ({ ...current, [key]: next }));
+                  onNotice(`${next ? "已开启" : "已关闭"}「${label}」（点击下方按钮应用生效）`);
+                }}
+              >
+                <span className="cc-feature__meta">
+                  <span>{label}</span>
+                  <small>{enabled ? "已开启" : "已关闭"}</small>
+                </span>
+                <span className="cc-feature__track" aria-hidden="true" />
               </button>
             );
           })}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useAdminToastSync } from "./admin/AdminUIKit";
 import { Check, Palette, RefreshCw, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 
@@ -49,6 +50,7 @@ export default function AdminDecorReview() {
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
 
   const load = useCallback(async () => {
     setBusy(true); setError("");

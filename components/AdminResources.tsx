@@ -10,7 +10,7 @@ import { Archive, ArrowLeft, ChevronLeft, ChevronRight, Copy, FileText, Film, Ha
 import { cloudRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import { useRealtime } from "@/lib/admin-live";
-import { Collapse, Empty, fmtBytes, fmtNum, fmtTime, Group, Segmented } from "./admin/AdminUIKit";
+import { Collapse, Empty, fmtBytes, fmtNum, fmtTime, Group, Segmented , useAdminToastSync } from "./admin/AdminUIKit";
 import ChoiceSelect from "./ChoiceSelect";
 
 type Kind = "image" | "document" | "ai" | "archive" | "app" | "media" | "other";
@@ -76,6 +76,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [rankMetric, setRankMetric] = useState<"bytes" | "requests" | "downloads">("bytes");
   const [rankRange, setRankRange] = useState<"today" | "7d" | "30d">("7d");
   const [ranks, setRanks] = useState<RankItem[] | null>(null);
@@ -352,7 +353,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
                           const key = `${row.bucket}/${row.name}`;
                           return (
                             <label key={key} className="ab-row" style={{ cursor: "pointer" }}>
-                              <input type="checkbox" checked={selected.includes(key)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, key] : current.filter((value) => value !== key))} aria-label={`选择 ${row.name}`} />
+                              <input type="checkbox" className="ab-batch-check" checked={selected.includes(key)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, key] : current.filter((value) => value !== key))} aria-label={`选择 ${row.name}`} />
                               <span className="ab-row__body">
                                 <span className="ab-row__title" style={{ fontSize: 12 }}>{row.name.split("/").pop()}</span>
                                 <span className="ab-row__meta">{BUCKET_LABEL[row.bucket] || row.bucket} · {fmtBytes(row.bytes)} · {fmtTime(row.created_at)}</span>

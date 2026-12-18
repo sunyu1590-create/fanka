@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAdminToastSync } from "./AdminUIKit";
 import { Check, Loader2, RotateCcw, Search, ShieldAlert, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { ensureReauth } from "@/lib/reauth-client";
@@ -64,6 +65,7 @@ export default function AdminSuperCenter({ view, onNotice }: { view: string; onN
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
 
   const flash = useCallback((message: string) => {
     setNotice(message);
@@ -308,19 +310,35 @@ function Workbench({ loading, setLoading, setError, flash }: {
       <div style={{ display: "grid", gap: 6 }}>
         <strong style={{ fontSize: 13 }}>最近处置</strong>
         {recent.length === 0 ? <p className="sc-empty">暂无处置记录</p> : (
-          <table className="sc-table">
-            <thead><tr><th>时间</th><th>动作</th><th>对象</th><th>理由</th></tr></thead>
-            <tbody>
+          <>
+            <div className="ab-mobile-records">
               {recent.map((row) => (
-                <tr key={String(row.id)}>
-                  <td>{time(row.created_at as string)}</td>
-                  <td>{String(row.action ?? "").replace("manual_", "")}</td>
-                  <td>{TYPE_LABEL[String(row.target_type)] || String(row.target_type)} · {String(row.target_id ?? "").slice(0, 8)}</td>
-                  <td>{String(row.reason ?? "").slice(0, 40)}</td>
-                </tr>
+                <article key={String(row.id)} className="ab-mobile-record">
+                  <div className="ab-mobile-record__top">
+                    <span className="ab-chip info">{String(row.action ?? "").replace("manual_", "")}</span>
+                    <span className="ab-mobile-record__meta">{time(row.created_at as string)}</span>
+                  </div>
+                  <div className="ab-mobile-record__meta">{TYPE_LABEL[String(row.target_type)] || String(row.target_type)} · {String(row.target_id ?? "").slice(0, 8)}</div>
+                  {row.reason ? <p className="ab-mobile-record__reason">{String(row.reason)}</p> : null}
+                </article>
               ))}
-            </tbody>
-          </table>
+            </div>
+            <div className="sc-tablewrap">
+              <table className="sc-table">
+                <thead><tr><th>时间</th><th>动作</th><th>对象</th><th>理由</th></tr></thead>
+                <tbody>
+                  {recent.map((row) => (
+                    <tr key={String(row.id)}>
+                      <td>{time(row.created_at as string)}</td>
+                      <td>{String(row.action ?? "").replace("manual_", "")}</td>
+                      <td>{TYPE_LABEL[String(row.target_type)] || String(row.target_type)} · {String(row.target_id ?? "").slice(0, 8)}</td>
+                      <td>{String(row.reason ?? "").slice(0, 80)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </>
@@ -374,7 +392,7 @@ function CaseLibrary({ setError, flash }: { setError: (value: string) => void; f
         <div className="sc-form-actions"><button type="button" className="sc-btn" data-tone="primary" disabled={busy} onClick={() => void submit()}>保存案例</button></div>
       </div>
       {items.length === 0 ? <p className="sc-empty">案例库为空。人工推翻或维持 AI 判定后可在这里沉淀。</p> : (
-        <table className="sc-table">
+        <div className="sc-tablewrap"><table className="sc-table">
           <thead><tr><th>时间</th><th>AI 判定</th><th>人工结论</th><th>理由</th></tr></thead>
           <tbody>{items.map((row) => (
             <tr key={String(row.id)}>
@@ -384,7 +402,7 @@ function CaseLibrary({ setError, flash }: { setError: (value: string) => void; f
               <td>{String(row.human_reason ?? "").slice(0, 60)}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </table></div>
       )}
     </>
   );
@@ -430,7 +448,7 @@ function PolicyPanel({ setError, flash }: { setError: (value: string) => void; f
         <div className="sc-form-actions"><button type="button" className="sc-btn" data-tone="primary" disabled={busy} onClick={() => void submit()}>保存</button></div>
       </div>
       {items.length === 0 ? <p className="sc-empty">暂无策略版本</p> : (
-        <table className="sc-table">
+        <div className="sc-tablewrap"><table className="sc-table">
           <thead><tr><th>版本</th><th>状态</th><th>说明</th><th>启用时间</th></tr></thead>
           <tbody>{items.map((row) => (
             <tr key={String(row.version)}>
@@ -440,7 +458,7 @@ function PolicyPanel({ setError, flash }: { setError: (value: string) => void; f
               <td>{time(row.activated_at as string)}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </table></div>
       )}
       <p className="messaging-preferences-note">策略变更会记录到审计日志。激活前应在测试环境完成正负样本回归，避免把单次主观判断推广到全量。</p>
     </>
@@ -524,7 +542,7 @@ function AuditPanel({ setError }: { setError: (value: string) => void }) {
 
   return (
     <>
-      <table className="sc-table">
+      <div className="sc-tablewrap"><table className="sc-table">
         <thead><tr><th>时间</th><th>管理员</th><th>动作</th><th>对象</th><th>理由</th></tr></thead>
         <tbody>
           {items.map((row) => (
@@ -537,7 +555,7 @@ function AuditPanel({ setError }: { setError: (value: string) => void }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {items.length === 0 && <p className="sc-empty">暂无审计记录</p>}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
         <span style={{ color: "var(--muted)", fontSize: 11 }}>共 {total} 条 · 第 {page} 页</span>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAdminToastSync } from "./AdminUIKit";
 import {
   IpApplication,
   IpCertified,
@@ -135,6 +136,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminAppsTab>("review");
   const [selectedRevId, setSelectedRevId] = useState<string>("");

@@ -6,7 +6,7 @@ import { cloudRequest } from "@/lib/cloud";
 import { QUICK_EXPIRY_DAYS, defaultBatchExpiryInputValue, isFutureExpiry, localInputToISO, quickExpiryInputValue } from "@/lib/membership-batch-expiry";
 import ChoiceSelect from "./ChoiceSelect";
 import AdminMembershipExtras from "./AdminMembershipExtras";
-import { fmtNum } from "./admin/AdminUIKit";
+import { fmtNum , useAdminToastSync } from "./admin/AdminUIKit";
 
 type Batch = { id: string; label: string; tier: string; duration_days: number; quantity: number; active: boolean; expires_at: string | null; unused: number; redeemed: number; disabled: number; codes: { id: string; status: string }[] };
 type Order = { id: string; provider_order_id: string; user_id: string; tier: string; duration_days: number; amount_cents: number; currency: string; status: string; verified_at: string | null; failure_reason: string | null; created_at: string };
@@ -60,7 +60,8 @@ function AttachmentAllowanceEditor({ plan, onSaved }: { plan: AdminPlan; onSaved
 }
 
 export default function AdminMembership() {
-  const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
+  const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error); const [busy, setBusy] = useState(false);
   const [tier, setTier] = useState("plus"); const [days, setDays] = useState("30"); const [quantity, setQuantity] = useState("10"); const [label, setLabel] = useState(""); const [expiresAt, setExpiresAt] = useState(() => defaultBatchExpiryInputValue(new Date()));
   const [generated, setGenerated] = useState<{ batchId: string; codes: string[] } | null>(null);
   const [codeToDisable, setCodeToDisable] = useState("");
@@ -164,5 +165,5 @@ function OrderVerifyForm({ order, onDone }: { order: Order; onDone: (verified: b
   const [reason, setReason] = useState(""); const [confirmed, setConfirmed] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [rejecting, setRejecting] = useState(false);
   const submit = async (event: FormEvent) => { event.preventDefault(); if (!confirmed || busy) return; setBusy(true); setError(""); try { await cloudRequest(`/api/v1/admin/membership/orders/${order.id}`, { reason }, "PATCH"); onDone(true); } catch (cause) { setError(cause instanceof Error ? cause.message : "核验失败"); } finally { setBusy(false); } };
   const reject = async () => { if (busy || reason.trim().length < 3) { setError("请先填写至少 3 个字的异常说明。"); return; } setBusy(true); setError(""); try { await cloudRequest(`/api/v1/admin/membership/orders/${order.id}`, { action: "reject", reason }, "PATCH"); onDone(false); } catch (cause) { setError(cause instanceof Error ? cause.message : "订单状态更新失败"); } finally { setBusy(false); setRejecting(false); } };
-  return <form className="membership-order-verify" onSubmit={(event) => void submit(event)}><label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)}/>我已在爱发电官方后台核对该订单的付款状态、金额与用户。</label><input required minLength={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="记录核验依据或异常原因"/><button type="submit" disabled={!confirmed || busy}>{busy ? "核验中" : "确认订单并发放权益"}<Check size={14}/></button><button type="button" className="membership-order-reject" disabled={busy} onClick={() => { setRejecting(true); setError(""); }}>标记为异常</button>{rejecting && <div className="membership-order-reject-confirm" role="group" aria-label="确认标记订单异常"><span>订单将标记为无效，不会发放会员权益。</span><button type="button" disabled={busy || reason.trim().length < 3} onClick={() => void reject()}>{busy ? "处理中" : "确认标记无效"}</button><button type="button" disabled={busy} onClick={() => setRejecting(false)}>取消</button></div>}{error && <small role="alert">{error}</small>}</form>;
+  return <form className="membership-order-verify" onSubmit={(event) => void submit(event)}><label><input type="checkbox" data-tone="gold" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)}/>我已在爱发电官方后台核对该订单的付款状态、金额与用户。</label><input required minLength={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="记录核验依据或异常原因"/><button type="submit" disabled={!confirmed || busy}>{busy ? "核验中" : "确认订单并发放权益"}<Check size={14}/></button><button type="button" className="membership-order-reject" disabled={busy} onClick={() => { setRejecting(true); setError(""); }}>标记为异常</button>{rejecting && <div className="membership-order-reject-confirm" role="group" aria-label="确认标记订单异常"><span>订单将标记为无效，不会发放会员权益。</span><button type="button" disabled={busy || reason.trim().length < 3} onClick={() => void reject()}>{busy ? "处理中" : "确认标记无效"}</button><button type="button" disabled={busy} onClick={() => setRejecting(false)}>取消</button></div>}{error && <small role="alert">{error}</small>}</form>;
 }

@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, FileWarning, PenLine, RotateCcw, Shield
 import { cloudRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import ChoiceSelect from "../ChoiceSelect";
-import { Collapse, Empty, fmtNum, fmtTime, Group, Ring, Segmented } from "./AdminUIKit";
+import { Collapse, Empty, fmtNum, fmtTime, Group, Ring, Segmented , useAdminToastSync } from "./AdminUIKit";
 
 type ReviewResult = { decision?: string; riskLevel?: string; riskTypes?: string[]; reason?: string; evidence?: string[]; evidenceValidated?: boolean; manualDecision?: string; manualReason?: string };
 type ReviewItem = {
@@ -43,6 +43,7 @@ export default function AdminReviewCenter({ refreshKey = 0, onNavigate }: { refr
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useAdminToastSync(notice, error);
   const [selectMode, setSelectMode] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [archiving, setArchiving] = useState(false);
@@ -219,7 +220,7 @@ export default function AdminReviewCenter({ refreshKey = 0, onNavigate }: { refr
                 const risk = result.riskLevel || "";
                 return (
                   <button key={item.id} type="button" className="ab-item" style={{ border: 0, borderRadius: 0, background: "transparent" }} onClick={() => { if (selectMode) { setPicked((current) => current.includes(item.id) ? current.filter((value) => value !== item.id) : [...current, item.id]); return; } setSelected(item); setReason(""); }}>
-                    {selectMode ? <input type="checkbox" readOnly checked={picked.includes(item.id)} aria-label={`选择 ${item.post?.title || "记录"}`} /> : null}
+                    {selectMode ? <input type="checkbox" className="ab-batch-check" readOnly checked={picked.includes(item.id)} aria-label={`选择 ${item.post?.title || "记录"}`} /> : null}
                     <span className="ab-item__body">
                       <span className="ab-item__title">{item.post?.title || "作品不可用"}</span>
                       <span className="ab-item__meta">

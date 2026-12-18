@@ -24,7 +24,7 @@ const queue: NotifyPayload[] = [];
 let overflowNotice: NotifyPayload | null = null;
 
 const ERROR_RE = /(失败|错误|无效|不能|暂不可用|未保存|未能|超时|异常)/;
-const SUCCESS_RE = /(成功|已保存|已发布|已领取|完成|已生效|已复制|已收藏|已取消收藏|已删除|已提交)/;
+const SUCCESS_RE = /(成功|已保存|已发布|已领取|完成|已生效|已复制|已收藏|已取消收藏|已删除|已提交|已开启|已关闭|已停用|已恢复|已撤销|已发放|已通过|已驳回|已下架|已上架|已更新|已应用|已核验|已处理|已启用|已重置|已清理|已取消|已发送|已创建|已移除|已调整|已同步|已标记|已修改|已生成|已绑定|已解绑|已重启|已写入|已暂停)/;
 const PRIORITY_KINDS: NotifyKind[] = ["error", "account", "like", "comment"];
 
 function detectKind(body: string): NotifyKind {

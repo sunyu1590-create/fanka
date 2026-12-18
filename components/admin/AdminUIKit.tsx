@@ -1,7 +1,8 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { Activity, ArrowLeft, ChevronRight, HardDrive, LayoutGrid, MoreHorizontal, Orbit, RefreshCw, ScrollText, Settings2, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { Activity, AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronRight, Copy, HardDrive, Info, LayoutGrid, MoreHorizontal, Orbit, RefreshCw, ScrollText, Settings2, ShieldCheck, Sparkles, Users, X } from "lucide-react";
+import { ackNotify, notify as dispatchNotify, subscribeNotify, type NotifyPayload } from "@/lib/notify";
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
 import { tabOfSection, type AdminTab } from "@/lib/admin-navigation";
@@ -397,6 +398,7 @@ export function AdminShell({
           </>
         );
       })() : null}
+      <AdminToastHost />
       <style>{".ab-spin{animation:ab-spin 1s linear infinite}@keyframes ab-spin{to{transform:rotate(360deg)}}"}</style>
       <CommandPalette
         open={cmdkOpen}
@@ -750,4 +752,160 @@ export function Bars({
       </div>
     </div>
   );
+}
+
+
+type ToastItem = NotifyPayload & { id: string; leaving?: boolean };
+
+/** 统一 OLED 毛玻璃悬浮胶囊通知宿主：订阅 lib/notify.ts (heika:notify) 事件 */
+export function AdminToastHost() {
+  const [items, setItems] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    const timers = new Map<string, number>();
+    const dismiss = (id: string, payload: NotifyPayload) => {
+      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, leaving: true } : it)));
+      window.setTimeout(() => {
+        setItems((prev) => prev.filter((it) => it.id !== id));
+        ackNotify(payload);
+      }, 220);
+    };
+    const unsubscribe = subscribeNotify((payload) => {
+      const id = `${payload.createdAt}-${Math.random().toString(36).slice(2, 7)}`;
+      setItems((prev) => [...prev.slice(-2), { ...payload, id }]);
+      const ttl = payload.kind === "error" ? 4400 : 3000;
+      const timer = window.setTimeout(() => {
+        timers.delete(id);
+        dismiss(id, payload);
+      }, ttl);
+      timers.set(id, timer);
+    });
+    return () => {
+      unsubscribe();
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
+  if (!items.length) return null;
+
+  return (
+    <div className="ab-toast-host" role="region" aria-label="系统通知" aria-live="polite">
+      {items.map((item) => {
+        const tone = item.kind === "error" ? "error" : item.kind === "reward" ? "gold" : item.kind === "success" ? "success" : "info";
+        return (
+          <div
+            key={item.id}
+            role={item.kind === "error" ? "alert" : "status"}
+            className={`ab-toast ab-toast--${tone}${item.leaving ? " is-leaving" : ""}`}
+            onClick={() => {
+              setItems((prev) => prev.filter((it) => it.id !== item.id));
+              ackNotify(item);
+            }}
+          >
+            <span className="ab-toast__icon" aria-hidden="true">
+              {tone === "error" ? <AlertCircle size={16} /> : tone === "success" || tone === "gold" ? <CheckCircle2 size={16} /> : <Info size={16} />}
+            </span>
+            <div className="ab-toast__body">
+              <span className="ab-toast__text">{item.body}</span>
+            </div>
+            <button
+              type="button"
+              className="ab-toast__close"
+              aria-label="关闭通知"
+              onClick={(e) => {
+                e.stopPropagation();
+                setItems((prev) => prev.filter((it) => it.id !== item.id));
+                ackNotify(item);
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** iOS 风格胶囊开关组件：业务功能默认翠绿 (#3FD19C)，会员/品牌项可用香槟金 (#D4B475) */
+export function ToggleSwitch({
+  checked,
+  onChange,
+  label,
+  hint,
+  tone = "emerald",
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label?: string;
+  hint?: string;
+  tone?: "emerald" | "gold";
+  disabled?: boolean;
+}) {
+  return (
+    <label className={`ab-switch-field${disabled ? " is-disabled" : ""}`}>
+      <input
+        type="checkbox"
+        className="ab-switch-input"
+        data-tone={tone}
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      {(label || hint) ? (
+        <span className="ab-switch-text">
+          {label ? <strong>{label}</strong> : null}
+          {hint ? <small>{hint}</small> : null}
+        </span>
+      ) : null}
+    </label>
+  );
+}
+
+/** 一键复制短编号胶囊：点击复制完整 ID 并触发统一 Toast */
+export function CopyId({ value, label }: { value: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const short = label || (value.length > 10 ? `${value.slice(0, 8)}…` : value);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      dispatchNotify(`已复制编号 ${short}`, { kind: "success" });
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      dispatchNotify("复制失败，请手动选择复制", { kind: "error" });
+    }
+  };
+  return (
+    <button type="button" className={`ab-copy-id${copied ? " is-copied" : ""}`} title={value} onClick={() => void handleCopy()}>
+      <span>{short}</span>
+      {copied ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** 暗色微光骨架屏卡片 */
+export function SkeletonCard({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="ab-skeleton-card" aria-busy="true" aria-label="加载中">
+      <div className="ab-skeleton ab-skeleton--title" />
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div key={idx} className="ab-skeleton ab-skeleton--line" style={{ width: `${92 - (idx % 3) * 14}%` }} />
+      ))}
+    </div>
+  );
+}
+
+/** 将页面局部 notice/error 状态自动桥接到统一 OLED Toast 通知库 */
+export function useAdminToastSync(notice?: string | null, error?: string | null) {
+  useEffect(() => {
+    const text = (notice || "").trim();
+    if (text) dispatchNotify(text);
+  }, [notice]);
+  useEffect(() => {
+    const text = (error || "").trim();
+    if (text) dispatchNotify(text, { kind: "error" });
+  }, [error]);
 }

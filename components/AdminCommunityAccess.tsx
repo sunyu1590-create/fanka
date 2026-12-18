@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
-import { BadgeCheck, Bell, Clipboard, KeyRound, Plus, RefreshCw, ShieldCheck, UserRound, Users } from "lucide-react";
+import { useAdminToastSync } from "./admin/AdminUIKit";
+import { BadgeCheck, Bell, ChevronRight, Clipboard, KeyRound, Plus, RefreshCw, ShieldCheck, UserRound, Users } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 
@@ -22,6 +23,7 @@ export default function AdminCommunityAccess({ mode = "certification" }: { mode?
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  useAdminToastSync(message, error);
   const [kind, setKind] = useState<"invitation" | "certification">("invitation");
   const [batchLabel, setBatchLabel] = useState("");
   const [badgeId, setBadgeId] = useState("");
@@ -164,8 +166,32 @@ export default function AdminCommunityAccess({ mode = "certification" }: { mode?
     {loading && (mode === "certification" ? !data : !notices.length) ? <p className="moderation-empty">正在读取管理数据…</p> : <>
       {mode === "certification" && <>
       <section className="community-access-panel"><h3><ShieldCheck size={16}/>认证标识</h3><p>认证标识独立于入驻邀请。认证码绑定某一种标识，兑换后展示在用户公开主页。</p>
-        <div className="community-badge-admin-list">{(data?.badges || []).map((badge) => <BadgeEditor key={badge.id} badge={badge} onSave={saveBadge} onToggle={toggleBadge}/>)}</div>
-        <form className="community-badge-create" onSubmit={(event) => void createBadge(event)}><strong><Plus size={15}/>新增认证标识</strong><div><label>内部编号<input required value={badgeSlug} onChange={(event) => setBadgeSlug(event.target.value.toLowerCase())} placeholder="creator-certified" maxLength={40}/></label><label>展示名称<input required value={badgeLabel} onChange={(event) => setBadgeLabel(event.target.value)} placeholder="创作认证" maxLength={24}/></label><label>说明<input value={badgeDescription} onChange={(event) => setBadgeDescription(event.target.value)} placeholder="向用户说明认证含义" maxLength={120}/></label><label>颜色<input type="color" value={badgeColor} onChange={(event) => setBadgeColor(event.target.value)}/></label><button disabled={busy}>创建标识</button></div></form>
+        <div className="ab-acc-group" style={{ marginTop: 10 }}>
+          {(data?.badges || []).map((badge) => <BadgeEditor key={badge.id} badge={badge} onSave={saveBadge} onToggle={toggleBadge}/>)}
+          <details className="ab-acc-item">
+            <summary>
+              <span className="ab-acc-summary-left">
+                <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Plus size={15} />新增认证标识</strong>
+                <small>点击展开填写编号、展示名称、说明与颜色</small>
+              </span>
+              <span className="ab-acc-summary-right">
+                <ChevronRight size={15} className="ab-acc-chev" aria-hidden="true" />
+              </span>
+            </summary>
+            <form className="ab-acc-body" onSubmit={(event) => void createBadge(event)}>
+              <label className="ab-acc-field"><span>内部编号</span><input required value={badgeSlug} onChange={(event) => setBadgeSlug(event.target.value.toLowerCase())} placeholder="creator-certified" maxLength={40}/></label>
+              <label className="ab-acc-field"><span>展示名称</span><input required value={badgeLabel} onChange={(event) => setBadgeLabel(event.target.value)} placeholder="创作认证" maxLength={24}/></label>
+              <label className="ab-acc-field"><span>说明</span><input value={badgeDescription} onChange={(event) => setBadgeDescription(event.target.value)} placeholder="向用户说明认证含义" maxLength={120}/></label>
+              <div className="ab-acc-actions">
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ab-ink-2)" }}>
+                  <span>徽章颜色</span>
+                  <input type="color" value={badgeColor} onChange={(event) => setBadgeColor(event.target.value)}/>
+                </label>
+                <button type="submit" disabled={busy}>创建标识</button>
+              </div>
+            </form>
+          </details>
+        </div>
       </section>
 
       <section className="community-access-panel"><h3><Users size={16}/>直接为用户认证</h3><p>搜索已注册用户并直接授予或撤销认证。系统会在个人主页和私信资料旁显示带认证图标的标签。</p>
@@ -201,9 +227,34 @@ function BadgeEditor({ badge, onSave, onToggle }: { badge: Badge; onSave: (badge
   const [description, setDescription] = useState(badge.description);
   const [color, setColor] = useState(badge.color);
   useEffect(() => { setLabel(badge.label); setDescription(badge.description); setColor(badge.color); }, [badge]);
-  return <form className="community-badge-editor" onSubmit={(event) => { event.preventDefault(); onSave({ ...badge, label, description, color }); }}>
-    <span className="community-badge-preview" style={{ "--profile-badge-color": color } as CSSProperties}>{label || badge.label}</span><small>{badge.slug}</small>
-    <label>展示名称<input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={24}/></label><label>说明<input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={120}/></label><label>颜色<input type="color" value={color} onChange={(event) => setColor(event.target.value)}/></label>
-    <button type="submit">保存</button><button type="button" className="soft-button" onClick={() => onToggle(badge)}>{badge.active ? "停用" : "启用"}</button>
-  </form>;
+  return (
+    <details className="ab-acc-item">
+      <summary>
+        <span className="ab-acc-summary-left">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <span className="community-badge-preview" style={{ "--profile-badge-color": color } as CSSProperties}>{label || badge.label}</span>
+          </span>
+          <small>{badge.slug}{description ? ` · ${description}` : ""}</small>
+        </span>
+        <span className="ab-acc-summary-right">
+          <span className={`ab-chip ${badge.active ? "ok" : "warn"}`}>{badge.active ? "启用" : "已停用"}</span>
+          <ChevronRight size={15} className="ab-acc-chev" aria-hidden="true" />
+        </span>
+      </summary>
+      <form className="ab-acc-body" onSubmit={(event) => { event.preventDefault(); onSave({ ...badge, label, description, color }); }}>
+        <label className="ab-acc-field"><span>展示名称</span><input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={24}/></label>
+        <label className="ab-acc-field"><span>说明</span><input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={120}/></label>
+        <div className="ab-acc-actions">
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--ab-ink-2)" }}>
+            <span>颜色</span>
+            <input type="color" value={color} onChange={(event) => setColor(event.target.value)}/>
+          </label>
+          <div className="ab-acc-actions-right">
+            <button type="button" className="soft-button" onClick={() => onToggle(badge)}>{badge.active ? "停用" : "启用"}</button>
+            <button type="submit">保存</button>
+          </div>
+        </div>
+      </form>
+    </details>
+  );
 }
