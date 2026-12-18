@@ -265,23 +265,6 @@ fun AccountScreen(
                         fontSize = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text(
-                        when (flow) {
-                            AccountFlow.SIGN_UP -> "注册在网页版完成：邮箱验证、人机验证与密码设置都在网页里完成。"
-                            AccountFlow.RECOVERY_CODE -> "输入注册邮箱、账号恢复码和新密码，也可以改用邮箱验证码找回。"
-                            AccountFlow.EMAIL_CODE -> "输入邮箱获取验证码：已有账号直接登录，新邮箱验证后自动创建账号。"
-                            else -> "登录后，收藏、消息与个人资料会安全保存在账号中。"
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.5.sp,
-                        lineHeight = 20.sp,
-                    )
-                    if (addingAccount) {
-                        Text(
-                            "当前账号会保留在本机账号里，登录成功后自动切换过去。",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, lineHeight = 18.sp,
-                        )
-                    }
 
                     if (flow == AccountFlow.LOGIN || flow == AccountFlow.SIGN_UP || flow == AccountFlow.RECOVERY_CODE || flow == AccountFlow.EMAIL_CODE) {
                         OutlinedTextField(
@@ -354,35 +337,35 @@ fun AccountScreen(
                     // 协议勾选：必须真实可见可点，否则用户无法通过登录校验。
                     if (flow != AccountFlow.SIGN_UP) {
                         Row(
-                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { termsAgreed = !termsAgreed }
+                                .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(
-                                checked = termsAgreed,
-                                onCheckedChange = { termsAgreed = it },
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clickable { termsAgreed = !termsAgreed },
-                            )
-                            Column(Modifier.weight(1f)) {
+                            TermsCheckbox(checked = termsAgreed)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
                                     "我已阅读并同意",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp,
+                                    lineHeight = 17.sp,
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         "《用户协议》",
-                                        Modifier.clickable { legalLauncher?.invoke("terms") }.padding(vertical = 2.dp),
+                                        Modifier.clickable { legalLauncher?.invoke("terms") }.padding(vertical = 1.dp),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
                                     )
-                                    Text("与", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                                    Text("与", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 3.dp))
                                     Text(
                                         "《隐私政策》",
-                                        Modifier.clickable { legalLauncher?.invoke("privacy") }.padding(vertical = 2.dp),
+                                        Modifier.clickable { legalLauncher?.invoke("privacy") }.padding(vertical = 1.dp),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
                                     )
                                 }
                             }
@@ -390,9 +373,6 @@ fun AccountScreen(
                     }
                     state.error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                        if (flow == AccountFlow.LOGIN) {
-                            Text("请确认邮箱是否正确，密码区分大小写。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                        }
                     }
                     state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, lineHeight = 18.sp) }
                     Button(
@@ -444,15 +424,41 @@ fun AccountScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "登录即表示遵守黑卡社区规范",
-                        Modifier.fillMaxWidth().padding(top = 12.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f),
-                        fontSize = 10.5.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TermsCheckbox(checked: Boolean) {
+    val shape = RoundedCornerShape(7.dp)
+    val accent = MaterialTheme.colorScheme.primary
+    val checkColor = MaterialTheme.colorScheme.onPrimary
+    Box(
+        Modifier
+            .size(22.dp)
+            .clip(shape)
+            .background(if (checked) accent else androidx.compose.ui.graphics.Color.Transparent)
+            .border(1.5.dp, if (checked) accent else MaterialTheme.colorScheme.outline.copy(alpha = .7f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) {
+            Canvas(Modifier.size(13.dp)) {
+                val path = Path().apply {
+                    moveTo(size.width * .14f, size.height * .52f)
+                    lineTo(size.width * .42f, size.height * .78f)
+                    lineTo(size.width * .88f, size.height * .24f)
+                }
+                drawPath(
+                    path,
+                    color = checkColor,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 2.1.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                    ),
+                )
             }
         }
     }

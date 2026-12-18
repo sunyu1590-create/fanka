@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, Clock3, ShieldCheck, TicketCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ShieldCheck, TicketCheck } from "lucide-react";
 import { browserDb } from "@/lib/browser-db";
 import { cloudRequest } from "@/lib/cloud";
 
@@ -59,7 +59,7 @@ export default function MembershipRedeemPage() {
 
   return <main className="page membership-redeem-page">
     <Link href="/membership" className="membership-route-back"><ArrowLeft size={17}/>会员与支持</Link>
-    <header className="membership-redeem-heading"><div className="membership-redeem-icon"><TicketCheck size={24}/></div><h1>{success ? "会员已激活" : "兑换会员激活码"}</h1>{!success && <p>输入从爱发电或官方活动获得的激活码。</p>}</header>
+    <header className="membership-redeem-heading"><div className="membership-redeem-icon"><TicketCheck size={24}/></div><h1>{success ? "会员已激活" : "兑换会员激活码"}</h1></header>
 
     {success ? <section className="membership-redeem-success" aria-live="polite">
       <div className="membership-success-mark"><Check size={28}/></div><span className="membership-success-eyebrow">兑换已完成</span>
@@ -68,7 +68,7 @@ export default function MembershipRedeemPage() {
       <div className="membership-success-details"><div><span>生效日期</span><strong>{dateLabel(success.startsAt)}</strong></div><div><span>到期日期</span><strong>{dateLabel(success.expiresAt)}</strong></div><div><span>每日翻卡</span><strong>{success.dailyFlipAllowance || "—"} 次</strong></div></div>
       <button type="button" className="membership-submit" onClick={() => router.push("/membership")}>返回会员中心 <ArrowRight size={17}/></button>
     </section> : <>
-      {authLoading ? <div className="membership-auth-state">正在确认登录状态…</div> : !accountId ? <section className="membership-login-required"><ShieldCheck size={22}/><strong>登录后兑换</strong><p>会员激活码会绑定到当前黑卡账号。请先返回黑卡完成登录，再继续兑换。</p><Link href="/">返回黑卡 <ArrowRight size={15}/></Link></section> : <>
+      {authLoading ? <div className="membership-auth-state">正在确认登录状态…</div> : !accountId ? <section className="membership-login-required"><ShieldCheck size={22}/><strong>登录后兑换</strong><Link href="/">返回黑卡 <ArrowRight size={15}/></Link></section> : <>
         <form className="membership-code-form" onSubmit={(event) => void validate(event)}>
           <label htmlFor="membership-code">会员激活码</label>
           <input id="membership-code" name="code" autoComplete="off" spellCheck={false} maxLength={22} value={code} onChange={(event) => { setCode(event.target.value.toUpperCase().replace(/\s/g, "")); setPreview(null); setError(""); }} onPaste={(event) => { event.preventDefault(); setCode(event.clipboardData.getData("text").trim().toUpperCase().replace(/\s/g, "")); }} placeholder="HEIKA-XXXX-XXXX-XXXX" aria-describedby="membership-code-hint" />
@@ -76,10 +76,9 @@ export default function MembershipRedeemPage() {
           <button className="membership-submit" disabled={busy || code.trim().length < 5}>{busy ? "正在验证…" : "验证激活码"}<ArrowRight size={17}/></button>
         </form>
         {error && <p className="membership-redeem-error" role="alert">{error}</p>}
-        {preview && <section className="membership-redeem-preview" aria-live="polite"><span>权益确认</span><h2>{preview.planName || tierLabel(preview.tier)}</h2><div><span>每日翻卡</span><strong>{preview.dailyFlipAllowance} 次</strong></div><div><span>有效期</span><strong>{preview.durationDays} 天</strong></div><p><Clock3 size={14}/>预览不会占用卡密；确认后将为当前账号激活。</p><button type="button" className="membership-submit" onClick={() => void confirm()} disabled={busy}>{busy ? "正在兑换…" : "确认兑换"}<Check size={17}/></button><button type="button" className="membership-cancel" onClick={() => setPreview(null)} disabled={busy}>返回修改</button></section>}
+        {preview && <section className="membership-redeem-preview" aria-live="polite"><span>权益确认</span><h2>{preview.planName || tierLabel(preview.tier)}</h2><div><span>每日翻卡</span><strong>{preview.dailyFlipAllowance} 次</strong></div><div><span>有效期</span><strong>{preview.durationDays} 天</strong></div><button type="button" className="membership-submit" onClick={() => void confirm()} disabled={busy}>{busy ? "正在兑换…" : "确认兑换"}<Check size={17}/></button><button type="button" className="membership-cancel" onClick={() => setPreview(null)} disabled={busy}>返回修改</button></section>}
       </>}
-      <section className="membership-redeem-help"><h2>还没有激活码？</h2><p>会员支持通过爱发电完成。支付与会员激活由平台订单和激活码流程分别处理。</p><a href="https://afdian.com/a/heikaka" target="_blank" rel="noopener noreferrer">前往爱发电 <ArrowRight size={15}/></a><Link href="/membership/redeem/history">查看兑换历史 <ArrowRight size={15}/></Link></section>
+      <section className="membership-redeem-help"><h2>还没有激活码？</h2><a href="https://afdian.com/a/heikaka" target="_blank" rel="noopener noreferrer">前往爱发电 <ArrowRight size={15}/></a><Link href="/membership/redeem/history">查看兑换历史 <ArrowRight size={15}/></Link></section>
     </>}
-    <footer className="membership-redeem-footnote"><ShieldCheck size={15}/>激活码由服务端验证并原子兑换，未登录状态不能兑换。</footer>
   </main>;
 }

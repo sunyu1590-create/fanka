@@ -44,6 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(170, "2026.12.18", listOf("登录页精简登录其他账号的冗余说明并重做协议勾选框；修复登录后资料页可能一直卡在加载的问题", "网页端会员中心、探索中心与客服中心完成模块化重排与文案折叠")),
     NativeRelease(169, "2026.12.17", listOf("修复登录页提示需勾选协议却找不到勾选按钮的问题：补上可见可点的协议勾选框，协议文本可直接点开", "网页端会员权益中心上线：AI 创作额度、每日翻倍卡、优先发布与申诉绿色通道等 15 项能力")),
     NativeRelease(168, "2026.12.17", listOf("会员中心与客服中心统一到网页版：新增赞赏码、限时减免价格、会员权益升级与学生见面活动", "客服中心支持自助答疑、AI 客服、人工工单与申诉入口")),
     NativeRelease(161, "2026.12.17", listOf("所有页面统一延伸到状态栏、转场不再跳动；详情页头图下移并随滚动渐移、顶部同图模糊补偿；顶栏玻璃去实底；系统通知并入消息未读与铃铛红点")),

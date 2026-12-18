@@ -135,28 +135,30 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
 
         val before = mutableState.value
         if (own) {
-            val profileReq = async { repository.myProfile() }
-            val postsReq = async { repository.myLibrary("own") }
-            val bookmarksReq = async { repository.myLibrary("bookmarks") }
-            val likedReq = async { repository.myLibrary("liked") }
-            val libraryStateReq = async { repository.myLibraryState() }
-            val progressionReq = async { repository.progression() }
-            val missionsReq = async { repository.dailyMissions() }
-            val badgesReq = async { repository.myAccessCodes() }
+            // 每个并行请求各自兜底：任何一个附属数据失败都不能取消整组任务，
+            // 否则父协程被取消后 loading 永远停在 true，页面看起来一卡在加载。
+            val profileReq = async { runCatching { repository.myProfile() } }
+            val postsReq = async { runCatching { repository.myLibrary("own") } }
+            val bookmarksReq = async { runCatching { repository.myLibrary("bookmarks") } }
+            val likedReq = async { runCatching { repository.myLibrary("liked") } }
+            val libraryStateReq = async { runCatching { repository.myLibraryState() } }
+            val progressionReq = async { runCatching { repository.progression() } }
+            val missionsReq = async { runCatching { repository.dailyMissions() } }
+            val badgesReq = async { runCatching { repository.myAccessCodes() } }
             try {
-                val data = profileReq.await()
+                val data = profileReq.await().getOrThrow()
                 val profileJson = data.optJSONObject("profile") ?: data
                 val profile = profileJson.toProfile(id)
-                val ownLibrary = postsReq.await()
+                val ownLibrary = postsReq.await().getOrDefault(JSONObject())
                 val owned = ownLibrary.optJSONArray("items").jsonObjects().map(HeikaPost::from)
-                val interactions = libraryStateReq.await().optJSONArray("interactions").jsonObjects()
+                val interactions = libraryStateReq.await().getOrNull()?.optJSONArray("interactions").jsonObjects().orEmpty()
                 val openedIds = interactions.asSequence().filter { it.optString("opened_at").isNotBlank() }
                     .mapNotNull { it.optJSONObject("posts")?.optInt("client_id")?.takeIf { id -> id > 0 } }.toSet()
                 val openedDates = interactions.asSequence().mapNotNull { row ->
                     if (row.optString("opened_at").isBlank()) null else row.optString("opened_at").take(10)
                 }.toSet()
-                val progression = progressionReq.await()
-                val missions = runCatching { missionsReq.await().optJSONArray("missions")?.jsonObjects() }.getOrNull()
+                val progression = progressionReq.await().getOrDefault(JSONObject())
+                val missions = missionsReq.await().getOrNull()?.optJSONArray("missions")?.jsonObjects()
                 val experience = progression.optInt("total")
                 val levels = listOf(0, 100, 240, 430, 680, 1000, 1390, 1850, 2380, 2980)
                 val levelIndex = levels.indexOfLast { experience >= it }.coerceAtLeast(0)
@@ -200,9 +202,9 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
                 if (runCatching { auth.current()?.userId }.getOrNull() != id) return@launch
                 mutableState.value = core
 
-                val badges = runCatching { parseBadges(badgesReq.await().optJSONArray("badges")) }.getOrNull()
-                val bookmarkLibrary = runCatching { bookmarksReq.await() }.getOrNull()
-                val likedLibrary = runCatching { likedReq.await() }.getOrNull()
+                val badges = runCatching { parseBadges(badgesReq.await().getOrNull()?.optJSONArray("badges")) }.getOrNull()
+                val bookmarkLibrary = bookmarksReq.await().getOrNull()
+                val likedLibrary = likedReq.await().getOrNull()
                 if (generation != loadGeneration || loadedFor != id) return@launch
                 if (runCatching { auth.current()?.userId }.getOrNull() != id) return@launch
                 val bookmarks = bookmarkLibrary?.optJSONArray("items")?.jsonObjects()?.map(HeikaPost::from)
@@ -220,10 +222,10 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
                 lastRefreshAt = System.currentTimeMillis()
                 runCatching { repository.saveMyProfileCache(id, encodeSnapshot(full)) }
             } catch (error: Throwable) {
-                if (error is CancellationException) throw error
                 if (generation == loadGeneration && loadedFor == id) {
                     mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "个人主页刷新失败") }
                 }
+                if (error is CancellationException) throw error
             }
         } else {
             runCatching {

@@ -97,7 +97,6 @@ export default function MemberNewsModule({ onOpenMembership }: { onOpenMembershi
           <span className="heika-news-module-gate-icon"><Crown size={18} /></span>
           <div className="heika-news-module-gate-copy">
             <strong>Pro 会员专属</strong>
-            <p>这里会持续更新最新 AI 模型动态与黑卡的产品进展，每两天一篇，只讲真正影响使用的部分。</p>
           </div>
           <button type="button" className="heika-news-module-gate-action" onClick={() => onOpenMembership?.()}>
             {data?.tier === "plus" ? "升级 Pro 查看" : "订阅 Pro 查看"}
@@ -154,7 +153,7 @@ export default function MemberNewsModule({ onOpenMembership }: { onOpenMembershi
           })}
         </div>
       ) : (
-        <p className="heika-news-module-empty"><Sparkles size={13} />第一期要闻正在写，很快与你见面。</p>
+        <p className="heika-news-module-empty"><Sparkles size={13} />暂无要闻</p>
       )}
     </section>
   );

@@ -40,10 +40,17 @@ class AccountViewModel @Inject constructor(
     val state = mutableState.asStateFlow()
 
     init {
+        // 恢复会话单独捕获异常并兜底关闭 loading，避免一次异常让页面永远停在骨架屏。
         viewModelScope.launch(HeikaCoroutineGuard) {
-            mutableState.value = AccountUiState(session = auth.restore(), loading = false)
-            mutableState.value = mutableState.value.copy(accounts = auth.savedAccounts())
-            auth.session.collect { session -> mutableState.value = mutableState.value.copy(session = session, loading = false, accounts = auth.savedAccounts()) }
+            val restored = runCatching { auth.restore() }.getOrNull()
+            mutableState.value = AccountUiState(session = restored, loading = false)
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            mutableState.update { it.copy(accounts = runCatching { auth.savedAccounts() }.getOrDefault(emptyList())) }
+            auth.session.collect { session ->
+                val accounts = runCatching { auth.savedAccounts() }.getOrDefault(emptyList())
+                mutableState.update { it.copy(session = session, loading = false, accounts = accounts) }
+            }
         }
     }
 

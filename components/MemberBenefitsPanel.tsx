@@ -94,7 +94,7 @@ export default function MemberBenefitsPanel({ onOpenMembership }: { onOpenMember
   if (error) {
     return (
       <section className="member-benefits-panel" aria-label="会员权益">
-        <div className="member-benefits-head"><h3>会员权益</h3><button type="button" onClick={() => void load()}>重试</button></div>
+        <div className="member-benefits-head"><h3>我的权益</h3><button type="button" onClick={() => void load()}>重试</button></div>
         <p className="member-benefits-empty">{error}</p>
       </section>
     );
@@ -106,36 +106,34 @@ export default function MemberBenefitsPanel({ onOpenMembership }: { onOpenMember
   return (
     <section className="member-benefits-panel" aria-label="会员权益">
       <div className="member-benefits-head">
-        <h3>会员权益</h3>
+        <h3>我的权益</h3>
         <span>{signedIn ? `当前 ${tier === "pro" ? "Pro" : tier === "plus" ? "Plus" : "Free"}` : "未登录"}</span>
       </div>
 
       {signedIn && data ? (
         <div className="member-benefits-usage">
           <div className="member-benefits-usage-item">
-            <span><Zap size={13} />AI 创作额度</span>
+            <div className="member-benefits-usage-label"><Zap size={14} /><span>AI 创作额度</span></div>
             <strong>{data.aiCredits.remaining} / {data.aiCredits.total}</strong>
-            <small>{data.aiCredits.total ? `本周期剩余 ${data.aiCredits.remaining} 次` : "当前没有可用额度"}</small>
+            <small>{data.aiCredits.total ? "本周期剩余" : "暂无可用额度"}</small>
           </div>
           <div className="member-benefits-usage-item">
-            <span><Gauge size={13} />每日翻倍卡</span>
+            <div className="member-benefits-usage-label"><Gauge size={14} /><span>每日翻倍卡</span></div>
             <strong>{data.flipBoost.available ? "可用" : data.flipBoost.usedToday ? "已使用" : "未开通"}</strong>
-            <small>{data.flipBoost.available ? "今天可把翻卡额度翻倍" : data.flipBoost.usedToday ? "明天再来" : "Pro 会员每日一张"}</small>
             {data.flipBoost.available ? (
               <button type="button" className="member-benefits-act" disabled={acting === "flip_boost"} onClick={() => void act("flip_boost")}>
                 {acting === "flip_boost" ? "启用中…" : "立即翻倍"}
               </button>
-            ) : null}
+            ) : <small>{data.flipBoost.usedToday ? "明天再来" : "Pro 每日一张"}</small>}
           </div>
           <div className="member-benefits-usage-item">
-            <span><Sparkles size={13} />优先体验</span>
-            <strong>{data.featureFlags.length}</strong>
-            <small>{data.featureFlags.length ? "个功能已对你开放" : "暂未开放新功能"}</small>
+            <div className="member-benefits-usage-label"><Sparkles size={14} /><span>优先体验</span></div>
+            <strong>{data.featureFlags.length} 项</strong>
             {data.featureFlags.length ? (
               <button type="button" className="member-benefits-act" disabled={acting === "feature.toggle"} onClick={() => void act("feature.toggle", { key: data.featureFlags[0].key })}>
-                {acting === "feature.toggle" ? "切换中…" : `开启「${data.featureFlags[0].title}」`}
+                {acting === "feature.toggle" ? "切换中…" : `开启${data.featureFlags[0].title}`}
               </button>
-            ) : null}
+            ) : <small>暂未开放</small>}
           </div>
         </div>
       ) : null}

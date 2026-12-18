@@ -800,6 +800,7 @@ export default function Community({
   const [recentExperienceOpen, setRecentExperienceOpen] = useState(false);
   const [recentFlipsExpanded, setRecentFlipsExpanded] = useState(false);
   const [explorationHistoryOpen, setExplorationHistoryOpen] = useState(false);
+  const [recentExpanded, setRecentExpanded] = useState(false);
   // 历史按天分页：先展示最近 5 天，避免一次性渲染全部记录。
   const [explorationHistoryLimit, setExplorationHistoryLimit] = useState(5);
   // 探索档案的服务端口径：本地 opened 只覆盖这台设备，换设备会全部归零。
@@ -6691,8 +6692,7 @@ export default function Community({
         <section className="page exploration-center-page explore-page">
           <header className="explore-hero">
             <span className="explore-hero-kicker">探索档案</span>
-            <h1>每一次发现，都值得留下痕迹<span className="red-dot">.</span></h1>
-            <p>从今日的卡片开始，记录属于你的探索轨迹。</p>
+            <h1>探索中心<span className="red-dot">.</span></h1>
           </header>
 
           <div className="explore-metrics" aria-label="探索概览">
@@ -6709,7 +6709,68 @@ export default function Community({
             )}
           </div>
 
-          <section className="explore-block" aria-label="28 天探索轨迹">
+          <MemberNewsModule onOpenMembership={() => openSettingsDetail("membership", "mine")} />
+
+          <div className="explore-feature-grid" aria-label="探索功能">
+            <button type="button" className="explore-feature-card is-primary" onClick={() => openMineFeature("card-chain", "exploration-center")}>
+              <span className="explore-feature-icon"><GitBranch size={19} /></span>
+              <strong>卡片接龙</strong>
+              <ChevronRight size={16} />
+            </button>
+            <button type="button" className="explore-feature-card" onClick={() => openCoExplore("exploration-center")}>
+              <span className="explore-feature-icon"><UsersRound size={19} /></span>
+              <strong>与好友一起探索</strong>
+              <ChevronRight size={16} />
+            </button>
+            <button type="button" className="explore-feature-card" onClick={() => openMineFeature("monthly-recap", "exploration-center")}>
+              <span className="explore-feature-icon"><Sparkles size={19} /></span>
+              <strong>探索月报</strong>
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
+          <section className="explore-block explore-section-card" aria-label="最近发现">
+            <div className="explore-block-head">
+              <h2>最近发现</h2>
+              <span>{recentDiscoveries.length} 条</span>
+            </div>
+            {recentDiscoveries.length ? (
+              <>
+                <div className="explore-discoveries">
+                  {recentDiscoveries.slice(0, recentExpanded ? recentDiscoveries.length : 2).map(({ date, post }) => {
+                    const tier = state.rarityTiers[post.id] || state.revealed[post.id]?.rarityTier || post.rarityTier;
+                    const rareTier = tier === "S" || tier === "SS" || tier === "SSS" ? tier : null;
+                    const excerpt = markdownToText(post.body || "").replace(/\s+/g, " ").trim().slice(0, 88);
+                    return (
+                      <button
+                        key={`${date}-${post.id}`}
+                        type="button"
+                        className="explore-discovery"
+                        onClick={() => openPost(post.id, state.revealed[post.id] ? "today" : "discover", null, post)}
+                      >
+                        <span className="explore-discovery-meta">
+                          <small>{post.tag}</small>
+                          <small>{date.slice(5).replace("-", ".")}</small>
+                          {rareTier && <i className={`rarity-history-chip rarity-tier-${rareTier}`}>{rareTier}</i>}
+                        </span>
+                        <strong>{post.title}</strong>
+                        {excerpt && <span className="explore-discovery-excerpt">{excerpt}{markdownToText(post.body || "").length > 88 ? "…" : ""}</span>}
+                        <span className="explore-discovery-open">查看详情 <ChevronRight size={14} /></span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {recentDiscoveries.length > 2 ? (
+                  <button type="button" className="explore-fold-toggle" aria-expanded={recentExpanded} onClick={() => setRecentExpanded((open) => !open)}>
+                    {recentExpanded ? "收起" : `展开其余 ${recentDiscoveries.length - 2} 条`}
+                    <ChevronDown size={15} style={{ transform: recentExpanded ? "rotate(180deg)" : undefined }} />
+                  </button>
+                ) : null}
+              </>
+            ) : <div className="empty">翻开第一张卡片后，这里会留下你的近期发现。</div>}
+          </section>
+
+          <section className="explore-block explore-section-card" aria-label="28 天探索轨迹">
             <div className="explore-block-head">
               <h2>28 天探索轨迹</h2>
               <span>{activeDayCount} 天有记录</span>
@@ -6745,73 +6806,14 @@ export default function Community({
                     return <button key={item.id} type="button" onClick={() => openPost(item.id, "today", null, item)}><span>{item.tag}</span>{rareTier && <i className={`rarity-history-chip rarity-tier-${rareTier}`}>{rareTier}</i>}<strong>{item.title}</strong><ChevronRight size={15} /></button>;
                   })}
                 </div>
-              ) : <p className="explore-empty-line">这一天还没有翻开新卡片。翻一张，轨迹就会多一个点。</p>}
+              ) : <p className="explore-empty-line">这一天还没有翻开新卡片。</p>}
             </div>
           </section>
-
-          <section className="explore-block" aria-label="最近发现">
-            <div className="explore-block-head">
-              <h2>最近发现</h2>
-              <span>最近 {Math.min(recentDiscoveries.length, 6)} 条</span>
-            </div>
-            {recentDiscoveries.length ? (
-              <div className="explore-discoveries">
-                {recentDiscoveries.slice(0, 6).map(({ date, post }) => {
-                  const tier = state.rarityTiers[post.id] || state.revealed[post.id]?.rarityTier || post.rarityTier;
-                  const rareTier = tier === "S" || tier === "SS" || tier === "SSS" ? tier : null;
-                  const excerpt = markdownToText(post.body || "").replace(/\s+/g, " ").trim().slice(0, 88);
-                  return (
-                    <button
-                      key={`${date}-${post.id}`}
-                      type="button"
-                      className="explore-discovery"
-                      onClick={() => openPost(post.id, state.revealed[post.id] ? "today" : "discover", null, post)}
-                    >
-                      <span className="explore-discovery-meta">
-                        <small>{post.tag}</small>
-                        <small>{date.slice(5).replace("-", ".")}</small>
-                        {rareTier && <i className={`rarity-history-chip rarity-tier-${rareTier}`}>{rareTier}</i>}
-                      </span>
-                      <strong>{post.title}</strong>
-                      {excerpt && <span className="explore-discovery-excerpt">{excerpt}{markdownToText(post.body || "").length > 88 ? "…" : ""}</span>}
-                      <span className="explore-discovery-open">查看详情 <ChevronRight size={14} /></span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : <div className="empty">翻开第一张卡片后，这里会留下你的近期发现。</div>}
-          </section>
-
-          <div className="explore-pair" aria-label="和探索者一起">
-            <button type="button" onClick={() => openCoExplore("exploration-center")}>
-              <span className="explore-pair-icon"><UsersRound size={18} /></span>
-              <strong>与好友一起探索</strong>
-              <small>共同翻卡，分享发现</small>
-              <em>进入 <ChevronRight size={13} /></em>
-            </button>
-            <button type="button" onClick={() => openMineFeature("card-chain", "exploration-center")}>
-              <span className="explore-pair-icon"><GitBranch size={18} /></span>
-              <strong>卡片接龙</strong>
-              <small>从一张卡片续写故事</small>
-              <em>进入 <ChevronRight size={13} /></em>
-            </button>
-          </div>
-
-          <MemberNewsModule onOpenMembership={() => openSettingsDetail("membership", "mine")} />
-
-          <button type="button" className="explore-recap-entry" onClick={() => openMineFeature("monthly-recap", "exploration-center")}>
-            <span className="explore-recap-icon"><Sparkles size={18} /></span>
-            <span className="explore-recap-copy">
-              <strong>探索月报</strong>
-              <small>本月探索次数、活跃天数与兴趣分布</small>
-            </span>
-            <ChevronRight size={17} />
-          </button>
 
           {appDownloadUrl && !(typeof window !== "undefined" && "HeikaNative" in window) && (
             <a className="mine-download-card exploration-download-card" href={appDownloadUrl} target="_blank" rel="noopener noreferrer">
               <span className="mine-download-icon"><Smartphone size={17} /></span>
-              <span className="mine-download-copy"><strong>下载黑卡 App</strong><small>安卓客户端 · 原生体验，支持消息推送</small></span>
+              <span className="mine-download-copy"><strong>下载黑卡 App</strong></span>
               <span className="mine-download-go">去下载<ChevronRight size={14} /></span>
             </a>
           )}
@@ -6849,7 +6851,7 @@ export default function Community({
                   )}
                 </>
               ) : <div className="empty">翻开第一张卡，开始记录。</div>
-            ) : <p className="explore-empty-line">按日期归档的全部探索记录，展开后可以回到任意一天。</p>}
+            ) : null}
           </section>
         </section>
       )}

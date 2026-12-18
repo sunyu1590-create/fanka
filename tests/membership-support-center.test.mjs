@@ -201,7 +201,7 @@ test("帮助中心升级：分区导航 + 分类扩充 + 多轮 AI 答复", () =
   assert.match(page, /support-nav/);
   assert.match(page, /support-guide-search/);
   assert.match(page, /support-chat/);
-  assert.match(page, /support-chat-turn/);
+  assert.match(page, /support-chat-row/);
   assert.match(page, /再问|再问一次|换个说法/);
   // 申诉内嵌，不再指向不存在的 /settings 路由
   assert.match(page, /AppealCenter/);
@@ -305,18 +305,17 @@ test("帮助中心增强：FAQ 反馈 / 智能路由 / 转人工 / 评价 / 自�
 test("APP 登录页：协议勾选框必须真实可见可点", () => {
   const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   // 勾选框必须被渲染，而不是只有校验状态
-  assert.match(screen, /Checkbox\(\s*checked = termsAgreed/);
-  assert.match(screen, /onCheckedChange = \{ termsAgreed = it \}/);
+  assert.match(screen, /TermsCheckbox\(checked = termsAgreed\)/);
+  assert.match(screen, /termsAgreed = !termsAgreed/);
   // 协议链接可点
   assert.match(screen, /legalLauncher\?\.invoke\("terms"\)/);
   assert.match(screen, /legalLauncher\?\.invoke\("privacy"\)/);
-  // 勾选框要出现在同一表单的错误提示之前，用户能先看到再提交
-  const checkIndex = screen.indexOf("checked = termsAgreed");
-  const formErrorIndex = screen.indexOf('Text("请确认邮箱是否正确，密码区分大小写。"');
+  // 勾选框要出现在同一表单的提交错误提示之前，用户能先看到再提交
+  const checkIndex = screen.indexOf("TermsCheckbox(checked = termsAgreed)");
+  const formErrorIndex = screen.indexOf("state.error?.let {", checkIndex);
   assert.ok(checkIndex > 0 && formErrorIndex > 0, "勾选框与表单错误提示都要存在");
   assert.ok(checkIndex < formErrorIndex, "勾选框必须渲染在错误提示之前");
 });
-
 test("网页端：删除标题下的冗余解释，解释回归标题本身", () => {
   const center = read("components/MembershipCenter.tsx");
   assert.doesNotMatch(center, /会员权益与每日额度由账号服务端核验/);

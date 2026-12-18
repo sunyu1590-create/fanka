@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, Clock3, Headphones, MessageSquare, RotateCcw, Search, Send, ShieldAlert } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, Headphones, MessageSquare, RotateCcw, Search, Send, ShieldAlert, UserRound } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 import AppealCenter from "./AppealCenter";
 
 /**
- * 客服中心：自助答疑（分区目录）、AI 客服（多轮对话）、人工客服工单、账号与作品申诉。
- * 人工客服由微信个人账号承接，平台承诺 24 小时内回复；申诉结果 72 小时、举报类 4 个工作日。
+ * 客服中心：自助答疑、AI 客服（多轮对话）、人工工单、快捷自助、黑卡动态与申诉。
+ * 说明性文案统一收进底部折叠区，首屏只保留功能模块。
  */
 type Faq = { id: string; category: string; question: string; answer: string; hits?: number };
 type Category = { key: string; label: string };
@@ -90,6 +90,7 @@ export default function SupportCenter() {
   const [exportList, setExportList] = useState<{ id: string; kind: string; status: string; created_at: string }[]>([]);
   const [timeline, setTimeline] = useState<{ kind: string; ref_id: string; title: string; excerpt: string; category: string; published_at: string }[]>([]);
   const [selfServiceBusy, setSelfServiceBusy] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const loadFaqs = useCallback(async () => {
@@ -223,7 +224,7 @@ export default function SupportCenter() {
     setError("");
     try {
       const data = await cloudRequest("/api/v1/support", { action: "chat.handoff", messages: chatTurns }) as { ticket?: { id: string } };
-      setNotice("已转人工客服，完整对话已附在工单里，我们会在 24 小时内联系你。");
+      setNotice("已转人工客服，完整对话已附在工单里");
       setChatTurns([]);
       setChatReply(null);
       await loadTickets();
@@ -268,7 +269,7 @@ export default function SupportCenter() {
     setRatingDraft((current) => ({ ...current, [id]: rating }));
     try {
       await cloudRequest("/api/v1/support", { action: "rate", ticketId: id, rating });
-      setNotice("感谢你的评价。低于 3 分的工单会自动提级给管理员处理。");
+      setNotice("感谢你的评价。");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "评价提交失败");
     }
@@ -290,7 +291,7 @@ export default function SupportCenter() {
     try {
       await cloudRequest("/api/v1/support", { action: "create", subject: newSubject, content: newContent, category: newCategory });
       setNewSubject(""); setNewContent("");
-      setNotice("工单已提交，我们会在 24 小时内通过微信与你联系，并在站内通知中心同步进度。");
+      setNotice("工单已提交，我们会在 24 小时内与你联系。");
       await loadTickets();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "提交失败");
@@ -348,9 +349,7 @@ export default function SupportCenter() {
         <Link href="/" className="support-back"><ArrowLeft size={16} />返回黑卡</Link>
 
         <header className="support-head">
-          <span className="support-eyebrow"><Headphones size={14} />黑卡客服中心</span>
-          <h1>有问题，我们在这儿</h1>
-          <p>先在自助答疑里找答案；找不到就问 AI 客服，它会基于官方问答库多轮回答你；还是不行就提交工单，人工客服会在 24 小时内联系你。</p>
+          <h1><Headphones size={22} />客服中心</h1>
         </header>
 
         <nav className="support-nav" aria-label="客服中心分区">
@@ -359,7 +358,7 @@ export default function SupportCenter() {
           ))}
         </nav>
 
-        <section className="support-section" id="support-guide" aria-label="自助答疑">
+        <section className="support-section support-card" id="support-guide" aria-label="自助答疑">
           <div className="support-section-head">
             <h2>自助答疑</h2>
             <span>{totalMatches} 个问题</span>
@@ -369,7 +368,7 @@ export default function SupportCenter() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索问题或答案，例如：会员、申诉、私聊文件"
+              placeholder="搜索问题或答案"
               aria-label="搜索常见问题"
             />
             {query ? <button type="button" onClick={() => setQuery("")}>清除</button> : null}
@@ -385,7 +384,6 @@ export default function SupportCenter() {
             <div key={group.key} className="support-faq-group">
               <div className="support-faq-group-head">
                 <strong>{group.label}</strong>
-                <span>{group.hint}</span>
               </div>
               {group.sections.map((section) => (
                 <div key={section.category.key} className="support-faq-section">
@@ -417,30 +415,31 @@ export default function SupportCenter() {
                   </div>
                 </div>
               ))}
-              {!group.total ? <p className="support-empty">这一区暂时没有内容，可以直接提问或提交工单。</p> : null}
+              {!group.total ? <p className="support-empty">这一区暂时没有内容。</p> : null}
             </div>
           ))}
-          {!totalMatches ? <p className="support-empty">没有匹配的问题，换个说法或直接问 AI 客服。</p> : null}
+          {!totalMatches ? <p className="support-empty">没有匹配的问题。</p> : null}
         </section>
 
-        <section className="support-section support-chat" id="support-chat" aria-label="AI 客服">
+        <section className="support-section support-card support-chat" id="support-chat" aria-label="AI 客服">
           <div className="support-section-head">
             <h2>AI 客服</h2>
-            <span>基于官方问答库检索，多轮回答</span>
           </div>
 
           <div className="support-chat-box">
             <div className="support-chat-head">
-              <Bot size={15} />
-              <strong>黑卡客服助手</strong>
-              <span>回答只依据官方资料，不会编造</span>
-              {chatTurns.length ? <button type="button" onClick={resetChat}><RotateCcw size={13} />重新开始</button> : null}
+              <span className="support-chat-avatar"><Bot size={18} /></span>
+              <div className="support-chat-identity">
+                <strong>黑卡客服助手</strong>
+                <small>基于官方问答库</small>
+              </div>
+              {chatTurns.length ? <button type="button" className="support-chat-reset" onClick={resetChat}><RotateCcw size={13} />重新开始</button> : null}
             </div>
 
             <div className="support-chat-log">
               {!chatTurns.length ? (
                 <div className="support-chat-welcome">
-                  <p>可以连续提问，我会记住上下文。例如先问「会员多少钱」，再问「那怎么开通」。</p>
+                  <p className="support-chat-greeting">你好，有什么可以帮你？</p>
                   <div className="support-chat-quick">
                     {QUICK_ASKS.map((item) => (
                       <button key={item} type="button" onClick={() => { setChatInput(item); }}>{item}</button>
@@ -450,15 +449,27 @@ export default function SupportCenter() {
               ) : null}
 
               {chatTurns.map((turn, index) => (
-                <div key={`${turn.role}-${index}`} className={`support-chat-turn is-${turn.role}`}>
-                  <span className="support-chat-role">{turn.role === "user" ? "我" : "客服"}</span>
-                  <p>{turn.content}</p>
+                <div key={`${turn.role}-${index}`} className={`support-chat-row is-${turn.role}`}>
+                  {turn.role === "assistant" ? <span className="support-chat-row-avatar" aria-hidden="true"><Bot size={14} /></span> : null}
+                  <div className="support-chat-bubble"><p>{turn.content}</p></div>
+                  {turn.role === "user" ? <span className="support-chat-row-avatar is-user" aria-hidden="true"><UserRound size={14} /></span> : null}
                 </div>
               ))}
 
-              {chatting ? <div className="support-chat-turn is-assistant is-typing"><span className="support-chat-role">客服</span><p>正在查阅官方资料…</p></div> : null}
+              {chatting ? (
+                <div className="support-chat-row is-assistant is-typing">
+                  <span className="support-chat-row-avatar" aria-hidden="true"><Bot size={14} /></span>
+                  <div className="support-chat-bubble"><p>正在查阅官方资料…</p></div>
+                </div>
+              ) : null}
               <div ref={chatEndRef} />
             </div>
+
+            {chatReply?.fallback ? (
+              <p className="support-chat-notice">官方资料里没有对应答案，可以换个说法，或直接<a href="#support-ticket">提交工单</a>。</p>
+            ) : null}
+            {chatReply?.quotaLimited ? <p className="support-chat-notice">提问太频繁，稍后再继续聊。</p> : null}
+            {chatReply?.modelUnavailable ? <p className="support-chat-notice">智能回复暂不可用，以下是官方资料里的答案。</p> : null}
 
             {chatReply?.sources?.length ? (
               <details className="support-chat-sources">
@@ -471,12 +482,6 @@ export default function SupportCenter() {
                 ))}
               </details>
             ) : null}
-
-            {chatReply?.fallback ? (
-              <p className="support-chat-notice">官方资料里没有找到对应答案。可以换个说法再问一次，或者直接<a href="#support-ticket">提交人工工单</a>。</p>
-            ) : null}
-            {chatReply?.quotaLimited ? <p className="support-chat-notice">提问太频繁，先给你官方资料里的答案，稍后再继续聊。</p> : null}
-            {chatReply?.modelUnavailable ? <p className="support-chat-notice">智能回复暂时不可用，下面是官方资料里的原始答案。</p> : null}
 
             {chatTurns.length ? (
               <button type="button" className="support-chat-handoff" disabled={handoffBusy} onClick={() => void handoffToHuman()}>
@@ -495,47 +500,24 @@ export default function SupportCenter() {
                     void ask();
                   }
                 }}
-                rows={2}
-                placeholder="描述你的问题，Enter 发送、Shift+Enter 换行"
+                rows={1}
+                placeholder="输入问题，Enter 发送"
                 aria-label="向 AI 客服提问"
               />
-              <button type="button" onClick={() => void ask()} disabled={chatting || !chatInput.trim()}><Send size={15} />发送</button>
+              <button type="button" aria-label="发送" onClick={() => void ask()} disabled={chatting || !chatInput.trim()}><Send size={16} /><span>发送</span></button>
             </div>
+            {error ? <p className="support-error" role="alert">{error}</p> : null}
           </div>
         </section>
 
-        <section className="support-section" id="support-timeline" aria-label="黑卡动态">
-          <div className="support-section-head">
-            <h2>黑卡动态</h2>
-            <span>{timeline.length} 条</span>
-          </div>
-          {timeline.length ? (
-            <ol className="support-timeline">
-              {timeline.map((item) => (
-                <li key={`${item.kind}-${item.ref_id}`}>
-                  <span className="support-timeline-kind">{item.kind === "notice" ? "要闻" : "公告"}</span>
-                  <div>
-                    <strong>{item.title}</strong>
-                    {item.excerpt ? <p>{item.excerpt}</p> : null}
-                  </div>
-                  <time dateTime={item.published_at}>{new Date(item.published_at).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}</time>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="support-empty">暂无动态。</p>
-          )}
-        </section>
-
-        <section className="support-section" id="support-self-service" aria-label="快捷自助">
+        <section className="support-section support-card" id="support-self-service" aria-label="快捷自助">
           <div className="support-section-head">
             <h2>快捷自助</h2>
-            <span>不用等客服</span>
           </div>
           <div className="support-self-service-grid">
             <button type="button" onClick={() => void runSelfService("reset")} disabled={Boolean(selfServiceBusy)}>
               <strong>重置密码</strong>
-              <small>通过邮箱验证码设置新密码</small>
+              <small>邮箱验证码设置新密码</small>
             </button>
             <button type="button" onClick={() => void runSelfService("redeem")} disabled={Boolean(selfServiceBusy)}>
               <strong>兑换会员</strong>
@@ -580,17 +562,36 @@ export default function SupportCenter() {
           ) : null}
         </section>
 
-        <section className="support-section" id="support-ticket" aria-label="人工客服">
+        <section className="support-section support-card" id="support-timeline" aria-label="黑卡动态">
+          <div className="support-section-head">
+            <h2>黑卡动态</h2>
+            <span>{timeline.length} 条</span>
+          </div>
+          {timeline.length ? (
+            <ol className="support-timeline">
+              {timeline.map((item) => (
+                <li key={`${item.kind}-${item.ref_id}`}>
+                  <span className="support-timeline-kind">{item.kind === "notice" ? "要闻" : "公告"}</span>
+                  <div>
+                    <strong>{item.title}</strong>
+                    {item.excerpt ? <p>{item.excerpt}</p> : null}
+                  </div>
+                  <time dateTime={item.published_at}>{new Date(item.published_at).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}</time>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="support-empty">暂无动态。</p>
+          )}
+        </section>
+
+        <section className="support-section support-card" id="support-ticket" aria-label="人工客服">
           <div className="support-section-head">
             <h2>人工客服</h2>
-            <span>微信联系，24 小时内回复</span>
           </div>
 
           <div className="support-ticket-new" id="support-ticket-form">
-            <div className="support-ticket-new-head">
-              <h3>提交工单</h3>
-              <p>人工客服通过微信与你联系，承诺 24 小时内回复；处理结果会同步到站内通知中心、邮件与 APP 推送。</p>
-            </div>
+            <div className="support-ticket-new-head"><h3>提交工单</h3></div>
             <div className="support-ticket-form">
               <label><span>问题类型</span><ChoiceSelect label="问题类型" value={newCategory} onChange={setNewCategory} options={TICKET_CATEGORIES} /></label>
               <label><span>标题</span><input value={newSubject} onChange={(event) => setNewSubject(event.target.value)} placeholder="一句话说明问题" /></label>
@@ -606,15 +607,13 @@ export default function SupportCenter() {
                   ))}
                 </div>
               ) : null}
-              {error ? <p className="support-error" role="alert">{error}</p> : null}
               {notice ? <p className="support-notice">{notice}</p> : null}
               <button type="button" className="support-submit" disabled={busy || newSubject.trim().length < 4 || newContent.trim().length < 10} onClick={() => void createTicket()}>{busy ? "提交中…" : "提交工单"}</button>
             </div>
           </div>
 
           <div className="support-ticket-list">
-            <h3>我的问题</h3>
-            <span className="support-ticket-count">{tickets.length} 条记录</span>
+            <div className="support-ticket-list-head"><h3>我的问题</h3><span className="support-ticket-count">{tickets.length} 条</span></div>
             {tickets.length ? tickets.map((ticket) => (
               <div key={ticket.id} className={`support-ticket-item status-${ticket.status}${activeTicket?.id === ticket.id ? " is-active" : ""}`}>
                 <button type="button" onClick={() => void openTicket(ticket.id)}>
@@ -659,25 +658,21 @@ export default function SupportCenter() {
           </div>
         </section>
 
-        <section className="support-section" id="support-appeal" aria-label="申诉与反馈">
+        <section className="support-section support-card" id="support-appeal" aria-label="申诉与反馈">
           <div className="support-section-head">
             <h2>申诉与反馈</h2>
-            <span>账号 72 小时 · 作品 4 个工作日</span>
           </div>
 
           <div className="support-appeal-grid">
             <div className="support-appeal-card">
-              <ShieldAlert size={17} />
+              <ShieldAlert size={18} />
               <strong>账号申诉</strong>
-              <span>账号被限制或误封时提交，需附截图与情况说明，平台统一裁决，通常 72 小时内出结果。</span>
             </div>
             <div className="support-appeal-card">
-              <MessageSquare size={17} />
+              <MessageSquare size={18} />
               <strong>作品申诉</strong>
-              <span>作品被下架、评论被隐藏时提交；举报类内容的处理时效为 4 个工作日。</span>
             </div>
           </div>
-          <p className="support-appeal-note"><Clock3 size={13} /> 申诉与举报结果会通过站内通知中心、邮件与 APP 推送同时通知你。</p>
 
           {accountId ? (
             <AppealCenter accountId={accountId} onLogin={() => undefined} onNotice={(message) => setNotice(message)} />
@@ -686,11 +681,42 @@ export default function SupportCenter() {
               <AlertCircle size={16} />
               <div>
                 <strong>登录后即可提交申诉</strong>
-                <p>申诉需要能看到你的作品与处理记录。请先在黑卡登录，再回到这里提交。</p>
               </div>
               <Link href="/">去登录</Link>
             </div>
           )}
+          {notice ? <p className="support-notice">{notice}</p> : null}
+        </section>
+
+        <section className="support-card hm-disclosure" aria-label="详细说明">
+          <button type="button" className="hm-disclosure-toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
+            <span>详细说明</span>
+            <em>{detailsOpen ? "收起" : "查看"}<ChevronDown size={15} className={detailsOpen ? "is-open" : ""} /></em>
+          </button>
+          {detailsOpen ? (
+            <div className="hm-disclosure-body">
+              <div className="hm-disclosure-item">
+                <h4>客服承诺</h4>
+                <p>人工客服通过微信与你联系，承诺 24 小时内回复；处理结果会同步到站内通知中心、邮件与 APP 推送。</p>
+              </div>
+              <div className="hm-disclosure-item">
+                <h4>AI 客服</h4>
+                <p>基于官方问答库检索，多轮回答；回答只依据官方资料，不会编造。遇到资料未覆盖的问题会自动建议转人工。</p>
+              </div>
+              <div className="hm-disclosure-item">
+                <h4>申诉时效</h4>
+                <p>账号被限制或误封时提交账号申诉，需附截图与情况说明，平台统一裁决，通常 72 小时内出结果。作品被下架、评论被隐藏时提交作品申诉；举报类内容的处理时效为 4 个工作日。申诉与举报结果会通过站内通知中心、邮件与 APP 推送同时通知你。</p>
+              </div>
+              <div className="hm-disclosure-item">
+                <h4>问答分区</h4>
+                <p>按使用场景整理常见问题：先看热门问题，也可以按账号、创作、会员、私聊等分类查找。评价低于 3 分的工单会自动提级给管理员处理。</p>
+              </div>
+              <div className="hm-disclosure-item">
+                <h4>工单评价</h4>
+                <p>已回复的工单可以打 1–5 分，低于 3 分会自动提级复核。</p>
+              </div>
+            </div>
+          ) : null}
         </section>
       </div>
     </main>

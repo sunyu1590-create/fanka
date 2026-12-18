@@ -88,7 +88,6 @@ export default function StudentProgramPage() {
         <header className="student-program-head">
           <span className="student-program-eyebrow"><GraduationCap size={14} />AI 见面活动</span>
           <h1>学生专享 · 赠 3 个月 Pro</h1>
-          <p>面向在读大学生与想了解 AI 的朋友：答对题就能拿到会员，不需要任何证明材料。</p>
         </header>
 
         {phase === "intro" && (
@@ -155,7 +154,7 @@ export default function StudentProgramPage() {
               </>
             ) : (
               <>
-                <p className="student-program-hint">剩余机会：{result.attemptsLeft} 次。题目以最新 AI 模型信息为准，可以先去探索中心看看会员要闻，再回来挑战。</p>
+                <p className="student-program-hint">剩余机会：{result.attemptsLeft} 次</p>
                 <button type="button" className="student-program-start" disabled={busy || result.attemptsLeft <= 0} onClick={() => { setResult(null); void start(); }}>
                   <RotateCcw size={15} />再试一次
                 </button>
@@ -175,6 +174,12 @@ export default function StudentProgramPage() {
             <Link className="student-program-start" href="/membership">回到会员中心</Link>
           </section>
         )}
+        <details className="student-program-details">
+          <summary><span>详细说明</span><em>查看</em></summary>
+          <p>面向在读大学生与想了解 AI 的朋友：答对题就能拿到会员，不需要任何证明材料。</p>
+          <p>题目以最新 AI 模型信息为准，可以先去探索中心看看会员要闻，再回来挑战。</p>
+          <p>通过后填写学校、学号与姓名，系统自动发放，不需要人工审核。</p>
+        </details>
       </div>
     </main>
   );

@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.75",
+    date: "2026.12.18",
+    notes: [
+      { category: "体验优化", text: "会员中心重排：方案、权益对比、赞赏码、支持者名录、学生活动与支持入口统一为方框模块，修正字号与表格排版。" },
+      { category: "体验优化", text: "标题下的说明文案收进底部「详细说明」，默认折叠点击查看；学生活动、兑换页、双人探索与月报等页面同步清理冗余说明。" },
+      { category: "体验优化", text: "探索中心把会员要闻与卡片接龙等功能入口前置到顶部，最近发现默认只展示最新两条，其余折叠展开。" },
+      { category: "体验优化", text: "客服中心统一模块方框样式，重做 AI 客服对话界面；申诉中心、工单与快捷自助样式统一。" },
+      { category: "问题修复", text: "修复 APP 登录页加载卡死：会话恢复异常时正确结束加载态；个人主页资料加载中任一附属请求失败不再导致整页停在加载。" },
+    ],
+  },  {
     version: "2.78.74",
     date: "2026.12.17",
     notes: [
