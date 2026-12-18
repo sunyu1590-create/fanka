@@ -7,6 +7,13 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.77",
+    date: "2026.12.18",
+    notes: [
+      { category: "体验优化", text: "管理后台 OLED Bento 2.2 升级：开关统一为 iOS 胶囊样式，提示统一为 Toast，排版支持双密度切换并完成细节收口。" },
+      { category: "体验优化", text: "管理后台各工作台与面板同步适配新视觉规范，操作反馈与信息层次更清晰。" },
+    ],
+  },  {
     version: "2.78.76",
     date: "2026.12.18",
     notes: [
