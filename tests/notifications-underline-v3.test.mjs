@@ -74,8 +74,8 @@ test("v3.4 版本号同步", () => {
   assert.match(read("package.json"), /"version": "2\.78\.81"/);
   assert.match(read("lib/release-notes.ts"), /version: "2\.78\.81"/);
   const gradle = read("android-native/app/build.gradle.kts");
-  assert.match(gradle, /versionCode = 176/);
-  assert.match(gradle, /versionName = "2.40.41"/);
+  assert.match(gradle, /versionCode = 177/);
+  assert.match(gradle, /versionName = "2.40.42"/);
   const about = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
   assert.match(about, /NativeRelease\(152, "2026\.12\.16"/);
 });

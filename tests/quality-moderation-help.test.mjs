@@ -124,8 +124,8 @@ test("安卓端同步支持求助帖、驳回申诉与重提", () => {
   assert.match(publish, /helpPost/);
   assert.match(publish, /postKind = if \(current\.helpPost\) "help" else "normal"/);
   const gradle = read("android-native/app/build.gradle.kts");
-  assert.match(gradle, /versionCode = 176/);
-  assert.match(gradle, /versionName = "2.40.41"/);
+  assert.match(gradle, /versionCode = 177/);
+  assert.match(gradle, /versionName = "2.40.42"/);
 });
 
 test("存量精选 AI 内容清洗只迁移教程科普并保留反思观点类", () => {

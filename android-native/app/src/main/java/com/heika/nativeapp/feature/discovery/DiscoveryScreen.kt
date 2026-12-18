@@ -505,8 +505,9 @@ private fun DiscoveryFeedHeading(title: String, count: Int?, onRefresh: () -> Un
 @Composable
 private fun RecentOpenedSection(items: List<RecentOpenedPost>, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Text("最近翻开的卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
             Text("随时回来继续阅读", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
         }
         LazyRow(
@@ -882,6 +883,13 @@ internal fun FeedGrid(
         if (header != null) item(key = "discovery-filter-panel", span = StaggeredGridItemSpan.FullLine) {
             Box(Modifier.fullBleedHorizontal(18.dp)) { header() }
         }
+        // 黑卡推荐公告置顶：位于筛选条下方、最近翻开与为你推荐之前。
+        if (ad != null) item(key = "discovery-ad", span = StaggeredGridItemSpan.FullLine) {
+            DiscoveryAdCard(ad, onClick = { onPost(ad.post) })
+        }
+        if (ad == null && adUnavailable) item(key = "discovery-ad-unavailable", span = StaggeredGridItemSpan.FullLine) {
+            Text("广告暂时无法加载", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        }
         // 「探索 AI 资源」是内容流的普通首项：随正文滚出视野，只有回到顶部才会再次出现，
         // 不做滚动方向判断的强制显隐。
         if (aiEntry != null) item(key = "ai-resource-entry", span = StaggeredGridItemSpan.FullLine) {
@@ -912,20 +920,13 @@ internal fun FeedGrid(
                 )
             }
         }
-        if (ad != null) item(key = "discovery-ad", span = StaggeredGridItemSpan.FullLine) {
-            DiscoveryAdCard(ad, onClick = { onPost(ad.post) })
-        }
-        if (ad == null && adUnavailable) item(key = "discovery-ad-unavailable", span = StaggeredGridItemSpan.FullLine) {
-            Text("广告暂时无法加载", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-        }
         items(
             count = if (!loggedIn) minOf(posts.itemCount, GUEST_EXPLORE_LIMIT) else posts.itemCount,
             key = posts.itemKey { it.cloudId },
-            contentType = { index -> if (posts.peek(index)?.thumbnail != null) "feed-image" else "feed-text" },
+            contentType = { "feed-card" },
         ) { index ->
             val post = posts[index] ?: return@items
-            // 瀑布流列表禁用每卡常驻 sharedElement，避免 LazyVerticalStaggeredGrid 每帧触发 Lookahead 二次测量导致掉帧。
-            FeedCard(post, onClick = { onPost(post) }, hazeState = null, sharedTransitionScope = null, animatedVisibilityScope = null, sharedElementsEnabled = false)
+            FeedCard(post, onClick = { onPost(post) }, hazeState = null, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         }
         // 游客探索页只放行前 8 张，后面换成登录墙（与网页端口径一致）。
         if (!loggedIn && posts.itemCount > 0) item(span = StaggeredGridItemSpan.FullLine) {
@@ -998,6 +999,17 @@ internal fun FeedCard(
     val titleScale = LocalHeikaTitleTextScale.current
     val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val photoShadow = heikaPhotoTextShadow()
+    // 恢复卡片到详情的连贯共享转场：标签、评分与作者名等比飞行。
+    val metaSharedReady = sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null
+    val tagSharedModifier = if (metaSharedReady) with(sharedTransitionScope!!) {
+        Modifier.heikaSharedPostMeta(this, animatedVisibilityScope!!, post.sharedTagKey())
+    } else Modifier
+    val ratingSharedModifier = if (metaSharedReady) with(sharedTransitionScope!!) {
+        Modifier.heikaSharedPostMeta(this, animatedVisibilityScope!!, post.sharedRatingKey())
+    } else Modifier
+    val authorSharedModifier = if (metaSharedReady) with(sharedTransitionScope!!) {
+        Modifier.heikaSharedPostMeta(this, animatedVisibilityScope!!, post.sharedAuthorKey())
+    } else Modifier
     val cardShape = remember { RoundedCornerShape(HeikaRadii.feedCard) }
     val titleScrimBrush = remember {
         androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -1008,7 +1020,6 @@ internal fun FeedCard(
             ),
         )
     }
-    // 性能优化：移除每张卡片上 3 个高频元数据共享元素追踪节点（标签/评分/作者），避免满屏 24+ 共享节点每帧重算坐标导致掉帧。
     Column(
         modifier.fillMaxWidth()
             .clip(cardShape)
@@ -1077,9 +1088,9 @@ internal fun FeedCard(
                     shape = RoundedCornerShape(HeikaRadii.categoryTag),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
-                    Text(post.tag, color = MaterialTheme.colorScheme.onSurface, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(post.tag, tagSharedModifier, color = MaterialTheme.colorScheme.onSurface, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                RatingTag(post, Modifier.align(Alignment.TopEnd).padding(5.dp), hazeState = null, contentColor = MaterialTheme.colorScheme.onSurface)
+                RatingTag(post, Modifier.align(Alignment.TopEnd).padding(5.dp), hazeState = null, contentColor = MaterialTheme.colorScheme.onSurface, contentModifier = ratingSharedModifier)
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.54f)
                         .background(titleScrimBrush)
@@ -1104,9 +1115,9 @@ internal fun FeedCard(
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(post.tag, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    Text(post.tag, tagSharedModifier, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.weight(1f))
-                    RatingTag(post, hazeState = null, contentColor = MaterialTheme.colorScheme.onSurface)
+                    RatingTag(post, hazeState = null, contentColor = MaterialTheme.colorScheme.onSurface, contentModifier = ratingSharedModifier)
                 }
                 Text(post.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp * titleScale, lineHeight = 20.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 Text(post.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
@@ -1120,7 +1131,7 @@ internal fun FeedCard(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(post.author, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(post.author, Modifier.then(authorSharedModifier), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 post.authorBadges.take(3).forEach { badge ->
                     val badgeTint = remember(badge.color, defaultBadgeColor) {
                         runCatching { Color(android.graphics.Color.parseColor(badge.color)) }.getOrDefault(defaultBadgeColor)
