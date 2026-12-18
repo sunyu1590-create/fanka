@@ -5,6 +5,7 @@ import { HISTORICAL_RELEASES } from "./release-history";
 
 // Historical entries are imported from the previous About page; new releases
 // are added here so the UI and version metadata stay centralized.
+export const RELEASES: Release[] = [
   {
     version: "2.78.81",
     date: "2026.12.18",
@@ -15,8 +16,6 @@ import { HISTORICAL_RELEASES } from "./release-history";
       { category: "体验优化", text: "性能优化：AGSL 镜头效果缓存 RenderEffect 减少重复创建，探索页顶栏取消额外悬停模糊，信息流封面图降低解码尺寸并关闭淡入以改善滑动流畅度。" },
     ],
   },
-  {
-    version: "2.78.80",
   {
     version: "2.78.80",
     date: "2026.12.18",
