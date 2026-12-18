@@ -14,6 +14,9 @@ export type SharePosterTemplate = "showcase" | "compact" | "fusion";
 export type SharePosterInput = {
   title: string;
   blurb?: string;
+  excerpt?: string;
+  tag?: string;
+  date?: string;
   url: string;
   author?: string;
   source?: string;
@@ -43,9 +46,21 @@ type TextBlock = {
 
 type Rect = { x: number; y: number; w: number; h: number; r: number };
 
+type PosterFillBox = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+};
+
 type PosterLayout = {
   cover: Rect | null;
   strokes: Rect[];
+  boxes?: PosterFillBox[];
   rules: Array<{ x: number; y: number; w: number; color: string }>;
   texts: TextBlock[];
   qr: { x: number; y: number; size: number };
@@ -240,87 +255,136 @@ function paintBackground(ctx: Ctx, template: SharePosterTemplate) {
   ctx.fillRect(0, 0, BASE_W, BASE_H);
 }
 
+function resolveBodyExcerpt(input: SharePosterInput): string {
+  return (input.excerpt || input.blurb || "").replace(/\s+/g, " ").trim();
+}
+
 function buildShowcase(ctx: Ctx, input: SharePosterInput): PosterLayout {
   const margin = 48;
   const contentW = BASE_W - margin * 2;
   const texts: TextBlock[] = [];
-  const cover: Rect = { x: margin, y: 96, w: contentW, h: 360, r: 20 };
-  const footerTop = 752;
+  const boxes: PosterFillBox[] = [];
+  const cover: Rect = { x: margin, y: 66, w: contentW, h: 326, r: 20 };
+  const footerTop = 768;
 
-  let cursor = cover.y + cover.h + 44;
-  setFont(ctx, 700, 40);
+  texts.push({ lines: ["HEIKA CURATED"], x: margin, y: 30, size: 13, weight: 700, color: "#c5a665", lineHeight: 18 });
+  const topRightMeta = [input.tag, input.date].filter(Boolean).join(" · ");
+  if (topRightMeta) {
+    setFont(ctx, 500, 14);
+    const pillText = fitLine(ctx, topRightMeta, 260);
+    const pillW = Math.min(280, Math.ceil(ctx.measureText(pillText).width) + 22);
+    boxes.push({ x: BASE_W - margin - pillW, y: 24, w: pillW, h: 28, r: 14, fill: "rgba(197,166,101,0.12)", stroke: "rgba(197,166,101,0.34)", strokeWidth: 1 });
+    texts.push({ lines: [pillText], x: BASE_W - margin - pillW + 11, y: 30, size: 14, weight: 500, color: "#d8ba7a", lineHeight: 18 });
+  }
+
+  let cursor = cover.y + cover.h + 30;
+  setFont(ctx, 700, 36);
   const titleLines = clampLines(ctx, wrapLines(ctx, input.title, contentW), contentW, 2);
-  texts.push({ lines: titleLines, x: margin, y: cursor, size: 40, weight: 700, color: "#f4f1ea", lineHeight: 56 });
-  cursor += Math.max(1, titleLines.length) * 56 + 18;
+  texts.push({ lines: titleLines, x: margin, y: cursor, size: 36, weight: 700, color: "#f4f1ea", lineHeight: 48 });
+  cursor += Math.max(1, titleLines.length) * 48 + 10;
 
   const metaText = [input.author, input.source || "黑卡 HEIKA"].filter(Boolean).join(" · ");
-  setFont(ctx, 500, 22);
+  setFont(ctx, 500, 19);
   const metaLine = fitLine(ctx, metaText, contentW);
   if (metaLine) {
-    texts.push({ lines: [metaLine], x: margin, y: cursor, size: 22, weight: 500, color: "#9aa0a6", lineHeight: 30 });
-    cursor += 30 + 20;
+    texts.push({ lines: [metaLine], x: margin, y: cursor, size: 19, weight: 500, color: "#9aa0a6", lineHeight: 26 });
+    cursor += 26 + 18;
   }
 
-  const blurbMax = Math.max(0, Math.min(3, Math.floor((footerTop - 16 - cursor) / 36)));
-  setFont(ctx, 400, 23);
-  const blurbLines = clampLines(ctx, wrapLines(ctx, input.blurb || "", contentW), contentW, blurbMax);
-  if (blurbLines.length) {
-    texts.push({ lines: blurbLines, x: margin, y: cursor, size: 23, weight: 400, color: "#a39e93", lineHeight: 36 });
+  const bodyText = resolveBodyExcerpt(input);
+  const boxTop = cursor;
+  const boxBottom = footerTop - 22;
+  const boxH = boxBottom - boxTop;
+  if (boxH >= 90) {
+    boxes.push({ x: margin, y: boxTop, w: contentW, h: boxH, r: 16, fill: "#161920", stroke: "rgba(197,166,101,0.26)", strokeWidth: 1.2 });
+    boxes.push({ x: margin + 16, y: boxTop + 18, w: 4, h: boxH - 36, r: 2, fill: "#d8ba7a" });
+    texts.push({ lines: ["正文节选"], x: margin + 32, y: boxTop + 16, size: 14, weight: 700, color: "#d8ba7a", lineHeight: 20 });
+    if (bodyText) {
+      const innerW = contentW - 50;
+      const textStartY = boxTop + 44;
+      const lineH = 31;
+      const maxLines = Math.max(1, Math.min(5, Math.floor((boxBottom - 16 - textStartY) / lineH)));
+      setFont(ctx, 400, 20);
+      const bodyLines = clampLines(ctx, wrapLines(ctx, bodyText, innerW), innerW, maxLines);
+      if (bodyLines.length) {
+        texts.push({ lines: bodyLines, x: margin + 32, y: textStartY, size: 20, weight: 400, color: "#d4d7de", lineHeight: lineH });
+      }
+    }
   }
 
-  texts.push({ lines: [fitLine(ctx, "黑卡 HEIKA", contentW - 170)], x: margin, y: 782, size: 22, weight: 700, color: "#f4f1ea", lineHeight: 30 });
-  texts.push({ lines: [fitLine(ctx, "扫码阅读全文", contentW - 170)], x: margin, y: 818, size: 18, weight: 400, color: "#8b867b", lineHeight: 26 });
+  texts.push({ lines: ["HEIKA · 黑卡内容社区"], x: margin, y: 786, size: 13, weight: 600, color: "#c5a665", lineHeight: 18 });
+  texts.push({ lines: [fitLine(ctx, "黑卡 HEIKA", contentW - 170)], x: margin, y: 810, size: 22, weight: 700, color: "#f4f1ea", lineHeight: 28 });
+  texts.push({ lines: [fitLine(ctx, "长按或扫码阅读全文", contentW - 170)], x: margin, y: 844, size: 16, weight: 400, color: "#8b867b", lineHeight: 22 });
 
   return {
     cover,
     strokes: [],
-    rules: [{ x: margin, y: footerTop, w: contentW, color: "rgba(255,255,255,.12)" }],
+    boxes,
+    rules: [{ x: margin, y: footerTop, w: contentW, color: "rgba(197,166,101,.22)" }],
     texts,
-    qr: { x: BASE_W - margin - 132, y: 772, size: 132 },
+    qr: { x: BASE_W - margin - 126, y: 784, size: 126 },
   };
 }
 
 function buildCompact(ctx: Ctx, input: SharePosterInput): PosterLayout {
   const margin = 56;
+  const contentW = BASE_W - margin * 2;
   const texts: TextBlock[] = [];
-  const cover: Rect = { x: margin, y: 68, w: 132, h: 132, r: 18 };
-  const footerTop = 752;
+  const boxes: PosterFillBox[] = [];
+  const cover: Rect = { x: margin, y: 78, w: 132, h: 132, r: 18 };
+  const footerTop = 768;
 
-  const textX = margin + 132 + 28;
+  const kicker = [input.tag || "精选摘录", input.date].filter(Boolean).join(" · ");
+  texts.push({ lines: [fitLine(ctx, kicker, contentW)], x: margin, y: 44, size: 14, weight: 600, color: "#9c7e41", lineHeight: 18 });
+
+  const textX = margin + 132 + 26;
   const textW = BASE_W - margin - textX;
-  let cursor = 68;
+  let cursor = 80;
 
-  setFont(ctx, 700, 34);
+  setFont(ctx, 700, 32);
   const titleLines = clampLines(ctx, wrapLines(ctx, input.title, textW), textW, 3);
-  texts.push({ lines: titleLines, x: textX, y: cursor, size: 34, weight: 700, color: "#171717", lineHeight: 46 });
-  cursor += Math.max(1, titleLines.length) * 46 + 12;
+  texts.push({ lines: titleLines, x: textX, y: cursor, size: 32, weight: 700, color: "#171717", lineHeight: 42 });
+  cursor += Math.max(1, titleLines.length) * 42 + 10;
 
   const metaText = [input.author, input.source || "黑卡 HEIKA"].filter(Boolean).join(" · ");
-  setFont(ctx, 500, 20);
+  setFont(ctx, 500, 18);
   const metaLine = fitLine(ctx, metaText, textW);
   if (metaLine) {
-    texts.push({ lines: [metaLine], x: textX, y: cursor, size: 20, weight: 500, color: "#78716c", lineHeight: 28 });
-    cursor += 28;
+    texts.push({ lines: [metaLine], x: textX, y: cursor, size: 18, weight: 500, color: "#78716c", lineHeight: 24 });
+    cursor += 24;
   }
 
-  cursor = Math.max(cursor, 68 + 132) + 36;
-  const blurbW = BASE_W - margin * 2;
-  const blurbMax = Math.max(0, Math.min(4, Math.floor((footerTop - 28 - cursor) / 36)));
-  setFont(ctx, 400, 24);
-  const blurbLines = clampLines(ctx, wrapLines(ctx, input.blurb || "", blurbW), blurbW, blurbMax);
-  if (blurbLines.length) {
-    texts.push({ lines: blurbLines, x: margin, y: cursor, size: 24, weight: 400, color: "#57534e", lineHeight: 36 });
-  }
+  const cardTop = Math.max(cursor, 78 + 132) + 26;
+  const cardBottom = footerTop - 26;
+  const cardH = cardBottom - cardTop;
+  boxes.push({ x: margin, y: cardTop, w: contentW, h: cardH, r: 18, fill: "#efeae0", stroke: "#dfd8c8", strokeWidth: 1.2 });
+  boxes.push({ x: margin + 22, y: cardTop + 22, w: 28, h: 3, r: 1.5, fill: "#b8954d" });
+  texts.push({ lines: ["正文节选"], x: margin + 60, y: cardTop + 14, size: 14, weight: 700, color: "#9c7e41", lineHeight: 20 });
 
-  texts.push({ lines: [fitLine(ctx, "黑卡 HEIKA", blurbW - 180)], x: margin, y: 782, size: 22, weight: 700, color: "#171717", lineHeight: 30 });
-  texts.push({ lines: [fitLine(ctx, "扫码直达完整内容", blurbW - 180)], x: margin, y: 818, size: 18, weight: 400, color: "#78716c", lineHeight: 26 });
+  const bodyText = resolveBodyExcerpt(input);
+  const innerW = contentW - 44;
+  const textStartY = cardTop + 52;
+  const lineH = 36;
+  const maxLines = Math.max(2, Math.min(9, Math.floor((cardBottom - 44 - textStartY) / lineH)));
+  setFont(ctx, 400, 22);
+  const bodyLines = clampLines(ctx, wrapLines(ctx, bodyText, innerW), innerW, maxLines);
+  if (bodyLines.length) {
+    texts.push({ lines: bodyLines, x: margin + 22, y: textStartY, size: 22, weight: 400, color: "#3f3a34", lineHeight: lineH });
+  }
+  const footNote = `—— ${input.author || "黑卡创作者"} · 摘自黑卡 HEIKA`;
+  texts.push({ lines: [fitLine(ctx, footNote, innerW)], x: margin + 22, y: cardBottom - 34, size: 14, weight: 500, color: "#8c8376", lineHeight: 20 });
+
+  texts.push({ lines: ["HEIKA · 纸质书摘"], x: margin, y: 786, size: 13, weight: 600, color: "#9c7e41", lineHeight: 18 });
+  texts.push({ lines: [fitLine(ctx, "黑卡 HEIKA", contentW - 170)], x: margin, y: 810, size: 22, weight: 700, color: "#171717", lineHeight: 28 });
+  texts.push({ lines: [fitLine(ctx, "扫码直达完整内容", contentW - 170)], x: margin, y: 844, size: 16, weight: 400, color: "#78716c", lineHeight: 22 });
 
   return {
     cover,
     strokes: [{ x: 24, y: 24, w: BASE_W - 48, h: BASE_H - 48, r: 28 }],
-    rules: [{ x: margin, y: footerTop, w: blurbW, color: "#ded8ca" }],
+    boxes,
+    rules: [{ x: margin, y: footerTop, w: contentW, color: "#ded8ca" }],
     texts,
-    qr: { x: BASE_W - margin - 128, y: 766, size: 128 },
+    qr: { x: BASE_W - margin - 124, y: 782, size: 124 },
   };
 }
 
@@ -328,39 +392,59 @@ function buildFusion(ctx: Ctx, input: SharePosterInput): PosterLayout {
   const margin = 48;
   const contentW = BASE_W - margin * 2;
   const texts: TextBlock[] = [];
-  const cover: Rect = { x: 0, y: 0, w: BASE_W, h: 520, r: 0 };
-  const footerTop = 752;
+  const boxes: PosterFillBox[] = [];
+  const cover: Rect = { x: 0, y: 0, w: BASE_W, h: 480, r: 0 };
+  const footerTop = 768;
 
-  let cursor = 336;
-  setFont(ctx, 700, 42);
+  const badgeText = [input.tag || "精选内容", input.date].filter(Boolean).join(" · ");
+  setFont(ctx, 600, 14);
+  const badgeLine = fitLine(ctx, badgeText, 280);
+  const badgeW = Math.min(300, Math.ceil(ctx.measureText(badgeLine).width) + 26);
+  boxes.push({ x: margin, y: 34, w: badgeW, h: 30, r: 15, fill: "rgba(15,17,22,0.58)", stroke: "rgba(255,255,255,0.20)", strokeWidth: 1 });
+  texts.push({ lines: [badgeLine], x: margin + 13, y: 41, size: 14, weight: 600, color: "#f3e7c9", lineHeight: 18 });
+
+  let cursor = 304;
+  setFont(ctx, 700, 40);
   const titleLines = clampLines(ctx, wrapLines(ctx, input.title, contentW), contentW, 2);
-  texts.push({ lines: titleLines, x: margin, y: cursor, size: 42, weight: 700, color: "#faf7ff", lineHeight: 58 });
-  cursor += Math.max(1, titleLines.length) * 58 + 12;
+  texts.push({ lines: titleLines, x: margin, y: cursor, size: 40, weight: 700, color: "#faf7ff", lineHeight: 52 });
+  cursor += Math.max(1, titleLines.length) * 52 + 10;
 
   const metaText = [input.author, input.source || "黑卡 HEIKA"].filter(Boolean).join(" · ");
-  setFont(ctx, 500, 22);
+  setFont(ctx, 500, 20);
   const metaLine = fitLine(ctx, metaText, contentW);
   if (metaLine) {
-    texts.push({ lines: [metaLine], x: margin, y: cursor, size: 22, weight: 500, color: "#c9c2d8", lineHeight: 30 });
+    texts.push({ lines: [metaLine], x: margin, y: cursor, size: 20, weight: 500, color: "#d1cbe0", lineHeight: 26 });
   }
 
-  cursor = cover.h + 30;
-  const blurbMax = Math.max(0, Math.min(3, Math.floor((footerTop - 20 - cursor) / 36)));
-  setFont(ctx, 400, 23);
-  const blurbLines = clampLines(ctx, wrapLines(ctx, input.blurb || "", contentW), contentW, blurbMax);
-  if (blurbLines.length) {
-    texts.push({ lines: blurbLines, x: margin, y: cursor, size: 23, weight: 400, color: "#b6afc4", lineHeight: 36 });
+  const boxTop = cover.h + 16;
+  const boxBottom = footerTop - 22;
+  const boxH = boxBottom - boxTop;
+  boxes.push({ x: margin, y: boxTop, w: contentW, h: boxH, r: 18, fill: "rgba(255,255,255,0.05)", stroke: "rgba(255,255,255,0.12)", strokeWidth: 1 });
+  boxes.push({ x: margin + 18, y: boxTop + 20, w: 4, h: boxH - 40, r: 2, fill: "#d8ba7a" });
+  texts.push({ lines: ["正文节选"], x: margin + 34, y: boxTop + 18, size: 14, weight: 700, color: "#d8ba7a", lineHeight: 20 });
+
+  const bodyText = resolveBodyExcerpt(input);
+  const innerW = contentW - 52;
+  const textStartY = boxTop + 48;
+  const lineH = 33;
+  const maxLines = Math.max(2, Math.min(5, Math.floor((boxBottom - 18 - textStartY) / lineH)));
+  setFont(ctx, 400, 21);
+  const bodyLines = clampLines(ctx, wrapLines(ctx, bodyText, innerW), innerW, maxLines);
+  if (bodyLines.length) {
+    texts.push({ lines: bodyLines, x: margin + 34, y: textStartY, size: 21, weight: 400, color: "#dfdbe8", lineHeight: lineH });
   }
 
-  texts.push({ lines: [fitLine(ctx, "黑卡 HEIKA", contentW - 170)], x: margin, y: 782, size: 22, weight: 700, color: "#faf7ff", lineHeight: 30 });
-  texts.push({ lines: [fitLine(ctx, "精选内容 · 扫码阅读", contentW - 170)], x: margin, y: 818, size: 18, weight: 400, color: "#9a92ab", lineHeight: 26 });
+  texts.push({ lines: ["HEIKA · 沉浸阅读"], x: margin, y: 786, size: 13, weight: 600, color: "#d8ba7a", lineHeight: 18 });
+  texts.push({ lines: [fitLine(ctx, "黑卡 HEIKA", contentW - 170)], x: margin, y: 810, size: 22, weight: 700, color: "#faf7ff", lineHeight: 28 });
+  texts.push({ lines: [fitLine(ctx, "精选内容 · 扫码阅读", contentW - 170)], x: margin, y: 844, size: 16, weight: 400, color: "#9a92ab", lineHeight: 22 });
 
   return {
     cover,
     strokes: [],
+    boxes,
     rules: [{ x: margin, y: footerTop, w: contentW, color: "rgba(255,255,255,.14)" }],
     texts,
-    qr: { x: BASE_W - margin - 132, y: 772, size: 132 },
+    qr: { x: BASE_W - margin - 126, y: 784, size: 126 },
   };
 }
 
@@ -393,7 +477,7 @@ function paintQr(ctx: Ctx, url: string, x: number, y: number, size: number) {
 function paintPoster(ctx: Ctx, template: SharePosterTemplate, layout: PosterLayout, image: CoverImage | null, url: string) {
   paintBackground(ctx, template);
 
-  // 外框与分隔线
+  // 先绘外框与封面（含 fusion 底部渐隐遮罩），再绘角标/正文卡片与分隔线，避免封面盖住顶部徽章或正文框
   for (const stroke of layout.strokes) {
     ctx.save();
     traceRoundRect(ctx, stroke.x, stroke.y, stroke.w, stroke.h, stroke.r);
@@ -402,21 +486,38 @@ function paintPoster(ctx: Ctx, template: SharePosterTemplate, layout: PosterLayo
     ctx.stroke();
     ctx.restore();
   }
-  for (const rule of layout.rules) {
-    ctx.fillStyle = rule.color;
-    ctx.fillRect(rule.x, rule.y, rule.w, 1.5);
-  }
 
   if (layout.cover) {
     paintCover(ctx, image, layout.cover, template === "compact");
     if (template === "fusion") {
-      const scrim = ctx.createLinearGradient(0, 280, 0, 560);
+      const scrimTop = 240;
+      const scrimBottom = layout.cover.y + layout.cover.h;
+      const scrim = ctx.createLinearGradient(0, scrimTop, 0, scrimBottom);
       scrim.addColorStop(0, "rgba(23,21,29,0)");
-      scrim.addColorStop(0.62, "rgba(23,21,29,.86)");
+      scrim.addColorStop(0.64, "rgba(23,21,29,.86)");
       scrim.addColorStop(1, "#1b1723");
       ctx.fillStyle = scrim;
-      ctx.fillRect(0, 280, BASE_W, 280);
+      ctx.fillRect(0, scrimTop, BASE_W, scrimBottom - scrimTop);
     }
+  }
+
+  for (const box of layout.boxes || []) {
+    ctx.save();
+    traceRoundRect(ctx, box.x, box.y, box.w, box.h, box.r);
+    if (box.fill) {
+      ctx.fillStyle = box.fill;
+      ctx.fill();
+    }
+    if (box.stroke) {
+      ctx.strokeStyle = box.stroke;
+      ctx.lineWidth = box.strokeWidth ?? 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  for (const rule of layout.rules) {
+    ctx.fillStyle = rule.color;
+    ctx.fillRect(rule.x, rule.y, rule.w, 1.5);
   }
 
   ctx.textAlign = "left";

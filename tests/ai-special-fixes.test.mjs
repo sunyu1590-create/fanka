@@ -95,7 +95,7 @@ test("安卓 AI 入口随内容滚动，详情页顶栏实心且无图不占位"
   // 头图顶部的「渲染补偿」是唯一允许的渐变层（HeroImageBackdrop），用于模糊延伸铺底。
   assert.doesNotMatch(detail, /headerFade/);
   assert.match(detail, /HeroImageBackdrop/);
-  assert.match(detail, /Brush\.verticalGradient\(\s*\n?\s*0f to Color\.Black\.copy\(alpha = 0\.46f\)/);
+  assert.match(detail, /Brush\.verticalGradient\(\s*\n?\s*0f to Color\.Black\.copy\(alpha = 0\.44f\)/);
   assert.match(chrome, /HeikaLiquidGlassBox\(/);
   assert.match(detail, /ReadingTopBar\(/);
   // 进度线挂在顶栏下方，只有长文显示

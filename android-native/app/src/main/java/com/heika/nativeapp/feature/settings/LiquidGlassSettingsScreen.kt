@@ -502,7 +502,7 @@ fun LiquidGlassSettingsScreen(
                     title = "背景模糊半径",
                     valueLabel = "${config.blurRadiusDp.roundToInt()} dp",
                     value = config.blurRadiusDp,
-                    range = 0f..28f,
+                    range = 16f..56f,
                     accent = accentBlue,
                     onChange = { onUpdate(config.copy(presetId = "custom", shadersEnabled = true, blurRadiusDp = it)) },
                 )

@@ -82,6 +82,7 @@ fun BrandHeader(
     trailing: @Composable (() -> Unit)? = null,
     showSearch: Boolean = true,
     onOpenApps: (() -> Unit)? = null,
+    showAppsButton: Boolean = false,
     hazeState: HazeState? = null,
     glassEnabled: Boolean = true,
     modifier: Modifier = Modifier,
@@ -93,8 +94,12 @@ fun BrandHeader(
     Box(
         modifier = headerModifier,
     ) {
-        // 品牌「黑卡 HEIKA」液态玻璃胶囊：点击直接切入应用中心，与应用中心品牌胶囊互跳。
-        Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+        // 品牌「黑卡 HEIKA」液态玻璃胶囊（首页旁附「应用中心」液态玻璃快捷按钮）。
+        Row(
+            Modifier.align(Alignment.CenterStart),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             val motion = LocalHeikaMotion.current
             val haptics = LocalHapticFeedback.current
             val brandInteraction = remember { MutableInteractionSource() }
@@ -144,6 +149,53 @@ fun BrandHeader(
                         letterSpacing = 1.4.sp,
                         modifier = Modifier.padding(start = 6.dp).alignByBaseline(),
                     )
+                }
+            }
+            if (showAppsButton && onOpenApps != null) {
+                val appsInteraction = remember { MutableInteractionSource() }
+                val appsPressed by appsInteraction.collectIsPressedAsState()
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
+                    modifier = Modifier
+                        .height(34.dp)
+                        .heikaElasticPress(appsPressed, pressedScale = 0.94f)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = appsInteraction,
+                            indication = null,
+                            onClick = {
+                                if (motion.haptics) performHeikaHaptic(haptics, true)
+                                onOpenApps()
+                            },
+                        ),
+                    tier = LiquidGlassTier.Navigation,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 11.dp),
+                    contentAlignment = Alignment.Center,
+                    tintAlpha = if (LocalHeikaDark.current) 0.30f else 0.46f,
+                    borderColor = if (LocalHeikaDark.current) HeikaPalette.Gold.copy(alpha = 0.34f) else null,
+                    refractionHeight = 7.dp,
+                    refractionAmount = 9.dp,
+                    dispersionAmount = 1.2.dp,
+                    shadowElevation = 0.dp,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = HeikaIcons.Blocks,
+                            contentDescription = "应用中心",
+                            tint = HeikaPalette.Gold,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            "应用中心",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
         }

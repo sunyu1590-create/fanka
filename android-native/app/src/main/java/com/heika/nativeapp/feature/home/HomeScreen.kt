@@ -336,6 +336,7 @@ fun HomeScreen(
                 onSearch = onSearch,
                 onNotifications = onNotifications,
                 onOpenApps = onOpenApps,
+                showAppsButton = true,
                 hazeState = previewHaze,
                 modifier = Modifier.align(Alignment.TopCenter),
             )

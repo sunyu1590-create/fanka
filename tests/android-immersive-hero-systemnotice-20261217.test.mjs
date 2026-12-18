@@ -33,9 +33,9 @@ test("详情页头图下移 + 滚动渐移 + 同图模糊延伸补偿", async ()
   assert.match(detail, /heroShift/);
   // 顶部渲染补偿：同图放大 + 高斯模糊 + 自上而下变淡的压暗。
   assert.match(detail, /HeroImageBackdrop/);
-  assert.match(detail, /heikaGaussianBlur\(28\.dp/);
-  assert.match(detail, /scaleX = 1\.3f; scaleY = 1\.3f/);
-  assert.match(detail, /0f to Color\.Black\.copy\(alpha = 0\.46f\)/);
+  assert.match(detail, /heikaGaussianBlur\(30\.dp/);
+  assert.match(detail, /scaleX = 1\.08f/);
+  assert.match(detail, /0f to Color\.Black\.copy\(alpha = 0\.44f\)/);
   // 共享元素落点跟随下移后的布局（layout 级 padding，不用 graphicsLayer 平移冒充）。
   assert.match(detail, /padding\(top = heroGap\)/);
 });
@@ -43,7 +43,7 @@ test("详情页头图下移 + 滚动渐移 + 同图模糊延伸补偿", async ()
 test("顶栏液态玻璃去实底：模糊折射保留，tint 通透、不再闪黑色长条", async () => {
   const glass = await read(`${android}/ui/LiquidGlass.kt`);
   // 采样失败/玻璃关闭时不再兜底成实底。
-  assert.match(glass, /fallbackTint = HazeTint\(baseColor\.copy\(alpha = effectiveAlpha\.coerceAtLeast\(0\.72f\)\)\)/);
+  assert.match(glass, /fallbackTint = HazeTint\(baseColor\.copy\(alpha = effectiveAlpha\.coerceAtLeast\(0\.78f\)\)\)/);
   assert.doesNotMatch(glass, /fallbackTint = HazeTint\(baseColor\.copy\(alpha = if \(dark\) 0\.88f else 0\.94f\)\)/);
   // 显式 tintAlpha 一律尊重，回退透明度下限放宽。
   assert.match(glass, /!glassOn -> rawAlpha\.coerceIn\(0\.28f, 0\.96f\)/);

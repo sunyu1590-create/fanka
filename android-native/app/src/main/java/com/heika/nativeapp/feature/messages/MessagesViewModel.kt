@@ -490,7 +490,7 @@ class MessagesViewModel @Inject constructor(
             while (true) {
                 val active = mutableState.value.activeId
                 if (active == null) load() else refreshActive(force = true)
-                delay(if (active == null) 20_000 else 12_000)
+                delay(if (active == null) 15_000 else 3_500)
             }
         }
     }
@@ -513,40 +513,18 @@ class MessagesViewModel @Inject constructor(
         val requestGeneration = conversationGeneration
         val requestUserId = mutableState.value.userId
         try {
-            // Cache-first：本地缓存命中（非空）就直接渲染并结束，不再请求云端，
-            // 避免打开私聊时并发拉取大量消息与图片导致卡顿；只有缓存为空或用户
-            // 主动下拉刷新 / 发送消息后才走网络。
-            var hasCached = false
+            // Cache-first + SWR（秒出缓存并立即向云端同步最新消息，避免点进会话还要等轮询才看到新消息）。
             if (requestUserId != null) {
                 val cached = runCatching { repository.cachedConversation(requestUserId, id) }.getOrNull()
                 if (cached != null && requestGeneration == conversationGeneration && mutableState.value.activeId == id) {
                     val cachedRows = parseMessages(cached)
                     if (cachedRows.isNotEmpty()) {
-                        hasCached = true
                         mutableState.update { state ->
                             if (state.activeId != id || state.messages.any { it.conversationId == id }) state
                             else state.copy(messages = cachedRows.sortedBy { it.createdAt }, loading = false, error = null)
                         }
-                        // 打开即读：仅上报已读回执，不触发消息拉取。
-                        val userId = requestUserId
-                        if (mutableState.value.messages.any { it.conversationId == id && it.senderId != userId }) {
-                            runCatching { repository.markConversationRead(id) }
-                                .onSuccess {
-                                    mutableState.update { state ->
-                                        if (state.activeId != id) state else state.copy(conversations = state.conversations.map { row ->
-                                            if (row.id == id) row.copy(unread = 0, manualUnread = false) else row
-                                        })
-                                    }
-                                }
-                                .onFailure { retryReadFor = id }
-                        }
-                        if (!forceRefresh) return null
                     }
                 }
-            }
-            if (hasCached && !forceRefresh) return null
-            if (!forceRefresh) {
-                // 缓存为空才请求云端；保留原有服务端对账路径（发送后与下拉刷新走 force 分支）。
             }
             runCatching { repository.conversation(id) }.onSuccess { data ->
                 if (requestGeneration != conversationGeneration || mutableState.value.activeId != id || mutableState.value.userId != requestUserId) return@onSuccess
@@ -562,7 +540,8 @@ class MessagesViewModel @Inject constructor(
                 }
                 loadReactions(id)
                 keepMessagesLocally(rows)
-                if (receivedNewMessage || retryReadFor == id) {
+                val hasUnread = mutableState.value.conversations.any { it.id == id && it.unread > 0 }
+                if (receivedNewMessage || hasUnread || retryReadFor == id) {
                     runCatching { repository.markConversationRead(id) }
                         .onSuccess {
                             retryReadFor = null

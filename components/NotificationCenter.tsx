@@ -220,29 +220,31 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
       ) : (
         <div className="nc-groups">
           {error && <div className="nc-inline-error">{error}</div>}
-          {grouped.map((group, index) => (
-            <div className="nc-divider" key={group.label}>
-              <span>{index === 0 ? "" : group.label}</span>
+          {grouped.map((group) => (
+            <div className="nc-group" key={group.label}>
+              <div className="nc-divider">
+                <span>{group.label}</span>
+              </div>
+              <div className="nc-list">
+                {group.rows.map((item) => (
+                  <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
+                    <span className="nc-icon">{item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
+                    <span className="nc-copy">
+                      <span className="nc-row-meta">
+                        <strong>{actorLabel(item)}</strong>
+                        <em className="nc-tag">{typeLabel(item.notification_type)}</em>
+                        <time>{timeLabel(item.created_at)}</time>
+                      </span>
+                      <span className="nc-title">{item.title}</span>
+                      {item.notification_type === "system_announcement" && item.body && <span className="nc-excerpt">{item.body}</span>}
+                      {item.post?.title && <span className="nc-ref">《{item.post.title}》</span>}
+                    </span>
+                    {!item.read_at && <i className="nc-dot" aria-label="未读" />}
+                  </button>
+                ))}
+              </div>
             </div>
           ))}
-          <div className="nc-list">
-            {filtered.map((item) => (
-              <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
-                <span className="nc-icon">{item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
-                <span className="nc-copy">
-                  <span className="nc-row-meta">
-                    <strong>{actorLabel(item)}</strong>
-                    <em className="nc-tag">{typeLabel(item.notification_type)}</em>
-                    <time>{timeLabel(item.created_at)}</time>
-                  </span>
-                  <span className="nc-title">{item.title}</span>
-                  {item.notification_type === "system_announcement" && item.body && <span className="nc-excerpt">{item.body}</span>}
-                  {item.post?.title && <span className="nc-ref">《{item.post.title}》</span>}
-                </span>
-                {!item.read_at && <i className="nc-dot" aria-label="未读" />}
-              </button>
-            ))}
-          </div>
           {hasMore && <button type="button" className="nc-loadmore" disabled={loadingMore} onClick={() => void load(Math.ceil(items.length / 20) + 1, true)}>{loadingMore ? "正在加载…" : "加载更多通知"}</button>}
         </div>
       )}

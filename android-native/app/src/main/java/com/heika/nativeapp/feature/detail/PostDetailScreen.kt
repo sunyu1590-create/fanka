@@ -383,6 +383,7 @@ fun PostDetailScreen(
                                     postId = item.cloudId,
                                     imageLoader = imageLoader,
                                     topGap = heroGap,
+                                    heroShift = heroShift,
                                     modifier = Modifier.align(Alignment.TopCenter),
                                 )
                                 Box(
@@ -431,6 +432,7 @@ fun PostDetailScreen(
                                         postId = item.cloudId,
                                         imageLoader = imageLoader,
                                         topGap = heroGap,
+                                        heroShift = heroShift,
                                         modifier = Modifier.align(Alignment.TopCenter),
                                     )
                                 }
@@ -1412,24 +1414,42 @@ private fun HeroImageBackdrop(
     postId: String,
     imageLoader: coil3.ImageLoader,
     topGap: androidx.compose.ui.unit.Dp,
+    heroShift: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
-    val model = thumbUrl?.takeIf { it.isNotBlank() } ?: url
-    Box(modifier.fillMaxWidth().height(topGap + 26.dp)) {
+    // 复刻 iOS 锁屏壁纸自动延展：取封面最顶部像素带垂直镜像翻转（scaleY = -1f）并向上拉伸 + 高斯模糊，
+    // 让延展区底边与原图顶边像素严格连续，彻底消除顶栏与封面之间的硬接缝。
+    val model = url.ifBlank { thumbUrl.orEmpty() }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(topGap + 20.dp)
+            .graphicsLayer {
+                translationY = -heroShift
+                clip = true
+            },
+    ) {
         coil3.compose.AsyncImage(
             model = model,
             imageLoader = imageLoader,
             contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-                .graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; clip = true }
-                .heikaGaussianBlur(28.dp, enabled = true),
+            alignment = Alignment.TopCenter,
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(topGap + 20.dp)
+                .graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = -1.12f
+                    clip = true
+                }
+                .heikaGaussianBlur(30.dp, enabled = true),
         )
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.46f),
-                    0.55f to Color.Black.copy(alpha = 0.14f),
+                    0f to Color.Black.copy(alpha = 0.44f),
+                    0.52f to Color.Black.copy(alpha = 0.12f),
                     1f to Color.Transparent,
                 ),
             ),

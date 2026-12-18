@@ -44,6 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(173, "2026.12.18", listOf("分享海报三套模板改版：正文节选、标签与日期胶囊", "他人主页视觉收敛：封面过渡、统计卡片与按钮比例", "私聊缓存秒出并立即云端同步，已读状态更及时", "液态玻璃模糊半径上限提升至 56dp，顶栏与详情页优化")),
     NativeRelease(172, "2026.12.18", listOf("认证设置改版：兑换成功恭喜卡片与友好错误提示", "相关推荐双列方框卡片并支持换一批", "网页容器按路径单次加载，票据变化不再触发二次重载", "移除重复会话自检并优化液态玻璃与分享海报")),
     NativeRelease(171, "2026.12.18", listOf("退出登录同步清理 WebView Cookie 与本地存储，避免切换账号串号", "网页容器启动过渡页升级：暗金场景图标与平滑进度插值", "同步网页端客服中心、探索中心与会员权益最新改动")),
     NativeRelease(170, "2026.12.18", listOf("登录页精简登录其他账号的冗余说明并重做协议勾选框；修复登录后资料页可能一直卡在加载的问题", "网页端会员中心、探索中心与客服中心完成模块化重排与文案折叠")),

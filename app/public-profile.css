@@ -126,14 +126,70 @@
 .public-profile-own { color: var(--ink); border-color: var(--line); background: transparent; }
 .public-profile-actions-loading { color: var(--muted); font-size: 10px; white-space: nowrap; }
 
-.public-profile-tabs { position: sticky; top: 0; z-index: 3; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 91%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-.public-profile-tabs button { min-height: 45px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; border: 0; color: var(--muted); background: transparent; font: inherit; font-size: 12px; transition: color var(--motion-tag) var(--ease-standard); }
-.public-profile-tabs button[aria-selected="true"] { color: var(--ink); font-weight: 640; }
-.public-profile-tabs button small { color: var(--muted); font-size: 9px; font-weight: 450; }
+.public-profile-tabs { position: sticky; top: 0; z-index: 3; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 16px 0 16px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.public-profile-tabs button { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; border: 0; color: var(--muted); background: transparent; font: inherit; font-size: 13px; transition: color var(--motion-tag) var(--ease-standard); }
+.public-profile-tabs button[aria-selected="true"] { color: var(--ink); font-weight: 650; }
+.public-profile-tabs button small { color: var(--muted); font-size: 10px; font-weight: 500; }
 .public-profile-tabs button[aria-selected="true"] { position: relative; }
-.public-profile-tabs button[aria-selected="true"]::after { content: ""; position: absolute; bottom: -1px; left: 50%; width: 22px; height: 2px; border-radius: 2px; background: var(--ink); transform: translateX(-50%); }
+.public-profile-tabs button[aria-selected="true"]::after { content: ""; position: absolute; bottom: 0; left: 50%; width: 26px; height: 2.5px; border-radius: 999px; background: var(--action, #C5A665); transform: translateX(-50%); }
 .public-profile-tabs button svg { opacity: .7; }
-.public-profile-panel { min-height: 150px; }
+.public-profile-panel { min-height: 160px; padding: 4px 0 48px; }
+
+/* 他人中心视觉收敛：封面柔和过渡、展开按钮右上角收纳、统计卡片化、关注/私信比例克制 */
+.public-profile .profile-hero-other .profile-hero-cover::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 54%;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--bg) 88%, transparent) 100%);
+}
+.public-profile .profile-hero-other .profile-hero-cover-expand {
+  top: 12px !important;
+  right: 12px !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: none !important;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(11, 12, 15, 0.52);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.public-profile .profile-hero-other .profile-hero-stats {
+  margin-top: 14px;
+  padding: 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 76%, transparent);
+}
+.public-profile .profile-hero-other .profile-hero-actions {
+  margin-top: 12px;
+  gap: 10px;
+}
+.public-profile .profile-hero-other .profile-hero-actions button,
+.public-profile .profile-hero-other .public-profile-follow,
+.public-profile .profile-hero-other .public-profile-message {
+  min-height: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.public-profile .public-profile-grid.profile-layout-masonry {
+  column-gap: 12px;
+}
+.public-profile .public-profile-grid.profile-layout-masonry .public-profile-post {
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0 0 10px;
+}
+.public-profile .public-profile-post-copy {
+  padding: 10px 12px 2px;
+  gap: 5px;
+}
 
 .public-profile-grid.profile-layout-masonry { display: block; width: min(100%, var(--profile-grid-w, 780px)); margin-inline: auto; columns: var(--profile-masonry-cols, 2); column-gap: 9px; }
 .public-profile-grid.profile-layout-masonry .public-profile-post { position: relative; display: inline-flex; vertical-align: top; flex-direction: column; align-items: stretch; width: 100%; min-width: 0; margin: 0 0 12px; padding: 0 0 7px; overflow: hidden; break-inside: avoid; border: 0; border-radius: 11px; color: var(--ink); background: color-mix(in srgb, var(--surface) 78%, var(--bg)); text-align: left; cursor: pointer; transition: transform var(--motion-toggle) var(--ease-standard), background-color var(--motion-toggle) var(--ease-standard); }

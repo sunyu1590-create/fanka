@@ -33,10 +33,10 @@ test("详情页顶部安全区补偿扩大：头图让出状态栏+顶栏行高"
   const chrome = await read(`${android}/feature/detail/ReadingChrome.kt`);
   assert.match(chrome, /\.height\(58\.dp\)/);
   // 同图模糊延伸仍铺满补偿带，并保持下缘渐隐。
-  assert.match(detail, /Box\(modifier\.fillMaxWidth\(\)\.height\(topGap \+ 26\.dp\)\)/);
-  assert.match(detail, /heikaGaussianBlur\(28\.dp/);
-  assert.match(detail, /0f to Color\.Black\.copy\(alpha = 0\.46f\)/);
-  assert.match(detail, /0\.55f to Color\.Black\.copy\(alpha = 0\.14f\)/);
+  assert.match(detail, /\.fillMaxWidth\(\)\s*\.height\(topGap \+ 20\.dp\)/);
+  assert.match(detail, /heikaGaussianBlur\(30\.dp/);
+  assert.match(detail, /0f to Color\.Black\.copy\(alpha = 0\.44f\)/);
+  assert.match(detail, /0\.52f to Color\.Black\.copy\(alpha = 0\.12f\)/);
   // 上滑渐移逻辑保留。
   assert.match(detail, /coerceAtMost\(heroGapPx\)/);
 });

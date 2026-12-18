@@ -110,7 +110,6 @@ fun RelatedBlocks(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
                     .clip(frameShape)
                     .background(frameBg)
                     .border(0.85.dp, frameBorder, frameShape)

@@ -198,13 +198,18 @@ fun HeikaGlassTopBar(
                 if (hazeState != null) Modifier.hazeEffect(
                     state = hazeState,
                     style = HazeStyle(
-                        backgroundColor = base.copy(alpha = alpha),
-                        tint = HazeTint(if (dark) Color.White.copy(alpha = .06f) else Color.White.copy(alpha = .20f)),
-                        blurRadius = 18.dp,
+                        backgroundColor = base,
+                        tints = listOf(
+                            HazeTint(base.copy(alpha = alpha)),
+                            HazeTint(if (dark) Color.White.copy(alpha = .06f) else Color.White.copy(alpha = .20f)),
+                        ),
+                        blurRadius = 36.dp,
                         noiseFactor = 0f,
                         fallbackTint = HazeTint(base.copy(alpha = if (dark) .95f else .96f)),
                     ),
-                ) else Modifier.background(base.copy(alpha = alpha)),
+                ) {
+                    blurEnabled = true
+                } else Modifier.background(base.copy(alpha = alpha)),
             )
             .drawBehind {
                 drawLine(border, Offset(0f, size.height), Offset(size.width, size.height), 1f)

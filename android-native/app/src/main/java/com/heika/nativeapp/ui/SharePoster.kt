@@ -38,6 +38,9 @@ data class SharePosterInput(
     val author: String = "",
     val source: String = "黑卡 HEIKA",
     val coverUrl: String? = null,
+    val excerpt: String = "",
+    val tag: String = "",
+    val date: String = "",
     val aiSummary: String = "",
     val hasAiSummary: Boolean = false,
 )
@@ -208,6 +211,9 @@ object SharePosterRenderer {
     private fun metaLine(input: SharePosterInput): String =
         listOf(input.author, input.source.ifBlank { "黑卡 HEIKA" }).filter { it.isNotBlank() }.joinToString(" · ")
 
+    private fun resolveBodyExcerpt(input: SharePosterInput): String =
+        input.excerpt.trim().ifBlank { input.blurb.trim() }.ifBlank { input.aiSummary.trim() }
+
     private suspend fun drawShowcase(
         canvas: Canvas,
         input: SharePosterInput,
@@ -227,59 +233,67 @@ object SharePosterRenderer {
         canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), bg)
 
         val contentW = WIDTH - MARGIN * 2
-        val coverH = 540f
-        drawCover(canvas, cover, MARGIN, 144f, contentW, coverH, 30f, false)
+        // 顶部刊头与分类/日期胶囊
+        drawText(canvas, "HEIKA CURATED", MARGIN, 46f, 360f, textPaint(20f, 0xFFC5A665.toInt(), bold), 1)
+        val topMeta = listOf(input.tag, input.date).filter { it.isNotBlank() }.joinToString(" · ")
+        if (topMeta.isNotBlank()) {
+            val pillPaint = textPaint(21f, 0xFFD8BA7A.toInt(), regular)
+            val pillW = (pillPaint.measureText(topMeta) + 36f).coerceIn(110f, 400f)
+            val pillLeft = WIDTH - MARGIN - pillW
+            canvas.drawRoundRect(pillLeft, 36f, WIDTH - MARGIN, 78f, 21f, 21f, fillPaint(0x20C5A665))
+            canvas.drawRoundRect(
+                pillLeft, 36f, WIDTH - MARGIN, 78f, 21f, 21f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = 0x56C5A665 },
+            )
+            drawText(canvas, topMeta, pillLeft + 18f, 44f, pillW - 36f, pillPaint, 1)
+        }
+
+        val coverH = 490f
+        drawCover(canvas, cover, MARGIN, 102f, contentW, coverH, 30f, false)
 
         progress(SharePosterProgress(72, "合成封面与文字"))
         yield()
 
-        var cursor = 144f + coverH + 66f
-        val titlePaint = textPaint(60f, 0xFFF4F1EA.toInt(), bold)
+        var cursor = 102f + coverH + 44f
+        val titlePaint = textPaint(54f, 0xFFF4F1EA.toInt(), bold)
         val titleH = drawText(canvas, input.title, MARGIN, cursor, contentW, titlePaint, 2)
-        cursor += maxOf(titleH, 84f) + 27f
+        cursor += maxOf(titleH, 72f) + 16f
 
-        val metaPaint = textPaint(33f, 0xFF9AA0A6.toInt(), regular)
+        val metaPaint = textPaint(29f, 0xFF9AA0A6.toInt(), regular)
         val meta = metaLine(input)
         if (meta.isNotBlank()) {
             val metaH = drawText(canvas, meta, MARGIN, cursor, contentW, metaPaint, 1)
-            cursor += metaH + 30f
+            cursor += metaH + 26f
         }
 
-        // 中部 AI 总结 / 导读摘要卡片：自然填充封面与二维码之间的视觉空间，超长自动截断。
-        val summaryText = input.aiSummary.trim().ifBlank { input.blurb.trim() }
-        val availableH = FOOTER_TOP - 32f - cursor
-        if (summaryText.isNotBlank() && availableH >= 96f) {
-            val boxTop = cursor + 4f
-            val boxBottom = (FOOTER_TOP - 30f).coerceAtMost(boxTop + 260f)
-            val boxBg = fillPaint(0xFF171A21.toInt())
-            val boxBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.8f
-                color = 0x42C5A665
+        val footerTop = 1152f
+        val bodyText = resolveBodyExcerpt(input)
+        val boxTop = cursor
+        val boxBottom = footerTop - 32f
+        if (boxBottom - boxTop >= 120f) {
+            canvas.drawRoundRect(MARGIN, boxTop, WIDTH - MARGIN, boxBottom, 24f, 24f, fillPaint(0xFF161920.toInt()))
+            canvas.drawRoundRect(
+                MARGIN, boxTop, WIDTH - MARGIN, boxBottom, 24f, 24f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f; color = 0x42C5A665 },
+            )
+            canvas.drawRoundRect(MARGIN + 24f, boxTop + 26f, MARGIN + 30f, boxBottom - 26f, 3f, 3f, fillPaint(0xFFD8BA7A.toInt()))
+            drawText(canvas, "正文节选", MARGIN + 48f, boxTop + 24f, contentW - 76f, textPaint(22f, 0xFFD8BA7A.toInt(), bold), 1)
+            if (bodyText.isNotBlank()) {
+                val bodyPaint = textPaint(30f, 0xFFD4D7DE.toInt(), regular)
+                val textTop = boxTop + 66f
+                val maxLines = ((boxBottom - 24f - textTop) / lineHeight(bodyPaint)).toInt().coerceIn(1, 5)
+                drawText(canvas, bodyText, MARGIN + 48f, textTop, contentW - 76f, bodyPaint, maxLines)
             }
-            canvas.drawRoundRect(MARGIN, boxTop, WIDTH - MARGIN, boxBottom, 22f, 22f, boxBg)
-            canvas.drawRoundRect(MARGIN, boxTop, WIDTH - MARGIN, boxBottom, 22f, 22f, boxBorder)
-            // 左侧暗金细竖条
-            canvas.drawRoundRect(MARGIN + 22f, boxTop + 24f, MARGIN + 28f, boxBottom - 24f, 3f, 3f, fillPaint(0xFFD8BA7A.toInt()))
-
-            val labelText = if (input.hasAiSummary) "AI 总结" else "内容导读"
-            val labelPaint = textPaint(24f, 0xFFD8BA7A.toInt(), bold)
-            drawText(canvas, labelText, MARGIN + 48f, boxTop + 24f, contentW - 76f, labelPaint, 1)
-
-            val summaryPaint = textPaint(30f, 0xFFD2D5DC.toInt(), regular)
-            val textTop = boxTop + 66f
-            val textBudget = (boxBottom - 20f - textTop).coerceAtLeast(0f)
-            val maxLines = (textBudget / lineHeight(summaryPaint)).toInt().coerceIn(1, 4)
-            drawText(canvas, summaryText, MARGIN + 48f, textTop, contentW - 76f, summaryPaint, maxLines)
         }
 
-        canvas.drawRect(MARGIN, FOOTER_TOP, WIDTH - MARGIN, FOOTER_TOP + 2.2f, fillPaint(0x1FFFFFFF))
-        drawText(canvas, "黑卡 HEIKA", MARGIN, 1173f, contentW - 255f, textPaint(33f, 0xFFF4F1EA.toInt(), bold), 1)
-        drawText(canvas, "扫码阅读全文", MARGIN, 1227f, contentW - 255f, textPaint(27f, 0xFF8B867B.toInt(), regular), 1)
+        canvas.drawRect(MARGIN, footerTop, WIDTH - MARGIN, footerTop + 2.2f, fillPaint(0x38C5A665))
+        drawText(canvas, "HEIKA · 黑卡内容社区", MARGIN, 1178f, contentW - 255f, textPaint(20f, 0xFFC5A665.toInt(), bold), 1)
+        drawText(canvas, "黑卡 HEIKA", MARGIN, 1214f, contentW - 255f, textPaint(33f, 0xFFF4F1EA.toInt(), bold), 1)
+        drawText(canvas, "长按或扫码阅读全文", MARGIN, 1264f, contentW - 255f, textPaint(24f, 0xFF8B867B.toInt(), regular), 1)
 
         progress(SharePosterProgress(86, "生成二维码"))
         yield()
-        drawQr(canvas, input.url, WIDTH - MARGIN - 198f, 1158f, 198f)
+        drawQr(canvas, input.url, WIDTH - MARGIN - 190f, 1176f, 190f)
     }
 
     private suspend fun drawCompact(
@@ -291,6 +305,8 @@ object SharePosterRenderer {
         progress: suspend (SharePosterProgress) -> Unit,
     ) {
         val margin = 84f
+        val contentW = WIDTH - margin * 2
+        val footerTop = 1152f
         canvas.drawColor(0xFFF6F3EC.toInt())
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFDED8CA.toInt()
@@ -299,38 +315,55 @@ object SharePosterRenderer {
         }
         canvas.drawRoundRect(36f, 36f, WIDTH - 36f, HEIGHT - 36f, 42f, 42f, borderPaint)
 
-        val textX = margin + 198f + 42f
+        val kicker = listOf(input.tag.ifBlank { "精选摘录" }, input.date).filter { it.isNotBlank() }.joinToString(" · ")
+        drawText(canvas, kicker, margin, 66f, contentW, textPaint(21f, 0xFF9C7E41.toInt(), bold), 1)
+
+        val textX = margin + 198f + 40f
         val textW = WIDTH - margin - textX
-        drawCover(canvas, cover, margin, 102f, 198f, 198f, 27f, true)
+        drawCover(canvas, cover, margin, 116f, 198f, 198f, 27f, true)
 
         progress(SharePosterProgress(72, "合成封面与文字"))
         yield()
 
-        var cursor = 102f
-        val titlePaint = textPaint(51f, 0xFF171717.toInt(), bold)
+        var cursor = 120f
+        val titlePaint = textPaint(48f, 0xFF171717.toInt(), bold)
         val titleH = drawText(canvas, input.title, textX, cursor, textW, titlePaint, 3)
-        cursor += maxOf(titleH, 69f) + 18f
+        cursor += maxOf(titleH, 64f) + 14f
 
-        val metaPaint = textPaint(30f, 0xFF78716C.toInt(), regular)
+        val metaPaint = textPaint(27f, 0xFF78716C.toInt(), regular)
         val meta = metaLine(input)
         if (meta.isNotBlank()) {
             val metaH = drawText(canvas, meta, textX, cursor, textW, metaPaint, 1)
             cursor += metaH
         }
 
-        val blurbTop = maxOf(cursor, 102f + 198f) + 54f
-        val blurbPaint = textPaint(36f, 0xFF57534E.toInt(), regular)
-        val blurbBudget = FOOTER_TOP - 42f - blurbTop
-        val blurbMax = (blurbBudget / lineHeight(blurbPaint)).toInt().coerceIn(0, 4)
-        drawText(canvas, input.blurb, margin, blurbTop, WIDTH - margin * 2, blurbPaint, blurbMax)
+        val cardTop = maxOf(cursor, 116f + 198f) + 38f
+        val cardBottom = footerTop - 38f
+        canvas.drawRoundRect(margin, cardTop, WIDTH - margin, cardBottom, 26f, 26f, fillPaint(0xFFEFEAE0.toInt()))
+        canvas.drawRoundRect(
+            margin, cardTop, WIDTH - margin, cardBottom, 26f, 26f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f; color = 0xFFDFD8C8.toInt() },
+        )
+        canvas.drawRoundRect(margin + 32f, cardTop + 34f, margin + 74f, cardTop + 39f, 2.5f, 2.5f, fillPaint(0xFFB8954D.toInt()))
+        drawText(canvas, "正文节选", margin + 88f, cardTop + 22f, contentW - 120f, textPaint(22f, 0xFF9C7E41.toInt(), bold), 1)
 
-        canvas.drawRect(margin, FOOTER_TOP, WIDTH - margin, FOOTER_TOP + 2.2f, fillPaint(0xFFDED8CA.toInt()))
-        drawText(canvas, "黑卡 HEIKA", margin, 1173f, WIDTH - margin * 2 - 270f, textPaint(33f, 0xFF171717.toInt(), bold), 1)
-        drawText(canvas, "扫码直达完整内容", margin, 1227f, WIDTH - margin * 2 - 270f, textPaint(27f, 0xFF78716C.toInt(), regular), 1)
+        val bodyText = resolveBodyExcerpt(input)
+        val bodyPaint = textPaint(33f, 0xFF3F3A34.toInt(), regular)
+        val textTop = cardTop + 76f
+        val maxLines = ((cardBottom - 66f - textTop) / lineHeight(bodyPaint)).toInt().coerceIn(2, 9)
+        drawText(canvas, bodyText, margin + 32f, textTop, contentW - 64f, bodyPaint, maxLines)
+
+        val footNote = "—— ${input.author.ifBlank { "黑卡创作者" }} · 摘自黑卡 HEIKA"
+        drawText(canvas, footNote, margin + 32f, cardBottom - 50f, contentW - 64f, textPaint(21f, 0xFF8C8376.toInt(), regular), 1)
+
+        canvas.drawRect(margin, footerTop, WIDTH - margin, footerTop + 2.2f, fillPaint(0xFFDED8CA.toInt()))
+        drawText(canvas, "HEIKA · 纸质书摘", margin, 1178f, contentW - 260f, textPaint(20f, 0xFF9C7E41.toInt(), bold), 1)
+        drawText(canvas, "黑卡 HEIKA", margin, 1214f, contentW - 260f, textPaint(33f, 0xFF171717.toInt(), bold), 1)
+        drawText(canvas, "扫码直达完整内容", margin, 1264f, contentW - 260f, textPaint(24f, 0xFF78716C.toInt(), regular), 1)
 
         progress(SharePosterProgress(86, "生成二维码"))
         yield()
-        drawQr(canvas, input.url, WIDTH - margin - 192f, 1149f, 192f)
+        drawQr(canvas, input.url, WIDTH - margin - 186f, 1174f, 186f)
     }
 
     private suspend fun drawFusion(
@@ -351,45 +384,67 @@ object SharePosterRenderer {
         }
         canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), bg)
 
-        drawCover(canvas, cover, 0f, 0f, WIDTH.toFloat(), 780f, 0f, false)
+        drawCover(canvas, cover, 0f, 0f, WIDTH.toFloat(), 720f, 0f, false)
         val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, 420f, 0f, 840f,
+                0f, 340f, 0f, 720f,
                 intArrayOf(0x0017151D, 0xDB17151D.toInt(), 0xFF1B1723.toInt()),
-                floatArrayOf(0f, 0.62f, 1f),
+                floatArrayOf(0f, 0.64f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawRect(0f, 420f, WIDTH.toFloat(), 840f, scrim)
+        canvas.drawRect(0f, 340f, WIDTH.toFloat(), 720f, scrim)
 
         progress(SharePosterProgress(72, "合成封面与文字"))
         yield()
 
         val contentW = WIDTH - MARGIN * 2
-        var cursor = 504f
-        val titlePaint = textPaint(63f, 0xFFFAF7FF.toInt(), bold)
-        val titleH = drawText(canvas, input.title, MARGIN, cursor, contentW, titlePaint, 2)
-        cursor += maxOf(titleH, 88f) + 18f
+        val badgeText = listOf(input.tag.ifBlank { "精选内容" }, input.date).filter { it.isNotBlank() }.joinToString(" · ")
+        val badgePaint = textPaint(21f, 0xFFF3E7C9.toInt(), bold)
+        val badgeW = (badgePaint.measureText(badgeText) + 40f).coerceIn(120f, 420f)
+        canvas.drawRoundRect(MARGIN, 50f, MARGIN + badgeW, 96f, 23f, 23f, fillPaint(0x940F1116.toInt()))
+        canvas.drawRoundRect(
+            MARGIN, 50f, MARGIN + badgeW, 96f, 23f, 23f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = 0x34FFFFFF },
+        )
+        drawText(canvas, badgeText, MARGIN + 20f, 59f, badgeW - 40f, badgePaint, 1)
 
-        val metaPaint = textPaint(33f, 0xFFC9C2D8.toInt(), regular)
+        var cursor = 456f
+        val titlePaint = textPaint(60f, 0xFFFAF7FF.toInt(), bold)
+        val titleH = drawText(canvas, input.title, MARGIN, cursor, contentW, titlePaint, 2)
+        cursor += maxOf(titleH, 80f) + 16f
+
+        val metaPaint = textPaint(30f, 0xFFD1CBE0.toInt(), regular)
         val meta = metaLine(input)
         if (meta.isNotBlank()) {
             drawText(canvas, meta, MARGIN, cursor, contentW, metaPaint, 1)
         }
 
-        val blurbTop = 780f + 45f
-        val blurbPaint = textPaint(34f, 0xFFB6AFC4.toInt(), regular)
-        val blurbBudget = FOOTER_TOP - 30f - blurbTop
-        val blurbMax = (blurbBudget / lineHeight(blurbPaint)).toInt().coerceIn(0, 3)
-        drawText(canvas, input.blurb, MARGIN, blurbTop, contentW, blurbPaint, blurbMax)
+        val footerTop = 1152f
+        val boxTop = 744f
+        val boxBottom = footerTop - 32f
+        canvas.drawRoundRect(MARGIN, boxTop, WIDTH - MARGIN, boxBottom, 26f, 26f, fillPaint(0x0EFFFFFF))
+        canvas.drawRoundRect(
+            MARGIN, boxTop, WIDTH - MARGIN, boxBottom, 26f, 26f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = 0x22FFFFFF },
+        )
+        canvas.drawRoundRect(MARGIN + 26f, boxTop + 28f, MARGIN + 32f, boxBottom - 28f, 3f, 3f, fillPaint(0xFFD8BA7A.toInt()))
+        drawText(canvas, "正文节选", MARGIN + 50f, boxTop + 26f, contentW - 78f, textPaint(22f, 0xFFD8BA7A.toInt(), bold), 1)
 
-        canvas.drawRect(MARGIN, FOOTER_TOP, WIDTH - MARGIN, FOOTER_TOP + 2.2f, fillPaint(0x24FFFFFF))
-        drawText(canvas, "黑卡 HEIKA", MARGIN, 1173f, contentW - 255f, textPaint(33f, 0xFFFAF7FF.toInt(), bold), 1)
-        drawText(canvas, "精选内容 · 扫码阅读", MARGIN, 1227f, contentW - 255f, textPaint(27f, 0xFF9A92AB.toInt(), regular), 1)
+        val bodyText = resolveBodyExcerpt(input)
+        val bodyPaint = textPaint(31f, 0xFFDFDBE8.toInt(), regular)
+        val textTop = boxTop + 70f
+        val maxLines = ((boxBottom - 26f - textTop) / lineHeight(bodyPaint)).toInt().coerceIn(2, 5)
+        drawText(canvas, bodyText, MARGIN + 50f, textTop, contentW - 78f, bodyPaint, maxLines)
+
+        canvas.drawRect(MARGIN, footerTop, WIDTH - MARGIN, footerTop + 2.2f, fillPaint(0x24FFFFFF))
+        drawText(canvas, "HEIKA · 沉浸阅读", MARGIN, 1178f, contentW - 255f, textPaint(20f, 0xFFD8BA7A.toInt(), bold), 1)
+        drawText(canvas, "黑卡 HEIKA", MARGIN, 1214f, contentW - 255f, textPaint(33f, 0xFFFAF7FF.toInt(), bold), 1)
+        drawText(canvas, "精选内容 · 扫码阅读", MARGIN, 1264f, contentW - 255f, textPaint(24f, 0xFF9A92AB.toInt(), regular), 1)
 
         progress(SharePosterProgress(86, "生成二维码"))
         yield()
-        drawQr(canvas, input.url, WIDTH - MARGIN - 198f, 1158f, 198f)
+        drawQr(canvas, input.url, WIDTH - MARGIN - 190f, 1176f, 190f)
     }
 
     private suspend fun loadCover(url: String?): Bitmap? {

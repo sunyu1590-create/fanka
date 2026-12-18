@@ -9664,45 +9664,63 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 /* ============================================================================
    HEIKA 3.0 Global Selectors (Portal, Viewport-Aware, Dark/Light Parity)
    ============================================================================ */
+@keyframes heika-portal-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes heika-portal-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
 .choice-select-backdrop.is-portal {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  z-index: 2600;
+  box-sizing: border-box;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding: max(20px, env(safe-area-inset-top)) 0 0;
-  background: color-mix(in srgb, var(--color-bg, #0B0C0F) 76%, transparent);
-  /* 避免 Android WebView 中 backdrop-filter 与位移动画合成冲突导致面板消失只剩模糊 */
-  animation: heika-overlay-in 160ms ease both;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
+  background: rgba(7, 8, 11, 0.74);
+  /* 彻底禁用 backdrop-filter 与位移动画，防止 Android WebView 合成器吞掉多选面板或移位裁切 */
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation: heika-portal-fade-in 140ms ease both;
+}
+:root[data-app-embed="1"] .choice-select-backdrop.is-portal {
+  padding-top: max(24px, env(safe-area-inset-top));
+  padding-bottom: max(84px, calc(28px + env(safe-area-inset-bottom)));
 }
 .choice-select-backdrop.is-portal.is-closing {
   pointer-events: none;
-  animation: heika-overlay-out 160ms ease both;
+  animation: heika-portal-fade-out 140ms ease both;
 }
 .choice-select-panel.is-portal {
   position: relative;
-  z-index: 2001;
+  z-index: 2601;
   top: auto;
   right: auto;
   left: auto;
-  width: min(560px, 100%);
-  min-width: 280px;
-  max-height: min(78vh, 640px);
+  bottom: auto;
+  margin: auto;
+  width: min(460px, 100%);
+  min-width: 260px;
+  max-height: min(68dvh, 520px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   pointer-events: auto;
-  border: 1px solid color-mix(in srgb, var(--line) 86%, transparent);
-  border-bottom: 0;
-  border-radius: var(--radius-16, 16px) var(--radius-16, 16px) 0 0;
+  isolation: isolate;
+  transform: translateZ(0);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, rgba(255, 255, 255, 0.12));
+  border-radius: 18px;
   background: var(--surface, #14161B);
   color: var(--ink, #F2F3F5);
-  box-shadow: var(--shadow-dialog, 0 24px 60px rgba(0, 0, 0, 0.45));
-  animation: heika-overlay-in 180ms ease both;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+  animation: heika-portal-fade-in 150ms ease both;
 }
 .choice-select-backdrop.is-portal.is-closing .choice-select-panel.is-portal {
-  animation: heika-choice-sheet-out 160ms ease both;
+  animation: heika-portal-fade-out 140ms ease both;
 }
 .choice-select-panel.is-portal .choice-select-heading {
   display: flex;
@@ -9887,18 +9905,21 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 @media (min-width: 768px) {
   .choice-select-backdrop.is-portal {
     align-items: center;
-    padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+    padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  }
+  :root[data-app-embed="1"] .choice-select-backdrop.is-portal {
+    padding-bottom: max(84px, calc(28px + env(safe-area-inset-bottom)));
   }
   .choice-select-panel.is-portal {
     width: min(460px, calc(100vw - 32px));
-    max-height: min(76dvh, 620px);
+    max-height: min(72dvh, 580px);
     border-bottom: 1px solid var(--line);
-    border-radius: 16px;
-    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.35);
-    animation: heika-focus-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    border-radius: 18px;
+    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.42);
+    animation: heika-portal-fade-in 150ms ease both;
   }
   .choice-select-backdrop.is-portal.is-closing .choice-select-panel.is-portal {
-    animation: heika-focus-out 160ms ease both;
+    animation: heika-portal-fade-out 140ms ease both;
   }
   .choice-select-panel.is-portal .choice-select-menu {
     padding: 8px 12px 14px;
@@ -10583,7 +10604,7 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .detail-help-banner.is-expired strong { color: var(--muted); }
 
 /* ===== 通知中心 3.0（双端同构：卡片流 / 分类胶囊 / 官方公告弹层） ===== */
-.nc-page { width: min(100%, 760px); margin: 0 auto; padding-bottom: 48px; }
+.nc-page { box-sizing: border-box; width: min(100%, 760px); margin: 0 auto; padding: 18px max(18px, env(safe-area-inset-right)) 64px max(18px, env(safe-area-inset-left)); }
 .nc-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin: 4px 0 16px; }
 .nc-head-copy { display: grid; gap: 5px; min-width: 0; }
 .nc-eyebrow { color: var(--action); font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
@@ -10661,10 +10682,10 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .nc-modal-primary:active { transform: scale(.985); }
 .nc-modal-secondary { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 14px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; }
 @media (max-width: 640px) {
-  .nc-page { padding-left: 2px; padding-right: 2px; }
-  .nc-head { margin-bottom: 12px; }
-  .nc-tabs { margin-left: -2px; margin-right: -2px; }
-  .nc-card { padding: 13px 10px 13px 12px; border-radius: 16px !important; gap: 10px; }
+  .nc-page { padding: 14px max(16px, env(safe-area-inset-right)) 64px max(16px, env(safe-area-inset-left)); }
+  .nc-head { margin-bottom: 14px; }
+  .nc-tabs { margin-left: 0; margin-right: 0; }
+  .nc-card { padding: 14px 15px; border-radius: 16px !important; gap: 12px; }
   .nc-row-meta { flex-wrap: wrap; row-gap: 3px; }
   .nc-row-meta time { margin-left: 0; }
   .nc-arrow { display: none; }
@@ -10673,25 +10694,24 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 }
 
 /* ---------- 通知中心 2.0：精简层级 + 固态玻璃 ---------- */
-.nc-head-compact { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 0 14px; }
-.nc-title-row { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
-.nc-title-row h1 { margin: 0; font-size: 19px; line-height: 1.2; letter-spacing: -.02em; color: var(--ink); }
-.nc-unread-pill, .nc-allread-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 650; }
+.nc-head-compact { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 16px; }
+.nc-title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.nc-title-row h1 { margin: 0; font-size: 21px; line-height: 1.2; letter-spacing: -.02em; color: var(--ink); }
+.nc-unread-pill, .nc-allread-pill { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 650; }
 .nc-unread-pill { border: 1px solid color-mix(in srgb, var(--action) 36%, transparent); background: color-mix(in srgb, var(--action) 13%, transparent); color: var(--action); }
 .nc-allread-pill { border: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--muted); font-weight: 550; }
-.nc-head-compact .nc-readall { height: 32px; padding: 0 12px; font-size: 11.5px; border-radius: 11px; }
-.nc-tabs { gap: 7px; margin-bottom: 12px; }
-.nc-tab { height: 31px; padding: 0 12px; font-size: 11.5px; border-radius: 999px; background: var(--glass-solid-bg); border-color: var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
+.nc-head-compact .nc-readall { height: 34px; padding: 0 13px; font-size: 12px; border-radius: 12px; }
+.nc-tabs { gap: 8px; margin-bottom: 16px; padding: 2px 0; }
+.nc-tab { height: 34px; padding: 0 14px; font-size: 12px; border-radius: 999px; background: var(--glass-solid-bg); border-color: var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
 .nc-tab.active { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .nc-tab.active em { opacity: .75; }
-.nc-groups { gap: 0; }
-.nc-divider { display: flex; align-items: center; gap: 10px; margin: 13px 2px 9px; color: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; }
+.nc-groups { display: grid; gap: 16px; }
+.nc-group { display: grid; gap: 10px; }
+.nc-divider { display: flex; align-items: center; gap: 12px; margin: 4px 2px 2px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; }
 .nc-divider::before, .nc-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.nc-divider:first-child { margin-top: 2px; }
-.nc-divider:first-child::before { display: none; }
 .nc-divider span { flex: none; }
-.nc-list { display: grid; gap: 8px; }
-.nc-card { grid-template-columns: auto minmax(0, 1fr); gap: 11px; padding: 12px 13px; border-radius: 15px !important; background: var(--glass-solid-bg); border-color: var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
+.nc-list { display: grid; gap: 10px; }
+.nc-card { grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 14px 16px; border-radius: 16px !important; background: var(--glass-solid-bg); border-color: var(--glass-solid-border); box-shadow: var(--glass-solid-shadow); }
 .nc-card.is-unread { border-color: color-mix(in srgb, var(--action) 30%, var(--glass-solid-border)); }
 .nc-icon {
   display: grid;
@@ -10715,8 +10735,8 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .nc-skeleton { border-radius: 15px; }
 .nc-skeleton i { width: 34px; height: 34px; border-radius: 11px; }
 @media (max-width: 640px) {
-  .nc-head-compact { margin-bottom: 12px; }
-  .nc-card { padding: 11px 11px; gap: 10px; }
+  .nc-head-compact { margin: 2px 0 14px; }
+  .nc-card { padding: 14px 15px; gap: 12px; }
 }
 
 

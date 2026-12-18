@@ -5026,11 +5026,17 @@ export default function Community({
       return (boundary >= 8 ? head.slice(0, boundary) : head).replace(/[｜|，,、\s]+$/, "");
     };
     const blurb = firstSentence.length >= 12 ? clipBlurb(firstSentence) : `${(target.title || "这篇内容").slice(0, 18)}，值得花两分钟读完`;
+    // 海报正文节选：优先使用清洗后的完整正文前段（不按 18 字硬截断），保证三套分享海报内容饱满。
+    const excerptRaw = (plain || deduped || source).replace(/\s+/g, " ").trim();
+    const excerpt = excerptRaw.length > 260 ? excerptRaw.slice(0, 260) : excerptRaw;
     // 预览用封面与作者：都取列表里已有的字段，不额外请求。
     const cover = target.thumbnailImages?.[0] || target.image || target.cover || "";
     return {
       title: target.title,
       blurb,
+      excerpt: excerpt || blurb,
+      tag: target.tag || undefined,
+      date: target.date || undefined,
       url,
       text: `${(target.title || "").replace(/[。！？!?，,]+$/, "")}\n${blurb}\n${url}`,
       cover: cover && /^https?:|^data:|^blob:/.test(cover) ? cover : undefined,

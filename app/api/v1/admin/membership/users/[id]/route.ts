@@ -79,6 +79,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (result.error?.message.includes("permanent membership")) {
       throw new ApiError(409, "当前为永久会员，不能安排到期后降级，请直接调整或撤销");
     }
+    if (result.error?.message.includes("membership_events_event_type_check")) {
+      throw new ApiError(500, "数据库会员事件约束尚未更新，请先执行最新迁移 20261218190000_fix_membership_events_event_type_check.sql");
+    }
     dbError(result.error);
 
     await recordModerationAudit(db, {

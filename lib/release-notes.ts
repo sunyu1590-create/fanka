@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.80",
+    date: "2026.12.18",
+    notes: [
+      { category: "新功能", text: "分享海报全新三套模板：展示正文节选、标签与日期胶囊，内容更饱满；APP 与网页端同步升级。" },
+      { category: "体验优化", text: "他人公开主页视觉收敛：封面柔和渐变过渡、展开按钮收纳到右上角、统计数据卡片化、关注与私信按钮比例更克制。" },
+      { category: "体验优化", text: "通知中心与消息页优化：私聊缓存秒出后立即向云端同步最新消息，轮询间隔缩短，已读状态更及时。" },
+      { category: "体验优化", text: "液态玻璃参数升级：背景高斯模糊半径上限提升至 56dp，顶栏与详情头图补偿层参数重新调校。" },
+      { category: "问题修复", text: "修复管理后台调整会员时因 membership_events 事件类型约束不完整而写入失败的问题。" },
+    ],
+  },  {
     version: "2.78.79",
     date: "2026.12.18",
     notes: [

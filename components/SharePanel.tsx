@@ -13,6 +13,9 @@ type SharePlatform = "system" | "copy" | "wechat" | "moments" | "x" | "telegram"
 export type SharePayload = {
   title: string;
   blurb: string;
+  excerpt?: string;
+  tag?: string;
+  date?: string;
   url: string;
   text: string;
   /** 作品封面缩略图，缺省时退化为品牌占位，不请求额外接口 */
@@ -222,6 +225,9 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
       const result = await renderSharePoster({
         title: payload.title,
         blurb: payload.blurb,
+        excerpt: payload.excerpt,
+        tag: payload.tag,
+        date: payload.date,
         url: payload.url,
         author: payload.author,
         source: payload.source,
