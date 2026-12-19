@@ -3212,3 +3212,19 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
     overflow-wrap: anywhere;
   }
 }
+
+
+/* === Round 14 Desktop Web Polish (Admin Bento) === */
+@media (hover: hover) and (pointer: fine) {
+  .admin-shell .ab-card {
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 200ms ease;
+  }
+  .admin-shell .ab-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(197, 166, 101, 0.34);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.2);
+  }
+}
+.admin-shell .ab-card {
+  contain: layout style;
+}

@@ -314,3 +314,19 @@ body:has(.public-profile) .toast { z-index: 260; }
   color: var(--muted);
   animation: public-profile-skeleton 1.3s ease-in-out infinite alternate;
 }
+
+
+/* === Round 14 Precision Audit Polish (Public Profile) === */
+@media (min-width: 1024px) {
+  .public-profile,
+  .u-profile-shell {
+    max-width: 1180px;
+    margin-inline: auto;
+  }
+}
+@media (min-width: 1440px) {
+  .public-profile,
+  .u-profile-shell {
+    max-width: 1260px;
+  }
+}

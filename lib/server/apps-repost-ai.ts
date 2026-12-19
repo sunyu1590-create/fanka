@@ -40,6 +40,7 @@ export type GithubRepoImportData = {
   communityPostDraft?: string;
   aiEnriched?: boolean;
   mirroredImages?: number;
+  skippedImages?: number;
   duplicate?: { appId: string; slug: string; status: string } | null;
 };
 
@@ -262,9 +263,10 @@ export async function mirrorExternalImage(
   admin: AdminDb,
   url: string,
   userId: string,
-): Promise<string> {
-  if (!url || !/^https?:\/\//i.test(url)) return url;
-  if (url.startsWith("/api/v1/media")) return url;
+): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith("/api/v1/media?")) return url;
+  if (!/^https?:\/\//i.test(url)) return null;
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 7500);
@@ -272,22 +274,23 @@ export async function mirrorExternalImage(
       headers: { "User-Agent": "HEIKA-Apps-Mirror/1.0" },
       signal: ctrl.signal,
     }).finally(() => clearTimeout(timer));
-    if (!res.ok) return url;
+    if (!res.ok) return null;
     const rawMime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
     const ext = ALLOWED_IMG_MIMES[rawMime];
-    if (!ext) return url;
+    if (!ext) return null;
     const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length || buf.length > 4 * 1024 * 1024) return url;
-    const path = `${userId}/repost-${crypto.randomUUID()}.${ext}`;
+    if (!buf.length || buf.length > 4 * 1024 * 1024) return null;
+    // 严格匹配 SAFE_INTERNAL_MEDIA_PATH（<userId>/<uuid>.<ext>），禁止加 repost- 前缀
+    const path = `${userId}/${crypto.randomUUID()}.${ext}`;
     const { error } = await admin.storage.from(POST_IMAGE_BUCKET).upload(path, buf, {
       contentType: rawMime,
       upsert: true,
       cacheControl: "31536000",
     });
-    if (error) return url;
+    if (error) return null;
     return `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
   } catch {
-    return url;
+    return null;
   }
 }
 
@@ -410,20 +413,26 @@ export async function runRepostPipeline(
 
   if (options.mirrorImages !== false) {
     let mirroredCount = 0;
-    const mirrorOne = async (u: string) => {
+    let skippedCount = 0;
+    const mirrorOne = async (u: string): Promise<string | null> => {
       const next = await mirrorExternalImage(admin, u, userId);
-      if (next !== u) mirroredCount += 1;
-      return next;
+      if (next) {
+        if (next !== u) mirroredCount += 1;
+        return next;
+      }
+      skippedCount += 1;
+      return null;
     };
     const [newIcon, newCover, newShots] = await Promise.all([
-      data.iconUrl ? mirrorOne(data.iconUrl) : Promise.resolve(""),
-      data.coverUrl ? mirrorOne(data.coverUrl) : Promise.resolve(""),
+      data.iconUrl ? mirrorOne(data.iconUrl) : Promise.resolve(null),
+      data.coverUrl ? mirrorOne(data.coverUrl) : Promise.resolve(null),
       Promise.all(data.screenshots.slice(0, 8).map(mirrorOne)),
     ]);
-    data.iconUrl = newIcon;
-    data.coverUrl = newCover;
-    data.screenshots = newShots;
+    data.iconUrl = newIcon || "";
+    data.coverUrl = newCover || "";
+    data.screenshots = newShots.filter((u): u is string => Boolean(u));
     data.mirroredImages = mirroredCount;
+    data.skippedImages = skippedCount;
   }
 
   return data;

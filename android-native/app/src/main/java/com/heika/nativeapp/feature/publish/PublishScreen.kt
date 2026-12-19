@@ -548,18 +548,19 @@ fun PublishScreen(
                                     val selectedSeries = state.seriesOptions.firstOrNull { it.first == state.seriesId }?.second
                                     SettingRow("加入合集", selectedSeries ?: "暂不加入合集") { sheet = "series" }
                                 }
-                                SettingRow("关联应用", state.linkedApps.takeIf { it.isNotEmpty() }?.let { "已挂载 ${it.size} 款黑卡应用" } ?: "挂载应用中心作品卡片（最多 5 款）") { sheet = "apps" }
-                                SettingRow("附件", state.attachments.takeIf { it.isNotEmpty() }?.let { "已添加 ${it.size} 个" } ?: "图片、PDF、文档、压缩包 · 最多 3 个") { sheet = "attachments" }
+                                SettingRow("关联应用", state.linkedApps.takeIf { it.isNotEmpty() }?.let { "已挂载 ${it.size} 款" } ?: "最多 5 款") { sheet = "apps" }
+                                SettingRow("附件", state.attachments.takeIf { it.isNotEmpty() }?.let { "已添加 ${it.size} 个" } ?: "最多 3 个") { sheet = "attachments" }
                                 if (state.channel == "community") {
-                                    SettingRow("求助帖", if (state.helpPost) "已开启：2 条有效评论后 24h 自动删除" else "可选，限时求助帖") {
+                                    SettingRow("求助帖", if (state.helpPost) "已开启" else "可选") {
                                         viewModel.setHelpPost(!state.helpPost)
                                         HeikaNoticeBus.show(if (!state.helpPost) "已设为求助帖" else "已取消求助帖", HeikaNoticeKind.SUCCESS)
                                     }
-                                    SettingRow("互动投票", state.pollQuestion.trim().takeIf { it.isNotBlank() }?.let { "已添加：$it" } ?: "给帖子增加一个单选问题") { sheet = "poll" }
+                                    SettingRow("互动投票", state.pollQuestion.trim().takeIf { it.isNotBlank() }?.let { "已添加：$it" } ?: "可选") { sheet = "poll" }
                                 }
                                 if (state.channel == "ai") {
                                     SettingRow("资源类型", aiContentTypeLabel(state.contentType)) { sheet = "types" }
                                 }
+                                SettingRow("发布规则说明", "查看合集、求助帖、附件与草稿规则") { sheet = "settings_help" }
                             }
                         }
 
@@ -568,13 +569,13 @@ fun PublishScreen(
                             Column(
                                 Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)),
                             ) {
-                                SettingRow("AI 创作工作台", "润色、扩写、标题与话题建议（原稿确认后才写入）") { sheet = "ai" }
-                                SettingRow("保存草稿", if (state.saving) "保存中…" else "草稿已自动保存在此设备 · 点击立即保存") {
+                                SettingRow("AI 创作工作台", "润色 · 扩写 · 标题") { sheet = "ai" }
+                                SettingRow("保存草稿", if (state.saving) "保存中…" else "自动保存在本机") {
                                     viewModel.saveDraft()
                                     HeikaNoticeBus.show("草稿已保存在此设备", HeikaNoticeKind.SUCCESS)
                                 }
                                 if (!state.revisionMode) {
-                                    SettingRow("删除草稿", "删除本机草稿及未使用的上传图片", danger = true) { showDeleteConfirm = true }
+                                    SettingRow("删除草稿", "清理本机草稿", danger = true) { showDeleteConfirm = true }
                                 }
                             }
                         }
@@ -797,6 +798,20 @@ fun PublishScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("创建 #$trimmed", fontSize = 12.sp) }
                     }
+                }
+            }
+        }
+        if (sheet == "settings_help") {
+            PublishSheet(title = "发布设置说明", onClose = { sheet = null }) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("• 关联应用：最多挂载 5 款应用中心作品卡片，读者可从帖子直达应用详情。", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    Text("• 附件：支持图片、PDF、文档与压缩包，最多上传 3 个。", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    Text("• 求助帖：收到 2 条以上有效评论后 24 小时自动删除（否则 72 小时删除），到期归档保留 30 天。", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    Text("• 互动投票：为帖子添加单选投票，读者可实时查看票数。", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    Text("• 合集与草稿：合集可在「我的 → 作品管理」维护；草稿仅保存在当前设备，AI 优化需确认后才覆盖原稿。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
                 }
             }
         }
@@ -1193,6 +1208,27 @@ fun PublishScreen(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             ) { Text("后移", fontSize = 11.sp) }
                         }
+                        val insertableUrl = remember(image.path, image.preview) {
+                            when {
+                                !image.path.isNullOrBlank() ->
+                                    "${com.heika.nativeapp.BuildConfig.API_BASE_URL.trimEnd('/')}/api/v1/media?path=${android.net.Uri.encode(image.path)}"
+                                image.preview is String && (image.preview.startsWith("http") || image.preview.startsWith("/api/")) ->
+                                    image.preview
+                                else -> null
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val target = insertableUrl ?: return@OutlinedButton
+                                val snippet = "\n\n![图片 ${index + 1}]($target)\n\n"
+                                val nextBody = if (state.body.isBlank()) snippet.trimStart() else "${state.body.trimEnd()}$snippet"
+                                viewModel.edit(body = nextBody)
+                                imageManagerKey = null
+                                HeikaNoticeBus.showSelection("已插入正文末尾，可自由调整位置")
+                            },
+                            enabled = insertableUrl != null && !image.progress,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(if (insertableUrl != null) "插入正文（Markdown 图片）" else "上传完成后可插入正文", fontSize = 11.sp) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             OutlinedButton(
                                 onClick = { replaceImageKey = image.key; replaceImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); imageManagerKey = null },

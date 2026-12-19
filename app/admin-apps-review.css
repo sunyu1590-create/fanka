@@ -365,3 +365,48 @@
   }
 }
 
+
+
+/* === Round 14 Desktop Web Polish (Admin Review) === */
+.admin-review-thumb img {
+  object-fit: contain;
+  background: rgba(14, 16, 21, 0.92);
+}
+.admin-review-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 108px;
+}
+@media (min-width: 1024px) {
+  .admin-review-split {
+    grid-template-columns: minmax(300px, 350px) minmax(0, 1fr);
+    gap: 18px;
+  }
+  .admin-review-list {
+    position: sticky;
+    top: 72px;
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+  .admin-review-detail {
+    padding: 20px;
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.22);
+  }
+  .admin-review-kv-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .admin-review-item:hover {
+    border-color: rgba(197, 166, 101, 0.42);
+    transform: translateY(-1px);
+  }
+  .admin-review-thumb {
+    transition: transform 180ms ease, border-color 180ms ease;
+  }
+  .admin-review-thumb:hover {
+    transform: translateY(-2px);
+    border-color: rgba(197, 166, 101, 0.45);
+  }
+}

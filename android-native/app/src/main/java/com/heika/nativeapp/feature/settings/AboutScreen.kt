@@ -44,6 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(179, "2026.12.19", listOf("应用收藏默认订阅更新提醒；版本更新日志默认折叠并修复最低系统版本为空显示异常；应用截图完整展示并接入全局统一图片查看器，详情页滚动性能优化且保留动效", "Android 帖子详情页挂载应用卡片；文章发布页双端简化并新增独立规则说明弹窗，正文任意位置支持穿插图片；应用中心发布页双端视觉简化", "网页电脑端全量 UI、键盘交互与性能收尾优化：支持 Cmd/Ctrl+K 聚焦搜索、Esc 逐层关闭浮层、应用画廊方向键翻页、精细黑金滚动条与焦点环，补齐宽屏对齐")), 
     NativeRelease(178, "2026.12.19", listOf("应用中心图片请求统一携带登录凭证、补全媒体相对地址并复用全局图片缓存；详情更新日志支持 Markdown，发布页顶栏改为紧凑折叠胶囊", "液态玻璃扩展为 8 套光学预设，设置页重做为对称 2×4 色板卡片网格", "应用发布接入 DeepSeek 中文精编与图片转存，支持批量粘贴链接导入草稿")),
     NativeRelease(177, "2026.12.18", listOf("黑卡推荐公告移到筛选条下方最顶部，不再排在最近翻开与为你推荐后面", "最近翻开的卡右侧「随时回来继续阅读」移至最右侧对齐", "恢复信息流卡片到详情页的共享元素连贯转场动画（封面、标签、评分与作者）")),
     NativeRelease(176, "2026.12.18", listOf("液态玻璃通透重调：强模糊优先级不变，Vision/Clear/Crystal/Vivid 预设改用低底色与更强边缘高光", "性能优化：AGSL 镜头效果缓存 RenderEffect、图片采样降低并关闭淡入、探索页取消悬停模糊", "消息页改为整页采样液态玻璃顶栏：标题独立胶囊、搜索栏与分段条实时折射，去掉副标题并保留未读 tab 与红点")),

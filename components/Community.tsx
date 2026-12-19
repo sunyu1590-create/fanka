@@ -887,6 +887,7 @@ export default function Community({
     [pendingRecoveryCodes, setPendingRecoveryCodes] = useState<string[]>([]),
     [pendingInvitation, setPendingInvitation] = useState<InvitationWelcome | null>(null),
     [composerPanel, setComposerPanel] = useState<"topics" | "settings" | "preview" | null>(null),
+    [composerHelpTip, setComposerHelpTip] = useState<"series" | "help" | "poll" | null>(null),
     [composerMediaId, setComposerMediaId] = useState<string | null>(null),
     [draftSyncError, setDraftSyncError] = useState(""),
     [composerMediaLoadFailed,setComposerMediaLoadFailed] = useState(false),
@@ -4139,6 +4140,31 @@ export default function Community({
   };
   const composerCloseRef = useRef(closeComposer);
   const composerOverlayRef = useRef({ panel:composerPanel, media:composerMediaId });
+  useEffect(() => {
+    if (modal !== "write") return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (composerHelpTip) { e.preventDefault(); setComposerHelpTip(null); return; }
+      if (composerMediaId) { e.preventDefault(); setComposerMediaId(null); return; }
+      if (composerPanel) { e.preventDefault(); setComposerPanel(null); }
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [modal, composerHelpTip, composerMediaId, composerPanel]);
+  useEffect(() => {
+    const onGlobalShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        const searchEl = document.querySelector<HTMLInputElement>('input[type="search"], input[aria-label*="搜索"]');
+        if (searchEl) {
+          e.preventDefault();
+          searchEl.focus();
+          searchEl.select();
+        }
+      }
+    };
+    window.addEventListener("keydown", onGlobalShortcut);
+    return () => window.removeEventListener("keydown", onGlobalShortcut);
+  }, []);
   composerCloseRef.current = closeComposer; composerOverlayRef.current = {panel:composerPanel,media:composerMediaId};
   useEffect(() => {
     if (modal !== "write") return;
@@ -8058,17 +8084,17 @@ export default function Community({
                   {writeChannel === "ai" ? "AI 分类" : "分类"}
                   <ChoiceSelect label={writeChannel === "ai" ? "AI 分类" : "分类"} value={writeTag} onChange={(value) => { markComposerTagTouched(); setWriteTag(value); }} options={(writeChannel === "ai" ? aiCategories.filter((item) => item.kind === "category").map((item) => item.name) : communityCategories).map((tag) => ({value:tag,label:tag}))}/>
                 </label>
-                {accountId && <label className="composer-series-field">加入合集<ChoiceSelect label="加入合集" value={writeSeriesId} onChange={setWriteSeriesId} options={[{value:"",label:"暂不加入合集"},...creatorSeries.map((series) => ({value:series.id,label:series.title}))]}/><small>可选。{writeChannel === "ai" ? "AI 内容与社区作品共用同一套合集，详情页与个人主页都会展示。" : "合集在「我的 → 作品管理」中创建和管理，发布后也能随时把作品加进去。"}</small></label>}
+                {accountId && <label className="composer-series-field"><span className="composer-setting-label-row">加入合集<button type="button" className="composer-help-tip-btn" aria-label="查看合集说明" onClick={(e) => { e.preventDefault(); setComposerHelpTip("series"); }}>?</button></span><ChoiceSelect label="加入合集" value={writeSeriesId} onChange={setWriteSeriesId} options={[{value:"",label:"暂不加入合集"},...creatorSeries.map((series) => ({value:series.id,label:series.title}))]}/></label>}
                 {accountId && <PostAppLinker selected={writeLinkedApps} onChange={setWriteLinkedApps} />}
                 <div className="composer-advanced">
                   <div className="composer-advanced-content">
                 {writeChannel === "community" && <section className="composer-help-editor" aria-label="求助帖设置">
-                  <div className="composer-section-heading"><span><strong>求助帖</strong><small>2 条以上超过 6 个字、来自不同用户的有效评论即求助成功；成功后 24 小时删除，否则 72 小时删除</small></span><span>{helpPost ? "已开启" : "可选"}</span></div>
+                  <div className="composer-section-heading"><span><strong>求助帖</strong><button type="button" className="composer-help-tip-btn" aria-label="查看求助帖规则" onClick={() => setComposerHelpTip("help")}>?</button></span><span>{helpPost ? "已开启" : "可选"}</span></div>
                   <label className="composer-help-toggle"><input type="checkbox" checked={helpPost} onChange={(event) => setHelpPost(event.target.checked)}/><span>设为求助帖，让社区成员在限时内回答</span></label>
                   {helpPost && <p className="composer-help-note">自动删除前会通过站内通知提醒；到期作品归档保留 30 天。求助帖不接受无意义回复，请尽量写清问题和已有尝试。</p>}
                 </section>}
                 {writeChannel === "community" && <section className="composer-poll-editor" aria-label="添加投票">
-                  <div className="composer-section-heading"><span><strong>互动投票</strong><small>给帖子增加一个单选问题，读者可查看实时结果</small></span><span>{pollQuestion.trim() ? "已添加" : "可选"}</span></div>
+                  <div className="composer-section-heading"><span><strong>互动投票</strong><button type="button" className="composer-help-tip-btn" aria-label="查看互动投票说明" onClick={() => setComposerHelpTip("poll")}>?</button></span><span>{pollQuestion.trim() ? "已添加" : "可选"}</span></div>
                   <input className="composer-poll-question" value={pollQuestion} maxLength={180} onChange={(event) => setPollQuestion(event.target.value)} placeholder="输入投票问题" aria-label="投票问题" />
                   <div className="composer-poll-options">{pollOptions.map((option, index) => <div key={index}><span>{index + 1}</span><input value={option} maxLength={80} onChange={(event) => setPollOptions((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder={`选项 ${index + 1}`} aria-label={`投票选项 ${index + 1}`} />{pollOptions.length > 2 && <button type="button" aria-label={`删除选项 ${index + 1}`} onClick={() => setPollOptions((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X size={15}/></button>}</div>)}</div>
                   {pollOptions.length < 4 && <button type="button" className="composer-poll-add" onClick={() => setPollOptions((current) => [...current, ""])}><Plus size={14}/>添加选项</button>}
@@ -8089,7 +8115,14 @@ export default function Community({
                 <div className="composer-markdown-actions"><button type="button" className="primary-button" onClick={applyMarkdownOptimize}>使用此版本</button><button type="button" className="soft-button" onClick={() => void copyMarkdownOptimize()}>复制</button><button type="button" className="soft-button" onClick={() => setMarkdownOptimizeOpen(false)}>取消</button></div>
               </>}
             </ComposerSheet>}
-            {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title="图片管理" full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview"><img src={image.url} alt={`第 ${index+1} 张图片预览`}/><div className="composer-media-actions"><button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button><label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label><button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
+            {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title="图片管理" full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview"><img src={image.url} alt={`第 ${index+1} 张图片预览`}/><div className="composer-media-actions"><button type="button" onClick={()=>{const snippet=`\n\n![图片 ${index+1}](${image.url})\n\n`; changeComposerBody(body.trim() ? `${body.trimEnd()}${snippet}` : snippet.trimStart()); setComposerMediaId(null); toast("已插入正文，可继续调整位置");}}>插入正文</button><button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button><label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label><button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
+            {modal === "write" && composerHelpTip && <ComposerSheet title={composerHelpTip === "series" ? "加入合集说明" : composerHelpTip === "help" ? "求助帖规则说明" : "互动投票说明"} onClose={() => setComposerHelpTip(null)}>
+              <div className="composer-help-tip-body">
+                {composerHelpTip === "series" && <><p>合集用于把系列文章、教程或资源归档在一起，方便读者按章节连续阅读。</p><p>{writeChannel === "ai" ? "AI 内容与社区作品共用同一套合集，详情页与个人主页都会展示。" : "合集可在「我的 → 作品管理」中创建和管理，发布后也能随时把作品加进去。"}</p></>}
+                {composerHelpTip === "help" && <><p>2 条以上超过 6 个字、来自不同用户的有效评论即视为求助成功。</p><p>求助成功后 24 小时自动删除，否则 72 小时自动删除；删除前会发送站内通知提醒，到期作品归档保留 30 天。</p><p>求助帖不接受无意义回复，请尽量写清问题和已有尝试。</p></>}
+                {composerHelpTip === "poll" && <><p>给帖子增加一个单选投票问题，读者投票后可查看实时票数与占比。</p><p>最多支持 4 个选项，最少保留 2 个选项。</p></>}
+              </div>
+            </ComposerSheet>}
             {modal === "write" && markdownPreviousBody !== null && <div className="composer-markdown-applied" role="status"><span>已应用 Markdown 优化</span><button type="button" onClick={undoMarkdownOptimize}>撤回</button></div>}
             {modal === "write" && composerOutcome && <div className="composer-outcome" role="dialog" aria-modal="true" aria-label="发布结果">
               <div className="composer-outcome-card">

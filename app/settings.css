@@ -575,3 +575,23 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* === Round 14 Desktop Web Polish (Settings) === */
+@media (min-width: 1024px) {
+  .settings-content-layout {
+    max-width: 1120px;
+    margin-inline: auto;
+  }
+  .settings-content-layout > nav,
+  .settings-content-layout > aside {
+    position: sticky;
+    top: calc(var(--desktop-topbar-h, 64px) + 20px);
+    align-self: start;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .settings-home-page .settings-list button:hover {
+    background: color-mix(in srgb, var(--ink) 4.5%, transparent);
+  }
+}

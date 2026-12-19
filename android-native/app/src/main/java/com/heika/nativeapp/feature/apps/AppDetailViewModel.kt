@@ -100,8 +100,13 @@ class AppDetailViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repo.favorite(d.app.slug, next) }
                 .onSuccess {
-                    _state.update { it.copy(detail = d.copy(favorited = next)) }
-                    HeikaNoticeBus.show(if (next) "已收藏应用" else "已取消收藏")
+                    _state.update {
+                        it.copy(
+                            detail = d.copy(favorited = next),
+                            subscribed = if (next) true else it.subscribed,
+                        )
+                    }
+                    HeikaNoticeBus.show(if (next) "已收藏并默认开启更新提醒" else "已取消收藏")
                 }
                 .onFailure { HeikaNoticeBus.show(it.message ?: "操作失败") }
         }

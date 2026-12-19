@@ -316,3 +316,27 @@
   object-fit: cover;
   background: var(--surface);
 }
+
+
+/* === Round 14 Desktop Web Polish (Chat) === */
+.chat-message-row,
+.chat-thread-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 76px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-quote {
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+  .chat-quote:hover {
+    background: color-mix(in srgb, var(--accent, #c9a227) 10%, var(--surface-muted, #1a1c22));
+  }
+}
+
+
+/* === Round 14 Precision Audit Polish (Chat) === */
+.chat-message-group,
+.message-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 72px;
+}

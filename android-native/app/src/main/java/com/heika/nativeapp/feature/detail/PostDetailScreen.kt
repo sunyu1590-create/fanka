@@ -831,6 +831,80 @@ fun PostDetailScreen(
                                 if (message.contains("登录")) TextButton(onClick = onLogin) { Text("登录") }
                             }
                         }
+                        if (state.linkedApps.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0x14D4AF37))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "本文关联应用",
+                                    color = Color(0xFFD4AF37),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                state.linkedApps.forEach { app ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(reading.panel)
+                                            .clickable(enabled = app.available && app.slug.isNotBlank()) {
+                                                onOpenAppLink("https://moonclean.shop/apps/${app.slug}")
+                                            }
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        if (!app.iconUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = app.iconUrl,
+                                                imageLoader = LocalHeikaImageLoader.current,
+                                                contentDescription = app.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0x22FFFFFF)),
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = if (app.available) app.name else "该应用已下架或暂不可获取",
+                                                color = if (app.available) reading.title else reading.muted,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                            )
+                                            if (app.available && app.tagline.isNotBlank()) {
+                                                Text(
+                                                    text = app.tagline,
+                                                    color = reading.muted,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                        if (app.available) {
+                                            Text(
+                                                text = if (app.priceCoins > 0) "${app.priceCoins} 金币" else "查看",
+                                                color = Color(0xFF0E1015),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(Color(0xFFD4AF37))
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         RelatedBlocks(
                             related = state.related,
                             onOpenPost = onOpenPostById,

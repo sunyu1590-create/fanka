@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.83",
+    date: "2026.12.19",
+    notes: [
+      { category: "新功能", text: "应用收藏默认订阅更新提醒，版本更新后自动通知；修复「最低系统版本」为空时的显示异常，更新日志默认折叠展示。" },
+      { category: "体验优化", text: "应用截图改为完整展示并接入全局统一图片查看器，支持键盘方向键翻页；应用详情页优化滚动性能并保留交互动效。" },
+      { category: "体验优化", text: "文章发布器双端简化并新增独立规则说明弹窗，正文任意位置支持穿插图片；应用中心发布页双端视觉简化。" },
+      { category: "体验优化", text: "电脑端 UI、键盘交互与性能收尾：支持 Cmd/Ctrl+K 聚焦搜索、Esc 逐层关闭发布浮层、应用画廊方向键翻页、精细黑金滚动条与焦点环，补齐各独立子页宽屏对齐。" },
+      { category: "问题修复", text: "修复 GitHub 搬运应用时的图片转存路径，清理残留前缀。" },
+    ],
+  },
+  {
     version: "2.78.82",
     date: "2026.12.19",
     notes: [

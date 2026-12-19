@@ -670,3 +670,53 @@ html.is-composing .bottom-nav,html.is-composing .compose,html.is-composing .floa
     white-space: nowrap;
   }
 }
+
+
+/* === Round 14 Desktop Web Polish (Composer) === */
+@media (min-width: 1024px) {
+  .composer-backdrop > .composer-modal {
+    --composer-w: 1180px;
+  }
+  .composer-modal .composer-topbar {
+    padding-inline: max(28px, calc((100vw - var(--composer-w, 1180px)) / 2));
+  }
+  .composer-modal .composer-scroll {
+    width: min(100%, var(--composer-w, 1180px));
+    max-width: var(--composer-w, 1180px);
+    padding: 24px 28px 36px;
+  }
+  .composer-modal .composer-footer {
+    width: min(100%, var(--composer-w, 1180px));
+    max-width: var(--composer-w, 1180px);
+    margin-inline: auto;
+  }
+  .composer-columns {
+    grid-template-columns: minmax(0, 1.65fr) minmax(320px, 380px);
+    gap: 28px;
+  }
+  .composer-column-aside {
+    position: sticky;
+    top: 20px;
+    max-height: calc(100dvh - 152px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  }
+}
+@media (min-width: 1440px) {
+  .composer-backdrop > .composer-modal {
+    --composer-w: 1240px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .composer-setting-row {
+    transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+  }
+  .composer-setting-row:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+    border-color: color-mix(in srgb, var(--action) 42%, var(--line));
+  }
+}

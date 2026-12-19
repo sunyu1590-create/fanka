@@ -2017,3 +2017,28 @@ body:has(.comment-panel-layer) .reader-toc-aside { display: none; }
   display: block;
 }
 
+
+
+/* === Round 14 Desktop Web Polish (Reader) === */
+@media (min-width: 1024px) {
+  .detail .detail-body > .detail-aside,
+  .detail-page .detail-body > .detail-aside {
+    position: sticky;
+    top: calc(var(--desktop-topbar-h, 64px) + 24px);
+    max-height: calc(100dvh - var(--desktop-topbar-h, 64px) - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    align-self: start;
+  }
+}
+.comment-item,
+.comment-thread {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 112px;
+}
+
+
+/* === Round 14 Precision Audit Polish (Reader) === */
+.comment-panel-body {
+  overscroll-behavior: contain;
+}

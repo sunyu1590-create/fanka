@@ -248,7 +248,7 @@ fun AppsPublishScreen(
                     start = 16.dp,
                     end = 16.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val showStep1 = state.viewMode == "all" || state.currentStep == 1
                 val showStep2 = state.viewMode == "all" || state.currentStep == 2
@@ -277,7 +277,7 @@ fun AppsPublishScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text("GitHub 链接一键导入", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("DeepSeek 精编 · 自动查重", color = p.ink3, fontSize = 10.5.sp)
+                                        Text("AI 精编", color = p.ink3, fontSize = 10.5.sp)
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -443,7 +443,7 @@ fun AppsPublishScreen(
                                 OutlinedTextField(
                                     value = state.license,
                                     onValueChange = { v -> viewModel.update { it.copy(license = v) } },
-                                    label = { Text("开源许可证（如 MIT / Apache-2.0 / GPL-3.0）", fontSize = 12.sp) },
+                                    label = { Text("开源许可证", fontSize = 12.sp) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
@@ -574,7 +574,7 @@ fun AppsPublishScreen(
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(HeikaIcons.Add, contentDescription = null, tint = p.ink3, modifier = Modifier.size(20.dp))
-                                        Text("点击上传展示截图，最多 8 张（PNG / JPG / WebP ≤ 4MB）", color = p.ink3, fontSize = 12.sp)
+                                        Text("点击上传截图（最多 8 张）", color = p.ink3, fontSize = 12.sp)
                                     }
                                 }
                             } else {
@@ -832,7 +832,7 @@ fun AppsPublishScreen(
                                 OutlinedTextField(
                                     value = state.githubRepoUrl,
                                     onValueChange = { v -> viewModel.update { it.copy(githubRepoUrl = v) } },
-                                    placeholder = { Text("粘贴 GitHub 仓库地址同步 Release", fontSize = 12.sp) },
+                                    placeholder = { Text("GitHub 仓库地址", fontSize = 12.sp) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1555,9 +1555,9 @@ private fun PublishSectionCard(
     val p = rememberAppsPalette()
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = p.surface,
-        border = BorderStroke(0.7.dp, p.lineStrong),
+        border = BorderStroke(0.5.dp, p.line),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -1565,10 +1565,9 @@ private fun PublishSectionCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(title, color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 trailing?.invoke()
             }
-            HorizontalDivider(color = p.line, thickness = 0.5.dp)
             content()
         }
     }

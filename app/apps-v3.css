@@ -945,9 +945,11 @@
 .heika-apps-shell .apps-gallery-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: rgba(14, 16, 21, 0.92);
   border-radius: 12px;
   display: block;
+  cursor: zoom-in;
 }
 .heika-apps-shell .apps-gallery-footer { display: none; }
 .heika-apps-shell .apps-gallery-zoom-hint {
@@ -998,10 +1000,36 @@
   border-bottom: 0.5px solid var(--apps-line);
   border-radius: 0;
   padding: 10px 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
 }
 .heika-apps-shell .apps-rating-overview { background: var(--apps-surface); border-radius: 12px; padding: 12px; }
 .heika-apps-shell .apps-security-report { background: var(--apps-surface); border-radius: 8px; }
-.heika-apps-shell .apps-version-timeline { background: transparent; }
+.heika-apps-shell .apps-version-timeline {
+  background: transparent;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
+}
+.heika-apps-shell .apps-timeline-notes-wrap {
+  position: relative;
+}
+.heika-apps-shell .apps-timeline-notes.is-collapsed {
+  max-height: 168px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+}
+.heika-apps-shell .apps-changelog-toggle {
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 0.5px solid var(--apps-line-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--apps-gold);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
 .heika-apps-shell .apps-timeline-notes {
   font-size: 13px;
   line-height: 1.6;
@@ -2110,4 +2138,64 @@
   border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
   gap: 8px;
   font-size: 11px;
+}
+
+
+/* === Round 14 Desktop Web Polish (Apps Center) === */
+@media (min-width: 1024px) {
+  .heika-apps-shell .apps-detail-layout {
+    max-width: 1240px;
+    padding: 12px 24px 48px;
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+  .heika-apps-shell .apps-detail-aside {
+    position: sticky;
+    top: 76px;
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 20px;
+    border-radius: 18px;
+    border: 1px solid color-mix(in srgb, var(--apps-gold) 18%, transparent);
+    background: linear-gradient(180deg, rgba(24, 26, 34, 0.86) 0%, rgba(16, 18, 24, 0.92) 100%);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  }
+  .heika-apps-shell .apps-detail-hero-top h1 {
+    font-size: 21px !important;
+  }
+  .heika-apps-shell .apps-detail-main {
+    min-width: 0;
+  }
+}
+@media (min-width: 1440px) {
+  .heika-apps-shell .apps-detail-layout {
+    max-width: 1320px;
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 34px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .heika-apps-shell .apps-card,
+  .heika-apps-shell .apps-media-card {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 220ms ease;
+  }
+  .heika-apps-shell .apps-card:hover,
+  .heika-apps-shell .apps-media-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--apps-gold) 38%, transparent);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28);
+  }
+}
+.heika-apps-shell .apps-card,
+.heika-apps-shell .apps-media-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 140px;
+}
+.heika-apps-shell .apps-gallery-slide {
+  contain: layout style;
 }

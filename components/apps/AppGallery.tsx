@@ -170,16 +170,27 @@ export function AppGallery({
       <div
         ref={trackRef}
         className="apps-gallery-track"
+        tabIndex={0}
+        role="region"
+        aria-label={`${appName} 应用截图画廊`}
         onScroll={handleTrackScroll}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft" && activeIdx > 0) {
+            e.preventDefault();
+            scrollToSlide(activeIdx - 1);
+          } else if (e.key === "ArrowRight" && activeIdx < slides.length - 1) {
+            e.preventDefault();
+            scrollToSlide(activeIdx + 1);
+          }
+        }}
       >
         {slides.map((slide, idx) => {
           const showImg = Boolean(slide.src && !brokenIds[slide.id]);
           return (
-            <button
+            <div
               key={slide.id}
-              type="button"
               className={`apps-gallery-slide${portrait[slide.id] ? " is-portrait" : ""}`}
-              onClick={() => setLightboxIdx(idx)}
+              onClick={showImg ? undefined : () => setLightboxIdx(idx)}
               aria-label={`放大查看 ${slide.caption}`}
             >
               {showImg ? (
@@ -189,6 +200,7 @@ export function AppGallery({
                   className="apps-gallery-img"
                   fallbackSize={26}
                   artboardTitle={appName}
+                  viewerGroup={`app-gallery-${appName}`}
                 />
               ) : (
                 <DefaultArtboardSlide slide={slide} appName={appName} />
@@ -196,7 +208,7 @@ export function AppGallery({
               <span className="apps-gallery-zoom-hint">
                 <IpPreviewOpen size={12} /> {idx + 1} / {slides.length}
               </span>
-            </button>
+            </div>
           );
         })}
       </div>

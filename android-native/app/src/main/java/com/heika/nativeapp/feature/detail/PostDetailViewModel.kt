@@ -9,7 +9,9 @@ import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.ui.NativePreferences
 import com.heika.nativeapp.ui.ReadingBackgroundConfig
 import com.heika.nativeapp.data.jsonObjects
+import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.HeikaRelated
+import com.heika.nativeapp.data.LinkedAppStripItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +96,7 @@ data class PostDetailState(
     val nextChapterKey: String? = null,
     // 正文后的关联内容：同主题、作者其他、AI 资源、话题，全部来自真实关联查询。
     val related: HeikaRelated = HeikaRelated(),
+    val linkedApps: List<LinkedAppStripItem> = emptyList(),
     val offlineCached: Boolean = false,
     val loadedFromOfflineCache: Boolean = false,
     /** 安全中心「站外链接保护」：关闭后普通外链直接打开。 */
@@ -122,6 +125,7 @@ data class ShareUiState(
 @HiltViewModel
 class PostDetailViewModel @Inject constructor(
     private val repository: HeikaRepository,
+    private val appsRepository: AppsRepository,
     private val auth: AuthRepository,
     private val preferences: NativePreferences,
 ) : ViewModel() {
@@ -147,6 +151,7 @@ class PostDetailViewModel @Inject constructor(
     private var commentsRequestVersion = 0
     private var requestedKey: String? = null
     private var relatedVersion = 0
+    private var linkedAppsVersion = 0
 
     /** 上一次读到哪儿：只存相对进度，正文增删章节后仍能落到合理位置。 */
     suspend fun readingProgress(postId: String): Float? =
@@ -274,6 +279,7 @@ class PostDetailViewModel @Inject constructor(
                     loadComments(detail, version)
                     loadInteractions(detail, version)
                     loadRelated(detail)
+                    loadLinkedApps(detail)
                     if (detail.seriesId != null) loadSeriesContext(detail)
                 }
                 .onFailure {
@@ -314,6 +320,7 @@ class PostDetailViewModel @Inject constructor(
                     loadInteractions(detail, version)
                     if (detail.channel == "ai") loadAiVersions(detail)
                     loadRelated(detail)
+                    loadLinkedApps(detail)
                     if (detail.seriesId != null) loadSeriesContext(detail)
                 }
                 .onFailure {
@@ -334,6 +341,21 @@ class PostDetailViewModel @Inject constructor(
     }
 
     /** 拉取正文后的关联内容；失败只是少一块推荐，不影响正文与评论。 */
+    /** 拉取帖子挂载的应用卡片；失败静默忽略，不影响正文与评论。 */
+    private fun loadLinkedApps(post: HeikaPost) {
+        val postId = post.cloudId
+        if (postId.isBlank()) {
+            mutableState.update { it.copy(linkedApps = emptyList()) }
+            return
+        }
+        val version = ++linkedAppsVersion
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val items = runCatching { appsRepository.linkedApps(postId) }.getOrDefault(emptyList())
+            if (version != linkedAppsVersion) return@launch
+            mutableState.update { it.copy(linkedApps = items) }
+        }
+    }
+
     fun loadRelated(post: HeikaPost) {
         val key = post.cloudId.ifBlank { post.id.toString() }
         val version = ++relatedVersion

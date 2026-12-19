@@ -7802,3 +7802,109 @@ html[data-theme="light"] .apps-compare-bar {
   .apps-rating-dims { grid-column: 1 / -1; }
   .apps-review-form { padding: 18px; }
 }
+
+
+/* === Round 14 App Publish Simplification === */
+.apps-publish-steps {
+  position: sticky;
+  top: 58px;
+  z-index: 12;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--apps-line);
+  background: rgba(14, 16, 21, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  gap: 4px;
+}
+
+.apps-publish-step {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  padding: 8px 6px;
+  min-height: 36px;
+}
+
+.apps-publish-step.active {
+  background: rgba(212, 175, 55, 0.16);
+  color: var(--apps-gold);
+}
+
+.apps-publish-step.active .apps-step-index {
+  background: var(--apps-gold);
+  border-color: var(--apps-gold);
+  color: #0e1015;
+}
+
+.apps-publish-step.done {
+  background: transparent;
+  color: var(--apps-ink-2);
+}
+
+.apps-pub-stage {
+  padding: 18px;
+  border-color: rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: rgba(18, 20, 26, 0.72);
+  gap: 16px;
+}
+
+.apps-pub-stage-title {
+  font-size: 15px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.apps-pub-section-divider {
+  padding-top: 4px;
+}
+
+.apps-pub-section-divider.is-spaced {
+  margin-top: 10px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+@media (max-width: 720px) {
+  .apps-publish-steps {
+    top: 52px;
+  }
+  .apps-pub-stage {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .apps-step-label {
+    font-size: 11.5px;
+  }
+}
+
+
+/* === Round 14 Desktop Web Polish (App Publish) === */
+@media (min-width: 1024px) {
+  .apps-publish-workspace {
+    max-width: 1240px;
+    margin-inline: auto;
+    grid-template-columns: minmax(0, 1.5fr) minmax(340px, 390px);
+    gap: 28px;
+  }
+  .apps-publish-preview-col {
+    top: 72px;
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 2px;
+  }
+  .apps-publish-live-card {
+    border-radius: 16px;
+    border-color: rgba(212, 175, 55, 0.18);
+    background: linear-gradient(180deg, rgba(24, 26, 34, 0.84) 0%, rgba(16, 18, 24, 0.9) 100%);
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.24);
+  }
+}
+@media (min-width: 1440px) {
+  .apps-publish-workspace {
+    max-width: 1320px;
+    gap: 32px;
+  }
+}

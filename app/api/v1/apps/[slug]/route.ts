@@ -176,14 +176,31 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
 
     if (action === "favorite") {
       const value = Boolean(body.value);
+      let subscribed: boolean | undefined;
       if (value) {
         await admin.from("app_favorites").upsert({ user_id: user!.id, app_id: app.id });
+        // 收藏默认开启新版本更新订阅（用户仍可在更多菜单中单独关闭）
+        try {
+          const subKey = `app_update_subs:${user!.id}`;
+          const { data: subRow } = await admin.from("app_platform_settings").select("value").eq("key", subKey).maybeSingle();
+          const prev = (subRow?.value || {}) as { slugs?: string[]; scheduledReminders?: string[] };
+          const nextSlugs = Array.from(new Set([...(Array.isArray(prev.slugs) ? prev.slugs : []), app.slug])).slice(0, 100);
+          await admin.from("app_platform_settings").upsert({
+            key: subKey,
+            value: { slugs: nextSlugs, scheduledReminders: Array.isArray(prev.scheduledReminders) ? prev.scheduledReminders : [] },
+            updated_by: user!.id,
+            updated_at: new Date().toISOString(),
+          });
+          subscribed = true;
+        } catch {
+          subscribed = undefined;
+        }
       } else {
         await admin.from("app_favorites").delete().eq("user_id", user!.id).eq("app_id", app.id);
       }
       const { count } = await admin.from("app_favorites").select("app_id", { count: "exact", head: true }).eq("app_id", app.id);
       await admin.from("apps").update({ favorite_count: count || 0 }).eq("id", app.id);
-      return { favorited: value, favoriteCount: count || 0 };
+      return { favorited: value, favoriteCount: count || 0, subscribed };
     }
 
     if (action === "review") {

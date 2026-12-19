@@ -64,7 +64,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Brush
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import com.heika.nativeapp.feature.detail.ImagePreviewOverlay
 import com.heika.nativeapp.ui.HeikaMarkdown
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.data.HeikaAppItem
@@ -271,19 +276,29 @@ fun AppDetailScreen(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        itemsIndexed(app.screenshots) { index, imgUrl ->
+                                        itemsIndexed(
+                                            items = app.screenshots,
+                                            key = { index, imgUrl -> "${index}_$imgUrl" },
+                                        ) { index, imgUrl ->
+                                            val shotReq = remember(imgUrl, context) {
+                                                ImageRequest.Builder(context)
+                                                    .data(imgUrl)
+                                                    .size(960, 960)
+                                                    .precision(Precision.INEXACT)
+                                                    .build()
+                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .size(width = 316.dp, height = 198.dp)
                                                     .clip(RoundedCornerShape(12.dp))
-                                                    .background(p.surface2)
+                                                    .background(Color(0xEB0E1015))
                                                     .clickable { viewModel.setPreviewImageUrl(imgUrl) },
                                             ) {
                                                 AsyncImage(
-                                                    model = imgUrl,
+                                                    model = shotReq,
                                                     imageLoader = LocalHeikaImageLoader.current,
                                                     contentDescription = "应用截图 ${index + 1}",
-                                                    contentScale = ContentScale.Crop,
+                                                    contentScale = ContentScale.Fit,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
                                                 Text(
@@ -460,13 +475,55 @@ fun AppDetailScreen(
                                                     }
                                                 }
                                                 val meta = buildList {
-                                                    if (ver.minOs.isNotBlank()) add("最低系统 ${ver.minOs}")
+                                                    if (ver.minOs.isNotBlank() && ver.minOs != "null") add("最低系统 ${ver.minOs}")
                                                     if (ver.architectures.isNotEmpty()) add(ver.architectures.joinToString(" / "))
                                                     if (ver.code > 0) add("构建 ${ver.code}")
                                                 }
                                                 if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = p.ink3, fontSize = 10.5.sp)
                                                 if (ver.changelog.isNotBlank()) {
-                                                    HeikaMarkdown(source = ver.changelog, modifier = Modifier.fillMaxWidth())
+                                                    val isLongLog = remember(ver.changelog) {
+                                                        ver.changelog.length > 160 || ver.changelog.count { it == '\n' } >= 5
+                                                    }
+                                                    var logExpanded by remember(ver.id, ver.name) { mutableStateOf(false) }
+                                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        Box(
+                                                            modifier = if (isLongLog && !logExpanded) {
+                                                                Modifier
+                                                                    .fillMaxWidth()
+                                                                    .heightIn(max = 168.dp)
+                                                                    .clip(RoundedCornerShape(6.dp))
+                                                            } else {
+                                                                Modifier.fillMaxWidth()
+                                                            },
+                                                        ) {
+                                                            HeikaMarkdown(source = ver.changelog, modifier = Modifier.fillMaxWidth())
+                                                            if (isLongLog && !logExpanded) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .align(Alignment.BottomCenter)
+                                                                        .fillMaxWidth()
+                                                                        .height(48.dp)
+                                                                        .background(
+                                                                            Brush.verticalGradient(
+                                                                                listOf(Color.Transparent, p.surface),
+                                                                            ),
+                                                                        ),
+                                                                )
+                                                            }
+                                                        }
+                                                        if (isLongLog) {
+                                                            Text(
+                                                                text = if (logExpanded) "收起更新日志" else "展开完整日志",
+                                                                color = p.gold,
+                                                                fontSize = 11.5.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(6.dp))
+                                                                    .clickable { logExpanded = !logExpanded }
+                                                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -820,23 +877,16 @@ fun AppDetailScreen(
             )
         }
 
-        // 截图全屏画廊预览
+        // 截图全屏画廊预览（接入全局统一图片查看器）
         state.previewImageUrl?.let { imgUrl ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.92f))
-                    .clickable { viewModel.setPreviewImageUrl(null) },
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = imgUrl,
-                    imageLoader = LocalHeikaImageLoader.current,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                )
-            }
+            val shotUrls = state.detail?.app?.screenshots.orEmpty()
+            val previewList = if (shotUrls.contains(imgUrl)) shotUrls else listOf(imgUrl)
+            val initIndex = previewList.indexOf(imgUrl).coerceAtLeast(0)
+            ImagePreviewOverlay(
+                urls = previewList,
+                initialIndex = initIndex,
+                onClose = { viewModel.setPreviewImageUrl(null) },
+            )
         }
     }
 }

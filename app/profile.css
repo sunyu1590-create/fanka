@@ -1211,3 +1211,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+
+/* === Round 14 Desktop Web Polish (Profile) === */
+@media (min-width: 1024px) {
+  .page.mine-page,
+  .public-profile-page {
+    max-width: 1180px;
+    margin-inline: auto;
+  }
+  .mine-works-masonry {
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)) !important;
+    gap: 16px;
+  }
+}
+@media (min-width: 1440px) {
+  .page.mine-page,
+  .public-profile-page {
+    max-width: 1260px;
+  }
+}
+.mine-works-masonry > * {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 220px;
+}

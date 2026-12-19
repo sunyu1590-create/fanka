@@ -676,3 +676,25 @@
 @media (max-width: 560px) {
   .series-plaza-shell { padding: 20px 14px max(40px, env(safe-area-inset-bottom)); }
 }
+
+
+/* === Round 14 Desktop Web Polish (Series) === */
+@media (min-width: 1024px) {
+  .collection-book {
+    max-width: 1160px;
+    margin-inline: auto;
+  }
+  .series-grid {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 22px 18px;
+  }
+}
+@media (min-width: 1440px) {
+  .collection-book {
+    max-width: 1240px;
+  }
+}
+.series-grid > * {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 260px;
+}

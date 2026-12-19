@@ -13,6 +13,7 @@ export function AppImage({
   fallbackSize = 22,
   squircle = false,
   artboardTitle,
+  viewerGroup,
 }: {
   src: string | null | undefined;
   alt: string;
@@ -21,6 +22,7 @@ export function AppImage({
   fallbackSize?: number;
   squircle?: boolean;
   artboardTitle?: string;
+  viewerGroup?: string;
 }) {
   const [broken, setBroken] = useState(false);
   const [resolved, setResolved] = useState<string | null>(null);
@@ -79,6 +81,7 @@ export function AppImage({
       style={style}
       loading="lazy"
       decoding="async"
+      {...(viewerGroup ? { "data-heika-viewer": "", "data-heika-viewer-group": viewerGroup } : {})}
       onError={() => retryWithSignature(effectiveSrc)}
     />
   );

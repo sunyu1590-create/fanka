@@ -231,6 +231,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [updateSubscribed, setUpdateSubscribed] = useState(false);
+  const [expandedVersions, setExpandedVersions] = useState<Record<string, boolean>>({});
   const [securityReportOpen, setSecurityReportOpen] = useState(false);
   const [subScores, setSubScores] = useState({ smoothness: 5, design: 5, value: 5 });
 
@@ -437,10 +438,16 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       const res = await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
         action: "favorite",
         value: !favorited,
-      }) as { favorited: boolean; favoriteCount: number } | null;
+      }) as { favorited: boolean; favoriteCount: number; subscribed?: boolean } | null;
       if (res) {
         setFavorited(res.favorited);
         setApp((prev) => (prev ? { ...prev, favoriteCount: res.favoriteCount } : prev));
+        if (res.subscribed === true) {
+          setUpdateSubscribed(true);
+          setNotice("已收藏并默认开启更新提醒");
+        } else if (!res.favorited) {
+          setNotice("已取消收藏");
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "请先登录后收藏");
@@ -1120,7 +1127,26 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                             {v.minOs && <span className="apps-tag-pill">{v.minOs}</span>}
                             {v.architectures?.map((arch) => <span key={arch} className="apps-tag-pill">{arch}</span>)}
                           </div>
-                          {v.changelog && <div className="apps-timeline-notes"><MarkdownContent source={v.changelog} /></div>}
+                          {v.changelog && (() => {
+                            const isLong = v.changelog.length > 160 || v.changelog.split("\n").length > 5;
+                            const isExpanded = Boolean(expandedVersions[v.id]);
+                            return (
+                              <div className="apps-timeline-notes-wrap">
+                                <div className={`apps-timeline-notes${isLong && !isExpanded ? " is-collapsed" : ""}`}>
+                                  <MarkdownContent source={v.changelog} />
+                                </div>
+                                {isLong && (
+                                  <button
+                                    type="button"
+                                    className="apps-changelog-toggle"
+                                    onClick={() => setExpandedVersions((prev) => ({ ...prev, [v.id]: !isExpanded }))}
+                                  >
+                                    {isExpanded ? "收起更新日志" : "展开完整日志"}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     ))}

@@ -248,7 +248,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 /* Mobile first publishing and autosaved image drafts */
 .composer-media-section{margin:20px 0 16px;padding-top:16px;border-top:1px solid var(--line)}
 .composer-section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;color:var(--muted);font-size:12px}
-.composer-section-heading>span:first-child{display:grid;gap:4px}
+.composer-section-heading>span:first-child{display:flex;align-items:center;gap:6px;min-width:0}
+.composer-section-heading>span:last-child{flex:none;white-space:nowrap}
+.composer-setting-label-row{display:inline-flex;align-items:center;gap:6px}
+.composer-help-tip-btn{display:inline-grid;place-items:center;width:18px;height:18px;padding:0;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);font-size:11px;font-weight:600;line-height:1;cursor:pointer;flex:none}
+.composer-help-tip-btn:hover,.composer-help-tip-btn:focus-visible{color:var(--action);border-color:var(--action)}
+.composer-help-tip-body{display:grid;gap:10px;font-size:13px;line-height:1.65;color:var(--ink)}
+.composer-help-tip-body p{margin:0}
 .composer-section-heading strong{font-size:14px;color:var(--ink);font-weight:600}
 .composer-section-heading small{font-size:11px;color:var(--muted)}
 .composer-image-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:9px}
@@ -11891,4 +11897,48 @@ html.heika-in-app .auth-exit {
 }
 .heika-discovery-card.is-text-only .discovery-post-meta {
   padding-top: 8px;
+}
+
+
+/* === Round 14 Desktop Web Polish (Global) === */
+@media (min-width: 1024px) and (pointer: fine) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(212, 175, 55, 0.24) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(212, 175, 55, 0.45);
+  }
+  :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--action, #d4af37) 78%, transparent);
+    outline-offset: 2px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .post-card,
+  .feed-card {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 220ms ease;
+  }
+  .post-card:hover,
+  .feed-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--action, #d4af37) 34%, var(--line));
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
+  }
+}
+.post-card,
+.feed-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 240px;
 }

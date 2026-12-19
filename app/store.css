@@ -1247,3 +1247,33 @@
 @media (prefers-reduced-motion: reduce) {
   .store-gallery-nav { transition: none; }
 }
+
+
+/* === Round 14 Desktop Web Polish (Store) === */
+@media (min-width: 1024px) {
+  .store-shell,
+  .membership-shell,
+  .support-shell {
+    max-width: 1240px;
+    margin-inline: auto;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .store-card,
+  .membership-plan-card,
+  .support-card {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 220ms ease;
+  }
+  .store-card:hover,
+  .membership-plan-card:hover,
+  .support-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(212, 175, 55, 0.36);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+  }
+}
+.store-card,
+.membership-plan-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 200px;
+}

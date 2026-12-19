@@ -1007,3 +1007,45 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+
+/* === Round 14 Desktop Web Polish (Decor Center) === */
+@media (min-width: 1024px) {
+  .decor-center-shell {
+    max-width: 1240px;
+    margin-inline: auto;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .decor-item-card {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 220ms ease;
+  }
+  .decor-item-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(212, 175, 55, 0.36);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+  }
+}
+.decor-item-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 210px;
+}
+
+
+/* === Round 14 Precision Audit Polish (Decor) === */
+@media (hover: hover) and (pointer: fine) {
+  .decor-theme-card,
+  .decor-demo-card {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 220ms ease;
+  }
+  .decor-theme-card:hover,
+  .decor-demo-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(212, 175, 55, 0.38);
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+  }
+}
+.decor-theme-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 190px;
+}
