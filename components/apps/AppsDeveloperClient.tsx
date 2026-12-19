@@ -87,7 +87,7 @@ type DeveloperData = {
     pricing_type: string;
     view_count: number;
     acquisition_count: number;
-    revisions: { id: string; revision_number: number; status: string; name: string; tagline: string; review_note: string | null }[];
+    revisions: { id: string; revision_number: number; status: string; name: string; tagline: string; icon_url?: string | null; review_note: string | null }[];
     versions: { id: string; version_name: string; version_code: number; status?: string; is_latest?: boolean }[];
     channels?: { id: string; channel_type: string; label: string; url: string | null; is_available?: boolean }[];
     files?: { id: string; file_name: string; size_bytes: number; sha256: string; scan_status: string; recalled: boolean }[];
@@ -191,6 +191,26 @@ export default function AppsDeveloperClient() {
   const [statusTab, setStatusTab] = useState<"all" | "draft" | "pending" | "published">("all");
   const [appQuery, setAppQuery] = useState("");
   const [expandedReviewMap, setExpandedReviewMap] = useState<Record<string, boolean>>({});
+  const [seenApprovedReviews, setSeenApprovedReviews] = useState<Record<string, boolean>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem("heika_seen_review_notes_v1");
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const dismissApprovedReview = (revKey: string) => {
+    setSeenApprovedReviews((prev) => {
+      const next = { ...prev, [revKey]: true };
+      try {
+        window.localStorage.setItem("heika_seen_review_notes_v1", JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
   const [betaSectionExpanded, setBetaSectionExpanded] = useState(false);
   const [teamSectionExpanded, setTeamSectionExpanded] = useState(false);
   const [disputeSectionExpanded, setDisputeSectionExpanded] = useState(false);
@@ -1242,51 +1262,66 @@ export default function AppsDeveloperClient() {
                     return (
                       <article key={a.id} className="dev-app-subcard">
                         <div className="dev-app-head">
-                          <div className="dev-app-info">
-                            <div className="dev-app-title-row">
-                              <strong>{appTitle}</strong>
-                              <span className={`dev-status-pill is-${a.status}`}>{appStatusLabel}</span>
-                            </div>
-                            <div className="dev-app-meta">
-                              <span>修订 #{latestRev?.revision_number || 1} · {revStatusLabel}</span>
-                              <span>·</span>
-                              <span>{a.acquisition_count} 次获取</span>
-                              {(data.subscriberCounts?.[a.slug] || 0) > 0 && (
-                                <>
-                                  <span>·</span>
-                                  <span>{data.subscriberCounts?.[a.slug]} 人订阅</span>
-                                </>
-                              )}
-                              {a.versions.length > 0 && (
-                                <>
-                                  <span>·</span>
-                                  <span>v{a.versions[0].version_name}</span>
-                                </>
+                          <div className="dev-app-info-wrap">
+                            <div className="dev-app-icon-thumb" aria-hidden="true">
+                              {latestRev?.icon_url ? (
+                                <img src={latestRev.icon_url} alt="" loading="lazy" />
+                              ) : (
+                                <span>{appTitle.slice(0, 1).toUpperCase()}</span>
                               )}
                             </div>
-                            {latestRev?.review_note && (() => {
-                              const revKey = `${a.id}:${latestRev.revision_number}:${latestRev.status}`;
-                              const isRejected = latestRev.status === "rejected" || latestRev.status === "changes_requested";
-                              const isExpanded = Boolean(expandedReviewMap[revKey]);
-                              return (
-                                <div className={`dev-review-box${isRejected ? " is-danger" : " is-approved"}`}>
-                                  <button
-                                    type="button"
-                                    className="dev-review-toggle"
-                                    aria-expanded={isExpanded}
-                                    onClick={() => setExpandedReviewMap((prev) => ({ ...prev, [revKey]: !prev[revKey] }))}
-                                  >
-                                    <span>{isRejected ? "审核未通过说明" : "审核意见（已通过）"}</span>
-                                    {isExpanded ? <IpChevronUp size={12} /> : <IpChevronDown size={12} />}
-                                  </button>
-                                  {isExpanded && (
-                                    <div className={`dev-review-note${isRejected ? " is-danger" : " is-approved"}`}>
-                                      {latestRev.review_note}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
+                            <div className="dev-app-info">
+                              <div className="dev-app-title-row">
+                                <strong>{appTitle}</strong>
+                                {(() => {
+                                  const revKey = `${a.id}:${latestRev?.revision_number || 1}:${latestRev?.status || "draft"}`;
+                                  const isRejected = latestRev?.status === "rejected" || latestRev?.status === "changes_requested";
+                                  const isApproved = latestRev?.status === "approved";
+                                  const hasNote = Boolean(latestRev?.review_note);
+                                  return (
+                                    <button
+                                      type="button"
+                                      className={`dev-status-pill is-${a.status}${hasNote ? " is-clickable" : ""}`}
+                                      title={hasNote ? (isRejected ? "点击查看未通过说明" : "审核已通过，点击查看备注") : undefined}
+                                      onClick={hasNote ? () => setExpandedReviewMap((prev) => ({ ...prev, [revKey]: !prev[revKey] })) : undefined}
+                                    >
+                                      {(isApproved || isRejected) && (
+                                        <span className={`dev-review-dot${isRejected ? " is-danger" : " is-approved"}`} />
+                                      )}
+                                      <span>{appStatusLabel}</span>
+                                    </button>
+                                  );
+                                })()}
+                              </div>
+                              <div className="dev-app-meta">
+                                <span>修订 #{latestRev?.revision_number || 1} · {revStatusLabel}</span>
+                                <span>·</span>
+                                <span>{a.acquisition_count} 次获取</span>
+                                {(data.subscriberCounts?.[a.slug] || 0) > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span>{data.subscriberCounts?.[a.slug]} 人订阅</span>
+                                  </>
+                                )}
+                                {a.versions.length > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span>v{a.versions[0].version_name}</span>
+                                  </>
+                                )}
+                              </div>
+                              {latestRev?.review_note && (() => {
+                                const revKey = `${a.id}:${latestRev.revision_number}:${latestRev.status}`;
+                                const isRejected = latestRev.status === "rejected" || latestRev.status === "changes_requested";
+                                const isExpanded = Boolean(expandedReviewMap[revKey]);
+                                if (!isRejected && !isExpanded) return null;
+                                return (
+                                  <div className={`dev-review-inline-note${isRejected ? " is-danger" : " is-approved"}`}>
+                                    <span>{isRejected ? "审核未通过：" : "审核备注："}{latestRev.review_note}</span>
+                                  </div>
+                                );
+                              })()}
+                            </div>
                           </div>
 
                           <div className="dev-app-actions">

@@ -122,6 +122,22 @@ class AppsDeveloperViewModel @Inject constructor(
         }
     }
 
+    fun withdrawRevision(revisionId: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(busy = true) }
+            runCatching { repo.developerAction(JSONObject().put("action", "withdraw_revision").put("revisionId", revisionId)) }
+                .onSuccess {
+                    _state.update { it.copy(busy = false) }
+                    HeikaNoticeBus.show("已撤回该修订审核")
+                    load()
+                }
+                .onFailure {
+                    _state.update { it.copy(busy = false) }
+                    HeikaNoticeBus.show(it.message ?: "撤回审核失败")
+                }
+        }
+    }
+
     fun toggleAppStatus(appId: String) {
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repo.developerAction(JSONObject().put("action", "toggle_app_status").put("appId", appId)) }

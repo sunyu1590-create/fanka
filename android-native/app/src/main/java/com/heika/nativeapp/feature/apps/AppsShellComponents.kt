@@ -72,6 +72,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -559,10 +561,12 @@ fun AppTier3Badge(
         Text(
             text = text,
             color = fg,
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
+            lineHeight = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
         )
     }
@@ -730,7 +734,7 @@ fun AppsCollectionsDialog(
                             text = "去发现应用",
                             color = p.ink,
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.5.dp),
                         )
                     }
                 }

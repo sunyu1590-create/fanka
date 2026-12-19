@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +47,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -301,65 +312,389 @@ fun AppsDeveloperScreen(
                             }
                         }
 
-                        // 5. 我的应用管理
+                        // 5. 我的应用管理（1:1 对齐网页端：搜索筛选 / 独立子卡 / 小绿点审核状态 / 4键操作 / 完整更多菜单 / 渠道状态）
                         item {
+                            val ctx = LocalContext.current
+                            var appSearchQuery by remember { mutableStateOf("") }
+                            var statusFilter by remember { mutableStateOf("all") }
+                            var expandedMoreAppId by remember { mutableStateOf<String?>(null) }
+                            var expandedReviewAppId by remember { mutableStateOf<String?>(null) }
+
+                            val filteredApps = remember(ws.apps, statusFilter, appSearchQuery) {
+                                val q = appSearchQuery.trim().lowercase()
+                                ws.apps.filter { app ->
+                                    val statusOk = when (statusFilter) {
+                                        "published" -> app.status == "published"
+                                        "pending_review" -> app.status == "pending_review"
+                                        "draft" -> app.status != "published" && app.status != "pending_review"
+                                        else -> true
+                                    }
+                                    val nameStr = (app.latestRevision?.name ?: app.slug).lowercase()
+                                    val queryOk = q.isEmpty() || nameStr.contains(q) || app.slug.lowercase().contains(q)
+                                    statusOk && queryOk
+                                }
+                            }
+
+                            val hasExternalChannels = remember(ws.apps) {
+                                ws.apps.any { a -> a.channels.any { it.type != "heika_hosted" && !it.url.isNullOrBlank() } }
+                            }
+
                             Surface(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = p.surface,
                                 border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("我的应用 (${ws.apps.size})", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                    if (ws.apps.isEmpty()) {
-                                        Text("暂无应用，点击右上角「+ 发布应用」提交你的第一个作品。", color = p.ink2, fontSize = 12.sp)
-                                    } else {
-                                        ws.apps.forEachIndexed { idx, item ->
-                                            if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                            val rev = item.latestRevision
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth().clickable { onOpenAppDetail(item.slug) },
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                ) {
-                                                    AppSquircleIcon(rev?.iconUrl, rev?.name ?: item.slug, size = 44.dp)
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(rev?.name ?: item.slug, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                                        Text("浏览 ${item.viewCount} · 获取 ${item.acquisitionCount}", color = p.ink3, fontSize = 11.sp)
-                                                    }
-                                                    AppTier3Badge(
-                                                        text = when (item.status) {
-                                                            "published" -> "已上架"
-                                                            "pending_review" -> "审核中"
-                                                            else -> "草稿"
-                                                        },
-                                                        accent = if (item.status == "published") p.jade else p.gold,
-                                                    )
+                                    // 顶部标题 + 全局巡检外链
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("我的应用（${filteredApps.size}）", color = p.ink, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                                        if (hasExternalChannels) {
+                                            SmallActionChip(if (state.busy) "巡检中…" else "巡检外链", color = p.ink2) {
+                                                if (!state.busy) viewModel.checkChannelsHealth(null)
+                                            }
+                                        }
+                                    }
+
+                                    // 应用名搜索框
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = p.surface2.copy(alpha = 0.8f),
+                                        border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.55f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(13.dp))
+                                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                                if (appSearchQuery.isEmpty()) {
+                                                    Text("筛选应用名", color = p.ink3, fontSize = 12.sp)
                                                 }
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                BasicTextField(
+                                                    value = appSearchQuery,
+                                                    onValueChange = { appSearchQuery = it },
+                                                    singleLine = true,
+                                                    textStyle = TextStyle(color = p.ink, fontSize = 12.sp),
+                                                    cursorBrush = SolidColor(p.gold),
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                            }
+                                            if (appSearchQuery.isNotEmpty()) {
+                                                Text(
+                                                    "清除",
+                                                    color = p.ink3,
+                                                    fontSize = 11.sp,
+                                                    modifier = Modifier.clickable { appSearchQuery = "" },
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // 状态筛选条（对齐网页端：全部 / 已上架 / 待审核 / 草稿）
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        listOf(
+                                            "all" to "全部",
+                                            "published" to "已上架",
+                                            "pending_review" to "待审核",
+                                            "draft" to "草稿",
+                                        ).forEach { (key, label) ->
+                                            AppFilterPill(
+                                                label = label,
+                                                selected = statusFilter == key,
+                                                onClick = { statusFilter = key },
+                                            )
+                                        }
+                                    }
+
+                                    if (filteredApps.isEmpty()) {
+                                        Text(
+                                            if (ws.apps.isEmpty()) "暂无应用，点击右上角「+ 发布」提交你的第一个作品。" else "当前筛选下暂无应用。",
+                                            color = p.ink2,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                        )
+                                    } else {
+                                        filteredApps.forEach { item ->
+                                            val rev = item.latestRevision
+                                            val appTitle = rev?.name ?: item.slug
+                                            val latestVer = item.versions.firstOrNull { it.latest }?.name ?: item.versions.firstOrNull()?.name
+                                            val revStatusLabel = when (rev?.status) {
+                                                "approved" -> "已通过"
+                                                "pending_review" -> "审核中"
+                                                "rejected" -> "未通过"
+                                                "changes_requested" -> "需修改"
+                                                else -> "草稿"
+                                            }
+                                            val metaParts = buildList {
+                                                add("修订 #${rev?.revisionNumber ?: 1} · $revStatusLabel")
+                                                add("${item.acquisitionCount} 次获取")
+                                                if (!latestVer.isNullOrBlank()) add("v$latestVer")
+                                            }.joinToString(" · ")
+                                            val moreOpen = expandedMoreAppId == item.id
+                                            val reviewNote = rev?.reviewNote?.takeIf { it.isNotBlank() }
+                                            val isRejected = rev?.status == "rejected" || rev?.status == "changes_requested"
+                                            val isApproved = rev?.status == "approved"
+                                            val reviewExpanded = expandedReviewAppId == item.id
+                                            val githubUrl = item.originalUrl?.takeIf { it.contains("github.com/") }
+                                                ?: item.channels.firstOrNull { it.url?.contains("github.com/") == true }?.url
+
+                                            // 每款应用独立子卡片（1:1 对齐网页端 dev-app-subcard）
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = p.surface2.copy(alpha = 0.65f),
+                                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.55f)),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                                 ) {
-                                                    SmallActionChip("编辑") { onOpenPublish(item.id) }
-                                                    if (!item.originalUrl.isNullOrBlank() && item.originalUrl.contains("github.com/")) {
-                                                        SmallActionChip("同步新版", color = p.jade) {
-                                                            viewModel.syncGithubRelease(rev?.name ?: item.slug, item.originalUrl)
+                                                    // 头部：图标 + 标题 + 状态胶囊（内嵌小绿点/小红点替代占位审核意见框）+ 元信息
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth().clickable { onOpenAppDetail(item.slug) },
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    ) {
+                                                        AppSquircleIcon(rev?.iconUrl, appTitle, size = 40.dp)
+                                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            ) {
+                                                                Text(
+                                                                    appTitle,
+                                                                    color = p.ink,
+                                                                    fontSize = 14.5.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f, fill = false),
+                                                                )
+                                                                val statusAccent = when (item.status) {
+                                                                    "published" -> p.jade
+                                                                    "pending_review" -> p.gold
+                                                                    "suspended", "rejected" -> p.danger
+                                                                    else -> p.ink2
+                                                                }
+                                                                val statusText = when (item.status) {
+                                                                    "published" -> "已上架"
+                                                                    "pending_review" -> "审核中"
+                                                                    "suspended" -> "已下架"
+                                                                    else -> "草稿"
+                                                                }
+                                                                Surface(
+                                                                    shape = RoundedCornerShape(999.dp),
+                                                                    color = statusAccent.copy(alpha = 0.14f),
+                                                                    modifier = if (reviewNote != null) {
+                                                                        Modifier.clickable { expandedReviewAppId = if (reviewExpanded) null else item.id }
+                                                                    } else {
+                                                                        Modifier
+                                                                    },
+                                                                ) {
+                                                                    Row(
+                                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                                    ) {
+                                                                        if (isApproved || isRejected) {
+                                                                            Box(
+                                                                                Modifier
+                                                                                    .size(6.dp)
+                                                                                    .clip(CircleShape)
+                                                                                    .background(if (isRejected) p.danger else p.jade),
+                                                                            )
+                                                                        }
+                                                                        Text(
+                                                                            statusText,
+                                                                            color = statusAccent,
+                                                                            fontSize = 10.5.sp,
+                                                                            lineHeight = 12.sp,
+                                                                            fontWeight = FontWeight.SemiBold,
+                                                                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                            Text(
+                                                                metaParts,
+                                                                color = p.ink3,
+                                                                fontSize = 11.5.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
                                                         }
                                                     }
-                                                    SmallActionChip("巡检", color = p.jade) {
-                                                        viewModel.checkChannelsHealth(item.id)
+
+                                                    // 仅被驳回时展示极简一行提醒；已通过仅在点击小绿点状态标签后按需展开
+                                                    if (reviewNote != null && (isRejected || reviewExpanded)) {
+                                                        val noteAccent = if (isRejected) p.danger else p.jade
+                                                        Text(
+                                                            text = if (isRejected) "审核未通过：$reviewNote" else "审核备注：$reviewNote",
+                                                            color = noteAccent,
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 15.sp,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(noteAccent.copy(alpha = 0.08f))
+                                                                .clickable { expandedReviewAppId = null }
+                                                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                                                        )
                                                     }
-                                                    if (item.status == "published") {
-                                                        SmallActionChip("推送更新", color = p.gold) {
-                                                            viewModel.pushUpdateNotice(item.id, rev?.name ?: item.slug)
+
+                                                    // 主操作行（1:1 对齐网页端：金色编辑修订 / 预览 / 传包 / ••• 更多）
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                    ) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(9.dp),
+                                                            color = p.gold,
+                                                            modifier = Modifier.clickable { onOpenPublish(item.id) },
+                                                        ) {
+                                                            Text(
+                                                                "编辑修订",
+                                                                color = p.primaryInk,
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                                            )
+                                                        }
+                                                        SmallActionChip("预览") { onOpenAppDetail(item.slug) }
+                                                        SmallActionChip("传包") { onOpenPublish(item.id) }
+                                                        Spacer(Modifier.weight(1f))
+                                                        Surface(
+                                                            shape = RoundedCornerShape(9.dp),
+                                                            color = if (moreOpen) p.gold.copy(alpha = 0.14f) else p.surface,
+                                                            border = BorderStroke(0.5.dp, if (moreOpen) p.gold.copy(alpha = 0.45f) else p.line.copy(alpha = 0.65f)),
+                                                            modifier = Modifier.clickable {
+                                                                expandedMoreAppId = if (moreOpen) null else item.id
+                                                            },
+                                                        ) {
+                                                            Text(
+                                                                "•••",
+                                                                color = if (moreOpen) p.gold else p.ink2,
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                            )
                                                         }
                                                     }
-                                                    SmallActionChip(if (item.status == "published") "下架" else "上架") {
-                                                        viewModel.toggleAppStatus(item.id)
+
+                                                    // 展开的更多操作面板（完整补齐网页端全部管理项）
+                                                    if (moreOpen) {
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(p.surface.copy(alpha = 0.9f))
+                                                                .border(0.5.dp, p.line.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                                                .padding(8.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            ) {
+                                                                SmallActionChip("复制引用") {
+                                                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                                    val md = "[$appTitle](https://www.heika.top/apps/${item.slug})"
+                                                                    cm?.setPrimaryClip(ClipData.newPlainText("app_ref", md))
+                                                                    HeikaNoticeBus.show("已复制《$appTitle》文章引用链接")
+                                                                    expandedMoreAppId = null
+                                                                }
+                                                                if (rev?.status == "pending_review") {
+                                                                    SmallActionChip("撤回审核", color = p.gold) {
+                                                                        viewModel.withdrawRevision(rev.id)
+                                                                        expandedMoreAppId = null
+                                                                    }
+                                                                }
+                                                                if (githubUrl != null) {
+                                                                    SmallActionChip("同步新版", color = p.jade) {
+                                                                        viewModel.syncGithubRelease(appTitle, githubUrl)
+                                                                        expandedMoreAppId = null
+                                                                    }
+                                                                }
+                                                                SmallActionChip("巡检外链", color = p.jade) {
+                                                                    viewModel.checkChannelsHealth(item.id)
+                                                                    expandedMoreAppId = null
+                                                                }
+                                                            }
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            ) {
+                                                                if (item.status == "published") {
+                                                                    SmallActionChip("推送更新", color = p.gold) {
+                                                                        viewModel.pushUpdateNotice(item.id, appTitle)
+                                                                        expandedMoreAppId = null
+                                                                    }
+                                                                }
+                                                                SmallActionChip(if (item.status == "published") "暂停上架" else "重新上架") {
+                                                                    viewModel.toggleAppStatus(item.id)
+                                                                    expandedMoreAppId = null
+                                                                }
+                                                                SmallActionChip("应用转让") {
+                                                                    viewModel.setTransferAppId(item.id)
+                                                                    expandedMoreAppId = null
+                                                                }
+                                                                SmallActionChip("删除应用", color = p.danger) {
+                                                                    viewModel.deleteApp(item.id)
+                                                                    expandedMoreAppId = null
+                                                                }
+                                                            }
+                                                        }
                                                     }
-                                                    SmallActionChip("转让") { viewModel.setTransferAppId(item.id) }
-                                                    SmallActionChip("删除", color = p.danger) { viewModel.deleteApp(item.id) }
+
+                                                    // 底部渠道健康状态胶囊（对齐网页端：纵向轻量排列，小圆点清晰标识）
+                                                    if (item.channels.isNotEmpty()) {
+                                                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                            item.channels.forEach { ch ->
+                                                                val dotColor = if (ch.available) p.jade else p.gold
+                                                                val statusText = if (ch.available) "正常" else "待核查"
+                                                                Surface(
+                                                                    shape = RoundedCornerShape(7.dp),
+                                                                    color = p.surface.copy(alpha = 0.72f),
+                                                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                                                ) {
+                                                                    Row(
+                                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                    ) {
+                                                                        Box(
+                                                                            Modifier
+                                                                                .size(6.dp)
+                                                                                .clip(CircleShape)
+                                                                                .background(dotColor),
+                                                                        )
+                                                                        Text(
+                                                                            "${ch.label} · $statusText",
+                                                                            color = p.ink2,
+                                                                            fontSize = 10.5.sp,
+                                                                            lineHeight = 13.sp,
+                                                                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                                            maxLines = 1,
+                                                                            overflow = TextOverflow.Ellipsis,
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -549,7 +884,7 @@ private fun SmallActionChip(label: String, color: Color? = null, onClick: () -> 
         border = BorderStroke(0.6.dp, p.lineStrong),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
-        Text(label, color = color ?: p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+        Text(label, color = color ?: p.ink, fontSize = 11.sp, lineHeight = 13.sp, style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)), modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
     }
 }
 

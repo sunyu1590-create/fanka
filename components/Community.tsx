@@ -688,6 +688,7 @@ export default function Community({
   const [editingCollection, setEditingCollection] = useState<string | null>(null);
   const [editingCollectionName, setEditingCollectionName] = useState("");
   const [collectionInviteCode, setCollectionInviteCode] = useState("");
+  const [collectionActionPanel, setCollectionActionPanel] = useState<"create" | "join" | null>(null);
   const [creatorCenter, setCreatorCenter] = useState<CreatorCenter | null>(null);
   const [creatorSeries, setCreatorSeries] = useState<PostSeries[]>([]);
   const [collectionView, setCollectionView] = useState<"compact" | "card">("compact");
@@ -6765,24 +6766,44 @@ export default function Community({
               </div>
             )}
             {mineSection === "favorites" && (
-              <div className="mine-tab-content">
-                <div className="mine-works-heading mine-panel-heading"><div><span>共 {favoritePostsForView.length} 篇收藏</span></div></div>
-                <div className="filters favorite-filters" role="group" aria-label="收藏来源">
-                  {["全部", "今日翻卡", "发现"].map((source) => (
-                    <button key={source} className={favoriteSource === source ? "selected" : ""} aria-pressed={favoriteSource === source} onClick={() => setFavoriteSource(source)}>{source}</button>
-                  ))}
+              <div className="mine-tab-content mine-favorites-tab">
+                <div className="mine-works-heading mine-panel-heading favorite-panel-head">
+                  <div className="favorite-panel-count"><span>共 {favoritePostsForView.length} 篇收藏</span></div>
+                  <div className="favorite-source-pills" role="group" aria-label="收藏来源">
+                    {["全部", "今日翻卡", "发现"].map((source) => (
+                      <button key={source} type="button" className={favoriteSource === source ? "selected" : ""} aria-pressed={favoriteSource === source} onClick={() => setFavoriteSource(source)}>{source}</button>
+                    ))}
+                  </div>
                 </div>
-                <div className="collection-toolbar">
-                  <label className="collection-search"><Search size={15}/><input aria-label="搜索收藏" placeholder="搜标题、话题或作者" value={favoriteSearch} onChange={(event) => setFavoriteSearch(event.target.value)}/>{favoriteSearch && <button type="button" aria-label="清空搜索" onClick={() => setFavoriteSearch("")}><X size={14}/></button>}</label>
-                  <div className="collection-create"><input aria-label="新收藏夹名称" maxLength={24} placeholder="新建收藏夹" value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void saveBookmarkCollection(); }}/><button type="button" disabled={!newCollectionName.trim()} onClick={() => void saveBookmarkCollection()}><Plus size={15}/>创建</button></div>
+                <div className="collection-toolbar-v2">
+                  <label className="collection-search">
+                    <Search size={15}/>
+                    <input aria-label="搜索收藏" placeholder="搜标题、话题或作者" value={favoriteSearch} onChange={(event) => setFavoriteSearch(event.target.value)}/>
+                    {favoriteSearch && <button type="button" aria-label="清空搜索" onClick={() => setFavoriteSearch("")}><X size={14}/></button>}
+                  </label>
                 </div>
-                <div className="collection-collaboration"><span>加入朋友的收藏夹</span><input aria-label="收藏夹分享码" value={collectionInviteCode} maxLength={32} onChange={(event) => setCollectionInviteCode(event.target.value)} placeholder="粘贴分享码"/><button type="button" disabled={!accountId || collectionInviteCode.trim().length < 6} onClick={() => void joinBookmarkCollection()}>加入协作</button></div>
-                <div className="collection-chips" role="group" aria-label="收藏夹筛选">
+                <div className="collection-chips collection-chips-v2" role="group" aria-label="收藏夹筛选">
                   <button type="button" className={favoriteCollection === "all" ? "selected" : ""} onClick={() => setFavoriteCollection("all")}>全部收藏</button>
                   <button type="button" className={favoriteCollection === "uncategorized" ? "selected" : ""} onClick={() => setFavoriteCollection("uncategorized")}>未分类</button>
                   {bookmarkCollections.map((collection) => <span className="collection-chip" key={collection.id}>{editingCollection === collection.id ? <><input aria-label="收藏夹新名称" maxLength={24} value={editingCollectionName} onChange={(event) => setEditingCollectionName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void renameBookmarkCollection(collection); if (event.key === "Escape") setEditingCollection(null); }}/><button type="button" className="collection-delete" aria-label="保存收藏夹名称" onClick={() => void renameBookmarkCollection(collection)}><Check size={13}/></button><button type="button" className="collection-delete" aria-label="取消重命名" onClick={() => setEditingCollection(null)}><X size={12}/></button></> : <><button type="button" className={favoriteCollection === collection.id ? "selected" : ""} onClick={() => setFavoriteCollection(collection.id)}>{collection.name}{collection.role === "collaborator" ? " · 协作" : ""}</button>{collection.role !== "collaborator" && <><button type="button" className="collection-delete" aria-label={`分享收藏夹 ${collection.name}`} onClick={() => void shareBookmarkCollection(collection)}><Share2 size={12}/></button><button type="button" className="collection-delete" aria-label={`重命名收藏夹 ${collection.name}`} onClick={() => { setEditingCollection(collection.id); setEditingCollectionName(collection.name); }}><PenLine size={12}/></button><button type="button" className="collection-delete" aria-label={`删除收藏夹 ${collection.name}`} onClick={() => void deleteBookmarkCollection(collection)}><X size={12}/></button></>}</>}</span>)}
+                  <button type="button" className={`collection-chip-action${collectionActionPanel === "create" ? " is-active" : ""}`} aria-expanded={collectionActionPanel === "create"} onClick={() => setCollectionActionPanel((prev) => prev === "create" ? null : "create")}><Plus size={12}/>新建收藏夹</button>
+                  <button type="button" className={`collection-chip-action${collectionActionPanel === "join" ? " is-active" : ""}`} aria-expanded={collectionActionPanel === "join"} onClick={() => setCollectionActionPanel((prev) => prev === "join" ? null : "join")}><Share2 size={12}/>加入协作</button>
                 </div>
-                {organizedFavoritePosts.length ? <MasonryFeed items={organizedFavoritePosts} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} columns={state.discoverLayout === "single" ? 1 : 2} responsive={state.discoverLayout !== "single"} ariaLabel="我的收藏" className={`mine-saved-masonry${state.discoverLayout === "single" ? " single-column" : ""}`} render={(post) => <div className="organized-favorite-card" key={post.id}>{postCard(post, state.revealed[post.id] ? "today" : "discover")}{state.saved.includes(post.id) ? <label className="collection-assignment">整理到<ChoiceSelect label={`整理《${post.title}》到收藏夹`} value={bookmarkMembership[post.cloudId || ""] || ""} disabled={!accountId || !post.cloudId} onChange={(value) => void assignBookmarkCollection(post, value)} placeholder="未分类" options={[{value:"",label:"未分类"},...bookmarkCollections.map((collection) => ({value:collection.id,label:collection.name}))]}/></label> : <small className="collection-assignment shared-bookmark-note">朋友也收藏了这份灵感</small>}</div>} /> : <div className="empty">{favoritePostsForView.length ? "没有符合搜索条件的收藏。" : favoriteCollection !== "all" && favoriteCollection !== "uncategorized" ? "这个协作收藏夹还没有内容。" : "收藏的内容会集中保存在这里。"}</div>}
+                {collectionActionPanel === "create" && (
+                  <div className="collection-inline-panel">
+                    <input aria-label="新收藏夹名称" maxLength={24} placeholder="输入新收藏夹名称" value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && newCollectionName.trim()) { void saveBookmarkCollection(); setCollectionActionPanel(null); } if (event.key === "Escape") setCollectionActionPanel(null); }}/>
+                    <button type="button" className="collection-inline-submit" disabled={!newCollectionName.trim()} onClick={() => { void saveBookmarkCollection(); setCollectionActionPanel(null); }}><Plus size={14}/>创建</button>
+                    <button type="button" className="collection-inline-close" aria-label="收起新建收藏夹" onClick={() => setCollectionActionPanel(null)}><X size={14}/></button>
+                  </div>
+                )}
+                {collectionActionPanel === "join" && (
+                  <div className="collection-inline-panel">
+                    <input aria-label="收藏夹分享码" value={collectionInviteCode} maxLength={32} onChange={(event) => setCollectionInviteCode(event.target.value)} placeholder="粘贴朋友的收藏夹分享码" onKeyDown={(event) => { if (event.key === "Enter" && accountId && collectionInviteCode.trim().length >= 6) { void joinBookmarkCollection(); setCollectionActionPanel(null); } if (event.key === "Escape") setCollectionActionPanel(null); }}/>
+                    <button type="button" className="collection-inline-submit" disabled={!accountId || collectionInviteCode.trim().length < 6} onClick={() => { void joinBookmarkCollection(); setCollectionActionPanel(null); }}>加入</button>
+                    <button type="button" className="collection-inline-close" aria-label="收起加入协作" onClick={() => setCollectionActionPanel(null)}><X size={14}/></button>
+                  </div>
+                )}
+                {organizedFavoritePosts.length ? <MasonryFeed items={organizedFavoritePosts} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} columns={state.discoverLayout === "single" ? 1 : 2} responsive={state.discoverLayout !== "single"} ariaLabel="我的收藏" className={`mine-saved-masonry${state.discoverLayout === "single" ? " single-column" : ""}`} render={(post) => <div className="organized-favorite-card" key={post.id}>{postCard(post, state.revealed[post.id] ? "today" : "discover")}{state.saved.includes(post.id) ? <div className="collection-assignment"><span>整理到</span><ChoiceSelect label={`整理《${post.title}》到收藏夹`} value={bookmarkMembership[post.cloudId || ""] || ""} disabled={!accountId || !post.cloudId} onChange={(value) => void assignBookmarkCollection(post, value)} placeholder="未分类" options={[{value:"",label:"未分类"},...bookmarkCollections.map((collection) => ({value:collection.id,label:collection.name}))]}/></div> : <small className="collection-assignment shared-bookmark-note">朋友也收藏了这份灵感</small>}</div>} /> : <div className="empty">{favoritePostsForView.length ? "没有符合搜索条件的收藏。" : favoriteCollection !== "all" && favoriteCollection !== "uncategorized" ? "这个协作收藏夹还没有内容。" : "收藏的内容会集中保存在这里。"}</div>}
               </div>
             )}
             {mineSection === "collections" && (

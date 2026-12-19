@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.89",
+    date: "2026.12.19",
+    notes: [
+      { category: "新功能", text: "开发者工作台「AI 视觉提示词」升级为旗舰全套 5 组：图标、封面与 3 张详情轮播图提示词，支持深色旗舰风 / 浅色纯净风切换，并可一键复制全套发给豆包等生图工具。" },
+      { category: "体验优化", text: "AI 提示词按应用行业智能匹配视觉语言，新增音乐与声学、知识与写作、AI 与开发者工具、影像与视觉创作、网络与安全传输等专属场景模板，并接受应用介绍与分类作为生成依据。" },
+      { category: "体验优化", text: "开发者工作台「我的应用」重构：支持应用名搜索、上架状态筛选（全部/已上架/待审核/草稿），独立子卡片展示修订号、获取数与审核状态，支持撤回审核修订与已通过备注已读收纳。" },
+      { category: "新功能", text: "收藏页支持按来源筛选（全部/今日翻卡/发现）、搜索收藏内容，并可在行内新建收藏夹、输入分享码加入协作收藏夹；Android 开发者工作台同步对齐网页端管理体验。" },
+    ],
+  },
+  {
     version: "2.78.88",
     date: "2026.12.19",
     notes: [

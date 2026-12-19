@@ -717,7 +717,7 @@ fun HeikaNativeApp(
                         bridgeTicket = publishWebState.ticket,
                         sessionReady = publishWebState.ready,
                         stageText = webStageText(publishWebState.stage),
-                        showHeader = false,
+                        showHeader = true,
                         onBack = { nav.popBackStack() },
                         onEvent = { type, _ ->
                             if (type == "close") nav.popBackStack()

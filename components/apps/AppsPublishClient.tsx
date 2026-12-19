@@ -1213,19 +1213,7 @@ export default function AppsPublishClient() {
       <header className={`apps-publish-header${isAppEmbed ? " is-app-embed" : ""}`}>
         <div className="apps-publish-header-inner">
           <div className="apps-pub-hdr-left">
-            {isAppEmbed ? (
-              <button
-                type="button"
-                className="apps-btn-ghost apps-pub-hdr-btn"
-                onClick={() => {
-                  if (!closeNativeWebView()) {
-                    window.history.length > 1 ? window.history.back() : window.location.assign(`/apps/developer${suffix}`);
-                  }
-                }}
-              >
-                <IpArrowLeft size={14} /> <span>返回</span>
-              </button>
-            ) : (
+            {!isAppEmbed && (
               <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost apps-pub-hdr-btn">
                 <IpArrowLeft size={14} /> <span>返回</span>
               </Link>
@@ -2642,6 +2630,8 @@ export default function AppsPublishClient() {
         onClose={() => setAiPromptOpen(false)}
         appName={appName}
         tagline={appTagline}
+        description={appDesc}
+        category={categoryName}
         features={cleanFeatures}
       />
     </div>

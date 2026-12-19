@@ -8153,3 +8153,74 @@ html[data-theme="light"] .apps-compare-bar {
 .apps-publish-footer.is-app-embed {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 10px);
 }
+
+/* Round 23: 网页端我的应用图标统一 + 小绿点审核状态 + 底部悬浮导航避让 */
+.dev-app-list {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+}
+.dev-app-info-wrap {
+  min-width: 0;
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.dev-app-icon-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--apps-line, rgba(255, 255, 255, 0.08));
+  background: color-mix(in srgb, var(--apps-ink, #fff) 6%, var(--apps-surface, #121418));
+  display: grid;
+  place-items: center;
+  color: var(--apps-gold, #D4B572);
+  font-size: 15px;
+  font-weight: 700;
+}
+.dev-app-icon-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.dev-status-pill {
+  border: 0;
+  gap: 5px;
+}
+.dev-status-pill.is-clickable {
+  cursor: pointer;
+}
+.dev-review-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.dev-review-dot.is-approved {
+  background: #34D399;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.22);
+}
+.dev-review-dot.is-danger {
+  background: #F87171;
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.22);
+}
+.dev-review-inline-note {
+  margin-top: 4px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.dev-review-inline-note.is-approved {
+  background: rgba(52, 211, 153, 0.09);
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  color: #6EE7B7;
+}
+.dev-review-inline-note.is-danger {
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.24);
+  color: #FCA5A5;
+}

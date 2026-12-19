@@ -447,6 +447,7 @@ internal fun LazyListScope.securityMfaContent(
         }
     }
 
+    item { Spacer(Modifier.height(12.dp)) }
     item {
         SettingsGroup {
             Row(

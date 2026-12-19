@@ -450,7 +450,7 @@ export async function aiSummarizeChangelog(changelog: string): Promise<{ bullets
   const raw = String(changelog || "").trim().slice(0, 3000);
   if (raw.length < 30) return { bullets: fallback, source: "heuristic" };
   try {
-    const text = await completeAiChat({
+    const completion = await completeAiChat({
       purpose: "summary",
       messages: [
         {
@@ -462,7 +462,7 @@ export async function aiSummarizeChangelog(changelog: string): Promise<{ bullets
       temperature: 0.2,
       maxTokens: 220,
     });
-    const m = String(text || "").match(/\[[\s\S]*?\]/);
+    const m = String(completion?.output || "").match(/\[[\s\S]*?\]/);
     if (m) {
       const arr = JSON.parse(m[0]) as unknown;
       if (Array.isArray(arr)) {
@@ -532,25 +532,133 @@ export async function checkAndConsumeAiQuota(
 }
 
 export type VisualPromptRow = {
-  id: "icon" | "cover" | "feature";
+  id: "icon" | "cover" | "scene" | "feature" | "ecosystem";
   label: string;
   aspectRatio: string;
   usage: string;
   prompt: string;
 };
 
+type VisualDomainProfile = {
+  domainName: string;
+  motif: string;
+  iconObject: string;
+  coverScene: string;
+  detailScene: string;
+  featureScene: string;
+  ecosystemScene: string;
+  darkPalette: string;
+  lightPalette: string;
+};
+
+function detectVisualDomain(corpus: string): VisualDomainProfile {
+  const c = corpus.toLowerCase();
+  if (/音乐|播放|歌词|音频|播客|无损|声学|电台|music|player|audio|lyric|flac|spotify|podcast/.test(c)) {
+    return {
+      domainName: "音乐与声学",
+      motif: "精雕光学玻璃声波环、阳极氧化铝声学棱镜与悬浮黑胶声场",
+      iconObject: "一枚居中悬浮的极简光学玻璃播放棱镜与精密同心声波浮雕圆环",
+      coverScene: "如苹果 AirPods Max 与小米旗舰声学发布会主视觉：悬浮的精雕玻璃声波雕塑与微距金属扬声纹理在柔和体积光中舒展，散发细腻声场涟漪",
+      detailScene: "极简无边框桌面与移动端音乐播放界面悬浮在柔和景深空间中，呈现黑胶唱片封面光晕与流动的抽象声波光带，不出现杂乱细碎小字",
+      featureScene: "三层错落悬浮的半透明磨砂玻璃声学卡片，分别以极简几何音轨、发光波形与唱片光圈演绎核心听感体验，光影通透高级",
+      ecosystemScene: "手机、平板与笔记本电脑以克制优雅的建筑级俯拍视角协同陈列，屏幕泛出统一的柔光声波主视觉，展现跨平台无缝听音体验",
+      darkPalette: "深邃午夜黑曜石底色，点缀温润琥珀金与深海蓝紫光学折射高光",
+      lightPalette: "纯净暖雾银白与极浅云灰底色，点缀冰蓝与香槟钛金属柔和折射光晕",
+    };
+  }
+  if (/笔记|写作|markdown|文档|阅读|知识|书签|日记|待办|清单|note|wiki|doc|book|read|journal|todo/.test(c)) {
+    return {
+      domainName: "知识与写作",
+      motif: "建筑感哑光纸层叠、精工金属钢笔尖棱镜与温润磨砂玻璃卡片",
+      iconObject: "一枚居中悬浮的极简几何折页书签与温润磨砂光学晶体组合符号",
+      coverScene: "如苹果 iPad Pro 创作发布会主视觉：多层如建筑般精确排布的哑光磨砂卡片与一支极简拉丝钛金属光影笔触在柔光中悬浮，构图静谧克制",
+      detailScene: "悬浮的无边框极简工作台画面，柔和呈现双栏结构化卡片与舒展留白韵律，以抽象线条与色块暗示清晰排版，杜绝乱码文字",
+      featureScene: "多张错落悬浮的半透明知识卡片通过细腻银色丝光线彼此连接，形成优雅的灵感网络与结构层次，微距景深高级通透",
+      ecosystemScene: "轻薄笔记本、平板与手机在极简建筑台面上以精准几何角度排列，屏幕统一呈现安静舒展的阅读与记录光影，尽显专业生产力气质",
+      darkPalette: "沉静深炭石墨底色，点缀温润暖白微光与低饱和鼠尾草灰绿或淡琥珀高光",
+      lightPalette: "温润象牙白与宣纸浅灰底色，点缀拉丝银灰与克制青瓷色细微光晕",
+    };
+  }
+  if (/ai|agent|代码|开发|终端|github|cli|脚本|编程|调试|网关|server|code|dev|llm|prompt|skill|mcp/.test(c)) {
+    return {
+      domainName: "AI 与开发者工具",
+      motif: "CNC 精雕钛金属模块魔方、高透光学棱镜与精密结构光束",
+      iconObject: "一枚居中悬浮的 CNC 倒角钛金属与高透光学棱镜交错几何徽标",
+      coverScene: "如苹果 M 系列芯片与小米澎湃 OS 发布会主视觉：精密阳极氧化钛金属核心模块悬浮于微距棚拍空间，柔和结构光穿过光学玻璃折射出细腻秩序感",
+      detailScene: "极具克制美感的悬浮模块工作台构图，以深浅玻璃层级与清晰光点路径展现自动化任务流转与智能协作，拒绝杂乱字符与廉价赛博朋克",
+      featureScene: "三个精密对齐的悬浮光学晶体节点由极细微光丝束串联，呈现高速响应、精准执行与模块化扩展的工业级视觉隐喻",
+      ecosystemScene: "专业级桌面显示器、轻薄本与智能手机呈精准透视阵列排布，屏幕散发出克制统一的光学核心视觉，诠释跨端协同开发体验",
+      darkPalette: "哑光深空钛灰与黑曜石底色，点缀克制冰川蓝与冷白金属边缘高光",
+      lightPalette: "极简实验室雾白与浅钛银底色，点缀通透钴蓝光学折射与精钢拉丝质感",
+    };
+  }
+  if (/摄影|修图|视频|剪辑|设计|画|滤镜|相册|图像|相机|photo|video|design|camera|render|edit/.test(c)) {
+    return {
+      domainName: "影像与视觉创作",
+      motif: "徕卡级多层镀膜光学镜头组、通透三棱镜色散光晕与精密机械光圈",
+      iconObject: "一枚居中悬浮的精密多叶片光学光圈与通透三棱镜折射晶体图标",
+      coverScene: "如小米 Leica 影像旗舰与苹果 ProRAW 发布会主视觉：精密多层镀膜玻璃镜片在棚拍柔光下折射出克制而细腻的彩虹色散与高质感金属倒角",
+      detailScene: "优雅悬浮的无边框画幅与极简调色色轮光环在纯净空间中展开，主体画面质感如电影胶片般通透，无杂乱按钮与文字",
+      featureScene: "层层叠放的高透光学滤镜片与精密标尺光影以微距斜角悬浮，生动表达色彩校准、层次精修与高动态范围质感",
+      ecosystemScene: "高色域专业显示器与旗舰智能手机并置陈列，屏幕展现一致的电影级明暗层次与光学通透感，尽显影像创作专业度",
+      darkPalette: "深邃暗房曜黑底色，点缀克制光学三棱镜微弱彩虹折射与徕卡金属银灰",
+      lightPalette: "画廊级纯净霜白底色，点缀柔和光学玻璃折射光晕与阳极氧化银灰",
+    };
+  }
+  if (/网络|代理|同步|传输|下载|安全|隐私|加密|云|vpn|sync|cloud|net|proxy|shield/.test(c)) {
+    return {
+      domainName: "网络与安全传输",
+      motif: "精密光纤晶体通道、阳极氧化铝几何盾形雕塑与柔和声呐光环",
+      iconObject: "一枚居中悬浮的精雕阳极氧化金属流线盾形与光学玻璃核心符号",
+      coverScene: "如苹果隐私保护与旗舰路由器发布会主视觉：通透光学玻璃构成的精密环状通道在棚拍柔光中悬浮，一道克制流畅的微光丝束优雅穿越中心",
+      detailScene: "纯净空间中悬浮的极简连接拓扑与多层加密玻璃屏障，以清晰的几何秩序与微光流动传达高速、稳定与安心感，不出现杂乱文字",
+      featureScene: "精密嵌套的双层磨砂玻璃安全舱与柔和脉冲光环以微距视角呈现，材质细腻如腕表蓝宝石玻璃与拉丝铝金属",
+      ecosystemScene: "笔记本、平板与手机在极简暗影或浅色台面形成优雅弧线排列，一道柔和极细的光弧将设备无缝连接，凸显多端高速同步",
+      darkPalette: "深邃午夜玄黑底色，点缀克制翡翠青绿与冷冽银白边缘高光",
+      lightPalette: "纯净冰川浅灰白底色，点缀通透薄荷青光学玻璃与拉丝铝银质感",
+    };
+  }
+  return {
+    domainName: "旗舰数字效率",
+    motif: "精工 CNC 阳极氧化铝几何雕塑、高透光学玻璃与棚拍柔和体积光",
+    iconObject: "一枚居中悬浮的极简立体几何雕塑符号，兼具磨砂光学玻璃与精钢倒角质感",
+    coverScene: "如苹果与小米旗舰新品发布会主视觉：极具辨识度的极简几何玻璃与金属雕塑居中略偏一侧悬浮，四周大面积纯净留白，棚拍顶侧柔光勾勒精密倒角高光",
+    detailScene: "极简无边框数字界面形态优雅悬浮于浅景深棚拍空间，以干净的磨砂卡片层级与克制留白展示核心使用场景，避免细碎文字",
+    featureScene: "三枚错落有致的半透明磨砂玻璃功能模块在柔和体积光中悬浮对齐，精准呈现清晰层次、流畅交互与工业级质感",
+    ecosystemScene: "智能手机、平板与轻薄笔记本以建筑级精准透视陈列于极简台面，屏幕呈现和谐统一的柔光视觉语言，展现跨端一致体验",
+    darkPalette: "深邃哑光黑曜石与深石墨底色，点缀克制香槟钛金或冰川银微光高光",
+    lightPalette: "纯净苹果风磨砂雾白与浅银灰底色，点缀柔和冷银与低饱和单色光学折射",
+  };
+}
+
+function sanitizeVisualPrompt(raw: string): string {
+  return raw
+    .replace(/HEIKA/gi, "")
+    .replace(/黑卡/g, "")
+    .replace(/#[0-9A-Fa-f]{3,8}/g, "")
+    .replace(/[，,]\s*[，,]+/g, "，")
+    .replace(/\s{2,}/g, " ")
+    .replace(/[。\s]*背景[。.\s]*$/g, "。")
+    .trim();
+}
+
 function buildFallbackVisualPrompts(
   name: string,
   tagline: string,
+  description: string,
+  category: string,
   features: string[],
   styleTone: "dark" | "light",
 ): VisualPromptRow[] {
   const safeName = name.trim() || "软件应用";
-  const safeTag = tagline.trim() || "简洁高效的数字工具";
-  const safeFeat = features.slice(0, 2).join("、") || safeTag;
-  const baseStyle = styleTone === "light"
-    ? "极简苹果风格，哑光磨砂白底色 #F5F5F7，浅银灰与柔和单主色点缀，柔和顶部漫反射自然光，拉丝铝金属与磨砂玻璃材质，大面积留白，干净无水印无乱码文字"
-    : "HEIKA 高级极简风，哑光黑曜石深炭灰底色 #0B0D11，柔和暗金或低饱和单主色点缀，单侧顶部柔光倒角反光，磨砂玻璃与阳极氧化金属几何质感，大面积留白，无霓虹无水印无乱码文字";
+  const safeTag = tagline.trim() || "简洁高效的现代数字工具";
+  const safeFeat = features.slice(0, 3).join("、") || safeTag;
+  const profile = detectVisualDomain(`${safeName} ${safeTag} ${description} ${category} ${safeFeat}`);
+  const palette = styleTone === "light" ? profile.lightPalette : profile.darkPalette;
+  const studioFinish =
+    styleTone === "light"
+      ? "苹果与小米旗舰发布会画廊级棚拍布光，柔和顶部漫反射自然光，拉丝钛铝与高透磨砂光学玻璃微距质感，大面积纯净留白，8K 产品级渲染，严禁出现任何文字、字母、水印或杂乱噪点"
+      : "苹果与小米旗舰新品发布会棚拍级布光，单侧柔和轮廓光与精密倒角高光，CNC 阳极氧化金属与高透磨砂玻璃微距质感，大面积克制留白，8K 产品级渲染，严禁出现任何文字、字母、水印或廉价霓虹";
 
   return [
     {
@@ -558,21 +666,35 @@ function buildFallbackVisualPrompts(
       label: "应用图标",
       aspectRatio: "1:1",
       usage: "上传至应用图标",
-      prompt: `为应用「${safeName}」（${safeTag}）设计 1:1 正方形应用图标，居中单个抽象几何符号主体，四周预留 iOS 圆角安全边距，禁止任何文字与字母。风格：${baseStyle}。`,
+      prompt: `1:1 正方形旗舰应用图标设计，主题契合「${safeName}」（${safeTag}）：${profile.iconObject}，四周预留标准圆角安全边距，视觉重心稳固凝练。配色与材质：${palette}；${studioFinish}。`,
     },
     {
       id: "cover",
       label: "封面头图",
       aspectRatio: "16:9",
-      usage: "上传至详情页头图",
-      prompt: `为应用「${safeName}」（${safeTag}）创作 16:9 横幅主视觉封面，与图标同色系同材质的空间感抽象几何构图，视觉重心克制舒展，预留安全边距，禁止杂乱 UI 文字。风格：${baseStyle}。`,
+      usage: "上传至应用封面",
+      prompt: `16:9 横幅旗舰宣传主视觉（Key Visual），呈现「${safeName}」（${safeTag}）的品牌气质：${profile.coverScene}，构图大气舒展，视觉留白超过 40%。配色与材质：${palette}；${studioFinish}。`,
+    },
+    {
+      id: "scene",
+      label: "详情轮播 1 · 核心场景",
+      aspectRatio: "16:9",
+      usage: "上传至详情截图 1",
+      prompt: `16:9 横幅产品详情宣传图，展示「${safeName}」的核心使用体验（${safeTag}）：${profile.detailScene}，突出纯净沉浸感与现代设计美学。配色与材质：${palette}；${studioFinish}。`,
     },
     {
       id: "feature",
-      label: "功能示意",
+      label: "详情轮播 2 · 功能亮点",
       aspectRatio: "16:9",
-      usage: "上传至功能预览图",
-      prompt: `为应用「${safeName}」的核心能力（${safeFeat}）生成 16:9 概念示意场景图，用极简悬浮毛玻璃卡片与流畅几何光束表达功能层次，避免细碎文字。风格：${baseStyle}。`,
+      usage: "上传至详情截图 2",
+      prompt: `16:9 横幅产品亮点概念图，围绕「${safeName}」的核心能力（${safeFeat}）构建视觉隐喻：${profile.featureScene}，层次分明且极具工业设计精密度。配色与材质：${palette}；${studioFinish}。`,
+    },
+    {
+      id: "ecosystem",
+      label: "详情轮播 3 · 多端质感",
+      aspectRatio: "16:9",
+      usage: "上传至详情截图 3",
+      prompt: `16:9 横幅多端体验宣传图，展现「${safeName}」的高端日常使用氛围：${profile.ecosystemScene}，整体光影柔和克制、构图如顶级科技品牌官网首屏。配色与材质：${palette}；${studioFinish}。`,
     },
   ];
 }
@@ -580,49 +702,74 @@ function buildFallbackVisualPrompts(
 export async function generateVisualPrompts(input: {
   name: string;
   tagline: string;
+  description?: string;
+  category?: string;
   features?: string[];
   styleTone?: "dark" | "light";
 }): Promise<{ prompts: VisualPromptRow[]; styleTone: "dark" | "light"; source: "ai" | "template" }> {
   const styleTone = input.styleTone === "light" ? "light" : "dark";
-  const features = Array.isArray(input.features) ? input.features.filter(Boolean).slice(0, 4) : [];
-  const fallback = buildFallbackVisualPrompts(input.name, input.tagline, features, styleTone);
+  const features = Array.isArray(input.features) ? input.features.filter(Boolean).slice(0, 6) : [];
+  const description = String(input.description || "").trim().slice(0, 800);
+  const category = String(input.category || "").trim().slice(0, 40);
+  const fallback = buildFallbackVisualPrompts(input.name, input.tagline, description, category, features, styleTone);
   try {
-    const toneDesc = styleTone === "light" ? "浅色磨砂白（#F5F5F7）" : "深色哑光黑曜石（#0B0D11）";
-    const text = await completeAiChat({
+    const toneDesc =
+      styleTone === "light"
+        ? "浅色纯净画廊风（磨砂雾白/浅银灰底、柔和顶部漫反射自然光、拉丝铝与光学玻璃）"
+        : "深色旗舰发布会风（深邃黑曜石/深石墨底、单侧棚拍轮廓柔光、CNC 阳极氧化金属与高透光学玻璃）";
+    const completion = await completeAiChat({
       purpose: "summary",
       messages: [
         {
           role: "system",
-          content: `你是资深品牌视觉总监。请为应用输出 3 条可直接复制给 AI 生图工具的中文提示词，必须统一采用「${toneDesc}、单侧顶部柔光、磨砂玻璃与金属极简几何、大面积留白、无乱码文字无水印无廉价霓虹」母版。只返回 JSON 对象：{"icon":"...","cover":"...","feature":"..."}`,
+          content: `你是苹果（Apple）与小米旗舰发布会级别的资深品牌视觉总监。
+请根据用户提供的具体软件项目信息，量身定制一整套 5 条可直接复制给豆包（Doubao）生图的中文视觉提示词，涵盖：
+1. icon（1:1 应用图标）
+2. cover（16:9 封面主视觉 KV）
+3. scene（16:9 详情轮播 1 · 核心主场景）
+4. feature（16:9 详情轮播 2 · 核心功能亮点）
+5. ecosystem（16:9 详情轮播 3 · 多端与质感体验）
+
+硬性创作规范：
+- 必须紧扣这个项目的真实领域、核心功能和气质，为不同项目定制专属的物理视觉意象与高级点缀配色（例如音乐播放器用声波光学玻璃/黑胶韵律/温润琥珀蓝紫，笔记软件用建筑感纸层/金属笔触/青瓷暖银，开发者/AI工具用钛金属模块/光学棱镜/冰川蓝等），绝不能千篇一律！
+- 整体质感对标苹果、小米官方新品宣传图：棚拍级体积光与轮廓光、CNC 阳极氧化金属/拉丝铝/磨砂光学玻璃微距材质、大面积克制留白、8K 产品级渲染感。
+- 基调遵循：${toneDesc}。
+- 绝对禁止在提示词中出现任何平台名称（如 HEIKA、黑卡）、十六进制色号（如 #0B0D11），并明确要求画面“严禁出现任何文字、字母、水印或乱码”。
+- 每条提示词控制在 95–145 个中文字符，句式流畅完整，可直接粘贴进豆包出图。
+- 只返回合法 JSON 对象：{"icon":"...","cover":"...","scene":"...","feature":"...","ecosystem":"..."}`,
         },
         {
           role: "user",
-          content: `应用名：${input.name}
-简介：${input.tagline}
-核心功能：${features.join("、") || "无"}`,
+          content: `应用名称：${input.name}
+所属分类：${category || "未指定"}
+一句话定位：${input.tagline || "无"}
+核心功能：${features.join("、") || "无"}
+应用详细介绍：${description || "无"}`,
         },
       ],
-      temperature: 0.45,
-      maxTokens: 480,
+      temperature: 0.55,
+      maxTokens: 1200,
       jsonObject: true,
     });
-    const m = String(text || "").match(/\{[\s\S]*\}/);
+    const rawOut = String(completion?.output || "");
+    const m = rawOut.match(/\{[\s\S]*\}/);
     if (m) {
-      const parsed = JSON.parse(m[0]) as { icon?: string; cover?: string; feature?: string };
-      if (parsed.icon?.trim() && parsed.cover?.trim() && parsed.feature?.trim()) {
+      const parsed = JSON.parse(m[0]) as Partial<Record<VisualPromptRow["id"], string>>;
+      const keys: VisualPromptRow["id"][] = ["icon", "cover", "scene", "feature", "ecosystem"];
+      const validCount = keys.filter((k) => typeof parsed[k] === "string" && parsed[k]!.trim().length >= 25).length;
+      if (validCount >= 3) {
         return {
           styleTone,
           source: "ai",
-          prompts: [
-            { ...fallback[0], prompt: parsed.icon.trim() },
-            { ...fallback[1], prompt: parsed.cover.trim() },
-            { ...fallback[2], prompt: parsed.feature.trim() },
-          ],
+          prompts: fallback.map((row) => {
+            const candidate = typeof parsed[row.id] === "string" ? sanitizeVisualPrompt(parsed[row.id]!) : "";
+            return candidate.length >= 25 ? { ...row, prompt: candidate } : row;
+          }),
         };
       }
     }
   } catch {
-    // 静默降级为高质量统一母版模板
+    // 静默降级为领域定制旗舰模板
   }
   return { prompts: fallback, styleTone, source: "template" };
 }
@@ -637,7 +784,7 @@ export async function generateColdStartPostDraft(input: {
   const fallbackTitle = `${safeName}：${safeTag.slice(0, 22)}`;
   const fallbackContent = `${safeTag}\n\n目前已在黑卡应用中心上架，欢迎体验并在评论区反馈使用感受。`;
   try {
-    const text = await completeAiChat({
+    const completion = await completeAiChat({
       purpose: "summary",
       messages: [
         {
@@ -655,7 +802,7 @@ export async function generateColdStartPostDraft(input: {
       maxTokens: 360,
       jsonObject: true,
     });
-    const m = String(text || "").match(/\{[\s\S]*\}/);
+    const m = String(completion?.output || "").match(/\{[\s\S]*\}/);
     if (m) {
       const parsed = JSON.parse(m[0]) as { title?: string; content?: string };
       if (parsed.title?.trim() && parsed.content?.trim()) {

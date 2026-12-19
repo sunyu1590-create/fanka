@@ -1017,10 +1017,12 @@ export async function POST(req: NextRequest) {
       const name = String(body.name || "").trim().slice(0, 60);
       if (!name) throw new ApiError(400, "请先填写应用名称");
       const tagline = String(body.tagline || "").trim().slice(0, 140);
+      const description = String(body.description || "").trim().slice(0, 800);
+      const category = String(body.category || "").trim().slice(0, 40);
       const features = Array.isArray(body.features) ? body.features.map(String).slice(0, 6) : [];
       const styleTone = body.styleTone === "light" ? "light" : "dark";
       const quota = await checkAndConsumeAiQuota(admin, user!.id, "ai_visual_prompts");
-      const result = await generateVisualPrompts({ name, tagline, features, styleTone });
+      const result = await generateVisualPrompts({ name, tagline, description, category, features, styleTone });
       return { ...result, quota };
     }
 

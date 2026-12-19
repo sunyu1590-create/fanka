@@ -247,7 +247,7 @@ fun AppDetailScreen(
                         state = detailListState,
                         modifier = Modifier.fillMaxSize().statusBarsPadding(),
                         contentPadding = PaddingValues(
-                            top = rememberAppsTopContentPadding(58.dp),
+                            top = rememberAppsTopContentPadding(78.dp),
                             bottom = rememberAppsBottomContentPadding(96.dp),
                         ),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -325,9 +325,7 @@ fun AppDetailScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
-                                    .height(56.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.03f)),
+                                    .height(52.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val metrics = listOf(
