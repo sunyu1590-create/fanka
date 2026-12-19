@@ -89,6 +89,23 @@ class AppsDeveloperViewModel @Inject constructor(
         }
     }
 
+    fun checkChannelsHealth(appId: String? = null) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(busy = true) }
+            runCatching { repo.checkChannelsHealth(appId) }
+                .onSuccess { res ->
+                    _state.update { it.copy(busy = false) }
+                    val cnt = res.optInt("checkedCount", 0)
+                    HeikaNoticeBus.show("已完成 $cnt 条外链渠道巡检")
+                    load()
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(busy = false) }
+                    HeikaNoticeBus.show(err.message ?: "外链巡检失败")
+                }
+        }
+    }
+
     fun pushUpdateNotice(appId: String, appName: String) {
         viewModelScope.launch(HeikaCoroutineGuard) {
             _state.update { it.copy(busy = true) }

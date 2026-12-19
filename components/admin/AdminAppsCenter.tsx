@@ -143,6 +143,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
   const [activeTab, setActiveTab] = useState<AdminAppsTab>("review");
   const [selectedRevId, setSelectedRevId] = useState<string>("");
   const [precheckExpanded, setPrecheckExpanded] = useState(false);
+  const [basicInfoExpanded, setBasicInfoExpanded] = useState(false);
   const [precheckOnlyRisks, setPrecheckOnlyRisks] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const [maxMb, setMaxMb] = useState("100");
@@ -482,23 +483,38 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                       </div>
                     </div>
 
-                    <div className="admin-review-block">
-                      <h4>基本信息</h4>
-                      <div className="admin-review-kv-grid">
-                        <div><span>一句话简介</span><strong>{selectedRev.tagline || "未填写"}</strong></div>
-                        <div><span>定价方式</span><strong>{PRICING_LABEL[pricingType] || pricingType}{priceCoins > 0 ? ` · ${priceCoins} 黑卡币` : ""}</strong></div>
-                        <div><span>支持平台</span><strong>{selectedRev.apps?.platforms?.length ? selectedRev.apps.platforms.join(" / ") : "未标注"}</strong></div>
-                        <div><span>应用标签</span><strong>{selectedRev.apps?.tags?.length ? selectedRev.apps.tags.join("、") : "未标注"}</strong></div>
-                      </div>
-                      <div className="admin-review-desc">
-                        <span>应用说明</span>
-                        <p>{selectedRev.description || "开发者未填写详细说明"}</p>
-                      </div>
-                      {selectedRev.privacy_summary && (
-                        <div className="admin-review-desc">
-                          <span>隐私与权限说明</span>
-                          <p>{selectedRev.privacy_summary}</p>
-                        </div>
+                    <div className="admin-review-block admin-basic-collapsible">
+                      <button
+                        type="button"
+                        className="admin-precheck-toggle"
+                        aria-expanded={basicInfoExpanded}
+                        onClick={() => setBasicInfoExpanded((v) => !v)}
+                      >
+                        <span className="admin-precheck-title-wrap">
+                          <h4>基本信息</h4>
+                          <span className="admin-review-pill subtle">{PRICING_LABEL[pricingType] || pricingType}</span>
+                        </span>
+                        <span className="admin-precheck-chevron">{basicInfoExpanded ? "收起" : "展开"}</span>
+                      </button>
+                      {basicInfoExpanded && (
+                        <>
+                          <div className="admin-review-kv-grid">
+                            <div><span>一句话简介</span><strong>{selectedRev.tagline || "未填写"}</strong></div>
+                            <div><span>定价方式</span><strong>{PRICING_LABEL[pricingType] || pricingType}{priceCoins > 0 ? ` · ${priceCoins} 黑卡币` : ""}</strong></div>
+                            <div><span>支持平台</span><strong>{selectedRev.apps?.platforms?.length ? selectedRev.apps.platforms.join(" / ") : "未标注"}</strong></div>
+                            <div><span>应用标签</span><strong>{selectedRev.apps?.tags?.length ? selectedRev.apps.tags.join("、") : "未标注"}</strong></div>
+                          </div>
+                          <div className="admin-review-desc">
+                            <span>应用说明</span>
+                            <p>{selectedRev.description || "开发者未填写详细说明"}</p>
+                          </div>
+                          {selectedRev.privacy_summary && (
+                            <div className="admin-review-desc">
+                              <span>隐私与权限说明</span>
+                              <p>{selectedRev.privacy_summary}</p>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
 

@@ -347,6 +347,9 @@ fun AppsDeveloperScreen(
                                                             viewModel.syncGithubRelease(rev?.name ?: item.slug, item.originalUrl)
                                                         }
                                                     }
+                                                    SmallActionChip("巡检", color = p.jade) {
+                                                        viewModel.checkChannelsHealth(item.id)
+                                                    }
                                                     if (item.status == "published") {
                                                         SmallActionChip("推送更新", color = p.gold) {
                                                             viewModel.pushUpdateNotice(item.id, rev?.name ?: item.slug)

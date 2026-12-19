@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.86",
+    date: "2026.12.19",
+    notes: [
+      { category: "体验优化", text: "应用详情页采用 App Store 风格「应用介绍」：默认折叠四行并带渐隐，支持展开/收起，亮点改为沉稳单色排版，隐私、权限与协议收敛为底部元数据行。" },
+      { category: "新功能", text: "详情画廊支持演示视频：直链 MP4/WebM 置顶为第一帧按需加载播放，外部视频以封面加播放角标跳转；发布页同步更新视频规范提示。" },
+      { category: "新功能", text: "开发者工作台新增「AI 提示词图表」，统一生成图标、封面与功能预览提示词，每小时 10 次限流、管理员不限；同时禁止应用中心外部抓图。" },
+      { category: "体验优化", text: "管理后台应用审核移动端修复截断问题，基本信息默认折叠、操作栏与标签页适配；详情页底部胶囊统一同心圆角，评分与画廊视觉细节优化。" },
+    ],
+  },
+  {
     version: "2.78.85",
     date: "2026.12.19",
     notes: [

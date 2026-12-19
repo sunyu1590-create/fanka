@@ -512,12 +512,31 @@ fun AppSquircleIcon(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Text(
-                text = name.take(1).ifBlank { "A" },
-                color = p.ink,
-                fontSize = (size.value * 0.38f).sp,
-                fontWeight = FontWeight.Bold,
+            val clean = name.trim()
+            val glyph = clean.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "A"
+            val palettes = listOf(
+                Color(0xFF2C3545) to Color(0xFF181D27),
+                Color(0xFF332D23) to Color(0xFF1B1813),
+                Color(0xFF243532) to Color(0xFF141E1C),
+                Color(0xFF342838) to Color(0xFF1D1620),
+                Color(0xFF2B303A) to Color(0xFF171A20),
+                Color(0xFF392D29) to Color(0xFF201916),
             )
+            val hash = clean.fold(0) { acc, ch -> acc * 31 + ch.code }.let { kotlin.math.abs(it) }
+            val (cTop, cBot) = palettes[hash % palettes.size]
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(cTop, cBot))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = glyph,
+                    color = Color(0xFFF5F5F7).copy(alpha = 0.88f),
+                    fontSize = (size.value * 0.44f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }

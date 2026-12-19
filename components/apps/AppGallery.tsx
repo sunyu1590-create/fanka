@@ -7,6 +7,8 @@ import { IpChevronLeft, IpChevronRight, IpClose, IpLayers, IpPreviewOpen, IpSpar
 export type GallerySlide = {
   id: string;
   src?: string | null;
+  videoUrl?: string | null;
+  isDirectVideo?: boolean;
   caption: string;
   theme: "overview" | "workflow" | "sync";
 };
@@ -102,33 +104,50 @@ export function AppGallery({
   coverUrl,
   screenshots,
   features,
+  videoUrl,
 }: {
   appName: string;
   tagline?: string;
   coverUrl?: string | null;
   screenshots?: string[];
   features?: string[];
+  videoUrl?: string | null;
 }) {
   const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
   const [portrait, setPortrait] = useState<Record<string, boolean>>({});
   const [activeIdx, setActiveIdx] = useState(0);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [videoPlaying, setVideoPlaying] = useState(false);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number | null>(null);
+
+  const cleanVideoUrl = useMemo(() => (videoUrl && /^https?:\/\//i.test(videoUrl.trim()) ? videoUrl.trim() : null), [videoUrl]);
 
   const slides = useMemo<GallerySlide[]>(() => {
     const urls = [coverUrl, ...(screenshots || [])]
       .filter((u): u is string => Boolean(u && u.trim()))
       .filter((u, idx, arr) => arr.indexOf(u) === idx);
+    const videoSlide: GallerySlide[] = cleanVideoUrl
+      ? [{
+          id: "video-0",
+          src: coverUrl || urls[0] || null,
+          videoUrl: cleanVideoUrl,
+          isDirectVideo: /\.(mp4|webm|m4v)(\?|$)/i.test(cleanVideoUrl),
+          caption: `${appName} 演示视频`,
+          theme: "overview",
+        }]
+      : [];
     const defaults = buildDefaultSlides(appName, tagline, features);
-    if (!urls.length) return defaults;
-    return urls.map((src, i) => ({
-      id: `img-${i}`,
-      src,
-      caption: `${appName} 预览 ${i + 1}`,
-      theme: i % 3 === 0 ? "overview" : i % 3 === 1 ? "workflow" : "sync",
-    }));
-  }, [appName, tagline, coverUrl, screenshots, features]);
+    const imgSlides = urls.length
+      ? urls.map((src, i) => ({
+          id: `img-${i}`,
+          src,
+          caption: `${appName} 预览 ${i + 1}`,
+          theme: i % 3 === 0 ? "overview" : i % 3 === 1 ? "workflow" : "sync",
+        }) as GallerySlide)
+      : (videoSlide.length ? [] : defaults);
+    return [...videoSlide, ...imgSlides];
+  }, [appName, tagline, coverUrl, screenshots, features, cleanVideoUrl]);
 
   useEffect(() => {
     if (lightboxIdx === null) return;
@@ -185,6 +204,67 @@ export function AppGallery({
         }}
       >
         {slides.map((slide, idx) => {
+          if (slide.videoUrl) {
+            return (
+              <div
+                key={slide.id}
+                className="apps-gallery-slide is-video"
+                aria-label={slide.caption}
+              >
+                {slide.isDirectVideo && videoPlaying ? (
+                  <video
+                    src={slide.videoUrl}
+                    poster={slide.src || undefined}
+                    controls
+                    autoPlay
+                    playsInline
+                    preload="metadata"
+                    className="apps-gallery-video"
+                  />
+                ) : (
+                  <div
+                    className="apps-gallery-video-poster"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => {
+                      if (slide.isDirectVideo) setVideoPlaying(true);
+                      else window.open(slide.videoUrl!, "_blank", "noopener,noreferrer");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        if (slide.isDirectVideo) setVideoPlaying(true);
+                        else window.open(slide.videoUrl!, "_blank", "noopener,noreferrer");
+                      }
+                    }}
+                  >
+                    {slide.src ? (
+                      <AppImage
+                        src={slide.src}
+                        alt={slide.caption}
+                        className="apps-gallery-img"
+                        fallbackSize={26}
+                        artboardTitle={appName}
+                      />
+                    ) : (
+                      <DefaultArtboardSlide slide={slide} appName={appName} />
+                    )}
+                    <span className="apps-gallery-play-badge" aria-hidden="true">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.8-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+                      </svg>
+                    </span>
+                    <span className="apps-gallery-video-tag">
+                      {slide.isDirectVideo ? "演示" : "视频"}
+                    </span>
+                  </div>
+                )}
+                <span className="apps-gallery-zoom-hint">
+                  <IpPreviewOpen size={12} /> {idx + 1} / {slides.length}
+                </span>
+              </div>
+            );
+          }
           const showImg = Boolean(slide.src && !brokenIds[slide.id]);
           return (
             <div

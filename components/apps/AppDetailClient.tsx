@@ -234,6 +234,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [linkedPosts, setLinkedPosts] = useState<{ id: string; client_id: number | null; title: string; status?: string }[]>([]);
   const [linkedPostFilter, setLinkedPostFilter] = useState<"all" | "review" | "tutorial">("all");
   const [guideOpen, setGuideOpen] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
   const [linkedProducts, setLinkedProducts] = useState<LinkedProduct[]>([]);
   const [favorited, setFavorited] = useState(false);
   const [selectedChannelId, setSelectedChannelId] = useState("");
@@ -961,68 +962,74 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               <div className="apc-metric"><strong>{app.channels.some((c) => c.channelType === "web_app") ? (app.channels.some((c) => c.channelType !== "web_app") ? "Web / APK" : "Web") : (app.channels.length ? "APK" : "—")}</strong><span>形态</span></div>
               <div className="apc-metric"><strong>{(app.license || (app.isOpenSource ? "开源" : "标准")) + " / v" + latestVersion}</strong><span>协议与版本</span></div>
             </div>
-            {(Boolean(app.coverUrl) || (app.screenshots && app.screenshots.length > 0)) && (
+            {(Boolean(app.videoUrl) || Boolean(app.coverUrl) || (app.screenshots && app.screenshots.length > 0)) && (
               <AppGallery
                 appName={app.name}
                 tagline={app.tagline}
                 coverUrl={app.coverUrl}
                 screenshots={app.screenshots}
                 features={app.features}
+                videoUrl={app.videoUrl}
               />
             )}
 
             <article className="apps-editorial-sheet">
               <div className="apps-editorial-section">
                 <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>应用介绍</h2>
-                {app.description ? (
-                  <div style={{ overflowX: "auto", minWidth: 0, fontSize: 13.5, lineHeight: 1.65 }}>
-                    <MarkdownContent source={app.description} />
+                <div className={`apps-intro-body${descExpanded ? " is-expanded" : " is-collapsed"}`}>
+                  {app.description ? (
+                    <div style={{ overflowX: "auto", minWidth: 0, fontSize: 13.5, lineHeight: 1.65 }}>
+                      <MarkdownContent source={app.description} />
+                    </div>
+                  ) : (
+                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--apps-ink-2)" }}>{app.tagline || "暂无详细介绍。"}</p>
+                  )}
+
+                  {descExpanded && app.features.length > 0 && (
+                    <ul className="apps-intro-highlights">
+                      {app.features.map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {!descExpanded && (app.description.length > 120 || app.features.length > 0) && (
+                    <div className="apps-intro-fade" aria-hidden="true" />
+                  )}
+                </div>
+
+                {(app.description.length > 120 || app.features.length > 0) && (
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className="apps-intro-toggle"
+                      aria-expanded={descExpanded}
+                      onClick={() => setDescExpanded((v) => !v)}
+                    >
+                      {descExpanded ? "收起" : "更多"}
+                    </button>
                   </div>
-                ) : (
-                  <p style={{ margin: 0, fontSize: 13.5, color: "var(--apps-ink-2)" }}>{app.tagline || "暂无详细介绍。"}</p>
                 )}
 
-                {app.features.length > 0 && (
-                  <div style={{ display: "grid", gap: 6, marginTop: 2 }}>
-                    {app.features.map((f) => (
-                      <div key={f} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 13, color: "var(--apps-ink-2)" }}>
-                        <IpCheckOne size={14} color="var(--apps-gold)" style={{ marginTop: 2, flexShrink: 0 }} />
-                        <span>{f}</span>
+                {(app.isOpenSource || app.license || app.permissionsSummary.length > 0 || app.privacySummary) && (
+                  <div className="apps-intro-meta-list">
+                    {(app.isOpenSource || app.license) && (
+                      <div className="apps-intro-meta-row">
+                        <span>授权协议</span>
+                        <strong>{app.isOpenSource ? `开源${app.license ? ` · ${app.license}` : ""}` : app.license}</strong>
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {(app.isOpenSource || app.license || app.permissionsSummary.length > 0) && (
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
-                    {app.isOpenSource && (
-                      <span className="apps-tag-pill">
-                        <IpCode size={12} /> 开源{app.license ? ` · ${app.license}` : ""}
-                      </span>
                     )}
-                    {!app.isOpenSource && app.license && <span className="apps-tag-pill">{app.license}</span>}
-                    {app.permissionsSummary.map((perm) => (
-                      <span key={perm} className="apps-tag-pill">{perm}</span>
-                    ))}
-                  </div>
-                )}
-
-                {app.videoUrl && (
-                  <div style={{ display: "grid", gap: 8, marginTop: 4 }}>
-                    <strong style={{ fontSize: 13 }}>演示视频</strong>
-                    {/\.(mp4|webm)(\?|$)/i.test(app.videoUrl) ? (
-                      <video src={app.videoUrl} controls playsInline style={{ width: "100%", maxHeight: 340, borderRadius: 12, background: "var(--apps-bg)" }} />
-                    ) : (
-                      <a href={app.videoUrl} target="_blank" rel="noopener noreferrer" className="apps-btn-ghost" style={{ justifySelf: "start", fontSize: 12 }}>
-                        观看演示视频 <IpExternal size={12} />
-                      </a>
+                    {app.privacySummary && (
+                      <div className="apps-intro-meta-row">
+                        <span>隐私与权限</span>
+                        <strong>{app.privacySummary}</strong>
+                      </div>
                     )}
-                  </div>
-                )}
-
-                {app.privacySummary && (
-                  <div style={{ fontSize: 12, color: "var(--apps-ink-3)", display: "flex", alignItems: "center", gap: 6 }}>
-                    <IpShield size={13} /> {app.privacySummary}
+                    {app.permissionsSummary.length > 0 && (
+                      <div className="apps-intro-meta-row">
+                        <span>所需权限</span>
+                        <strong>{app.permissionsSummary.join("、")}</strong>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -3,7 +3,7 @@ import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "
 import { adminClient } from "@/lib/server/admin-client";
 import { validateSafeExternalUrl, validateSafeMediaUrl } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
-import { checkDuplicateApp, parseGithubRepoUrl, runRepostPipeline , aiSummarizeChangelog } from "@/lib/server/apps-repost-ai";
+import { checkDuplicateApp, parseGithubRepoUrl, runRepostPipeline, aiSummarizeChangelog, checkAndConsumeAiQuota, generateVisualPrompts, generateColdStartPostDraft } from "@/lib/server/apps-repost-ai";
 
 export const dynamic = "force-dynamic";
 
@@ -978,10 +978,33 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (action === "ai_visual_prompts") {
+      const name = String(body.name || "").trim().slice(0, 60);
+      if (!name) throw new ApiError(400, "请先填写应用名称");
+      const tagline = String(body.tagline || "").trim().slice(0, 140);
+      const features = Array.isArray(body.features) ? body.features.map(String).slice(0, 6) : [];
+      const styleTone = body.styleTone === "light" ? "light" : "dark";
+      const quota = await checkAndConsumeAiQuota(admin, user!.id, "ai_visual_prompts");
+      const result = await generateVisualPrompts({ name, tagline, features, styleTone });
+      return { ...result, quota };
+    }
+
+    if (action === "ai_post_draft") {
+      const name = String(body.name || "").trim().slice(0, 60);
+      if (!name) throw new ApiError(400, "请先填写应用名称");
+      const tagline = String(body.tagline || "").trim().slice(0, 140);
+      const description = String(body.description || "").trim().slice(0, 1200);
+      const quota = await checkAndConsumeAiQuota(admin, user!.id, "ai_post_draft");
+      const draft = await generateColdStartPostDraft({ name, tagline, description });
+      return { ...draft, quota };
+    }
+
     if (action === "summarize_changelog") {
       const changelog = String(body.changelog || "").trim();
       if (!changelog) throw new ApiError(400, "缺少更新日志内容");
-      return await aiSummarizeChangelog(changelog);
+      const quota = await checkAndConsumeAiQuota(admin, user!.id, "summarize_changelog");
+      const summary = await aiSummarizeChangelog(changelog);
+      return { ...summary, quota };
     }
 
     if (action === "sync_github_release") {

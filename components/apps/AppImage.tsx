@@ -2,9 +2,29 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { cloudRequest } from "@/lib/cloud";
-import { IpApplication } from "./IconParkIcons";
 
-/** 带优雅哑光画板兜底的应用图片组件（绝不显示“图片暂不可用”或生硬黑框）。 */
+const MONOGRAM_GRADIENTS = [
+  ["#2c3545", "#181d27"],
+  ["#332d23", "#1b1813"],
+  ["#243532", "#141e1c"],
+  ["#342838", "#1d1620"],
+  ["#2b303a", "#171a20"],
+  ["#392d29", "#201916"],
+];
+
+function monogramMeta(label: string) {
+  const clean = String(label || "").trim();
+  const match = clean.match(/[A-Za-z0-9\u4e00-\u9fa5]/);
+  const ch = (match ? match[0] : "A").toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < clean.length; i += 1) {
+    hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+  }
+  const pair = MONOGRAM_GRADIENTS[hash % MONOGRAM_GRADIENTS.length];
+  return { ch, bg: `linear-gradient(145deg, ${pair[0]} 0%, ${pair[1]} 100%)` };
+}
+
+/** 带 Apple 风格首字母兜底的应用图片组件（绝不显示空黑框或粗糙线框图标）。 */
 export function AppImage({
   src,
   alt,
@@ -28,7 +48,6 @@ export function AppImage({
   const [resolved, setResolved] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
 
-  // 草稿素材只在登录态下可读：<img> 不携带鉴权头，失败时换一次签名地址。
   useEffect(() => {
     setBroken(false);
     setResolved(null);
@@ -59,15 +78,27 @@ export function AppImage({
 
   const effectiveSrc = resolved || src;
   if (!effectiveSrc || broken) {
+    const meta = monogramMeta(artboardTitle || alt);
+    const fontSize = squircle
+      ? Math.max(14, Math.round(fallbackSize * 1.05))
+      : Math.max(22, Math.round(fallbackSize * 1.35));
     return (
       <div
-        className={`apps-artboard-fallback ${mergedClass || ""}`.trim()}
+        className={`apps-artboard-fallback apps-monogram-fallback ${mergedClass || ""}`.trim()}
         aria-label={alt}
-        style={style}
+        style={{
+          ...style,
+          background: meta.bg,
+        }}
       >
-        <div className="apps-artboard-inner">
-          <IpApplication size={fallbackSize} strokeWidth={2.8} />
-          {artboardTitle && <span className="apps-artboard-label">{artboardTitle}</span>}
+        <div className="apps-monogram-inner">
+          <span
+            className="apps-monogram-glyph"
+            style={{ fontSize }}
+          >
+            {meta.ch}
+          </span>
+          {artboardTitle && <span className="apps-monogram-title">{artboardTitle}</span>}
         </div>
       </div>
     );

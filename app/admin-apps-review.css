@@ -515,3 +515,89 @@
 :root[data-theme="light"] .apps-precheck-card {
   border-color: rgba(28, 25, 20, 0.07) !important;
 }
+
+
+/* === Round 16 Mobile Clipping Hard Fix === */
+.admin-review-split,
+.admin-review-list,
+.admin-review-detail,
+.admin-review-detail-head,
+.admin-review-detail-head > div,
+.admin-review-actions,
+.admin-review-block,
+.admin-review-kv-grid,
+.admin-review-channel-row {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.admin-review-detail-head > div {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+
+.admin-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.admin-review-actions > button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.admin-basic-collapsible {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink, #fff) 3%, transparent);
+  border: 0.5px solid var(--line, rgba(255, 255, 255, 0.08));
+}
+
+@media (max-width: 767px) {
+  .admin-shell,
+  .admin-main,
+  .admin-content,
+  .admin-review-split {
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: clip;
+    box-sizing: border-box;
+  }
+  .admin-review-detail {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+  .admin-review-detail-head {
+    gap: 10px;
+  }
+  .admin-review-actions > button {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    justify-content: center;
+    padding-inline: 10px;
+    font-size: 12.5px;
+  }
+  .admin-review-channel-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .admin-review-channel-url {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .admin-review-item-meta {
+    overflow: hidden;
+  }
+  .admin-review-item-meta span {
+    overflow-wrap: anywhere;
+  }
+  .admin-review-item-foot {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

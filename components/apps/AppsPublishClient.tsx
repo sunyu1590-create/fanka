@@ -218,6 +218,7 @@ export default function AppsPublishClient() {
   const [quickDevBio, setQuickDevBio] = useState("");
   const [quickDevSite, setQuickDevSite] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [aiPromptOpen, setAiPromptOpen] = useState(false);
   const [draftState, setDraftState] = useState<"idle" | "saved" | "saving">("idle");
   const [savedDraftMeta, setSavedDraftMeta] = useState<{ name: string; updatedAt: string } | null>(null);
 
@@ -1099,6 +1100,14 @@ export default function AppsPublishClient() {
               >
                 {previewOpen ? <IpPreviewClose size={14} /> : <IpPreviewOpen size={14} />}
                 <span>{previewOpen ? "收起" : "预览"}</span>
+              </button>
+              <button
+                type="button"
+                className="apps-btn-ghost apps-pub-hdr-btn"
+                onClick={() => setAiPromptOpen(true)}
+                style={{ borderColor: "rgba(212,175,55,0.34)", color: "var(--apps-gold)" }}
+              >
+                <span>AI 提示词</span>
               </button>
             </div>
           )}
@@ -2183,7 +2192,7 @@ export default function AppsPublishClient() {
                   )}
 
                   <div className="apps-field">
-                    <label className="apps-label" htmlFor="pub-video">演示视频地址（选填，mp4/webm 直链或 B 站/YouTube 链接）</label>
+                    <label className="apps-label" htmlFor="pub-video">演示视频直链（选填，HTTPS MP4/WebM，建议 ≤60s / ≤30MB）</label>
                     <input id="pub-video" className="apps-input" value={appVideoUrl} onChange={(e) => setAppVideoUrl(e.target.value)} placeholder="https://..." />
                   </div>
 

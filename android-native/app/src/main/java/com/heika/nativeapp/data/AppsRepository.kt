@@ -703,6 +703,12 @@ class AppsRepository @Inject constructor(
     suspend fun syncGithubRelease(repoUrl: String): JSONObject =
         developerAction(JSONObject().put("action", "sync_github_release").put("repoUrl", repoUrl))
 
+    suspend fun checkChannelsHealth(appId: String? = null): JSONObject {
+        val payload = JSONObject().put("action", "check_channels_health")
+        if (!appId.isNullOrBlank()) payload.put("appId", appId)
+        return developerAction(payload)
+    }
+
     suspend fun pushUpdateNotice(appId: String, note: String = ""): JSONObject =
         developerAction(JSONObject().put("action", "push_update_notice").put("appId", appId).put("note", note))
 

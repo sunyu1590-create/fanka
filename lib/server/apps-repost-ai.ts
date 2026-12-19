@@ -207,9 +207,9 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
       license: spdx,
       isOpenSource: Boolean(spdx),
       tags: Array.isArray(meta.topics) ? meta.topics.slice(0, 8) : [],
-      iconUrl: meta.owner?.avatar_url || "",
-      coverUrl: `https://opengraph.githubassets.com/1/${owner}/${repo}`,
-      screenshots: extractedShots,
+      iconUrl: "",
+      coverUrl: "",
+      screenshots: [],
       features,
       channels: channels.slice(0, 6),
       versionName,
@@ -411,29 +411,12 @@ export async function runRepostPipeline(
     }
   }
 
-  if (options.mirrorImages !== false) {
-    let mirroredCount = 0;
-    let skippedCount = 0;
-    const mirrorOne = async (u: string): Promise<string | null> => {
-      const next = await mirrorExternalImage(admin, u, userId);
-      if (next) {
-        if (next !== u) mirroredCount += 1;
-        return next;
-      }
-      skippedCount += 1;
-      return null;
-    };
-    const [newIcon, newCover, newShots] = await Promise.all([
-      data.iconUrl ? mirrorOne(data.iconUrl) : Promise.resolve(null),
-      data.coverUrl ? mirrorOne(data.coverUrl) : Promise.resolve(null),
-      Promise.all(data.screenshots.slice(0, 8).map(mirrorOne)),
-    ]);
-    data.iconUrl = newIcon || "";
-    data.coverUrl = newCover || "";
-    data.screenshots = newShots.filter((u): u is string => Boolean(u));
-    data.mirroredImages = mirroredCount;
-    data.skippedImages = skippedCount;
-  }
+  // 已禁用网页外链图片自动抓取与镜像，图标/封面/截图由开发者手动上传或用 AI 提示词自生成
+  data.iconUrl = "";
+  data.coverUrl = "";
+  data.screenshots = [];
+  data.mirroredImages = 0;
+  data.skippedImages = 0;
 
   return data;
 }
@@ -495,4 +478,192 @@ export async function aiSummarizeChangelog(changelog: string): Promise<{ bullets
     // 静默降级为规则提取
   }
   return { bullets: fallback, source: "heuristic" };
+}
+
+export type AiQuotaInfo = {
+  limit: number;
+  remaining: number;
+  resetAt: string | null;
+  unlimited: boolean;
+};
+
+const AI_HOURLY_LIMIT = 10;
+const AI_WINDOW_MS = 60 * 60 * 1000;
+
+export async function checkAndConsumeAiQuota(
+  admin: AdminDb,
+  userId: string,
+  _feature = "ai",
+): Promise<AiQuotaInfo> {
+  const { data: profile } = await admin.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (profile?.role === "admin") {
+    return { limit: AI_HOURLY_LIMIT, remaining: 999, resetAt: null, unlimited: true };
+  }
+
+  const key = `ai_quota:${userId}`;
+  const now = Date.now();
+  const { data: row } = await admin.from("app_platform_settings").select("value").eq("key", key).maybeSingle();
+  const rawList = Array.isArray((row?.value as { timestamps?: unknown[] } | null)?.timestamps)
+    ? ((row?.value as { timestamps: unknown[] }).timestamps.map((x) => Number(x)).filter((n) => Number.isFinite(n)))
+    : [];
+  const active = rawList.filter((ts) => now - ts < AI_WINDOW_MS);
+
+  if (active.length >= AI_HOURLY_LIMIT) {
+    const oldest = Math.min(...active);
+    const resetAt = new Date(oldest + AI_WINDOW_MS).toISOString();
+    const waitMin = Math.max(1, Math.ceil((oldest + AI_WINDOW_MS - now) / 60000));
+    throw new ApiError(429, `AI 生成已达本小时上限（${AI_HOURLY_LIMIT} 次/小时），请约 ${waitMin} 分钟后再试`);
+  }
+
+  active.push(now);
+  await admin.from("app_platform_settings").upsert({
+    key,
+    value: { timestamps: active },
+    updated_by: userId,
+    updated_at: new Date(now).toISOString(),
+  });
+  const oldest = Math.min(...active);
+  return {
+    limit: AI_HOURLY_LIMIT,
+    remaining: Math.max(0, AI_HOURLY_LIMIT - active.length),
+    resetAt: new Date(oldest + AI_WINDOW_MS).toISOString(),
+    unlimited: false,
+  };
+}
+
+export type VisualPromptRow = {
+  id: "icon" | "cover" | "feature";
+  label: string;
+  aspectRatio: string;
+  usage: string;
+  prompt: string;
+};
+
+function buildFallbackVisualPrompts(
+  name: string,
+  tagline: string,
+  features: string[],
+  styleTone: "dark" | "light",
+): VisualPromptRow[] {
+  const safeName = name.trim() || "软件应用";
+  const safeTag = tagline.trim() || "简洁高效的数字工具";
+  const safeFeat = features.slice(0, 2).join("、") || safeTag;
+  const baseStyle = styleTone === "light"
+    ? "极简苹果风格，哑光磨砂白底色 #F5F5F7，浅银灰与柔和单主色点缀，柔和顶部漫反射自然光，拉丝铝金属与磨砂玻璃材质，大面积留白，干净无水印无乱码文字"
+    : "HEIKA 高级极简风，哑光黑曜石深炭灰底色 #0B0D11，柔和暗金或低饱和单主色点缀，单侧顶部柔光倒角反光，磨砂玻璃与阳极氧化金属几何质感，大面积留白，无霓虹无水印无乱码文字";
+
+  return [
+    {
+      id: "icon",
+      label: "应用图标",
+      aspectRatio: "1:1",
+      usage: "上传至应用图标",
+      prompt: `为应用「${safeName}」（${safeTag}）设计 1:1 正方形应用图标，居中单个抽象几何符号主体，四周预留 iOS 圆角安全边距，禁止任何文字与字母。风格：${baseStyle}。`,
+    },
+    {
+      id: "cover",
+      label: "封面头图",
+      aspectRatio: "16:9",
+      usage: "上传至详情页头图",
+      prompt: `为应用「${safeName}」（${safeTag}）创作 16:9 横幅主视觉封面，与图标同色系同材质的空间感抽象几何构图，视觉重心克制舒展，预留安全边距，禁止杂乱 UI 文字。风格：${baseStyle}。`,
+    },
+    {
+      id: "feature",
+      label: "功能示意",
+      aspectRatio: "16:9",
+      usage: "上传至功能预览图",
+      prompt: `为应用「${safeName}」的核心能力（${safeFeat}）生成 16:9 概念示意场景图，用极简悬浮毛玻璃卡片与流畅几何光束表达功能层次，避免细碎文字。风格：${baseStyle}。`,
+    },
+  ];
+}
+
+export async function generateVisualPrompts(input: {
+  name: string;
+  tagline: string;
+  features?: string[];
+  styleTone?: "dark" | "light";
+}): Promise<{ prompts: VisualPromptRow[]; styleTone: "dark" | "light"; source: "ai" | "template" }> {
+  const styleTone = input.styleTone === "light" ? "light" : "dark";
+  const features = Array.isArray(input.features) ? input.features.filter(Boolean).slice(0, 4) : [];
+  const fallback = buildFallbackVisualPrompts(input.name, input.tagline, features, styleTone);
+  try {
+    const toneDesc = styleTone === "light" ? "浅色磨砂白（#F5F5F7）" : "深色哑光黑曜石（#0B0D11）";
+    const text = await completeAiChat({
+      purpose: "summary",
+      messages: [
+        {
+          role: "system",
+          content: `你是资深品牌视觉总监。请为应用输出 3 条可直接复制给 AI 生图工具的中文提示词，必须统一采用「${toneDesc}、单侧顶部柔光、磨砂玻璃与金属极简几何、大面积留白、无乱码文字无水印无廉价霓虹」母版。只返回 JSON 对象：{"icon":"...","cover":"...","feature":"..."}`,
+        },
+        {
+          role: "user",
+          content: `应用名：${input.name}
+简介：${input.tagline}
+核心功能：${features.join("、") || "无"}`,
+        },
+      ],
+      temperature: 0.45,
+      maxTokens: 480,
+      jsonObject: true,
+    });
+    const m = String(text || "").match(/\{[\s\S]*\}/);
+    if (m) {
+      const parsed = JSON.parse(m[0]) as { icon?: string; cover?: string; feature?: string };
+      if (parsed.icon?.trim() && parsed.cover?.trim() && parsed.feature?.trim()) {
+        return {
+          styleTone,
+          source: "ai",
+          prompts: [
+            { ...fallback[0], prompt: parsed.icon.trim() },
+            { ...fallback[1], prompt: parsed.cover.trim() },
+            { ...fallback[2], prompt: parsed.feature.trim() },
+          ],
+        };
+      }
+    }
+  } catch {
+    // 静默降级为高质量统一母版模板
+  }
+  return { prompts: fallback, styleTone, source: "template" };
+}
+
+export async function generateColdStartPostDraft(input: {
+  name: string;
+  tagline: string;
+  description?: string;
+}): Promise<{ title: string; content: string }> {
+  const safeName = input.name.trim() || "新应用";
+  const safeTag = input.tagline.trim() || "简洁实用的效率工具";
+  const fallbackTitle = `${safeName}：${safeTag.slice(0, 22)}`;
+  const fallbackContent = `${safeTag}\n\n目前已在黑卡应用中心上架，欢迎体验并在评论区反馈使用感受。`;
+  try {
+    const text = await completeAiChat({
+      purpose: "summary",
+      messages: [
+        {
+          role: "system",
+          content: '你是黑卡社区编辑。请根据应用信息写一篇克制、自然、无营销腔的社区介绍帖草稿。只返回 JSON：{"title":"...","content":"..."}，标题不超过 26 字，正文 80–160 字。',
+        },
+        {
+          role: "user",
+          content: `应用名：${safeName}
+简介：${safeTag}
+详情：${String(input.description || "").slice(0, 800)}`,
+        },
+      ],
+      temperature: 0.4,
+      maxTokens: 360,
+      jsonObject: true,
+    });
+    const m = String(text || "").match(/\{[\s\S]*\}/);
+    if (m) {
+      const parsed = JSON.parse(m[0]) as { title?: string; content?: string };
+      if (parsed.title?.trim() && parsed.content?.trim()) {
+        return { title: parsed.title.trim().slice(0, 40), content: parsed.content.trim().slice(0, 600) };
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return { title: fallbackTitle, content: fallbackContent };
 }

@@ -164,13 +164,13 @@ fun AppDetailScreen(
 
     Box(
         modifier = Modifier
-            .fillMaxSize().statusBarsPadding()
+            .fillMaxSize()
             .background(p.bg),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(320.dp)
+                .height(430.dp)
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
@@ -225,9 +225,17 @@ fun AppDetailScreen(
                 else -> {
                     val detail = state.detail!!
                     val app = detail.app
+                    val videoUrlClean = app.videoUrl?.trim()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+                    val galleryMedia = remember(app.coverUrl, app.screenshots) {
+                        buildList {
+                            if (!app.coverUrl.isNullOrBlank()) add(app.coverUrl)
+                            app.screenshots.forEach { if (it.isNotBlank() && !contains(it)) add(it) }
+                        }
+                    }
+                    val totalGalleryCount = galleryMedia.size + if (videoUrlClean != null) 1 else 0
                     LazyColumn(
                         state = detailListState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().statusBarsPadding(),
                         contentPadding = PaddingValues(
                             top = rememberAppsTopContentPadding(58.dp),
                             bottom = rememberAppsBottomContentPadding(96.dp),
@@ -334,19 +342,19 @@ fun AppDetailScreen(
                             HorizontalDivider(color = dividerColor, thickness = 0.7.dp, modifier = Modifier.padding(horizontal = 16.dp))
                         }
 
-                        // 2. 截图画廊
-                        if (app.screenshots.isNotEmpty()) {
+                        // 2. 演示视频 + 截图画廊
+                        if (totalGalleryCount > 0) {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     val shotState = rememberLazyListState()
-                                    val shotCount = app.screenshots.size
+                                    val shotCount = totalGalleryCount
                                     val currentShot = (shotState.firstVisibleItemIndex + 1).coerceAtMost(shotCount)
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text("应用截图", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        Text(if (videoUrlClean != null) "预览与截图" else "应用截图", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                         Text("$currentShot / $shotCount · 左右滑动", color = p.ink3, fontSize = 10.5.sp)
                                     }
                                     LazyRow(
@@ -354,8 +362,78 @@ fun AppDetailScreen(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
+                                        if (videoUrlClean != null) {
+                                            item(key = "video_0") {
+                                                val posterUrl = app.coverUrl ?: galleryMedia.firstOrNull()
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(width = 316.dp, height = 198.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(Color(0xEB0E1015))
+                                                        .clickable {
+                                                            runCatching {
+                                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(videoUrlClean))
+                                                                context.startActivity(intent)
+                                                            }
+                                                        },
+                                                ) {
+                                                    if (!posterUrl.isNullOrBlank()) {
+                                                        val posterReq = remember(posterUrl, context) {
+                                                            ImageRequest.Builder(context)
+                                                                .data(posterUrl)
+                                                                .size(960, 960)
+                                                                .precision(Precision.INEXACT)
+                                                                .build()
+                                                        }
+                                                        AsyncImage(
+                                                            model = posterReq,
+                                                            imageLoader = LocalHeikaImageLoader.current,
+                                                            contentDescription = "演示视频封面",
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.fillMaxSize().background(Color(0x44000000)),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(48.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(0xB30C0E12))
+                                                                .border(0.5.dp, Color(0x44FFFFFF), CircleShape),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = HeikaIcons.Play,
+                                                                contentDescription = "播放演示视频",
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(22.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        "演示",
+                                                        color = Color.White,
+                                                        fontSize = 10.sp,
+                                                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                                                            .clip(RoundedCornerShape(999.dp)).background(Color(0x99000000))
+                                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    )
+                                                    Text(
+                                                        "1/$shotCount",
+                                                        color = Color.White,
+                                                        fontSize = 10.sp,
+                                                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                                                            .clip(RoundedCornerShape(999.dp)).background(Color(0x88000000))
+                                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                         itemsIndexed(
-                                            items = app.screenshots,
+                                            items = galleryMedia,
                                             key = { index, imgUrl -> "${index}_$imgUrl" },
                                         ) { index, imgUrl ->
                                             val shotReq = remember(imgUrl, context) {
@@ -380,7 +458,7 @@ fun AppDetailScreen(
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
                                                 Text(
-                                                    "${index + 1}/$shotCount",
+                                                    "${index + 1 + if (videoUrlClean != null) 1 else 0}/$shotCount",
                                                     color = Color.White,
                                                     fontSize = 10.sp,
                                                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
@@ -394,38 +472,117 @@ fun AppDetailScreen(
                             }
                         }
 
-                        // 3. 应用介绍整合卡（对标网页端：介绍 + 绿色对勾特性 + 开源许可证 + 隐私盾牌）
+                        // 3. 应用介绍整合卡（Apple App Store 风格：默认折叠 4 行 + 更多/收起 + 单色亮点 + 细线元数据）
                         item {
-                            Column(
+                            var introExpanded by remember(app.slug) { mutableStateOf(false) }
+                            val descText = app.description.ifBlank { app.tagline }
+                            val canExpandIntro = descText.length > 110 || app.features.isNotEmpty()
+                            Surface(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                color = p.surface,
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("应用介绍", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                    Text(app.description.ifBlank { app.tagline }, color = p.ink2, fontSize = 13.sp, lineHeight = 20.sp)
-                                    if (app.features.isNotEmpty()) {
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = descText,
+                                            color = p.ink2,
+                                            fontSize = 13.sp,
+                                            lineHeight = 20.sp,
+                                            maxLines = if (introExpanded) Int.MAX_VALUE else 4,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (!introExpanded && canExpandIntro) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .height(26.dp)
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            colors = listOf(Color.Transparent, p.surface),
+                                                        ),
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                    if (introExpanded && app.features.isNotEmpty()) {
+                                        HorizontalDivider(color = dividerColor, thickness = 0.5.dp)
                                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             app.features.forEach { feat ->
                                                 Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    verticalAlignment = Alignment.Top,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
-                                                    Icon(HeikaIcons.Check, contentDescription = null, tint = p.jade, modifier = Modifier.size(14.dp))
-                                                    Text(feat, color = p.ink, fontSize = 12.5.sp)
+                                                    Text("·", color = p.ink3, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                    Text(feat, color = p.ink2, fontSize = 12.5.sp, lineHeight = 18.sp)
                                                 }
                                             }
                                         }
                                     }
-                                    if (app.openSource || app.privacySummary.isNotBlank() || app.permissions.isNotEmpty()) {
-                                        HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
-                                        if (app.openSource) {
-                                            AppTier3Badge(app.license?.let { "开源 · $it" } ?: "开源项目", accent = p.jade)
+                                    if (canExpandIntro) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            Text(
+                                                text = if (introExpanded) "收起" else "更多",
+                                                color = p.gold,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.clickable { introExpanded = !introExpanded }.padding(vertical = 2.dp),
+                                            )
                                         }
-                                        if (app.privacySummary.isNotBlank()) {
-                                            Text(app.privacySummary, color = p.ink3, fontSize = 12.sp)
-                                        }
-                                        if (app.permissions.isNotEmpty()) {
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                app.permissions.forEach { perm -> AppTier3Badge(perm) }
+                                    }
+                                    if (app.openSource || !app.license.isNullOrBlank() || app.privacySummary.isNotBlank() || app.permissions.isNotEmpty()) {
+                                        HorizontalDivider(color = dividerColor, thickness = 0.5.dp)
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (app.openSource || !app.license.isNullOrBlank()) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text("授权协议", color = p.ink3, fontSize = 12.sp)
+                                                    Text(
+                                                        if (app.openSource) (app.license?.let { "开源 · $it" } ?: "开源项目") else app.license.orEmpty(),
+                                                        color = p.ink2,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                    )
+                                                }
+                                            }
+                                            if (app.privacySummary.isNotBlank()) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.Top,
+                                                ) {
+                                                    Text("隐私与权限", color = p.ink3, fontSize = 12.sp)
+                                                    Spacer(Modifier.width(12.dp))
+                                                    Text(
+                                                        app.privacySummary,
+                                                        color = p.ink2,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        textAlign = TextAlign.End,
+                                                    )
+                                                }
+                                            }
+                                            if (app.permissions.isNotEmpty()) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.Top,
+                                                ) {
+                                                    Text("所需权限", color = p.ink3, fontSize = 12.sp)
+                                                    Spacer(Modifier.width(12.dp))
+                                                    Text(
+                                                        app.permissions.joinToString("、"),
+                                                        color = p.ink2,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        textAlign = TextAlign.End,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -729,6 +886,7 @@ fun AppDetailScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(top = 6.dp),
         ) {
             val scrolled = detailListState.firstVisibleItemIndex > 0 || detailListState.firstVisibleItemScrollOffset > 160
@@ -867,6 +1025,7 @@ fun AppDetailScreen(
             exit = fadeOut() + scaleOut(targetScale = 0.94f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
+                .statusBarsPadding()
                 .padding(top = 58.dp, end = 14.dp),
         ) {
             HeikaGlassSurface(hazeState = hazeState, modifier = Modifier.width(190.dp), shape = RoundedCornerShape(16.dp)) {
@@ -1003,7 +1162,7 @@ fun AppDetailScreen(
 
         // 截图全屏画廊预览（接入全局统一图片查看器）
         state.previewImageUrl?.let { imgUrl ->
-            val shotUrls = state.detail?.app?.screenshots.orEmpty()
+            val shotUrls = buildList { val c = state.detail?.app?.coverUrl; if (!c.isNullOrBlank()) add(c); state.detail?.app?.screenshots.orEmpty().forEach { if (it.isNotBlank() && !contains(it)) add(it) } }
             val previewList = if (shotUrls.contains(imgUrl)) shotUrls else listOf(imgUrl)
             val initIndex = previewList.indexOf(imgUrl).coerceAtLeast(0)
             ImagePreviewOverlay(
@@ -1185,7 +1344,9 @@ private fun AppReviewsSection(
                                 progress = { count.toFloat() / totalCount.toFloat() },
                                 color = p.gold,
                                 trackColor = p.surface3,
-                                modifier = Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
+                                modifier = Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(999.dp)),
                             )
                             Text("$count", color = p.ink3, fontSize = 10.sp, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
                         }
