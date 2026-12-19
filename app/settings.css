@@ -99,7 +99,7 @@
 
 .about-heika-page { width: min(100% - 40px, 900px); margin-inline: auto; padding: 30px 0 calc(104px + env(safe-area-inset-bottom)); }
 .about-brand-block { display: grid; justify-items: center; text-align: center; padding: 34px 18px 38px; border-bottom: 1px solid var(--line); }
-.about-brand-block img { border-radius: 20px; object-fit: cover; }
+.about-brand-block img { border-radius: 20px; object-fit: cover; margin-bottom: 16px; }
 .about-brand-block .eyebrow { margin: 18px 0 5px; }
 .about-brand-block h1 { font-size: clamp(30px, 5vw, 40px); }
 .about-brand-block .about-slogan { margin: 9px 0 5px; color: var(--ink); font-size: 16px; }

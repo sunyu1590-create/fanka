@@ -154,10 +154,19 @@ fun AppDetailScreen(
                 }
             }
             if (count > 0L) {
-                val rr = if (isDark) ((rSum / count) * 0.42f).toInt().coerceIn(18, 118) else ((rSum / count) * 0.20f + 204f).toInt().coerceIn(210, 248)
-                val gg = if (isDark) ((gSum / count) * 0.42f).toInt().coerceIn(18, 118) else ((gSum / count) * 0.20f + 204f).toInt().coerceIn(210, 248)
-                val bb = if (isDark) ((bSum / count) * 0.42f).toInt().coerceIn(18, 128) else ((bSum / count) * 0.20f + 204f).toInt().coerceIn(210, 248)
-                heroTintTarget = Color(red = rr, green = gg, blue = bb)
+                val avgR = (rSum / count).toInt().coerceIn(0, 255)
+                val avgG = (gSum / count).toInt().coerceIn(0, 255)
+                val avgB = (bSum / count).toInt().coerceIn(0, 255)
+                val hsv = FloatArray(3)
+                android.graphics.Color.RGBToHSV(avgR, avgG, avgB, hsv)
+                if (hsv[1] > 0.08f) {
+                    // 拉高饱和度，保留主色鲜活度，同时控制亮度确保文字清晰可读
+                    hsv[1] = (hsv[1] * 1.48f).coerceIn(0.48f, 0.94f)
+                    hsv[2] = if (isDark) hsv[2].coerceIn(0.44f, 0.72f) else hsv[2].coerceIn(0.86f, 0.98f)
+                } else {
+                    hsv[2] = if (isDark) 0.26f else 0.92f
+                }
+                heroTintTarget = Color(android.graphics.Color.HSVToColor(hsv))
             }
         }
     }
@@ -170,12 +179,13 @@ fun AppDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(430.dp)
+                .height(520.dp)
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to heroTint.copy(alpha = if (isDark) 0.58f else 0.52f),
-                            0.52f to heroTint.copy(alpha = if (isDark) 0.20f else 0.18f),
+                            0.0f to heroTint.copy(alpha = if (isDark) 0.74f else 0.62f),
+                            0.46f to heroTint.copy(alpha = if (isDark) 0.36f else 0.28f),
+                            0.78f to heroTint.copy(alpha = if (isDark) 0.12f else 0.09f),
                             1.0f to Color.Transparent,
                         ),
                     ),
@@ -316,7 +326,8 @@ fun AppDetailScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                                     .height(56.dp)
-                                    .background(p.bg),
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.03f)),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val metrics = listOf(
@@ -1282,14 +1293,16 @@ private fun AppReviewsSection(
     }
     val versionLabel = detail.app.versions.firstOrNull { it.latest }?.name ?: detail.app.versions.firstOrNull()?.name.orEmpty()
 
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(p.surface)
-            .border(0.7.dp, p.lineStrong, RoundedCornerShape(16.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = p.surface,
+        border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
     ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         // 标题 + 概要
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1687,6 +1700,7 @@ private fun AppReviewsSection(
             }
         } else if (detail.reviews.isEmpty()) {
             Text("还没有评价，来写下第一条真实体验吧。", color = p.ink3, fontSize = 11.5.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), textAlign = TextAlign.Center)
+        }
         }
     }
 

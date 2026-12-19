@@ -245,7 +245,7 @@ class SettingsViewModel @Inject constructor(
         if (!force && mutablePhoneLoaded.value) return@launch
         if (auth.restore() == null) { mutablePhoneLoaded.value = true; return@launch }
         runCatching { repository.boundPhoneMasked() }
-            .onSuccess { mutablePhoneMasked.value = it; mutablePhoneLoaded.value = true }
+            .onSuccess { raw -> mutablePhoneMasked.value = raw?.takeIf { s -> s.isNotBlank() && !s.equals("null", ignoreCase = true) }; mutablePhoneLoaded.value = true }
             .onFailure { mutablePhoneLoaded.value = true }
     }
 
@@ -258,7 +258,7 @@ class SettingsViewModel @Inject constructor(
         mutablePhoneBusy.value = true
         runCatching { repository.bindPhone(phone) }
             .onSuccess { masked ->
-                mutablePhoneMasked.value = masked
+                mutablePhoneMasked.value = masked?.takeIf { s -> s.isNotBlank() && !s.equals("null", ignoreCase = true) }
                 mutablePrivacyError.value = null
                 HeikaNoticeBus.show(if (masked != null) "已绑定手机号 $masked" else "手机号已绑定", com.heika.nativeapp.ui.HeikaNoticeKind.SUCCESS)
                 onDone()
@@ -328,6 +328,7 @@ class SettingsViewModel @Inject constructor(
                     val current = org.json.JSONObject((mutableSecurityData.value ?: org.json.JSONObject()).toString())
                     if (data.has("sessions")) current.put("sessions", data.optJSONArray("sessions"))
                     if (data.has("mfa")) current.put("mfa", data.optJSONObject("mfa"))
+                    if (data.has("events")) current.put("events", data.optJSONArray("events"))
                     mutableSecurityData.value = current
                     onData?.invoke(data)
                     if (!okMsg.isNullOrBlank()) mutableMessage.value = okMsg
@@ -344,6 +345,16 @@ class SettingsViewModel @Inject constructor(
     fun revokeOtherSecuritySessions() = performSecurityAction(
         org.json.JSONObject().put("action", "revoke_other_sessions"),
         "已下线其他全部设备",
+    )
+
+    fun renameSecuritySession(sessionId: String, alias: String) = performSecurityAction(
+        org.json.JSONObject().put("action", "rename_session").put("sessionId", sessionId).put("alias", alias.trim()),
+        if (alias.isBlank()) "已清除设备备注" else "已更新设备备注",
+    )
+
+    fun setLoginAlertEmail(enabled: Boolean) = performSecurityAction(
+        org.json.JSONObject().put("action", "update_security_prefs").put("loginAlertEmail", enabled),
+        if (enabled) "已开启新设备邮件提醒" else "已关闭新设备邮件提醒",
     )
 
     fun startTotpSetup() = performSecurityAction(org.json.JSONObject().put("action", "totp_setup")) { data ->

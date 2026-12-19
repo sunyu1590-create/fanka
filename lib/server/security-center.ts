@@ -13,6 +13,7 @@ export type UserSessionRecord = {
   clientType: ClientType;
   clientLabel: string;
   deviceLabel: string;
+  alias?: string | null;
   ip: string;
   sessionMode: SessionMode;
   createdAt: string;
@@ -44,6 +45,7 @@ export type UserMfaConfig = {
   totpSecret: string | null;
   totpPendingSecret: string | null;
   securityQuestions: SecurityQuestionEntry[];
+  loginAlertEmail?: boolean;
   failedAttempts: number;
   lockedUntil: string | null;
   updatedAt: string;
@@ -260,6 +262,13 @@ export async function recordUserSession({
       ...blob,
       sessions: [record, ...filtered].slice(0, 24),
     });
+    await recordSecurityEvent(
+      userId,
+      "login",
+      `${info.clientLabel}登录`,
+      `${info.deviceLabel} · ${mode === "persistent" ? "持久会话" : "普通会话"}`,
+      info.ip,
+    );
   } catch {
     // 登记失败不阻塞主登录链路
   }
@@ -325,6 +334,7 @@ export async function listUserSessions(userId: string, currentToken?: string, re
       clientType: s.clientType,
       clientLabel: s.clientLabel,
       deviceLabel: s.deviceLabel,
+      alias: s.alias || null,
       ip: s.ip,
       sessionMode: s.sessionMode,
       createdAt: s.createdAt,
@@ -369,6 +379,79 @@ export async function revokeOtherUserSessions(userId: string, currentToken: stri
     revokedAllBefore: nowIso,
   });
   return count;
+}
+
+export async function renameUserSession(userId: string, sessionId: string, alias: string): Promise<boolean> {
+  const blob = await readSessionsBlob(userId, false);
+  const cleanAlias = alias.trim().slice(0, 32) || null;
+  let changed = false;
+  const next = blob.sessions.map((s) => {
+    if (s.id === sessionId && !s.revokedAt) {
+      changed = true;
+      return { ...s, alias: cleanAlias };
+    }
+    return s;
+  });
+  if (changed) {
+    await writeSessionsBlob(userId, { ...blob, sessions: next });
+  }
+  return changed;
+}
+
+export type SecurityEventRecord = {
+  id: string;
+  type: string;
+  title: string;
+  detail: string;
+  ip: string;
+  createdAt: string;
+};
+
+function eventsKey(userId: string) {
+  return `user_sec_events:${userId}`;
+}
+
+export async function listSecurityEvents(userId: string): Promise<SecurityEventRecord[]> {
+  try {
+    const admin = adminClient();
+    const { data } = await admin
+      .from("app_platform_settings")
+      .select("value")
+      .eq("key", eventsKey(userId))
+      .maybeSingle();
+    const raw = (data?.value || {}) as { items?: SecurityEventRecord[] };
+    return Array.isArray(raw.items) ? raw.items.slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function recordSecurityEvent(
+  userId: string,
+  type: string,
+  title: string,
+  detail: string,
+  ip?: string,
+): Promise<void> {
+  try {
+    const admin = adminClient();
+    const existing = await listSecurityEvents(userId);
+    const entry: SecurityEventRecord = {
+      id: crypto.randomUUID(),
+      type,
+      title,
+      detail: detail.slice(0, 120),
+      ip: (ip || "").trim().slice(0, 64) || "—",
+      createdAt: new Date().toISOString(),
+    };
+    await admin.from("app_platform_settings").upsert({
+      key: eventsKey(userId),
+      value: { items: [entry, ...existing].slice(0, 20) },
+      updated_at: entry.createdAt,
+    });
+  } catch {
+    // 日志写入失败不阻塞主安全操作
+  }
 }
 
 /* ==================== RFC 6238 TOTP（纯 node:crypto） ==================== */
@@ -485,6 +568,7 @@ export function defaultMfaConfig(): UserMfaConfig {
     totpSecret: null,
     totpPendingSecret: null,
     securityQuestions: [],
+    loginAlertEmail: true,
     failedAttempts: 0,
     lockedUntil: null,
     updatedAt: new Date().toISOString(),
@@ -531,6 +615,7 @@ export function sanitizeMfaForClient(cfg: UserMfaConfig) {
     beta: true,
     betaRiskAcceptedAt: cfg.betaRiskAcceptedAt,
     recoveryConfirmedAt: cfg.recoveryConfirmedAt,
+    loginAlertEmail: cfg.loginAlertEmail !== false,
     methods: {
       email: cfg.methods.email,
       totp: Boolean(cfg.methods.totp && cfg.totpSecret),

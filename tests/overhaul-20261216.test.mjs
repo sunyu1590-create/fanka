@@ -64,8 +64,9 @@ test("安全中心补齐网页与安卓开关、私聊四档与手机绑定", ()
   }
   const prefs = read("components/MessagingPreferences.tsx");
   assert.match(prefs, /security-overview/);
+  const settingsSearch = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/SettingsSearch.kt");
+  assert.match(settingsSearch, /安全中心/);
   const settings = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/SettingsScreen.kt");
-  assert.match(settings, /安全中心/);
   assert.match(settings, /陌生人消息请求/);
   assert.match(settings, /站外联系方式提醒/);
   assert.match(settings, /手机号/);

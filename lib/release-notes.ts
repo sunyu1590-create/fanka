@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.88",
+    date: "2026.12.19",
+    notes: [
+      { category: "新功能", text: "安全中心支持「登录与设备」独立视图：实时展示应用端/浏览器登录 IP 与会话模式，可为常用设备添加或修改备注，移除单台设备或一键下线其他全部设备，并支持新设备/异常登录邮件提醒。" },
+      { category: "新功能", text: "安全中心新增安全体检评分（基础防护 / 良好防护 / 强化防护）与近期安全动态记录；隐私与消息权限集中管理作品可见范围、私聊接收范围、陌生人请求、五项安全提醒与黑名单。" },
+      { category: "新功能", text: "支持中心新增「账号与安全帮助」专区与 5 条内置高频 FAQ：二级验证（Beta）使用与找回、普通/持久会话区别、陌生设备异地登录处理、RLS 与 Magic Bytes 说明、账号申诉指引。" },
+      { category: "体验优化", text: "「黑卡安全保障」页改版为五层防护总览胶囊与可展开说明；手机端设置页安全中心入口重做，二级验证、账号恢复与设备管理独立分组并接入液态玻璃设计。" },
+    ],
+  },
+  {
     version: "2.78.87",
     date: "2026.12.19",
     notes: [

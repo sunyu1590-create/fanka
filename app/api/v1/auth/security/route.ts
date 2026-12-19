@@ -5,7 +5,11 @@ import {
   generateTotpSecret,
   getUserMfaConfig,
   hashSecurityAnswer,
+  listSecurityEvents,
   listUserSessions,
+  parseClientInfo,
+  recordSecurityEvent,
+  renameUserSession,
   revokeOtherUserSessions,
   revokeUserSession,
   sanitizeMfaForClient,
@@ -29,13 +33,15 @@ export async function GET(req: NextRequest) {
     const { user } = await context(req, true);
     if (!user) throw new ApiError(401, "请先登录");
     const token = extractBearer(req);
-    const [sessions, mfa] = await Promise.all([
+    const [sessions, mfa, events] = await Promise.all([
       listUserSessions(user.id, token, req),
       getUserMfaConfig(user.id),
+      listSecurityEvents(user.id),
     ]);
     return {
       sessions,
       mfa: sanitizeMfaForClient(mfa),
+      events,
     };
   });
 }
@@ -47,19 +53,52 @@ export async function POST(req: NextRequest) {
     const token = extractBearer(req);
     const body = await jsonBody(req);
     const action = String(body.action || "");
+    const reqIp = parseClientInfo(req).ip;
+
+    if (action === "rename_session") {
+      const sessionId = String(body.sessionId || "").trim();
+      const alias = String(body.alias || "").trim().slice(0, 32);
+      if (!sessionId) throw new ApiError(400, "缺少设备会话 ID");
+      const updated = await renameUserSession(user.id, sessionId, alias);
+      if (updated) {
+        await recordSecurityEvent(user.id, "rename_session", "更新设备备注", alias ? `已将设备备注设为「${alias}」` : "已清除设备备注", reqIp);
+      }
+      const [sessions, events] = await Promise.all([listUserSessions(user.id, token, req), listSecurityEvents(user.id)]);
+      return { updated, sessions, events };
+    }
+
+    if (action === "update_security_prefs") {
+      const cfg = await getUserMfaConfig(user.id);
+      const nextAlert = typeof body.loginAlertEmail === "boolean" ? body.loginAlertEmail : cfg.loginAlertEmail !== false;
+      const next = { ...cfg, loginAlertEmail: nextAlert };
+      await saveUserMfaConfig(user.id, next);
+      await recordSecurityEvent(
+        user.id,
+        "prefs",
+        nextAlert ? "开启新设备邮件提醒" : "关闭新设备邮件提醒",
+        nextAlert ? "异常或新设备登录时将发送邮件提醒" : "已暂停新设备登录邮件提醒",
+        reqIp,
+      );
+      const events = await listSecurityEvents(user.id);
+      return { mfa: sanitizeMfaForClient(next), events };
+    }
 
     if (action === "revoke_session") {
       const sessionId = String(body.sessionId || "").trim();
       if (!sessionId) throw new ApiError(400, "缺少设备会话 ID");
       const removed = await revokeUserSession(user.id, sessionId, token);
-      const sessions = await listUserSessions(user.id, token, req);
-      return { removed, sessions };
+      if (removed) {
+        await recordSecurityEvent(user.id, "revoke_session", "移除登录设备", "已强制下线指定远程设备会话", reqIp);
+      }
+      const [sessions, events] = await Promise.all([listUserSessions(user.id, token, req), listSecurityEvents(user.id)]);
+      return { removed, sessions, events };
     }
 
     if (action === "revoke_other_sessions") {
       const revokedCount = await revokeOtherUserSessions(user.id, token);
-      const sessions = await listUserSessions(user.id, token, req);
-      return { revokedCount, sessions };
+      await recordSecurityEvent(user.id, "revoke_other_sessions", "下线其他全部设备", `共下线 ${revokedCount} 台其他活跃设备`, reqIp);
+      const [sessions, events] = await Promise.all([listUserSessions(user.id, token, req), listSecurityEvents(user.id)]);
+      return { revokedCount, sessions, events };
     }
 
     if (action === "totp_setup") {
@@ -85,7 +124,9 @@ export async function POST(req: NextRequest) {
         methods: { ...cfg.methods, totp: true },
       };
       await saveUserMfaConfig(user.id, next);
-      return { mfa: sanitizeMfaForClient(next) };
+      await recordSecurityEvent(user.id, "totp_confirm", "绑定身份认证器", "已启用 TOTP 6 位动态码验证", reqIp);
+      const events = await listSecurityEvents(user.id);
+      return { mfa: sanitizeMfaForClient(next), events };
     }
 
     if (action === "totp_disable") {
@@ -100,7 +141,9 @@ export async function POST(req: NextRequest) {
         next.enabled = false;
       }
       await saveUserMfaConfig(user.id, next);
-      return { mfa: sanitizeMfaForClient(next) };
+      await recordSecurityEvent(user.id, "totp_disable", "解绑身份认证器", "已移除 TOTP 认证器绑定", reqIp);
+      const events = await listSecurityEvents(user.id);
+      return { mfa: sanitizeMfaForClient(next), events };
     }
 
     if (action === "save_security_questions") {
@@ -126,7 +169,9 @@ export async function POST(req: NextRequest) {
         methods: { ...cfg.methods, securityQuestions: true },
       };
       await saveUserMfaConfig(user.id, next);
-      return { mfa: sanitizeMfaForClient(next) };
+      await recordSecurityEvent(user.id, "save_security_questions", "更新密保问题", "已加密保存 2 道备用密保题目", reqIp);
+      const events = await listSecurityEvents(user.id);
+      return { mfa: sanitizeMfaForClient(next), events };
     }
 
     if (action === "set_mfa_beta") {
@@ -166,7 +211,9 @@ export async function POST(req: NextRequest) {
           },
         };
         await saveUserMfaConfig(user.id, next);
-        return { mfa: sanitizeMfaForClient(next) };
+        await recordSecurityEvent(user.id, "mfa_enable", "开启二级验证（Beta）", "已确认风险提示并启用二步验证", reqIp);
+        const events = await listSecurityEvents(user.id);
+        return { mfa: sanitizeMfaForClient(next), events };
       } else {
         // 关闭二级验证时，如已绑定认证器或密保且提交了校验码，则核验一次
         const verifyCode = String(body.verifyCode || "").trim();
@@ -180,7 +227,9 @@ export async function POST(req: NextRequest) {
         }
         const next = { ...cfg, enabled: false };
         await saveUserMfaConfig(user.id, next);
-        return { mfa: sanitizeMfaForClient(next) };
+        await recordSecurityEvent(user.id, "mfa_disable", "关闭二级验证（Beta）", "密码登录将不再要求二步验证", reqIp);
+        const events = await listSecurityEvents(user.id);
+        return { mfa: sanitizeMfaForClient(next), events };
       }
     }
 

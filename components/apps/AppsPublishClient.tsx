@@ -11,6 +11,8 @@ import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
 import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
 import { AppGallery } from "./AppGallery";
+import AiPromptChartModal from "./AiPromptChartModal";
+import { closeNativeWebView } from "@/lib/native-bridge";
 import {
   IpArrowDown,
   IpArrowLeft,
@@ -273,6 +275,7 @@ export default function AppsPublishClient() {
   const queryAppId = searchParams?.get("appId") || "";
   const queryFromPost = searchParams?.get("from_post") || "";
   const queryFromApp = searchParams?.get("from") === "app";
+  const isAppEmbed = queryFromApp || searchParams?.get("app") === "1";
 
   const [loading, setLoading] = useState(true);
   const [devData, setDevData] = useState<DeveloperInit | null>(null);
@@ -1207,12 +1210,26 @@ export default function AppsPublishClient() {
         }}
       />
 
-      <header className="apps-publish-header">
+      <header className={`apps-publish-header${isAppEmbed ? " is-app-embed" : ""}`}>
         <div className="apps-publish-header-inner">
           <div className="apps-pub-hdr-left">
-            <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost apps-pub-hdr-btn">
-              <IpArrowLeft size={14} /> <span>返回</span>
-            </Link>
+            {isAppEmbed ? (
+              <button
+                type="button"
+                className="apps-btn-ghost apps-pub-hdr-btn"
+                onClick={() => {
+                  if (!closeNativeWebView()) {
+                    window.history.length > 1 ? window.history.back() : window.location.assign(`/apps/developer${suffix}`);
+                  }
+                }}
+              >
+                <IpArrowLeft size={14} /> <span>返回</span>
+              </button>
+            ) : (
+              <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost apps-pub-hdr-btn">
+                <IpArrowLeft size={14} /> <span>返回</span>
+              </Link>
+            )}
             <div className="apps-pub-hdr-title-wrap">
               <strong className="apps-pub-hdr-title">
                 {editingAppId ? "编辑应用" : "发布应用"}
@@ -2591,7 +2608,7 @@ export default function AppsPublishClient() {
       </main>
 
       {phase === "editor" && devData?.developer && (
-        <footer className="apps-publish-footer">
+        <footer className={`apps-publish-footer${isAppEmbed ? " is-app-embed" : ""}`}>
           <div className="apps-publish-footer-inner">
             <div style={{ display: "flex", gap: 8 }}>
               {!allStepsMode && (
@@ -2619,6 +2636,14 @@ export default function AppsPublishClient() {
           </div>
         </footer>
       )}
+
+      <AiPromptChartModal
+        open={aiPromptOpen}
+        onClose={() => setAiPromptOpen(false)}
+        appName={appName}
+        tagline={appTagline}
+        features={cleanFeatures}
+      />
     </div>
   );
 }

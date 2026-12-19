@@ -64,7 +64,12 @@ export default function AiPromptChartModal({
   };
 
   useEffect(() => {
-    if (open && rows.length === 0 && appName.trim()) {
+    if (!open) return;
+    if (!appName.trim()) {
+      setError("请先在「定位」步骤填写应用名称，再生成 AI 视觉提示词");
+      return;
+    }
+    if (rows.length === 0) {
       void generate(styleTone);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -100,7 +105,7 @@ export default function AiPromptChartModal({
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 999,
+        zIndex: 1200,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -197,8 +202,20 @@ export default function AiPromptChartModal({
         </div>
 
         {error && (
-          <div style={{ fontSize: 12.5, color: "#f87171", padding: "8px 12px", borderRadius: 10, background: "rgba(248,113,113,0.08)" }}>
+          <div style={{ fontSize: 12.5, color: "#f87171", padding: "10px 12px", borderRadius: 10, background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.28)" }}>
             {error}
+          </div>
+        )}
+
+        {loading && rows.length === 0 && (
+          <div style={{ fontSize: 13, color: "var(--apps-ink-2)", padding: "24px 12px", textAlign: "center", borderRadius: 12, background: "rgba(255,255,255,0.03)", border: "1px solid var(--apps-line)" }}>
+            正在根据「{appName.trim() || "当前应用"}」生成图标、封面与功能图提示词…
+          </div>
+        )}
+
+        {!loading && !error && rows.length === 0 && (
+          <div style={{ fontSize: 13, color: "var(--apps-ink-3)", padding: "20px 12px", textAlign: "center", borderRadius: 12, background: "rgba(255,255,255,0.02)", border: "1px solid var(--apps-line)" }}>
+            点击上方「重新生成」即可生成三组统一风格的 AI 绘图提示词
           </div>
         )}
 

@@ -796,6 +796,7 @@ export default function Community({
   const [favoriteSource, setFavoriteSource] = useState("全部"),
     [mineSection, setMineSection] = useState<"works" | "favorites" | "liked" | "collections">("works"),
     [settingsDetail, setSettingsDetailState] = useState<SettingsDetail | "feedbackAdmin" | null>(null),
+    [securitySubView, setSecuritySubView] = useState<"hub" | "devices" | "mfa" | "privacy" | "recovery" | "guide">("hub"),
     [settingsReturnTab, setSettingsReturnTab] = useState<"settings" | "mine">("settings"),
     [debugReturnTab, _setDebugReturnTab] = useState<"settings" | "mine">("settings"),
     [selectedCalendarDate, setSelectedCalendarDate] = useState(""),
@@ -2057,6 +2058,7 @@ export default function Community({
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
   const closeSettingsDetail = () => {
+    setSecuritySubView("hub");
     if (goBackInAppHistory()) return;
     startPageTransition(() => {
       setSettingsDetailState(null);
@@ -6515,8 +6517,10 @@ export default function Community({
       )}
       {tab === "settings" && settingsDetail !== null && settingsDetail !== "networkCheck" && (
         <section key={settingsDetail} className={`page settings-page settings-detail-page${settingsDetail === "membership" ? " membership-settings-page" : ""}`}>
-          <button className="back settings-back" onClick={closeSettingsDetail}><ArrowLeft size={18} /> {settingsReturnTab === "mine" ? "我的" : "设置"}</button>
-          {settingsDetail !== "membership" && <h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",readingBg:"阅读背景",chatBg:"聊天背景",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1>}
+          {!(settingsDetail === "security" && securitySubView !== "hub") && (
+            <button className="back settings-back" onClick={closeSettingsDetail}><ArrowLeft size={18} /> {settingsReturnTab === "mine" ? "我的" : "设置"}</button>
+          )}
+          {settingsDetail !== "membership" && settingsDetail !== "certification" && !(settingsDetail === "security" && securitySubView !== "hub") && <h1>{({theme:"主题外观",font:"字体设置",discoverLayout:"发现页布局",profileLayout:"他人主页布局",homeMode:"首页浏览方式",reading:"阅读模式",readingBg:"阅读背景",chatBg:"聊天背景",detailTransition:"详情过渡效果",motion:"动效与材质",notifications:"通知与提醒",profile:"个人资料",interests:"兴趣与话题",security:"隐私与安全",membership:"会员中心",progression:"等级与奖励",creator:"创作者中心",cache:"缓存管理",feedback:"意见反馈",feedbackAdmin:"反馈管理",announcement:"公告管理",certification:"兑换认证码",curatedPlayback:"精选内容与播放偏好",networkCheck:"环境访问检测"})[settingsDetail]}</h1>}
           {settingsDetail === "progression" && (() => {
             const progress = experienceProgress(experienceSummary.total);
             return <div className="experience-page-content">
@@ -6541,7 +6545,7 @@ export default function Community({
             </div>;
           })()}
           {settingsDetail === "profile" && <AccountProfile mode="page" name={state.name} bio={state.bio} avatar={state.avatar} cover={state.cover} coverMeta={state.coverMeta} accountId={accountId} details={state.profileDetails} onNotice={toast} onSave={(name,bio,avatar,profileDetails)=>{update(current=>({...current,name,bio,avatar,profileDetails}));window.dispatchEvent(new CustomEvent("heika-profile-updated",{detail:{id:accountId,nickname:name,bio,avatar}}));}} onClose={closeSettingsDetail}/>}
-          {settingsDetail === "security" && <><AccountSwitcher accountId={accountId} onNotice={toast}/><MessagingPreferences accountId={accountId} onLogin={() => setTab("messages")} publicBookmarks={publicBookmarks} publicBookmarksLoaded={publicBookmarksLoaded} bookmarkVisibilityBusy={bookmarkVisibilityBusy} onBookmarkVisibilityChange={updateBookmarkVisibility} onNotice={toast}/><AppealCenter accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast}/></>}
+          {settingsDetail === "security" && <MessagingPreferences accountId={accountId} onLogin={() => setTab("messages")} publicBookmarks={publicBookmarks} publicBookmarksLoaded={publicBookmarksLoaded} bookmarkVisibilityBusy={bookmarkVisibilityBusy} onBookmarkVisibilityChange={updateBookmarkVisibility} onNotice={toast} accountSwitcher={<AccountSwitcher accountId={accountId} onNotice={toast}/>} appealCenter={<AppealCenter accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast}/>} onSubViewChange={setSecuritySubView}/>}
           {settingsDetail === "announcement" && <AnnouncementAdmin onNotice={toast}/>}
           {settingsDetail === "membership" && <MembershipCenter tier={membershipTier} dailyAllowance={dailyAllowance} usedFlips={opened.length} accountId={accountId} experienceTotal={experienceSummary.total} /> }
           {settingsDetail === "certification" && <CertificationSettings />}

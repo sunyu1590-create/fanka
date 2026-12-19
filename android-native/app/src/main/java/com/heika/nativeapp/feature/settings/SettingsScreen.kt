@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -382,7 +384,7 @@ internal fun SettingsDivider(start: Dp = 56.dp) {
 }
 
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     title: String,
     subtitle: String? = null,
     iconRes: Int,
@@ -698,6 +700,7 @@ fun SettingsDetailScreen(
     var pendingBetaEnable by remember { mutableStateOf(false) }
     var questionsDialogOpen by remember { mutableStateOf(false) }
     var pendingRevokeSession by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingRenameSession by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var pendingRevokeAll by remember { mutableStateOf(false) }
     val phoneMasked by viewModel.phoneMasked.collectAsStateWithLifecycle()
     val phoneLoaded by viewModel.phoneLoaded.collectAsStateWithLifecycle()
@@ -743,6 +746,10 @@ fun SettingsDetailScreen(
         "text-size" -> "阅读与字号"
         "body-size" -> "正文大小"
         "title-size" -> "标题大小"
+        "privacy-devices" -> "登录与设备"
+        "privacy-mfa" -> "二级验证（Beta）"
+        "privacy-controls" -> "隐私与消息权限"
+        "privacy-recovery" -> "账号恢复与安全"
         "privacy-dm" -> "私信接收范围"
         "privacy-security-guide" -> "黑卡安全保障"
         "privacy-blocked" -> "黑名单"
@@ -1174,54 +1181,196 @@ fun SettingsDetailScreen(
                 "cache-capacity" -> item { ChoiceList(SettingIconKey.STORAGE, listOf("256" to "256 MB", "512" to "512 MB"), capacity.toString(), onSelect = { viewModel.setCacheCapacity(it.toInt()) }) }
                 "privacy" -> {
                     val amber = androidx.compose.ui.graphics.Color(0xFFD6B271)
-                    val bound = phoneMasked != null
+                    val green = androidx.compose.ui.graphics.Color(0xFF34D399)
+                    val cleanPhone = phoneMasked?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                    val bound = cleanPhone != null
+                    val sessionsArr = securityData?.optJSONArray("sessions")
+                    val sessionsCount = sessionsArr?.length() ?: 0
+                    val mfaObj = securityData?.optJSONObject("mfa")
+                    val mfaOn = mfaObj?.optBoolean("enabled", false) == true
+                    val alertOn = mfaObj?.optBoolean("loginAlertEmail", true) ?: true
+                    val recConfirmed = mfaObj?.optString("recoveryConfirmedAt")?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) } != null
+                    val scoreCount = listOf(bound, alertOn, recConfirmed || recoveryCodes.isNotEmpty(), mfaOn).count { it }
+                    val healthLabel = when {
+                        scoreCount >= 4 -> "强化防护"
+                        scoreCount >= 2 -> "良好防护"
+                        else -> "基础防护"
+                    }
+                    val healthFraction = (scoreCount + 1) / 5f
+                    val dm = privacyData?.optString("dm_permission").orEmpty().ifBlank { "everyone" }
+                    val dmLabel = when (dm) {
+                        "following" -> "我关注的人"
+                        "mutual" -> "互相关注"
+                        "nobody" -> "已关闭"
+                        else -> "所有人"
+                    }
+                    val blockedCount = privacyData?.optJSONArray("blocked")?.length() ?: 0
+
                     item {
                         HeikaLiquidGlassBox(
                             hazeState = null,
-                            modifier = Modifier.fillMaxWidth().clickable { if (!bound) phoneDialog = true },
+                            modifier = Modifier.fillMaxWidth().clickable { if (!bound) onSection("privacy-devices") },
                             tier = LiquidGlassTier.Navigation,
                             shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(16.dp),
-                            borderColor = (if (bound) MaterialTheme.colorScheme.outline.copy(alpha = .3f) else amber.copy(alpha = .42f)),
+                            contentPadding = PaddingValues(18.dp),
+                            borderColor = if (bound) MaterialTheme.colorScheme.outline.copy(alpha = .32f) else amber.copy(alpha = .44f),
                             shadowElevation = 4.dp,
                         ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Box(
-                                    Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
-                                        .background((if (bound) MaterialTheme.colorScheme.primary else amber).copy(alpha = .16f)),
-                                    contentAlignment = Alignment.Center,
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Icon(painterResource(HeikaIconRes.Shield), null, tint = if (bound) MaterialTheme.colorScheme.primary else amber, modifier = Modifier.size(21.dp))
+                                    Box(
+                                        Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
+                                            .background((if (bound) green else amber).copy(alpha = .15f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painterResource(HeikaIconRes.Shield),
+                                            null,
+                                            tint = if (bound) green else amber,
+                                            modifier = Modifier.size(21.dp),
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(healthLabel, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                "${(healthFraction * 100).toInt()}%",
+                                                color = if (bound) green else amber,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        Text(
+                                            when {
+                                                !phoneLoaded -> "正在检查账号安全状态…"
+                                                bound -> "已绑定手机 $cleanPhone · 隐私与设备保护运行中"
+                                                else -> "未绑定登录手机号，建议进入「登录与设备」尽快绑定。"
+                                            },
+                                            color = if (bound || !phoneLoaded) MaterialTheme.colorScheme.onSurfaceVariant else amber,
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp,
+                                        )
+                                    }
                                 }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("安全中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        when {
-                                            !phoneLoaded -> "正在检查账号安全状态…"
-                                            bound -> "已绑定手机 $phoneMasked · 隐私与登录保护已开启"
-                                            else -> "未绑定登录手机号，账号找回与登录方式受限，建议尽快绑定。"
-                                        },
-                                        color = if (bound || !phoneLoaded) MaterialTheme.colorScheme.onSurfaceVariant else amber,
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp,
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(healthFraction)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (bound) green else amber),
                                     )
-                                }
-                                if (phoneLoaded && !bound) {
-                                    Text("去绑定", color = amber, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
                     }
+
+                    item { SettingsGroupTitle("安全模块") }
+                    item {
+                        SettingsGroup {
+                            SettingsRow(
+                                "登录与设备",
+                                when {
+                                    !phoneLoaded -> "手机号、活跃设备 IP 与安全动态"
+                                    bound -> "手机 $cleanPhone · $sessionsCount 台活跃设备"
+                                    else -> "未绑定手机号 · $sessionsCount 台活跃设备"
+                                },
+                                HeikaIconRes.Profile,
+                                onClick = { onSection("privacy-devices") },
+                            )
+                            SettingsDivider()
+                            SettingsRow(
+                                "二级验证（Beta）",
+                                if (mfaOn) "已开启二步验证" else "未开启 · 支持认证器 / 邮箱 / 2 道密保",
+                                HeikaIconRes.Shield,
+                                onClick = { onSection("privacy-mfa") },
+                            )
+                            SettingsDivider()
+                            SettingsRow(
+                                "隐私与消息权限",
+                                "私聊：$dmLabel · 黑名单 $blockedCount 人",
+                                HeikaIconRes.Messages,
+                                onClick = { onSection("privacy-controls") },
+                            )
+                            SettingsDivider()
+                            SettingsRow(
+                                "账号恢复与安全",
+                                if (recConfirmed || recoveryCodes.isNotEmpty()) "恢复码已确认 · 可重新生成" else "建议生成并离线备份恢复码",
+                                HeikaIconRes.Gavel,
+                                onClick = { onSection("privacy-recovery") },
+                            )
+                        }
+                    }
+
+                    item { SettingsGroupTitle("透明说明与帮助") }
                     item {
                         SettingsGroup {
                             SettingsRow(
                                 "黑卡安全保障",
-                                "查看服务端验证码、RLS 隔离、上传魔数校验与会话防护",
-                                HeikaIconRes.Shield,
+                                "五层纵深防护说明：认证、RLS、上传校验与会话",
+                                HeikaIconRes.Info,
                                 onClick = { onSection("privacy-security-guide") },
+                            )
+                            SettingsDivider()
+                            SettingsRow(
+                                "安全常见问答与支持",
+                                "二级验证、普通会话与异地登录排查指引",
+                                HeikaIconRes.Notifications,
+                                onClick = onMembership,
                             )
                         }
                     }
+
+                    privacyError?.let { error ->
+                        item {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                                TextButton(onClick = { viewModel.loadPrivacySettings(force = true) }) { Text("重试") }
+                            }
+                        }
+                    }
+                }
+                "privacy-devices" -> {
+                    securityDevicesContent(
+                        phoneMasked = phoneMasked,
+                        phoneLoaded = phoneLoaded,
+                        onBindPhone = { phoneDialog = true },
+                        securityData = securityData,
+                        securityLoading = securityLoading,
+                        securityBusy = securityBusy,
+                        onRevokeSession = { id, label -> pendingRevokeSession = id to label },
+                        onRevokeOthers = { pendingRevokeAll = true },
+                        onRenameSession = { sid, alias, deviceLabel ->
+                            pendingRenameSession = Triple(sid, alias, deviceLabel)
+                        },
+                        onToggleLoginAlert = { enabled -> viewModel.setLoginAlertEmail(enabled) },
+                    )
+                }
+                "privacy-mfa" -> {
+                    securityMfaContent(
+                        securityData = securityData,
+                        securityBusy = securityBusy,
+                        onToggleMfaBeta = { wantEnable ->
+                            if (wantEnable) pendingBetaEnable = true
+                            else viewModel.setMfaBetaEnabled(false)
+                        },
+                        onStartTotp = { viewModel.startTotpSetup() },
+                        onDisableTotp = { viewModel.disableTotp() },
+                        onToggleMethod = { key, enabled -> viewModel.toggleMfaMethod(key, enabled) },
+                        onOpenQuestionsDialog = { questionsDialogOpen = true },
+                    )
+                }
+                "privacy-controls" -> {
                     item { SettingsGroupTitle("隐私可见性") }
                     item {
                         SettingsGroup {
@@ -1242,7 +1391,7 @@ fun SettingsDetailScreen(
                             SettingsRow(
                                 "作品仅自己可见",
                                 if (privacyData?.optBoolean("notes_private") == true) "仅自己可见，管理员仍可审核" else "公开展示，其他用户可按社区规则访问",
-                                HeikaIconRes.Privacy,
+                                HeikaIconRes.Image,
                                 enabled = privacyData != null && !privacyLoading,
                                 showChevron = false,
                                 trailing = {
@@ -1304,13 +1453,13 @@ fun SettingsDetailScreen(
                         val blocked = privacyData?.optJSONArray("blocked")
                         SettingsGroup {
                             when {
-                                blocked == null -> Box(Modifier.padding(14.dp)) { SettingsHint("登录后读取黑名单") }
-                                blocked.length() == 0 -> Box(Modifier.padding(14.dp)) { Text("黑名单为空", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                                blocked == null -> Box(Modifier.padding(16.dp)) { SettingsHint("登录后读取黑名单") }
+                                blocked.length() == 0 -> Box(Modifier.padding(16.dp)) { Text("黑名单为空", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
                                 else -> {
                                     val people = (0 until blocked.length()).mapNotNull { blocked.optJSONObject(it) }
                                     people.forEachIndexed { index, person ->
                                         Row(
-                                            Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                                            Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
@@ -1327,38 +1476,14 @@ fun SettingsDetailScreen(
                             }
                         }
                     }
-                    securityCenterDeviceAndMfaItems(
-                        securityData = securityData,
-                        securityLoading = securityLoading,
-                        securityBusy = securityBusy,
-                        onRevokeSession = { id, label -> pendingRevokeSession = id to label },
-                        onRevokeOthers = { pendingRevokeAll = true },
-                        onToggleMfaBeta = { wantEnable ->
-                            if (wantEnable) pendingBetaEnable = true
-                            else viewModel.setMfaBetaEnabled(false)
-                        },
-                        onStartTotp = { viewModel.startTotpSetup() },
-                        onDisableTotp = { viewModel.disableTotp() },
-                        onToggleMethod = { key, enabled -> viewModel.toggleMfaMethod(key, enabled) },
-                        onOpenQuestionsDialog = { questionsDialogOpen = true },
-                    )
-                    item { SettingsGroupTitle("账号安全") }
+                }
+                "privacy-recovery" -> {
+                    item { SettingsGroupTitle("账号恢复码") }
                     item {
                         SettingsGroup {
                             SettingsRow(
-                                if (bound) "更换登录手机号" else "绑定登录手机号",
-                                when {
-                                    !phoneLoaded -> "正在读取…"
-                                    bound -> "已绑定 $phoneMasked · 仅作为登录账号，不会收到短信"
-                                    else -> "绑定后可用手机号 + 密码登录与找回账号"
-                                },
-                                HeikaIconRes.Shield,
-                                onClick = { phoneDialog = true },
-                            )
-                            SettingsDivider()
-                            SettingsRow(
                                 if (recoveryCodesLoading) "正在生成…" else "生成账号恢复码",
-                                "只显示一次；生成后旧恢复码立即失效",
+                                "恢复码只显示一次；生成后旧恢复码立即失效，请离线保存",
                                 HeikaIconRes.Shield,
                                 enabled = !recoveryCodesLoading,
                                 showChevron = false,
@@ -1366,14 +1491,7 @@ fun SettingsDetailScreen(
                             )
                         }
                     }
-                    privacyError?.let { error ->
-                        item {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
-                                TextButton(onClick = { viewModel.loadPrivacySettings(force = true) }) { Text("重试") }
-                            }
-                        }
-                    }
+                    item { SettingsHint("如果你计划开启二级验证（Beta），请务必先保存好一次性恢复码，以免更换手机或遗忘密保后无法登录。") }
                 }
                 "privacy-security-guide" -> securityGuideContent()
                 "privacy-dm" -> item {
@@ -1448,6 +1566,12 @@ fun SettingsDetailScreen(
         onConfirmRevokeAll = {
             pendingRevokeAll = false
             viewModel.revokeOtherSecuritySessions()
+        },
+        pendingRename = pendingRenameSession,
+        onDismissRename = { pendingRenameSession = null },
+        onConfirmRename = { sid, alias ->
+            pendingRenameSession = null
+            viewModel.renameSecuritySession(sid, alias)
         },
     )
     pendingNotesPrivate?.let { value ->
@@ -1525,7 +1649,7 @@ private fun SettingsHint(text: String, isError: Boolean = false) {
 }
 
 @Composable
-private fun SettingsToggleRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SettingsToggleRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val highlighted = isSettingsTitleMatch(label, LocalSettingsHighlight.current)
     Row(
         Modifier.fillMaxWidth()

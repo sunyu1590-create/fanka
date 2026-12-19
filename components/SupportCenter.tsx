@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, ChevronRight, Clock3, Download, Headphones, MessageCircle, MessageSquare, RotateCcw, Search, Send, ShieldAlert, UserRound } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, ChevronRight, Clock3, Download, Headphones, MessageCircle, MessageSquare, RotateCcw, Search, Send, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 import AppealCenter from "./AppealCenter";
+import { BUILTIN_SECURITY_FAQS } from "@/lib/support-faq";
 
 /**
  * 客服中心：自助答疑、AI 客服（多轮对话）、人工工单、快捷自助、黑卡动态与申诉。
@@ -113,7 +114,19 @@ export default function SupportCenter() {
       const data = payload.data || payload;
       setCategories(Array.isArray(data.categories) ? data.categories : []);
       setGroups(Array.isArray(data.groups) ? data.groups : []);
-      setFaqs(Array.isArray(data.items) ? data.items : []);
+      const remoteFaqs: Faq[] = Array.isArray(data.items) ? data.items : [];
+      const seenQuestions = new Set(remoteFaqs.map((item) => item.question.trim()));
+      const merged = [
+        ...remoteFaqs,
+        ...BUILTIN_SECURITY_FAQS.filter((item) => !seenQuestions.has(item.question.trim())).map((item) => ({
+          id: item.id,
+          category: item.category,
+          question: item.question,
+          answer: item.answer,
+          hits: item.hits || 0,
+        })),
+      ];
+      setFaqs(merged);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "常见问题加载失败");
     }
@@ -147,7 +160,11 @@ export default function SupportCenter() {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const sec = params.get("section");
+    const cat = params.get("category");
     const ticketId = params.get("ticket");
+    if (cat) {
+      setActiveCategory(cat);
+    }
     if (sec && SECTION_IDS.some((item) => item.id === sec)) {
       setActiveSection(sec);
     } else if (ticketId) {
@@ -435,6 +452,22 @@ export default function SupportCenter() {
               <div>
                 <strong>联系人工客服 / 我的工单</strong>
                 <small>{tickets.length ? `当前有 ${tickets.length} 条工单记录` : "提交问题，客服 24 小时内答复"}</small>
+              </div>
+              <ChevronRight size={17} />
+            </button>
+            <button
+              type="button"
+              className="support-hub-bar"
+              onClick={() => {
+                setActiveCategory("account");
+                setActiveSection("support-guide");
+              }}
+            >
+              <div>
+                <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <ShieldCheck size={15} /> 账号与安全帮助
+                </strong>
+                <small>二级验证 Beta、设备与会话、异地登录排查、RLS 说明</small>
               </div>
               <ChevronRight size={17} />
             </button>
