@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
-import { ApiError, jsonBody, respond, textField } from "@/lib/server/api";
+import { ApiError, guardAccess, jsonBody, respond, textField } from "@/lib/server/api";
 import { clientIp } from "@/lib/server/client-ip";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { consumeEmailCode, isValidEmail, normalizeEmail, restoreEmailCode } from "@/lib/server/email-codes";
@@ -16,6 +16,7 @@ import { claimSignupSlot, createAccount, releaseSignupSlot, signupLimitMessage, 
  */
 export async function POST(req: NextRequest) {
   return respond(async () => {
+    await guardAccess(req, "auth");
     await requireFeature("register");
     const body = await jsonBody(req);
     const email = normalizeEmail(body.email);
@@ -58,9 +59,9 @@ export async function POST(req: NextRequest) {
 
     const inviteCodeHash = await validateInviteCode(body.inviteCode);
 
-    const ip = clientIp(req);
-    const slot = ip ? await claimSignupSlot(ip) : null;
-    if (ip && slot == null) throw new ApiError(429, signupLimitMessage());
+    const ip = clientIp(req) || "unknown";
+    const slot = await claimSignupSlot(ip);
+    if (slot == null) throw new ApiError(429, signupLimitMessage());
 
     let codeId: string | null = null;
     try {

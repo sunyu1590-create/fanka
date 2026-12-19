@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.85",
+    date: "2026.12.19",
+    notes: [
+      { category: "安全优化", text: "全面安全加固：滑块验证码改为服务端预渲染拼图并移除答案字段，登录/注册/验证码接口接入失败锁定与来源限流；上传接口收紧危险类型并增加文件魔数校验。" },
+      { category: "安全优化", text: "内测码接口增加应用归属与管理员校验，内部监控、任务与定时清理接口强制高强度令牌并禁止公网访问；存储出口增加沙箱 CSP 隔离，补齐全站安全响应头与数据库 RLS 收紧。" },
+    ],
+  },
+  {
     version: "2.78.84",
     date: "2026.12.19",
     notes: [

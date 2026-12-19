@@ -10,9 +10,19 @@ import { ApiError } from "@/lib/server/api";
  */
 
 const WINDOW_MS = 5 * 60_000;
+const MIN_SECRET_LENGTH = 32;
 
-function secret() {
-  return process.env.HEIKA_REAUTH_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
+function secret(): string {
+  const value = (
+    process.env.HEIKA_REAUTH_SECRET
+    || process.env.SUPABASE_SERVICE_ROLE_KEY
+    || process.env.SUPABASE_SECRET_KEY
+    || ""
+  ).trim();
+  if (value.length < MIN_SECRET_LENGTH) {
+    throw new ApiError(503, "二次身份验证服务密钥未正确配置");
+  }
+  return value;
 }
 
 export function signReauth(userId: string, issuedAt = Date.now()) {

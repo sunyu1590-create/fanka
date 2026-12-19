@@ -129,11 +129,12 @@ function blockText(node: Node, depth = 0): string {
 
 /** HTML → Markdown。没有 DOM 环境（服务端）时直接返回空串，调用方退回纯文本。 */
 export function htmlToMarkdown(html: string): string {
-  if (!html || typeof document === "undefined") return "";
-  const holder = document.createElement("div");
-  holder.innerHTML = html;
+  if (!html || typeof DOMParser === "undefined") return "";
+  // 使用 DOMParser 在独立文档中解析，避免 detached div.innerHTML 触发图片请求或内联事件。
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const holder = doc.body;
   // 脚本、样式、注释对正文没有意义，先摘掉再遍历。
-  holder.querySelectorAll("script,style,noscript,meta,link").forEach((node) => node.remove());
+  holder.querySelectorAll("script,style,noscript,meta,link,iframe,object,embed").forEach((node) => node.remove());
   return sanitizePastedText(blockText(holder));
 }
 

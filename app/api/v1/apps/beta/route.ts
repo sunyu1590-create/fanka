@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { context, dbError, jsonBody, respond } from "@/lib/server/api";
+import { randomBytes } from "node:crypto";
+import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +19,22 @@ function keyFor(appId: string) {
   return `app_beta_codes:${appId}`;
 }
 
+async function assertAppManager(admin: ReturnType<typeof adminClient>, userId: string, appId: string) {
+  const { data: profile } = await admin.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (profile?.role === "admin") return;
+  const { data: app } = await admin.from("apps").select("developer_id").eq("id", appId).is("deleted_at", null).maybeSingle();
+  if (!app?.developer_id) throw new ApiError(403, "无权管理该应用的内测码");
+  const { data: dev } = await admin.from("developers").select("owner_user_id").eq("id", app.developer_id).maybeSingle();
+  if (dev?.owner_user_id !== userId) throw new ApiError(403, "无权管理该应用的内测码");
+}
+
 export async function GET(req: NextRequest) {
   return respond(async () => {
-    await context(req);
+    const { user } = await context(req);
     const appId = req.nextUrl.searchParams.get("appId") || "";
     if (!appId) return { items: [] };
     const admin = adminClient();
+    await assertAppManager(admin, user!.id, appId);
     const { data, error } = await admin
       .from("app_platform_settings")
       .select("value")
@@ -59,8 +70,13 @@ export async function POST(req: NextRequest) {
       : [];
     const now = new Date().toISOString();
 
+    if (action === "create" || action === "revoke") {
+      await assertAppManager(admin, user!.id, appId);
+    }
+
     if (action === "create") {
-      const code = `HK-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const raw = randomBytes(4).toString("hex").toUpperCase();
+      const code = `HK-${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
       const invite: BetaInvite = {
         code,
         appId,

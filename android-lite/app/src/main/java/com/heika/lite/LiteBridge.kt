@@ -178,6 +178,10 @@ internal class LiteBridge(
             deliver(cached)
             return
         }
+        if (pending.size >= MAX_CACHED_RESULTS) {
+            diagnostics.record("bridge_pending_overflow")
+            return
+        }
         if (!pending.add(id)) return
 
         val payload = obj.optJSONObject("payload") ?: JSONObject()
@@ -378,6 +382,11 @@ internal class LiteBridge(
 
     private fun deliver(message: String) {
         handler.post {
+            val current = runCatching { android.net.Uri.parse(webView.url) }.getOrNull()
+            if (!isTrustedOrigin(current)) {
+                diagnostics.record("bridge_drop_untrusted_deliver")
+                return@post
+            }
             val escaped = JSONObject.quote(message)
             webView.evaluateJavascript(BRIDGE_SINK_SCRIPT.replace("__PAYLOAD__", escaped), null)
         }

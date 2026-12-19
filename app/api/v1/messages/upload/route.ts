@@ -8,6 +8,7 @@ import { resolveDmSenderPolicy } from "@/lib/server/dm-retention";
 import { dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
 
 const KNOWN_SIGNATURE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "pdf", "doc", "docx"]);
+const DANGEROUS_INLINE_EXTENSIONS = new Set(["html", "htm", "xhtml", "svg", "svgz", "xml", "js", "mjs", "cjs", "css", "php", "jsp", "asp", "aspx"]);
 
 const MIME_BY_EXT: Record<string, string> = {
   jpg: "image/jpeg",
@@ -16,7 +17,6 @@ const MIME_BY_EXT: Record<string, string> = {
   webp: "image/webp",
   gif: "image/gif",
   bmp: "image/bmp",
-  svg: "image/svg+xml",
   pdf: "application/pdf",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
     // 全类型开放：任意后缀均可发送，仅保留大小上限与保留期策略。
     if (!ext) throw new ApiError(400, "文件缺少扩展名，无法上传");
     const kind = dmKindFromName(originalName, file.type);
-    const mime = MIME_BY_EXT[ext] || file.type || "application/octet-stream";
+    const mime = DANGEROUS_INLINE_EXTENSIONS.has(ext) ? "application/octet-stream" : (MIME_BY_EXT[ext] || file.type || "application/octet-stream");
 
     const policy = await resolveDmSenderPolicy(user.id);
     if (file.size > policy.maxBytes) {

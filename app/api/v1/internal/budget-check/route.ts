@@ -1,23 +1,15 @@
 import { NextRequest } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
 import { costReport } from "@/lib/server/cost";
+import { verifyInternalBearer } from "@/lib/server/internal-auth";
 
 export const runtime = "nodejs";
 
-function authorized(req: NextRequest) {
-  const token = process.env.AI_TASK_WORKER_TOKEN;
-  if (!token || token.length < 16) return false;
-  const header = req.headers.get("authorization") || "";
-  const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (provided.length !== token.length) return false;
-  let diff = 0;
-  for (let index = 0; index < token.length; index += 1) diff |= token.charCodeAt(index) ^ provided.charCodeAt(index);
-  return diff === 0;
-}
-
 /** 由监控采集器每 5 分钟调用：按管理员配置的预算生成/恢复告警，绝不因此限制任何业务。 */
 export async function POST(req: NextRequest) {
-  if (!authorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (!verifyInternalBearer(req, ["METRICS_AGENT_TOKEN", "AI_TASK_WORKER_TOKEN"])) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
   try {
     const db = adminClient();
     const report = await costReport(db);

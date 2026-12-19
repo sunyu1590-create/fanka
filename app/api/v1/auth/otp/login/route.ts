@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
-import { ApiError, jsonBody, respond, textField } from "@/lib/server/api";
+import { ApiError, guardAccess, jsonBody, respond, textField } from "@/lib/server/api";
+import { assertLoginNotLocked, clearLoginFailures, recordLoginFailure } from "@/lib/server/guest-rate";
 import { clientIp } from "@/lib/server/client-ip";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { consumeEmailCode, isValidEmail, normalizeEmail, restoreEmailCode } from "@/lib/server/email-codes";
@@ -16,6 +17,8 @@ import { claimSignupSlot, createAccount, releaseSignupSlot, signupLimitMessage, 
  */
 export async function POST(req: NextRequest) {
   return respond(async () => {
+    await guardAccess(req, "auth");
+    assertLoginNotLocked(req);
     const body = await jsonBody(req);
     const email = normalizeEmail(body.email);
     if (!isValidEmail(email)) throw new ApiError(400, "邮箱格式不正确");
@@ -39,9 +42,9 @@ export async function POST(req: NextRequest) {
         if (taken.data) throw new ApiError(409, "该手机号已被其他账号绑定");
       }
       const inviteCodeHash = await validateInviteCode(body.inviteCode);
-      const ip = clientIp(req);
-      const slot = ip ? await claimSignupSlot(ip) : null;
-      if (ip && slot == null) throw new ApiError(429, signupLimitMessage());
+      const ip = clientIp(req) || "unknown";
+      const slot = await claimSignupSlot(ip);
+      if (slot == null) throw new ApiError(429, signupLimitMessage());
 
       let codeId: string | null = null;
       try {
@@ -56,15 +59,23 @@ export async function POST(req: NextRequest) {
         });
         uid = created.uid;
         const session = await issueSessionForEmail(email);
+        clearLoginFailures(req);
         return { created: true, invitation: created.invitation, ...session };
       } catch (error) {
+        if (!codeId) recordLoginFailure(req);
         await releaseSignupSlot(slot);
         if (codeId) await restoreEmailCode(codeId);
         throw error;
       }
     }
 
-    await consumeEmailCode({ email, purpose: "login", code });
+    try {
+      await consumeEmailCode({ email, purpose: "login", code });
+    } catch (error) {
+      recordLoginFailure(req);
+      throw error;
+    }
+    clearLoginFailures(req);
     const session = await issueSessionForEmail(email);
     return { created: false, ...session };
   });

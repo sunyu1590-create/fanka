@@ -7,20 +7,21 @@ import { cloudFetch } from "@/lib/cloud";
 /**
  * 注册用滑动拼图人机验证（网页端）。
  *
- * 服务端只下发渲染参数（底色、卡片、光斑、缺口位置），这里用 SVG 自绘，
- * 与 APP 端 Compose 画布共用同一套参数，两端视觉一致且无需额外图片资源。
+ * 缺口位置仅保留在服务端；服务端下发已绘制缺口的底图与独立拼图块（Data URL），
+ * 客户端只负责展示与采集拖动轨迹提交校验。
  */
 
 export type CaptchaScene = {
   id: string;
-  answerX: number;
   pieceX: number;
   pieceY: number;
   pieceSize: number;
   width: number;
   height: number;
-  /** 背景图地址（黑卡品牌素材） */
+  /** 已绘制缺口凹槽的背景图（Data URL） */
   background: string;
+  /** 独立裁剪的拼图块图像（Data URL） */
+  pieceImage: string;
   word: string;
   expiresAt: string;
 };
@@ -142,39 +143,18 @@ export default function CaptchaSlider({
   const width = scene?.width ?? 320;
   const height = scene?.height ?? 160;
   const pieceSize = (scene?.pieceSize ?? 0.14) * width;
-  const maxOffset = Math.max(0, width - pieceSize);
 
-  // 背景与画布同比例（16:9），整图铺满；拼图块与缺口都从同一张图裁切，因此严丝合缝。
-  const pieceBox = (() => {
-    if (!scene) return null;
-    const bw = scene.pieceSize * width;          // 块宽（CSS px）
-    const bh = bw;                                // 正方形，素材等比不变形
-    const sizeW = (width / bw) * 100;             // 背景显示宽 = 画布宽
-    const sizeH = (height / bh) * 100;            // 背景显示高 = 画布高
-    const posX = (-scene.answerX / (1 - scene.pieceSize)) * 100;
-    const posY = (-scene.pieceY * height / (height - bh)) * 100;
-    const moveX = (-offset / (width - bw)) * 100;
-    return {
-      holeStyle: {
-        left: `${scene.answerX * 100}%`,
-        top: `${scene.pieceY * 100}%`,
-        width: `${scene.pieceSize * 100}%`,
-        height: `${(bh / height) * 100}%`,
-        backgroundImage: `url("${scene.background}")`,
-        backgroundSize: `${sizeW}% ${sizeH}%`,
-        backgroundPosition: `${posX}% ${posY}%`,
-      },
-      pieceStyle: {
+  const pieceStyle = scene
+    ? {
         left: `${(offset / width) * 100}%`,
         top: `${scene.pieceY * 100}%`,
         width: `${scene.pieceSize * 100}%`,
-        height: `${(bh / height) * 100}%`,
-        backgroundImage: `url("${scene.background}")`,
-        backgroundSize: `${sizeW}% ${sizeH}%`,
-        backgroundPosition: `${moveX}% ${posY}%`,
-      },
-    };
-  })();
+        height: `${(pieceSize / height) * 100}%`,
+        backgroundImage: `url("${scene.pieceImage}")`,
+        backgroundSize: "100% 100%",
+        backgroundPosition: "center",
+      }
+    : null;
 
   return (
     <div className="captcha-panel" role="dialog" aria-label="人机验证">
@@ -187,11 +167,10 @@ export default function CaptchaSlider({
       </div>
 
       <div className="captcha-canvas" ref={trackRef} style={{ aspectRatio: `${width} / ${height}` }}>
-        {scene && pieceBox ? (
+        {scene && pieceStyle ? (
           <>
             <img className="captcha-bg" src={scene.background} alt="" draggable={false} />
-            <span className="captcha-hole" style={pieceBox.holeStyle} />
-            <span className={`captcha-piece${offset > 0.5 ? " is-moving" : ""}`} style={pieceBox.pieceStyle} />
+            <span className={`captcha-piece${offset > 0.5 ? " is-moving" : ""}`} style={pieceStyle} />
           </>
         ) : (
           <div className="captcha-loading"><Loader2 size={18} className="spin" />加载验证…</div>

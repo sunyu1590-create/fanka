@@ -1,11 +1,26 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { ApiError, config } from "./api";
+import { ApiError } from "./api";
 
 const TTL_SECONDS = 60;
+const MIN_SECRET_LENGTH = 32;
 const usedNonces = new Map<string, number>();
 
-function secret() {
-  return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || config().key;
+/**
+ * 签名密钥严禁降级到公开 NEXT_PUBLIC_SUPABASE_ANON_KEY。
+ * 优先使用独立的 WEB_SESSION_TICKET_SECRET，缺失时仅允许服务端 service_role 密钥；
+ * 全部缺失或长度不足 32 位时直接 Fail-Closed 抛 503。
+ */
+function secret(): string {
+  const value = (
+    process.env.WEB_SESSION_TICKET_SECRET
+    || process.env.SUPABASE_SECRET_KEY
+    || process.env.SUPABASE_SERVICE_ROLE_KEY
+    || ""
+  ).trim();
+  if (value.length < MIN_SECRET_LENGTH) {
+    throw new ApiError(503, "登录凭证签名服务未正确配置");
+  }
+  return value;
 }
 
 function sign(payload: string) {

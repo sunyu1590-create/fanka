@@ -11,15 +11,22 @@ function isPublicSupabaseKey(key: string) {
 }
 
 const FALLBACK_GATEWAY = "https://moonclean.shop";
+const TRUSTED_PROD_HOSTS = new Set(["moonclean.shop", "www.moonclean.shop"]);
+const TRUSTED_DEV_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 /**
- * 手机端使用的同域网关。站点本身会把 /auth/v1、/storage 反向代理到 Supabase，
- * 客户端只需要认识一个域名，不必跨境直连东京节点。
+ * 手机端使用的同域网关。仅允许白名单域名，防止 x-forwarded-host 头投毒劫持网关地址。
  */
 function gatewayOrigin(request: Request) {
-  const host = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
-  if (host && /^[a-z0-9.-]+(:\d+)?$/i.test(host)) return `${proto}://${host}`;
+  const rawHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim().toLowerCase() || "";
+  const hostOnly = rawHost.split(":")[0] || "";
+  if (TRUSTED_PROD_HOSTS.has(hostOnly)) {
+    return "https://moonclean.shop";
+  }
+  if (process.env.NODE_ENV !== "production" && TRUSTED_DEV_HOSTS.has(hostOnly)) {
+    const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "http" ? "http" : "https";
+    if (/^[a-z0-9.-]+(:\d+)?$/i.test(rawHost)) return `${proto}://${rawHost}`;
+  }
   return FALLBACK_GATEWAY;
 }
 

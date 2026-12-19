@@ -6,10 +6,11 @@ const read = (p) => readFileSync(p, "utf8");
 
 test("注册人机验证：滑块拼图协议与服务端票据闭环", () => {
   const captcha = read("lib/server/captcha.ts");
-  // 服务端只下发渲染参数，答案留在服务端
+  // 服务端渲染背景与拼图切片，答案仅存服务端数据库且不下发给客户端
   assert.match(captcha, /export async function createCaptchaChallenge/);
-  assert.match(captcha, /answerX/);
-  assert.match(captcha, /payload/);
+  assert.match(captcha, /pieceImage/);
+  assert.doesNotMatch(captcha, /return\s*\{[^}]*\banswerX\b[^}]*\}/);
+  assert.doesNotMatch(captcha, /export type CaptchaChallenge = \{[^}]*\banswerX\b[^}]*\}/);
   // 背景使用黑卡品牌素材，不再自造抽象卡片
   assert.match(captcha, /CAPTCHA_BACKGROUNDS/);
   assert.match(captcha, /\/captcha\/heika-/);
@@ -39,10 +40,10 @@ test("注册人机验证：滑块拼图协议与服务端票据闭环", () => {
   const web = read("components/CaptchaSlider.tsx");
   assert.match(web, /cloudFetch\("\/api\/v1\/auth\/captcha\/challenge"/);
   assert.match(web, /x: scene\.width \? offset \/ scene\.width : 0/);
-  // 拼图块与缺口从同一张背景图裁切，保证严丝合缝
-  assert.match(web, /backgroundPosition/);
-  assert.match(web, /backgroundSize/);
+  // 拼图块与带缺口背景均由服务端渲染成 Data URL 后下发，杜绝前端泄露 answerX
   assert.match(web, /scene\.background/);
+  assert.match(web, /scene\.pieceImage/);
+  assert.doesNotMatch(web, /answerX/);
 });
 
 test("分步注册：邮箱 → 验证码 → 设置密码，昵称与手机号后置", () => {

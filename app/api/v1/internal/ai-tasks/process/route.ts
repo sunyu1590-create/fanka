@@ -1,9 +1,9 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextRequest } from "next/server";
 import { ApiError, respond } from "@/lib/server/api";
 import { processNextAiTask } from "@/lib/server/process-ai-task";
 import { processNextRevisionReview } from "@/lib/server/revision-review";
 import { adminClient } from "@/lib/server/admin-client";
+import { verifyInternalBearer } from "@/lib/server/internal-auth";
 
 let lastHelpLifecycleAt = 0;
 
@@ -12,11 +12,7 @@ export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   return respond(async () => {
-    const expected = process.env.AI_TASK_WORKER_TOKEN || "";
-    const provided = /^Bearer (.+)$/i.exec(req.headers.get("authorization") || "")?.[1] || "";
-    const expectedBuffer = Buffer.from(expected);
-    const providedBuffer = Buffer.from(provided);
-    if (expectedBuffer.length < 32 || expectedBuffer.length !== providedBuffer.length || !timingSafeEqual(expectedBuffer, providedBuffer)) {
+    if (!verifyInternalBearer(req, ["AI_TASK_WORKER_TOKEN"])) {
       throw new ApiError(401, "工作进程身份验证失败");
     }
     // 求助帖生命周期：到期提醒、自动归档与 30 天清理；每 60 秒最多执行一次。

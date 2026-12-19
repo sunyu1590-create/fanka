@@ -3,6 +3,7 @@ import { adminClient } from "./admin-client";
 import { ApiError } from "./api";
 import { sendVerificationCodeEmail, type VerificationPurpose } from "./aliyun-mail";
 import { recordEmailSend } from "./email-logs";
+import { constantTimeEqual } from "./internal-auth";
 
 /**
  * 邮箱验证码：签发、限流、校验。
@@ -79,28 +80,27 @@ export async function requestEmailCode({
     throw new ApiError(429, "该邮箱一小时内获取验证码次数过多，请稍后再试");
   }
 
-  // 同一 IP 每小时上限：3 条
-  if (ip) {
-    const ipHourly = await db
-      .from("email_verification_codes")
-      .select("id", { count: "exact", head: true })
-      .eq("request_ip", ip)
-      .gte("created_at", hourAgo());
-    if (ipHourly.error) throw new ApiError(503, "验证码服务暂不可用，请稍后重试");
-    if ((ipHourly.count || 0) >= MAX_CODES_PER_IP_HOUR) {
-      throw new ApiError(429, "当前网络一小时内获取验证码次数过多，请稍后再试", { headers: { "Retry-After": "3600" } });
-    }
+  // 同一 IP 每小时上限：3 条；缺少来源 IP 时归入 "unknown" 桶防止绕过限流。
+  const bucketIp = (ip || "").trim() || "unknown";
+  const ipHourly = await db
+    .from("email_verification_codes")
+    .select("id", { count: "exact", head: true })
+    .eq("request_ip", bucketIp)
+    .gte("created_at", hourAgo());
+  if (ipHourly.error) throw new ApiError(503, "验证码服务暂不可用，请稍后重试");
+  if ((ipHourly.count || 0) >= MAX_CODES_PER_IP_HOUR) {
+    throw new ApiError(429, "当前网络一小时内获取验证码次数过多，请稍后再试", { headers: { "Retry-After": "3600" } });
+  }
 
-    // 同一 IP 一天（滚动 24 小时）上限：10 条
-    const ipDaily = await db
-      .from("email_verification_codes")
-      .select("id", { count: "exact", head: true })
-      .eq("request_ip", ip)
-      .gte("created_at", new Date(Date.now() - IP_DAY_WINDOW_MS).toISOString());
-    if (ipDaily.error) throw new ApiError(503, "验证码服务暂不可用，请稍后重试");
-    if ((ipDaily.count || 0) >= MAX_CODES_PER_IP_DAY) {
-      throw new ApiError(429, "当前网络今日获取验证码次数已达上限，请明天再试", { headers: { "Retry-After": "86400" } });
-    }
+  // 同一 IP 一天（滚动 24 小时）上限：10 条
+  const ipDaily = await db
+    .from("email_verification_codes")
+    .select("id", { count: "exact", head: true })
+    .eq("request_ip", bucketIp)
+    .gte("created_at", new Date(Date.now() - IP_DAY_WINDOW_MS).toISOString());
+  if (ipDaily.error) throw new ApiError(503, "验证码服务暂不可用，请稍后重试");
+  if ((ipDaily.count || 0) >= MAX_CODES_PER_IP_DAY) {
+    throw new ApiError(429, "当前网络今日获取验证码次数已达上限，请明天再试", { headers: { "Retry-After": "86400" } });
   }
 
   // 按用途检查账号状态
@@ -124,7 +124,7 @@ export async function requestEmailCode({
       purpose,
       code_hash: hashCode(email, purpose, code),
       expires_at: expiresAt,
-      request_ip: ip || null,
+      request_ip: bucketIp,
     })
     .select("id")
     .single();
@@ -172,7 +172,7 @@ export async function consumeEmailCode({
   if (Date.parse(row.expires_at) < Date.now()) throw new ApiError(400, "验证码已过期，请重新获取");
   if (Number(row.attempts) >= MAX_ATTEMPTS) throw new ApiError(429, "验证码尝试次数过多，请重新获取");
 
-  if (row.code_hash !== hashCode(email, purpose, code)) {
+  if (!constantTimeEqual(String(row.code_hash || ""), hashCode(email, purpose, code))) {
     await db.from("email_verification_codes").update({ attempts: Number(row.attempts) + 1 }).eq("id", row.id);
     throw new ApiError(400, "验证码不正确，请检查后重试");
   }

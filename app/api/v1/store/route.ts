@@ -97,8 +97,8 @@ function accountNumberMask(kind: string, value: string) {
 }
 
 function encryptAccount(value: string) {
-  const secret = process.env.STORE_PAYOUT_SECRET || process.env.HEIKA_REAUTH_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-  if (!secret) return null;
+  const secret = (process.env.STORE_PAYOUT_SECRET || process.env.HEIKA_REAUTH_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (secret.length < 32) return null;
   const key = createHash("sha256").update(secret).digest();
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);

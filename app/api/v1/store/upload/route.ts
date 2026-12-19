@@ -15,6 +15,21 @@ const MAX_PROOF = 8 * 1024 * 1024;
 const MAX_REPORT_EVIDENCE = 4 * 1024 * 1024;
 const IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const VIDEO_MIME = new Set(["video/mp4", "video/webm"]);
+const DANGEROUS_INLINE_EXTENSIONS = new Set(["html", "htm", "xhtml", "svg", "svgz", "xml", "js", "mjs", "cjs", "css", "php", "jsp", "asp", "aspx"]);
+
+function fileExt(name: string) {
+  const clean = name.trim().toLowerCase();
+  const idx = clean.lastIndexOf(".");
+  return idx >= 0 ? clean.slice(idx + 1) : "";
+}
+
+function looksLikePdf(bytes: Uint8Array) {
+  return bytes.length >= 5 && String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-";
+}
+
+function looksLikeZip(bytes: Uint8Array) {
+  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+}
 
 function safeName(name: string) {
   return name.replace(/[^\w.\-\u4e00-\u9fa5]+/g, "_").slice(0, 80) || "file";
@@ -55,7 +70,9 @@ export async function POST(req: NextRequest) {
       if (creator?.status !== "approved") throw new ApiError(403, "通过创作者审核后才能上传商品文件");
     }
 
-    const mime = (file.type || "application/octet-stream").toLowerCase();
+    const ext = fileExt(file.name);
+    const rawMime = (file.type || "application/octet-stream").toLowerCase();
+    const mime = DANGEROUS_INLINE_EXTENSIONS.has(ext) ? "application/octet-stream" : rawMime;
     const mediaVideo = purpose === "media" && VIDEO_MIME.has(mime);
     const limit = purpose === "proof" ? MAX_PROOF : purpose === "report" ? MAX_REPORT_EVIDENCE : purpose === "media" && mediaVideo ? MAX_MEDIA_VIDEO : purpose === "cover" || purpose === "media" ? MAX_IMAGE : MAX_FILE;
     if (file.size <= 0 || file.size > limit) throw new ApiError(400, `文件大小须在 1 B - ${Math.round(limit / 1024 / 1024)} MB`);
@@ -66,9 +83,11 @@ export async function POST(req: NextRequest) {
     if (purpose === "product" && !ALLOWED_PRODUCT_MIME.has(mime)) throw new ApiError(400, "该文件类型不允许上传");
 
     const buffer = new Uint8Array(await file.arrayBuffer());
-    if (purpose !== "product" && IMAGE_MIME.has(mime) && !looksLikeImage(buffer)) throw new ApiError(400, "图片文件内容校验失败");
-    if (purpose === "product" && IMAGE_MIME.has(mime) && !looksLikeImage(buffer)) throw new ApiError(400, "图片文件内容校验失败");
+    if (IMAGE_MIME.has(mime) && !looksLikeImage(buffer)) throw new ApiError(400, "图片文件内容校验失败");
+    if ((ext === "jpg" || ext === "jpeg" || ext === "png" || ext === "webp") && !looksLikeImage(buffer)) throw new ApiError(400, "图片文件内容校验失败");
     if (purpose === "media" && VIDEO_MIME.has(mime) && !looksLikeVideo(buffer, mime)) throw new ApiError(400, "视频文件内容校验失败");
+    if ((mime === "application/pdf" || ext === "pdf") && !looksLikePdf(buffer)) throw new ApiError(400, "PDF 文件内容校验失败");
+    if ((ext === "zip" || ext === "docx" || ext === "xlsx" || ext === "pptx") && !looksLikeZip(buffer)) throw new ApiError(400, "压缩包或文档文件内容校验失败");
 
     const bucket = purpose === "proof" || purpose === "report" ? "store-proofs" : "store-products";
     const path = `${me}/${purpose === "cover" ? "cover-" : purpose === "media" ? "media-" : purpose === "proof" ? "proof-" : purpose === "report" ? "report-" : ""}${crypto.randomUUID()}-${safeName(file.name)}`;

@@ -102,11 +102,11 @@ function guardRate(req: NextRequest) {
   }
 }
 
-export async function context(req: NextRequest, required = true) {
-  // 应用层访问控制在所有业务接口入口生效；管理接口内部会跳过，避免管理员自锁。
+/** 在业务或认证接口入口执行访问控制规则（封禁 / 频率限制）。 */
+export async function guardAccess(req: NextRequest, scopeOverride?: string) {
   try {
     const { enforceAccess } = await import("./access-control");
-    await enforceAccess(req);
+    await enforceAccess(req, scopeOverride);
   } catch (error) {
     if (error instanceof Error && error.name === "AccessBlocked") {
       throw new ApiError(429, error.message, {
@@ -117,6 +117,11 @@ export async function context(req: NextRequest, required = true) {
     }
     throw error;
   }
+}
+
+export async function context(req: NextRequest, required = true) {
+  // 应用层访问控制在所有业务接口入口生效；管理接口内部会跳过，避免管理员自锁。
+  await guardAccess(req);
   guardRate(req);
   const match = /^Bearer (.+)$/i.exec(req.headers.get("authorization") || "");
   const token = match?.[1];

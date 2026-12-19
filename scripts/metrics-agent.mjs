@@ -979,6 +979,9 @@ async function probeCertificate() {
     const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: false, timeout: 8000 }, () => {
       try {
         const cert = socket.getPeerCertificate();
+        if (!socket.authorized && socket.authorizationError) {
+          console.warn(`[metrics-agent] TLS certificate verification warning for ${host}:${port}: ${socket.authorizationError}`);
+        }
         socket.end();
         if (!cert?.valid_to) return resolve(null);
         const days = (new Date(cert.valid_to).getTime() - Date.now()) / 86_400_000;

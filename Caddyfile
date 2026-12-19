@@ -1,5 +1,23 @@
+# 全局安全响应头（防点击劫持、MIME 嗅探、信息泄露与降级攻击）
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+}
+
+# 默认拒绝未知 Host 与直接 IP 扫描（防恶意反代回源与 IP 探测）
+:80, :443 {
+	respond 444
+}
+
 moonclean.shop {
 	encode gzip
+	import security_headers
 
 	# 访问日志：媒体流量统计的唯一真实来源（响应字节数、状态码、资源路径）。
 	# 写入独立卷，只读挂载给监控采集器增量解析；20MB 轮转、保留 5 份，上限约 100MB。
@@ -12,21 +30,32 @@ moonclean.shop {
 		format json
 	}
 
+	# 安全加固（F-07）：禁止公网直接访问内部任务、监控与定时清理接口（仅 Docker 内网 app:3000 可达）。
+	handle /api/v1/internal/* {
+		respond "Forbidden" 403
+	}
+
+	handle /api/v1/cron/* {
+		respond "Forbidden" 403
+	}
+
 	# 安装包下载收回到应用层：先过功能开关（管理中心可暂停），再流式回传文件。
 	# 不能剥离 /dl 前缀：Next 的下载路由就是 /dl/[file]。
 	handle /dl/* {
 		header X-Content-Type-Options "nosniff"
+		header Content-Security-Policy "default-src 'none'"
 		reverse_proxy app:3000
 	}
 
 	# Supabase 全部走本机自托管实例（同 docker 网络内的 rest/auth/storage/realtime）。
 	# 反代必须剥掉 /xxx/v1 前缀：PostgREST 只认 /{table}，GoTrue 只认 /token、/user，
-	# storage-api 只认 /object/...。此前这里指向一个已失效的云端项目，
-	# 会造成全站 REST 401「Invalid API key」，务必保持指向本机容器。
+	# storage-api 只认 /object/...。
+	# 安全加固（F-05）：存储出口附加沙箱 CSP，阻止用户上传的 HTML/SVG 在主域同源执行脚本。
 	handle_path /storage/v1/* {
 		reverse_proxy storage:5000 {
 			header_down Cache-Control "public, max-age=86400"
 			header_down X-Content-Type-Options "nosniff"
+			header_down Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
 		}
 	}
 
@@ -40,7 +69,6 @@ moonclean.shop {
 
 	# 实时通道：Supabase Realtime 是 multi-tenant 路由，靠 Host 头识别租户，
 	# 并把 WebSocket 端点固定在 /socket/websocket（不是 /websocket）。
-	# 少了这两点会一直 404「no route found for GET /websocket」。
 	handle_path /realtime/v1/* {
 		rewrite * /socket{uri}
 		reverse_proxy realtime:4000 {

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
-import { ApiError, jsonBody, respond } from "@/lib/server/api";
+import { ApiError, guardAccess, jsonBody, respond } from "@/lib/server/api";
+import { assertLoginNotLocked, clearLoginFailures, recordLoginFailure } from "@/lib/server/guest-rate";
 import { adminClient } from "@/lib/server/admin-client";
 import { consumeEmailCode, isValidEmail, normalizeEmail } from "@/lib/server/email-codes";
 
@@ -12,13 +13,22 @@ import { consumeEmailCode, isValidEmail, normalizeEmail } from "@/lib/server/ema
  */
 export async function POST(req: NextRequest) {
   return respond(async () => {
+    await guardAccess(req, "auth");
+    assertLoginNotLocked(req);
     const body = await jsonBody(req);
     const email = normalizeEmail(body.email);
     if (!isValidEmail(email)) throw new ApiError(400, "邮箱格式不正确");
     const code = String(body.code ?? "").trim();
     if (!/^\d{6}$/.test(code)) throw new ApiError(400, "请输入 6 位数字邮箱验证码");
 
-    const codeId = await consumeEmailCode({ email, purpose: "signup", code });
+    let codeId: string;
+    try {
+      codeId = await consumeEmailCode({ email, purpose: "signup", code });
+    } catch (error) {
+      recordLoginFailure(req);
+      throw error;
+    }
+    clearLoginFailures(req);
     const db = adminClient();
     const ticket = randomUUID();
     const { error } = await db.from("signup_tickets").insert({

@@ -1,26 +1,17 @@
 import { NextRequest } from "next/server";
 import { requestMetricsSnapshot } from "@/lib/server/request-metrics";
+import { verifyInternalBearer } from "@/lib/server/internal-auth";
 
 export const runtime = "nodejs";
 
-function authorized(req: NextRequest) {
-  const token = process.env.AI_TASK_WORKER_TOKEN;
-  if (!token || token.length < 16) return false;
-  const header = req.headers.get("authorization") || "";
-  const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (provided.length !== token.length) return false;
-  let diff = 0;
-  for (let i = 0; i < token.length; i += 1) diff |= token.charCodeAt(i) ^ provided.charCodeAt(i);
-  return diff === 0;
-}
-
-/** 供监控采集器抓取的进程内请求指标（与 AI worker 共用内部令牌）。 */
+/** 供监控采集器抓取的进程内请求指标（支持独立 METRICS_AGENT_TOKEN，平滑兼容 AI_TASK_WORKER_TOKEN）。 */
 export async function GET(req: NextRequest) {
-  if (!authorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (!verifyInternalBearer(req, ["METRICS_AGENT_TOKEN", "AI_TASK_WORKER_TOKEN"])) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
   return Response.json({ data: requestMetricsSnapshot() });
 }
 
-/** 健康检查：数据库 + 媒体存储 + 业务表连通性，失败时降级为 503。 */
 export async function HEAD(req: NextRequest) {
   return GET(req).then((response) => new Response(null, { status: response.status }));
 }

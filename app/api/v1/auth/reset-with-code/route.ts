@@ -1,11 +1,14 @@
 import { NextRequest } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
-import { ApiError, jsonBody, respond, textField } from "@/lib/server/api";
+import { ApiError, guardAccess, jsonBody, respond, textField } from "@/lib/server/api";
+import { assertLoginNotLocked, clearLoginFailures, recordLoginFailure } from "@/lib/server/guest-rate";
 import { consumeEmailCode, isValidEmail, normalizeEmail } from "@/lib/server/email-codes";
 
 /** 邮箱验证码找回密码：验证码通过后直接更新密码。 */
 export async function POST(req: NextRequest) {
   return respond(async () => {
+    await guardAccess(req, "auth");
+    assertLoginNotLocked(req);
     const body = await jsonBody(req);
     const email = normalizeEmail(body.email);
     if (!isValidEmail(email)) throw new ApiError(400, "邮箱格式不正确");
@@ -13,7 +16,13 @@ export async function POST(req: NextRequest) {
     if (!/^\d{6}$/.test(code)) throw new ApiError(400, "请输入 6 位数字验证码");
     const password = textField(body.password, "新密码", 8, 128);
 
-    await consumeEmailCode({ email, purpose: "reset", code });
+    try {
+      await consumeEmailCode({ email, purpose: "reset", code });
+    } catch (error) {
+      recordLoginFailure(req);
+      throw error;
+    }
+    clearLoginFailures(req);
     const db = adminClient();
     const found = await db.rpc("auth_user_id_by_email", { p_email: email });
     if (found.error) throw new ApiError(503, "账号服务暂不可用，请稍后重试");
