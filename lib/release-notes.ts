@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.91",
+    date: "2026.12.19",
+    notes: [
+      { category: "新功能", text: "应用中心首页新增「场景精选」快捷入口：AI 效率、开源必备、即开即用（免装网页应用）与人气热榜，一键直达对应筛选结果。" },
+      { category: "体验优化", text: "开发者工作台新增资料编辑：可修改开发者名称、网站/GitHub、头像 URL、联系邮箱与简介，并展示托管空间用量与申请官方认证入口；个人主页统计与快捷入口重构为四栏统一排版。" },
+      { category: "体验优化", text: "「已获取」页重构：顶部标题与快捷胶囊按钮、四栏数字概览（已购权益、应用收藏、托管下载、稍后安装）以及托管/外链/待装分段筛选，Android 端同步对齐。" },
+    ],
+  },
+  {
     version: "2.78.90",
     date: "2026.12.19",
     notes: [

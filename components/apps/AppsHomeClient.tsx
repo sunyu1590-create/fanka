@@ -449,6 +449,20 @@ export default function AppsHomeClient() {
               </section>
             )}
 
+            <section className="apc-scene-strip" aria-label="场景精选">
+              {([
+                { label: "AI 效率", sub: "智能体与工作流", href: `/apps/discover?sort=featured${suffix ? "&app=1" : ""}` },
+                { label: "开源必备", sub: "透明可审计", href: `/apps/discover?openSource=1${suffix ? "&app=1" : ""}` },
+                { label: "即开即用", sub: "免装网页应用", href: `/apps/discover?channel=web_app${suffix ? "&app=1" : ""}` },
+                { label: "人气热榜", sub: "口碑精选排行", href: `/apps/discover?sort=popular${suffix ? "&app=1" : ""}` },
+              ] as const).map((sc) => (
+                <Link key={sc.label} href={sc.href} className="apc-scene-pill">
+                  <strong>{sc.label}</strong>
+                  <span>{sc.sub}</span>
+                </Link>
+              ))}
+            </section>
+
             {trendingSection && (
               <section className="apc-rank-section" aria-label={trendingSection.title}>
                 <div className="apc-section-head">
@@ -457,8 +471,8 @@ export default function AppsHomeClient() {
                     完整榜单 <IpArrowRight size={12} />
                   </Link>
                 </div>
-                <div className="apc-flat-list">
-                  {trendingSection.items.slice(0, 5).map((item) => {
+                <div className="apc-flat-list is-home-rank">
+                  {trendingSection.items.slice(0, 5).map((item, idx) => {
                     const isAcquired = Boolean(acquiredMap[item.slug]);
                     const meta = [
                       item.isOpenSource ? "开源" : null,
@@ -467,6 +481,7 @@ export default function AppsHomeClient() {
                     ].filter(Boolean).join(" · ");
                     return (
                       <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apc-flat-row">
+                        <span className={`apc-rank-idx${idx < 3 ? " is-top" : ""}`}>{idx + 1}</span>
                         <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={19} style={{ width: 44, height: 44, objectFit: "cover", flexShrink: 0 }} />
                         <div className="apc-row-main">
                           <strong>{item.name}{item.developer?.verified && <IpCertified size={13} color="#D4AF37" />}</strong>

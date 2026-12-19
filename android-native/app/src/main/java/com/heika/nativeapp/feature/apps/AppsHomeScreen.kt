@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -245,12 +246,14 @@ fun AppsHomeScreen(
                         AppsEmptyBlock("暂无已上架应用", "成为首批入驻黑卡的独立开发者，发布你的作品。", actionLabel = "发布应用", onAction = onOpenPublish)
                     }
                     else -> {
-                        // 5. 本周精选：App Store 式大卡片（编辑精选 / 专题合集 / 本周榜单 多模板）
+                        // 5. 本周精选：App Store 式大卡片（编辑精选 / 专题合集 / 本周榜单 多模板 + 分页指示点）
                         if (heroItems.isNotEmpty()) {
                             item {
+                                val heroRowState = rememberLazyListState()
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("本周精选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
                                     LazyRow(
+                                        state = heroRowState,
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
@@ -280,6 +283,23 @@ fun AppsHomeScreen(
                                                 width = cardWidth,
                                                 onOpen = { onOpenAppDetail(ranking.first().slug) },
                                                 onAll = { onOpenDiscover("", "", "popular", false, "") },
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        val activeIdx = heroRowState.firstVisibleItemIndex.coerceIn(0, 2)
+                                        repeat(3) { dotIdx ->
+                                            val isCur = dotIdx == activeIdx
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(4.dp)
+                                                    .width(if (isCur) 16.dp else 4.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(if (isCur) p.gold else p.ink3.copy(alpha = 0.35f)),
                                             )
                                         }
                                     }
@@ -325,7 +345,45 @@ fun AppsHomeScreen(
                             }
                         }
 
-                        // 6. 热门排行（1:1 对标截图 3）
+                        // 5.5 场景精选快捷入口（对标 Apple/小米应用商店场景分层）
+                        item {
+                            val scenes = listOf(
+                                Triple("AI 效率", "智能体与工作流") { onOpenDiscover("", "", "featured", false, "") },
+                                Triple("开源必备", "透明可审计") { onOpenDiscover("", "", "latest", true, "") },
+                                Triple("即开即用", "免装网页应用") { onOpenDiscover("", "", "latest", false, "web_app") },
+                                Triple("人气热榜", "口碑精选排行") { onOpenDiscover("", "", "popular", false, "") },
+                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                scenes.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        pair.forEach { (title, sub, action) ->
+                                            Surface(
+                                                modifier = Modifier.weight(1f).clickable(onClick = action),
+                                                shape = RoundedCornerShape(13.dp),
+                                                color = p.surface,
+                                                border = BorderStroke(0.5.dp, p.line),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text(sub, color = p.ink3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 6. 热门排行（1:1 对标截图 3，含序号）
                         if (trendingSection != null && trendingSection.items.isNotEmpty()) {
                             item {
                                 Column(
@@ -761,6 +819,14 @@ private fun TrendingAppRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(
+            text = rank.toString(),
+            color = if (rank <= 3) p.gold else p.ink3,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.width(18.dp),
+        )
         AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(app.name, color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

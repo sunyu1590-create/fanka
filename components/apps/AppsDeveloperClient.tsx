@@ -890,6 +890,56 @@ export default function AppsDeveloperClient() {
                   </button>
                 )}
               </div>
+
+              {data?.developer && (
+                <div style={{ padding: "10px 18px 16px", display: "grid", gap: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                      托管空间 · {formatBytes(usedBytes)} / {formatBytes(quotaBytes)} ({quotaPct}%)
+                    </span>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {!data.developer.verified && data.role === "owner" && data.verificationRequest?.status !== "pending" && (
+                        <button
+                          type="button"
+                          className="apps-btn-ghost"
+                          style={{ fontSize: 11.5, padding: "4px 10px", borderRadius: 999 }}
+                          onClick={() => {
+                            setVerifySiteUrl(data.developer?.website_url || "");
+                            setVerifyModalOpen(true);
+                          }}
+                        >
+                          <IpCertified size={12} /> 申请认证
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="apps-btn-ghost"
+                        style={{ fontSize: 11.5, padding: "4px 10px", borderRadius: 999 }}
+                        onClick={() => setEditingDevProfile((v) => !v)}
+                      >
+                        <IpEdit size={12} /> {editingDevProfile ? "取消编辑" : "编辑资料"}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="apps-quota-track">
+                    <div className="apps-quota-fill" style={{ width: `${quotaPct}%` }} />
+                  </div>
+                  {editingDevProfile && (
+                    <form onSubmit={(e) => void registerDev(e)} style={{ display: "grid", gap: 10, paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
+                        <input className="apps-input" value={devName} onChange={(e) => setDevName(e.target.value)} placeholder="开发者名称" required />
+                        <input className="apps-input" value={devSite} onChange={(e) => setDevSite(e.target.value)} placeholder="网站 / GitHub" />
+                        <input className="apps-input" value={devAvatar} onChange={(e) => setDevAvatar(e.target.value)} placeholder="头像 URL" />
+                        <input className="apps-input" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} placeholder="联系邮箱" />
+                      </div>
+                      <textarea className="apps-textarea" rows={2} value={devBio} onChange={(e) => setDevBio(e.target.value)} placeholder="简介" />
+                      <div>
+                        <button type="submit" className="apps-btn-primary" disabled={busy}>保存资料</button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
             </section>
           );
         })()}
@@ -1014,82 +1064,7 @@ export default function AppsDeveloperClient() {
                 </div>
               </section>
             )}
-            <section className="apps-panel">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-                <div style={{ display: "grid", gap: 4 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: 16, fontWeight: 600 }}>{data.developer.display_name}</strong>
-                    {data.developer.verified ? (
-                      <span className="apps-badge-gold">
-                        <IpCertified size={12} color="var(--apps-gold)" /> 官方认证
-                      </span>
-                    ) : data.verificationRequest?.status === "pending" ? (
-                      <span className="apps-tag-pill">官方认证审核中</span>
-                    ) : data.verificationRequest?.status === "rejected" ? (
-                      <span className="apps-tag-pill" title={data.verificationRequest.reviewNote || undefined}>
-                        认证未通过{data.verificationRequest.reviewNote ? `：${data.verificationRequest.reviewNote}` : ""}
-                      </span>
-                    ) : null}
-                  </div>
-                  {data.developer.bio && <p style={{ margin: 0, fontSize: 13, color: "var(--apps-ink-2)" }}>{data.developer.bio}</p>}
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {!data.developer.verified && data.role === "owner" && data.verificationRequest?.status !== "pending" && (
-                    <button
-                      type="button"
-                      className="apps-btn-ghost"
-                      style={{ fontSize: 12 }}
-                      onClick={() => {
-                        setVerifySiteUrl(data.developer?.website_url || "");
-                        setVerifyModalOpen(true);
-                      }}
-                    >
-                      <IpCertified size={13} /> 申请认证
-                    </button>
-                  )}
-                  <Link href={`/apps/developers/${encodeURIComponent(data.developer.slug)}${suffix}`} className="apps-btn-ghost" style={{ fontSize: 12 }}>
-                    <IpExternal size={13} /> 主页
-                  </Link>
-                  <button type="button" className="apps-btn-ghost" style={{ fontSize: 12 }} onClick={() => setEditingDevProfile((v) => !v)}>
-                    <IpEdit size={13} /> {editingDevProfile ? "取消" : "编辑"}
-                  </button>
-                </div>
-              </div>
 
-              {editingDevProfile && (
-                <form onSubmit={(e) => void registerDev(e)} style={{ display: "grid", gap: 10, paddingTop: 12, borderTop: "1px solid var(--apps-line)" }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
-                    <input className="apps-input" value={devName} onChange={(e) => setDevName(e.target.value)} placeholder="名称" required />
-                    <input className="apps-input" value={devSite} onChange={(e) => setDevSite(e.target.value)} placeholder="网站 / GitHub" />
-                    <input className="apps-input" value={devAvatar} onChange={(e) => setDevAvatar(e.target.value)} placeholder="头像 URL" />
-                    <input className="apps-input" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} placeholder="联系邮箱" />
-                  </div>
-                  <textarea className="apps-textarea" rows={2} value={devBio} onChange={(e) => setDevBio(e.target.value)} placeholder="简介" />
-                  <div>
-                    <button type="submit" className="apps-btn-primary" disabled={busy}>保存资料</button>
-                  </div>
-                </form>
-              )}
-
-              <div className="apps-stat-strip">
-                <div className="apps-stat-item"><strong style={{ fontVariantNumeric: "tabular-nums" }}>{data.stats.totalApps}</strong><span>应用</span></div>
-                <div className="apps-stat-item"><strong style={{ fontVariantNumeric: "tabular-nums" }}>{data.stats.totalViews}</strong><span>浏览</span></div>
-                <div className="apps-stat-item"><strong style={{ fontVariantNumeric: "tabular-nums" }}>{data.stats.totalAcquisitions}</strong><span>获取</span></div>
-                {data.storeEarnings && (
-                  <div className="apps-stat-item"><strong style={{ fontVariantNumeric: "tabular-nums" }}>¥{(data.storeEarnings.available_cents / 100).toFixed(2)}</strong><span>可结算</span></div>
-                )}
-              </div>
-
-              <div style={{ display: "grid", gap: 6 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-                  <span>托管空间</span>
-                  <span>{formatBytes(usedBytes)} / {formatBytes(quotaBytes)} ({quotaPct}%)</span>
-                </div>
-                <div className="apps-quota-track">
-                  <div className="apps-quota-fill" style={{ width: `${quotaPct}%` }} />
-                </div>
-              </div>
-            </section>
 
             {reviewNotifs.length > 0 && (
               <section className="apps-panel dev-notif-panel" aria-label="审核动态通知">

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -134,7 +135,7 @@ fun AppsDeveloperScreen(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                     shape = RoundedCornerShape(20.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                    border = BorderStroke(0.5.dp, p.line),
                                 ) {
                                     Column {
                                         Box(modifier = Modifier.fillMaxWidth().height(110.dp)) {
@@ -231,11 +232,11 @@ fun AppsDeveloperScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                 shape = RoundedCornerShape(20.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.5f)),
+                                border = BorderStroke(0.5.dp, p.line),
                             ) {
                                 Column {
-                                    // 顶部背景图 + 暗色渐变融合 + 悬浮刷新与黑卡币胶囊
-                                    Box(modifier = Modifier.fillMaxWidth().height(126.dp)) {
+                                    // 顶部背景图 + 暗色渐变融合 + 悬浮刷新与黑卡币胶囊（1:1 对齐网页端）
+                                    Box(modifier = Modifier.fillMaxWidth().height(132.dp)) {
                                         if (!heroCover.isNullOrBlank()) {
                                             AsyncImage(
                                                 model = heroCover,
@@ -256,8 +257,8 @@ fun AppsDeveloperScreen(
                                             modifier = Modifier.fillMaxSize().background(
                                                 Brush.verticalGradient(
                                                     colorStops = arrayOf(
-                                                        0f to Color.Black.copy(alpha = 0.16f),
-                                                        0.55f to p.surface.copy(alpha = 0.42f),
+                                                        0f to Color.Black.copy(alpha = 0.12f),
+                                                        0.52f to p.surface.copy(alpha = 0.36f),
                                                         1f to p.surface,
                                                     ),
                                                 ),
@@ -266,54 +267,53 @@ fun AppsDeveloperScreen(
                                         Row(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
-                                                .padding(10.dp),
+                                                .padding(12.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = Color.Black.copy(alpha = 0.45f),
-                                                border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.42f)),
-                                                modifier = Modifier.clickable(onClick = onOpenMall),
+                                                shape = CircleShape,
+                                                color = Color.Black.copy(alpha = 0.48f),
+                                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
+                                                modifier = Modifier.size(30.dp).clickable { viewModel.load() },
                                             ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.gold, modifier = Modifier.size(12.dp))
-                                                    Text("$blackCoins 黑卡币", color = p.gold, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = Color.White, modifier = Modifier.size(14.dp))
                                                 }
                                             }
                                             Surface(
-                                                shape = CircleShape,
-                                                color = Color.Black.copy(alpha = 0.45f),
-                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.18f)),
-                                                modifier = Modifier.size(28.dp).clickable { viewModel.load() },
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color.Black.copy(alpha = 0.52f),
+                                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
+                                                modifier = Modifier.clickable(onClick = onOpenMall),
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = Color.White, modifier = Modifier.size(13.dp))
-                                                }
+                                                Text(
+                                                    "黑卡币 $blackCoins",
+                                                    color = Color.White,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                                )
                                             }
                                         }
                                     }
 
-                                    // 头像 + 昵称 + 用户编号 + 编辑
+                                    // 头像上压背景图 + 昵称 + 官方认证 + 用户编号 + 编辑（1:1 对齐网页端）
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth().offset(y = (-18).dp),
+                                            verticalAlignment = Alignment.Bottom,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(62.dp)
+                                                    .size(64.dp)
                                                     .clip(CircleShape)
                                                     .background(p.surface2)
-                                                    .border(2.dp, p.gold.copy(alpha = 0.48f), CircleShape),
+                                                    .border(2.5.dp, p.surface, CircleShape),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 if (!heroAvatar.isNullOrBlank()) {
@@ -332,7 +332,10 @@ fun AppsDeveloperScreen(
                                                     )
                                                 }
                                             }
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Column(
+                                                modifier = Modifier.weight(1f).padding(bottom = 2.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -347,7 +350,7 @@ fun AppsDeveloperScreen(
                                                         modifier = Modifier.weight(1f, fill = false),
                                                     )
                                                     if (dev.verified) {
-                                                        AppTier3Badge("✓ 认证", accent = p.gold)
+                                                        AppTier3Badge("✓ 官方认证", accent = p.gold)
                                                     }
                                                 }
                                                 if (uidShort.isNotBlank()) {
@@ -357,16 +360,16 @@ fun AppsDeveloperScreen(
                                             Surface(
                                                 shape = RoundedCornerShape(999.dp),
                                                 color = p.surface2,
-                                                border = BorderStroke(0.6.dp, p.lineStrong),
-                                                modifier = Modifier.clickable { viewModel.setEditProfileOpen(true) },
+                                                border = BorderStroke(0.5.dp, p.line),
+                                                modifier = Modifier.padding(bottom = 4.dp).clickable { viewModel.setEditProfileOpen(true) },
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
-                                                    Icon(HeikaIcons.Edit, contentDescription = null, tint = p.ink2, modifier = Modifier.size(12.dp))
-                                                    Text("编辑", color = p.ink, fontSize = 11.5.sp)
+                                                    Icon(HeikaIcons.Edit, contentDescription = null, tint = p.ink2, modifier = Modifier.size(11.dp))
+                                                    Text("编辑", color = p.ink, fontSize = 11.sp)
                                                 }
                                             }
                                         }
@@ -378,29 +381,41 @@ fun AppsDeveloperScreen(
                                                 fontSize = 12.5.sp,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.offset(y = (-8).dp),
                                             )
                                         }
 
-                                        // 4 栏统一核心数据（黑卡币 / 已发布 / 总获取 / 收藏数）
-                                        HorizontalDivider(color = p.line.copy(alpha = 0.6f), thickness = 0.5.dp)
-                                        Row(modifier = Modifier.fillMaxWidth()) {
-                                            Column(
-                                                modifier = Modifier.weight(1f).clickable(onClick = onOpenMall),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        // 4 栏统一核心数据（独立微凹圆角容器 + 极细竖线分隔，1:1 对齐网页端）
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = p.surface2.copy(alpha = 0.65f),
+                                            border = BorderStroke(0.5.dp, p.line),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(blackCoins.toString(), color = p.gold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                                Text("黑卡币", color = p.ink3, fontSize = 11.sp)
+                                                Column(
+                                                    modifier = Modifier.weight(1f).clickable(onClick = onOpenMall),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(blackCoins.toString(), color = p.gold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                    Text("黑卡币", color = p.ink3, fontSize = 11.sp)
+                                                }
+                                                Box(Modifier.width(0.5.dp).height(22.dp).background(p.line))
+                                                DevStatCol(ws.apps.size.toString(), "已发布", Modifier.weight(1f))
+                                                Box(Modifier.width(0.5.dp).height(22.dp).background(p.line))
+                                                DevStatCol(ws.totalAcquisitions.toString(), "总获取", Modifier.weight(1f))
+                                                Box(Modifier.width(0.5.dp).height(22.dp).background(p.line))
+                                                DevStatCol(favoriteCount.toString(), "收藏数", Modifier.weight(1f))
                                             }
-                                            DevStatCol(ws.apps.size.toString(), "已发布", Modifier.weight(1f))
-                                            DevStatCol(ws.totalAcquisitions.toString(), "总获取", Modifier.weight(1f))
-                                            DevStatCol(favoriteCount.toString(), "收藏数", Modifier.weight(1f))
                                         }
 
-                                        // 4 宫格圆角快捷入口（对标主站我的页）
-                                        HorizontalDivider(color = p.line.copy(alpha = 0.6f), thickness = 0.5.dp)
+                                        // 4 宫格圆角快捷入口（1:1 对齐网页端深灰圆环 + 暖金图标）
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             listOf(
@@ -414,16 +429,16 @@ fun AppsDeveloperScreen(
                                                         .weight(1f)
                                                         .clip(RoundedCornerShape(12.dp))
                                                         .clickable(onClick = action)
-                                                        .padding(vertical = 6.dp),
+                                                        .padding(vertical = 4.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally,
                                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                                 ) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(38.dp)
+                                                            .size(40.dp)
                                                             .clip(CircleShape)
-                                                            .background(p.gold.copy(alpha = 0.12f))
-                                                            .border(0.6.dp, p.gold.copy(alpha = 0.3f), CircleShape),
+                                                            .background(p.surface2)
+                                                            .border(0.5.dp, p.line, CircleShape),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         Icon(icon, contentDescription = label, tint = p.gold, modifier = Modifier.size(16.dp))
@@ -434,7 +449,6 @@ fun AppsDeveloperScreen(
                                         }
 
                                         // 托管空间进度条
-                                        HorizontalDivider(color = p.line.copy(alpha = 0.6f), thickness = 0.5.dp)
                                         val usedMb = ws.storageUsedBytes / (1024f * 1024f)
                                         val quotaGb = (ws.storageQuotaBytes / (1024f * 1024f * 1024f)).coerceAtLeast(1f)
                                         val pct = (ws.storageUsedBytes.toFloat() / ws.storageQuotaBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
@@ -465,7 +479,7 @@ fun AppsDeveloperScreen(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                    border = BorderStroke(0.5.dp, p.line),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(
@@ -514,7 +528,7 @@ fun AppsDeveloperScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                 shape = RoundedCornerShape(14.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                border = BorderStroke(0.5.dp, p.line),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -583,7 +597,7 @@ fun AppsDeveloperScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                 shape = RoundedCornerShape(16.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                border = BorderStroke(0.5.dp, p.line),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     // 顶部折叠标题栏（默认折叠）
@@ -621,7 +635,7 @@ fun AppsDeveloperScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(10.dp),
                                         color = p.surface2.copy(alpha = 0.8f),
-                                        border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.55f)),
+                                        border = BorderStroke(0.5.dp, p.line),
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
@@ -709,7 +723,7 @@ fun AppsDeveloperScreen(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 shape = RoundedCornerShape(14.dp),
                                                 color = p.surface2.copy(alpha = 0.65f),
-                                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.55f)),
+                                                border = BorderStroke(0.5.dp, p.line),
                                             ) {
                                                 Column(
                                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -834,7 +848,7 @@ fun AppsDeveloperScreen(
                                                         Surface(
                                                             shape = RoundedCornerShape(9.dp),
                                                             color = if (moreOpen) p.gold.copy(alpha = 0.14f) else p.surface,
-                                                            border = BorderStroke(0.5.dp, if (moreOpen) p.gold.copy(alpha = 0.45f) else p.line.copy(alpha = 0.65f)),
+                                                            border = BorderStroke(0.5.dp, if (moreOpen) p.gold.copy(alpha = 0.45f) else p.lineStrong),
                                                             modifier = Modifier.clickable {
                                                                 expandedMoreAppId = if (moreOpen) null else item.id
                                                             },
@@ -857,7 +871,7 @@ fun AppsDeveloperScreen(
                                                                 .fillMaxWidth()
                                                                 .clip(RoundedCornerShape(10.dp))
                                                                 .background(p.surface.copy(alpha = 0.9f))
-                                                                .border(0.5.dp, p.line.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                                                .border(0.5.dp, p.line, RoundedCornerShape(10.dp))
                                                                 .padding(8.dp),
                                                             verticalArrangement = Arrangement.spacedBy(7.dp),
                                                         ) {
@@ -924,7 +938,7 @@ fun AppsDeveloperScreen(
                                                                 Surface(
                                                                     shape = RoundedCornerShape(7.dp),
                                                                     color = p.surface.copy(alpha = 0.72f),
-                                                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                                                    border = BorderStroke(0.5.dp, p.line),
                                                                 ) {
                                                                     Row(
                                                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -967,7 +981,7 @@ fun AppsDeveloperScreen(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                    border = BorderStroke(0.5.dp, p.line),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text("应用转让与认领", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)

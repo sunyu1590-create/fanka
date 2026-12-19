@@ -599,14 +599,18 @@ class AppsRepository @Inject constructor(
         val data = request("/api/v1/apps/developer?view=workspace") ?: JSONObject()
         val profileObj = data.optJSONObject("userProfile")
         val parsedProfile = profileObj?.let { up ->
+            val rawAvatar = up.optString("avatarUrl").ifBlank { up.optString("avatar_url") }
+            val rawCover = up.optString("coverUrl").ifBlank { up.optString("cover_url") }
+            val coins = if (up.has("blackCoins")) up.optInt("blackCoins", 0) else up.optInt("black_coins", 0)
+            val favs = if (up.has("favoriteCount")) up.optInt("favoriteCount", 0) else up.optInt("favorite_count", 0)
             DevUserProfile(
                 id = up.optString("id"),
                 nickname = up.optString("nickname"),
                 bio = up.optString("bio"),
-                avatarUrl = resolveAppMediaUrl(up.optString("avatar_url")),
-                coverUrl = resolveAppMediaUrl(up.optString("cover_url")),
-                blackCoins = up.optInt("black_coins", 0),
-                favoriteCount = up.optInt("favorite_count", 0),
+                avatarUrl = resolveAppMediaUrl(rawAvatar),
+                coverUrl = resolveAppMediaUrl(rawCover),
+                blackCoins = coins,
+                favoriteCount = favs,
             )
         }
         val devObj = data.optJSONObject("developer")

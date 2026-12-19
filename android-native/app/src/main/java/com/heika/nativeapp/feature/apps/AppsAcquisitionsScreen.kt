@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaLiquidSegmentedBar
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -71,7 +72,14 @@ fun AppsAcquisitionsScreen(
 
     LaunchedEffect(Unit) { viewModel.load() }
 
-    val acqList = state.data?.acquisitions.orEmpty()
+    val rawAcqList = state.data?.acquisitions.orEmpty()
+    val acqList = remember(rawAcqList) {
+        val seen = LinkedHashSet<String>()
+        rawAcqList.filter { rec ->
+            val key = rec.appId.ifBlank { rec.appSlug.ifBlank { rec.id } }
+            seen.add(key)
+        }
+    }
     val favList = state.data?.favorites.orEmpty()
     val hostedCount = acqList.count { it.channelType == "heika_hosted" }
 
@@ -105,7 +113,7 @@ fun AppsAcquisitionsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 1. 标题与快捷操作（1:1 对标截图 5）
+                // 1. 标题与快捷胶囊按钮（圆角胶囊 + 压缩高度）
                 item {
                     Row(
                         modifier = Modifier
@@ -117,44 +125,54 @@ fun AppsAcquisitionsScreen(
                         Text("已获取", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(999.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                border = BorderStroke(0.5.dp, p.line),
                                 modifier = Modifier.clickable(onClick = onOpenDiscover),
                             ) {
-                                Text("去发现应用", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
+                                Text("去发现应用", color = p.ink, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
                             }
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(999.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                border = BorderStroke(0.5.dp, p.line),
                                 modifier = Modifier.clickable { viewModel.load() },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Icon(HeikaIcons.Retry, contentDescription = null, tint = p.ink, modifier = Modifier.size(13.dp))
-                                    Text("刷新", color = p.ink, fontSize = 12.sp)
+                                    Icon(HeikaIcons.Retry, contentDescription = null, tint = p.ink, modifier = Modifier.size(12.dp))
+                                    Text("刷新", color = p.ink, fontSize = 11.5.sp)
                                 }
                             }
                         }
                     }
                 }
 
-                // 2. 4 栏数字概览
+                // 2. 统一细描边 4 栏数字概览条（对齐我的页统计条）
                 item {
-                    Row(
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = p.surface,
+                        border = BorderStroke(0.5.dp, p.line),
                     ) {
-                        AcqStatCell((state.data?.entitlementsCount ?: 0).toString(), "已购权益", Modifier.weight(1f))
-                        AcqStatCell(favList.size.toString(), "应用收藏", Modifier.weight(1f))
-                        AcqStatCell(hostedCount.toString(), "托管下载", Modifier.weight(1f))
-                        AcqStatCell(state.laterApps.size.toString(), "稍后安装", Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AcqStatCell((state.data?.entitlementsCount ?: 0).toString(), "已购权益", Modifier.weight(1f))
+                            Box(Modifier.width(0.5.dp).height(20.dp).background(p.line))
+                            AcqStatCell(favList.size.toString(), "应用收藏", Modifier.weight(1f))
+                            Box(Modifier.width(0.5.dp).height(20.dp).background(p.line))
+                            AcqStatCell(hostedCount.toString(), "托管下载", Modifier.weight(1f))
+                            Box(Modifier.width(0.5.dp).height(20.dp).background(p.line))
+                            AcqStatCell(state.laterApps.size.toString(), "稍后安装", Modifier.weight(1f))
+                        }
                     }
                 }
 
@@ -184,7 +202,7 @@ fun AppsAcquisitionsScreen(
                                 .padding(horizontal = 16.dp),
                             shape = RoundedCornerShape(14.dp),
                             color = p.surface,
-                            border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                            border = BorderStroke(0.5.dp, p.line),
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = if (expanded) 14.dp else 11.dp),
@@ -315,23 +333,27 @@ fun AppsAcquisitionsScreen(
                     }
                 }
 
-                // 4. 分栏切换
+                // 4. 液态玻璃分段选择栏
                 item {
                     val tabs = listOf(
                         "all" to "全部",
-                        "hosted" to "托管下载",
-                        "external" to "外链访问",
+                        "hosted" to "托管",
+                        "external" to "外链",
                         "favorites" to "收藏",
-                        "later" to "稍后安装",
+                        "later" to "待装",
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(tabs, key = { it.first }) { (key, label) ->
-                            AppFilterPill(label, state.filterTab == key) { viewModel.selectTab(key) }
-                        }
-                    }
+                    val selectedIdx = tabs.indexOfFirst { it.first == state.filterTab }.coerceAtLeast(0)
+                    HeikaLiquidSegmentedBar(
+                        labels = tabs.map { it.second },
+                        selectedIndex = selectedIdx,
+                        onSelect = { idx -> viewModel.selectTab(tabs[idx].first) },
+                        hazeState = hazeState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        height = 38.dp,
+                        fontSize = 12.sp,
+                    )
                 }
 
                 // 5. 列表内容
@@ -491,22 +513,20 @@ fun AppsAcquisitionsScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 ) {
                                                     AppSquircleIcon(rec.appIconUrl, rec.appName, size = 44.dp)
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(rec.appName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                                        Text(rec.createdAt.take(10), color = p.ink3, fontSize = 11.sp)
+                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Text(rec.appName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        val chLabel = if (rec.channelType == "heika_hosted") "托管下载" else "外链访问"
+                                                        Text("$chLabel · ${rec.createdAt.take(10)}", color = p.ink3, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     }
-                                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                        AppTier3Badge(if (rec.channelType == "heika_hosted") "托管下载" else "外链访问")
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .height(28.dp)
-                                                                .clip(RoundedCornerShape(999.dp))
-                                                                .background(p.surface3)
-                                                                .padding(horizontal = 11.dp),
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            Text("打开", color = p.gold, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                                        }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .height(30.dp)
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(p.surface3)
+                                                            .padding(horizontal = 14.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text("打开", color = p.gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                     }
                                                 }
                                             }

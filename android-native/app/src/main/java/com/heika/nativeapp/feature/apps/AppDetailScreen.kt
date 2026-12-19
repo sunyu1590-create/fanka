@@ -490,7 +490,7 @@ fun AppDetailScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp),
                                 shape = RoundedCornerShape(14.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                border = BorderStroke(0.5.dp, p.line),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("应用介绍", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -606,7 +606,7 @@ fun AppDetailScreen(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                    border = BorderStroke(0.5.dp, p.line),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Row(
@@ -713,7 +713,7 @@ fun AppDetailScreen(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                    border = BorderStroke(0.5.dp, p.line),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("版本记录", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -808,7 +808,7 @@ fun AppDetailScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                 shape = RoundedCornerShape(14.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                border = BorderStroke(0.5.dp, p.line),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("相关社区评测与教程", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -1295,7 +1295,7 @@ private fun AppReviewsSection(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
         color = p.surface,
-        border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+        border = BorderStroke(0.5.dp, p.line),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

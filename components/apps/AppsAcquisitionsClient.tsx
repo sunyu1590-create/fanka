@@ -163,7 +163,19 @@ export default function AppsAcquisitionsClient() {
     (a) => a.event_type === "download_authorized" || a.event_type === "download_completed",
   ).length;
 
-  const filteredAcq = (data?.acquisitions || []).filter((a) => {
+  const dedupedAcq = (() => {
+    const seen = new Set<string>();
+    const out: AcqData["acquisitions"] = [];
+    for (const a of data?.acquisitions || []) {
+      const key = a.app_id || a.apps?.slug || a.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(a);
+    }
+    return out;
+  })();
+
+  const filteredAcq = dedupedAcq.filter((a) => {
     if (tab === "downloads") return a.event_type === "download_authorized" || a.event_type === "download_completed";
     if (tab === "external") return a.event_type === "external_visit";
     return true;
@@ -276,11 +288,11 @@ export default function AppsAcquisitionsClient() {
             <h1 className="apc-page-title">已获取</h1>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <Link href={`/apps/discover${suffix}`} className="apps-btn-ghost">
+            <Link href={`/apps/discover${suffix}`} className="apps-btn-ghost" style={{ borderRadius: 999, padding: "5px 12px", fontSize: 12, minHeight: 30 }}>
               去发现应用
             </Link>
-            <button type="button" className="apps-btn-ghost" onClick={() => void load()} disabled={loading}>
-              <IpRefresh size={14} /> 刷新
+            <button type="button" className="apps-btn-ghost" style={{ borderRadius: 999, padding: "5px 12px", fontSize: 12, minHeight: 30 }} onClick={() => void load()} disabled={loading}>
+              <IpRefresh size={13} /> 刷新
             </button>
           </div>
         </div>
