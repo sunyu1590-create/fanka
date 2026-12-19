@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, BookOpen, CheckCircle2, Compass, Globe, Smartphone, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookOpen, Compass, Sparkles } from "lucide-react";
 import { APP_VERSION } from "@/lib/version";
 import { RELEASES } from "@/lib/release-notes";
 
@@ -12,7 +12,6 @@ export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void;
     <button className="back settings-back" onClick={onBack}><ArrowLeft size={18}/> 设置</button>
     <header className="about-brand-block">
       <Image src="/icons/heika-192.png" alt="黑卡品牌标识" width={72} height={72} priority />
-      <div className="about-channel-badges"><span className="about-channel-pill is-release"><Smartphone size={12}/>APP · 正式版</span><span className="about-channel-pill is-beta"><Globe size={12}/>网页版 · beta版</span><span className="about-channel-pill is-ok"><CheckCircle2 size={12}/>v{APP_VERSION} 最新</span></div>
       <h1>黑卡 HEIKA</h1>
       <p className="about-slogan">翻开未知，遇见新的想法。</p>
       <span>探索 · 阅读 · 连接</span>

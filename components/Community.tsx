@@ -4283,6 +4283,28 @@ export default function Community({
     } catch(error) { toast(error instanceof Error?error.message:"图片替换失败，请重试"); } finally { setUploadingImages(false); }
   };
 
+  const insertComposerInlineImage = useCallback(async (file: File): Promise<string | null> => {
+    if (!accountId) { toast("请先登录后再插入图片"); return null; }
+    try {
+      const compressed = await compressUploadImage(file);
+      const db = await browserDb();
+      const { data: session } = await db.auth.getSession();
+      if (!session.session) { toast("登录状态已失效，请重新登录"); return null; }
+      const result = await uploadManager.enqueue({
+        file: compressed,
+        token: session.session.access_token,
+        uploadId: crypto.randomUUID(),
+        sortOrder: 0,
+        target: { kind: "staging" },
+      });
+      toast("图片已插入正文光标处");
+      return `/api/v1/media?path=${encodeURIComponent(result.path)}&redirect=1`;
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "图片上传失败，请重试");
+      return null;
+    }
+  }, [accountId, toast]);
+
   const chooseComposerImages = async (files: FileList | null) => {
     if (!files?.length || uploadingImages || isPublishing) return;
     const validation = validateComposerFiles(Array.from(files), composerImages.length);
@@ -7910,7 +7932,7 @@ export default function Community({
                   <div><strong>这是工具 / 教程类内容</strong><small>除了发帖，也可以上架到应用中心；审核通过后会自动关联回这篇帖子，读者可从帖子直接打开应用。</small></div>
                   <Link href="/apps/developer/publish" className="soft-button">去应用中心发布</Link>
                 </section>}
-                <ComposerTextEditor title={title} body={body} error={composerValidation} onTitle={changeComposerTitle} onBody={changeComposerBody} onPasteFiles={(files) => void chooseComposerImages(files)}/>
+                <ComposerTextEditor title={title} body={body} error={composerValidation} onTitle={changeComposerTitle} onBody={changeComposerBody} onPasteFiles={(files) => void chooseComposerImages(files)} onInsertInlineImage={insertComposerInlineImage}/>
                 <section className={`ai-workbench-demo${aiWorkbenchOpen ? " is-open" : ""}`} aria-label="AI 创作工作台">
                   <button type="button" className="ai-workbench-trigger" aria-expanded={aiWorkbenchOpen} onClick={() => setAiWorkbenchOpen((open) => !open)}><span><Sparkles size={17}/><strong>AI 创作工作台</strong></span><small>{aiWorkbenchOpen ? "收起工作台" : "润色、扩写、标题与话题建议"}</small><ChevronDown size={17}/></button>
                   {aiWorkbenchOpen && <div className="ai-workbench-body">
@@ -8115,7 +8137,7 @@ export default function Community({
                 <div className="composer-markdown-actions"><button type="button" className="primary-button" onClick={applyMarkdownOptimize}>使用此版本</button><button type="button" className="soft-button" onClick={() => void copyMarkdownOptimize()}>复制</button><button type="button" className="soft-button" onClick={() => setMarkdownOptimizeOpen(false)}>取消</button></div>
               </>}
             </ComposerSheet>}
-            {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title="图片管理" full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview"><img src={image.url} alt={`第 ${index+1} 张图片预览`}/><div className="composer-media-actions"><button type="button" onClick={()=>{const snippet=`\n\n![图片 ${index+1}](${image.url})\n\n`; changeComposerBody(body.trim() ? `${body.trimEnd()}${snippet}` : snippet.trimStart()); setComposerMediaId(null); toast("已插入正文，可继续调整位置");}}>插入正文</button><button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button><label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label><button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
+            {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title="图片管理" full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview"><img src={image.url} alt={`第 ${index+1} 张图片预览`}/><div className="composer-media-actions"><button type="button" onClick={()=>{const targetUrl=image.path ? `/api/v1/media?path=${encodeURIComponent(image.path)}&redirect=1` : image.url; const snippet=`\n\n![图片 ${index+1}](${targetUrl})\n\n`; changeComposerBody(body.trim() ? `${body.trimEnd()}${snippet}` : snippet.trimStart()); setComposerMediaId(null); toast("已插入正文，可继续调整位置");}}>插入正文</button><button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button><label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label><button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
             {modal === "write" && composerHelpTip && <ComposerSheet title={composerHelpTip === "series" ? "加入合集说明" : composerHelpTip === "help" ? "求助帖规则说明" : "互动投票说明"} onClose={() => setComposerHelpTip(null)}>
               <div className="composer-help-tip-body">
                 {composerHelpTip === "series" && <><p>合集用于把系列文章、教程或资源归档在一起，方便读者按章节连续阅读。</p><p>{writeChannel === "ai" ? "AI 内容与社区作品共用同一套合集，详情页与个人主页都会展示。" : "合集可在「我的 → 作品管理」中创建和管理，发布后也能随时把作品加进去。"}</p></>}

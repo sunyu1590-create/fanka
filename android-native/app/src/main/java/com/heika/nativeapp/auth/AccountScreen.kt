@@ -29,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -427,6 +428,100 @@ fun AccountScreen(
                 }
             }
         }
+    }
+
+    state.mfaChallenge?.let { challenge ->
+        var selectedMethod by remember(challenge.mfaTicket) {
+            mutableStateOf(
+                when {
+                    challenge.allowTotp -> "totp"
+                    challenge.allowEmail -> "email"
+                    else -> "security_questions"
+                },
+            )
+        }
+        var mfaCode by remember(challenge.mfaTicket) { mutableStateOf("") }
+        var ans1 by remember(challenge.mfaTicket) { mutableStateOf("") }
+        var ans2 by remember(challenge.mfaTicket) { mutableStateOf("") }
+        com.heika.nativeapp.ui.HeikaAlertDialog(
+            onDismissRequest = { if (!state.busy) viewModel.dismissMfaChallenge() },
+            title = { Text("二级验证（Beta）") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (challenge.allowTotp) {
+                            FilterChip(
+                                selected = selectedMethod == "totp",
+                                onClick = { selectedMethod = "totp"; mfaCode = "" },
+                                label = { Text("认证器", fontSize = 11.5.sp) },
+                            )
+                        }
+                        if (challenge.allowEmail) {
+                            FilterChip(
+                                selected = selectedMethod == "email",
+                                onClick = { selectedMethod = "email"; mfaCode = "" },
+                                label = { Text("邮箱码", fontSize = 11.5.sp) },
+                            )
+                        }
+                        if (challenge.allowQuestions) {
+                            FilterChip(
+                                selected = selectedMethod == "security_questions",
+                                onClick = { selectedMethod = "security_questions" },
+                                label = { Text("密保", fontSize = 11.5.sp) },
+                            )
+                        }
+                    }
+                    when (selectedMethod) {
+                        "totp" -> {
+                            Text("请输入身份认证器当前显示的 6 位动态码。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedTextField(
+                                value = mfaCode,
+                                onValueChange = { mfaCode = it.filter(Char::isDigit).take(6) },
+                                label = { Text("6 位动态码") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        "email" -> {
+                            Text("发送验证码至 ${challenge.emailMasked.ifBlank { "绑定邮箱" }}。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = mfaCode,
+                                    onValueChange = { mfaCode = it.filter(Char::isDigit).take(6) },
+                                    label = { Text("6 位验证码") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(enabled = !state.busy, onClick = { viewModel.sendMfaEmailCode() }) {
+                                    Text(if (state.mfaEmailSent) "重发" else "发送")
+                                }
+                            }
+                        }
+                        else -> {
+                            Text("1. ${challenge.questions.getOrNull(0) ?: "密保问题 1"}", fontSize = 12.sp)
+                            OutlinedTextField(value = ans1, onValueChange = { ans1 = it }, label = { Text("答案 1") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Text("2. ${challenge.questions.getOrNull(1) ?: "密保问题 2"}", fontSize = 12.sp)
+                            OutlinedTextField(value = ans2, onValueChange = { ans2 = it }, label = { Text("答案 2") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.busy,
+                    onClick = {
+                        if (selectedMethod == "security_questions") {
+                            viewModel.verifyMfa("security_questions", answers = listOf(ans1, ans2))
+                        } else {
+                            viewModel.verifyMfa(selectedMethod, code = mfaCode)
+                        }
+                    },
+                ) { Text(if (state.busy) "验证中…" else "确认登录") }
+            },
+            dismissButton = {
+                TextButton(enabled = !state.busy, onClick = { viewModel.dismissMfaChallenge() }) { Text("取消") }
+            },
+        )
     }
 }
 

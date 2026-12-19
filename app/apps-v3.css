@@ -595,12 +595,49 @@
 .heika-apps-shell .apps-media-body { padding: 12px; gap: 8px; }
 .heika-apps-shell .apps-media-desc { color: var(--apps-ink-2); font-size: 12px; }
 .heika-apps-shell .apps-media-stats { color: var(--apps-ink-3); }
+.heika-apps-shell .apps-continuity-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.heika-apps-shell .apps-continuity-strip::-webkit-scrollbar { display: none; }
 .heika-apps-shell .apps-continuity-card {
+  flex: 0 0 232px;
+  max-width: 78vw;
+  min-width: 0;
+  scroll-snap-align: start;
+  align-items: center;
   background: var(--apps-surface);
   border: 0;
   border-radius: 12px;
 }
-.heika-apps-shell .apps-continuity-strip { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.heika-apps-shell .apps-continuity-card .apps-continuity-copy {
+  min-width: 0;
+  flex: 1;
+}
+.heika-apps-shell .apps-continuity-card .apps-continuity-meta,
+.heika-apps-shell .apps-continuity-card .apps-continuity-meta span,
+.heika-apps-shell .apps-continuity-card .apps-continuity-copy strong,
+.heika-apps-shell .apps-continuity-card .apps-continuity-cta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (min-width: 768px) {
+  .heika-apps-shell .apps-continuity-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    overflow-x: visible;
+  }
+  .heika-apps-shell .apps-continuity-card {
+    flex: none;
+    max-width: none;
+  }
+}
 
 /* ---------- 6. 发现页 ---------- */
 .apc-discover-flow {

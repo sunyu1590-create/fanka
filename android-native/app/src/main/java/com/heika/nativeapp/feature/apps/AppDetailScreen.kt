@@ -1269,10 +1269,16 @@ private fun AppReviewsSection(
 ) {
     val p = rememberAppsPalette()
     var confirmDelete by remember { mutableStateOf(false) }
+    var reviewsExpanded by remember { mutableStateOf(false) }
     val totalCount = detail.ratingBreakdown.values.sum().coerceAtLeast(1)
     val myReview = detail.myReview
     val otherReviews = remember(detail.reviews, myReview?.id) {
-        detail.reviews.filter { it.id != myReview?.id }
+        detail.reviews
+            .filter { it.id != myReview?.id }
+            .sortedWith(compareByDescending<com.heika.nativeapp.data.AppReview> { it.likeCount }.thenByDescending { it.createdAt })
+    }
+    val displayedReviews = remember(otherReviews, reviewsExpanded) {
+        if (reviewsExpanded) otherReviews else otherReviews.take(3)
     }
     val versionLabel = detail.app.versions.firstOrNull { it.latest }?.name ?: detail.app.versions.firstOrNull()?.name.orEmpty()
 
@@ -1280,6 +1286,7 @@ private fun AppReviewsSection(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(p.surface)
+            .border(0.7.dp, p.lineStrong, RoundedCornerShape(16.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1308,6 +1315,7 @@ private fun AppReviewsSection(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(p.surface2)
+                .border(0.6.dp, p.line, RoundedCornerShape(12.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1397,7 +1405,7 @@ private fun AppReviewsSection(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(p.gold.copy(alpha = 0.08f))
-                        .then(Modifier),
+                        .border(0.6.dp, p.goldLine, RoundedCornerShape(12.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
@@ -1460,6 +1468,7 @@ private fun AppReviewsSection(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(p.surface2)
+                        .border(0.6.dp, p.line, RoundedCornerShape(12.dp))
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1553,6 +1562,7 @@ private fun AppReviewsSection(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(p.surface2)
+                        .border(0.6.dp, p.line, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1592,7 +1602,10 @@ private fun AppReviewsSection(
         if (otherReviews.isNotEmpty()) {
             HorizontalDivider(color = if (LocalHeikaDark.current) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f), thickness = 0.7.dp)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                otherReviews.forEach { rev ->
+                displayedReviews.forEachIndexed { idx, rev ->
+                    if (idx > 0) {
+                        HorizontalDivider(color = p.line.copy(alpha = 0.7f), thickness = 0.5.dp)
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1618,6 +1631,57 @@ private fun AppReviewsSection(
                             )
                         }
                         Text(rev.body, color = p.ink2, fontSize = 12.5.sp, lineHeight = 19.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (rev.likedByMe) p.gold.copy(alpha = 0.14f) else Color.Transparent)
+                                    .border(
+                                        0.6.dp,
+                                        if (rev.likedByMe) p.goldLine else p.line,
+                                        RoundedCornerShape(999.dp),
+                                    )
+                                    .clickable { viewModel.toggleReviewLike(rev.id) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (rev.likedByMe) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
+                                    contentDescription = "点赞评价",
+                                    tint = if (rev.likedByMe) p.gold else p.ink3,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = if (rev.likeCount > 0) "${rev.likeCount}" else "赞",
+                                    color = if (rev.likedByMe) p.gold else p.ink3,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (rev.likedByMe) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (otherReviews.size > 3) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(p.surface2)
+                            .border(0.6.dp, p.line, RoundedCornerShape(10.dp))
+                            .clickable { reviewsExpanded = !reviewsExpanded }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (reviewsExpanded) "收起更多评价" else "展开其余 ${otherReviews.size - 3} 条评价",
+                            color = p.ink2,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
             }

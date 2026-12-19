@@ -30,7 +30,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -76,6 +78,7 @@ fun AppsPublishScreen(
     editAppId: String? = null,
     onBack: () -> Unit,
     onSaved: () -> Unit,
+    onOpenWebPublish: (String) -> Unit = {},
     viewModel: AppsPublishViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -90,6 +93,7 @@ fun AppsPublishScreen(
     var descMode by remember { mutableStateOf("write") } // "write" | "preview"
     var categoryExpanded by remember { mutableStateOf(false) }
     var pricingExpanded by remember { mutableStateOf(false) }
+    var showNativeUnavailableDialog by remember { mutableStateOf(false) }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -162,29 +166,152 @@ fun AppsPublishScreen(
                     }
                 }
                 item {
-                    ChooserActionCard(
-                        icon = HeikaIcons.Add,
-                        title = "新建空白应用",
-                        subtitle = "从头创建一款桌面、移动、开源或 Web 应用",
-                        onClick = { viewModel.startBlank() },
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    showNativeUnavailableDialog = true
+                                    HeikaNoticeBus.show("原生发布当前暂不可用，请使用网页端发布")
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = p.surface2.copy(alpha = 0.72f),
+                            border = BorderStroke(0.7.dp, p.line),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = p.surface,
+                                        border = BorderStroke(0.6.dp, p.line),
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(HeikaIcons.Locked, contentDescription = null, tint = p.ink3, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = p.surface,
+                                        border = BorderStroke(0.5.dp, p.lineStrong),
+                                    ) {
+                                        Text(
+                                            "暂不可用",
+                                            color = p.ink3,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Text("原生发布", color = p.ink2, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "App 端原生编辑暂已停用，推荐使用网页端",
+                                    color = p.ink3,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(enabled = !state.syncingDraftToWeb) {
+                                    viewModel.prepareWebPublish(
+                                        context = context,
+                                        webPath = "/apps/developer/publish?app=1&from=app",
+                                        onReady = onOpenWebPublish,
+                                    )
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = p.gold.copy(alpha = 0.08f),
+                            border = BorderStroke(0.85.dp, p.goldLine),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = p.gold.copy(alpha = 0.16f),
+                                        border = BorderStroke(0.6.dp, p.goldLine),
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(HeikaIcons.Globe, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = p.gold.copy(alpha = 0.18f),
+                                        border = BorderStroke(0.5.dp, p.goldLine),
+                                    ) {
+                                        Text(
+                                            if (state.syncingDraftToWeb) "同步中…" else "推荐",
+                                            color = p.gold,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Text("网页端发布", color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "功能完整，支持视频上传、AI 提示词与草稿同步",
+                                    color = p.ink2,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                )
+                            }
+                        }
+                    }
                 }
                 if (state.hasLocalDraft) {
                     item {
                         ChooserActionCard(
                             icon = HeikaIcons.Edit,
-                            title = "继续本机草稿：${state.localDraftName}",
-                            subtitle = "上次编辑于 ${state.localDraftTime}",
-                            onClick = { viewModel.restoreLocalDraft(context) },
+                            title = "继续云端草稿：${state.localDraftName}",
+                            subtitle = "上次编辑于 ${state.localDraftTime.ifBlank { "刚刚" }} · 同步至网页端继续编辑",
+                            onClick = {
+                                if (!state.syncingDraftToWeb) {
+                                    viewModel.prepareWebPublish(
+                                        context = context,
+                                        webPath = "/apps/developer/publish?app=1&from=app",
+                                        onReady = onOpenWebPublish,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
                 item {
                     ChooserActionCard(
                         icon = HeikaIcons.Sparkles,
-                        title = "使用示范模板体验",
-                        subtitle = "一键预填标准字段结构，快速了解上架规范",
-                        onClick = { viewModel.applyDemoTemplate() },
+                        title = "网页端体验示范模板",
+                        subtitle = "前往网页端一键预填标准字段结构，快速了解上架规范",
+                        onClick = {
+                            if (!state.syncingDraftToWeb) {
+                                viewModel.prepareWebPublish(
+                                    context = context,
+                                    webPath = "/apps/developer/publish?app=1&from=app",
+                                    onReady = onOpenWebPublish,
+                                )
+                            }
+                        },
                     )
                 }
                 if (state.existingApps.isNotEmpty()) {
@@ -209,7 +336,9 @@ fun AppsPublishScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { viewModel.editExisting(app) }
+                                            .clickable {
+                                                onOpenWebPublish("/apps/developer/publish?app=1&appId=${Uri.encode(app.id)}&from=app")
+                                            }
                                             .padding(vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -234,6 +363,42 @@ fun AppsPublishScreen(
                 onBack = onBack,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
+
+            if (showNativeUnavailableDialog) {
+                AlertDialog(
+                    onDismissRequest = { showNativeUnavailableDialog = false },
+                    containerColor = p.surface,
+                    titleContentColor = p.ink,
+                    textContentColor = p.ink2,
+                    title = { Text("原生发布暂不可用", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
+                    text = {
+                        Text(
+                            "为保证封面、演示视频与审核规范体验一致，App 端原生发布入口暂时停用。推荐直接前往网页端发布，本机草稿将自动实时同步。",
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showNativeUnavailableDialog = false
+                                viewModel.prepareWebPublish(
+                                    context = context,
+                                    webPath = "/apps/developer/publish?app=1&from=app",
+                                    onReady = onOpenWebPublish,
+                                )
+                            },
+                        ) {
+                            Text("前往网页端发布", color = p.gold, fontWeight = FontWeight.SemiBold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showNativeUnavailableDialog = false }) {
+                            Text("知道了", color = p.ink3)
+                        }
+                    },
+                )
+            }
         } else {
             // 四步向导 / 全览主表单（接入 hazeSource + 液态玻璃顶底栏）
             val topPad = rememberAppsTopContentPadding(96.dp)
@@ -270,7 +435,6 @@ fun AppsPublishScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     var ghUseAi by rememberSaveable { mutableStateOf(true) }
-                                    var ghMirror by rememberSaveable { mutableStateOf(true) }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -295,7 +459,7 @@ fun AppsPublishScreen(
                                             shape = RoundedCornerShape(10.dp),
                                             color = if (state.syncingGithub) p.surface3 else p.gold,
                                             modifier = Modifier.clickable(enabled = !state.syncingGithub) {
-                                                viewModel.syncGithubRepo(useAi = ghUseAi, mirrorImages = ghMirror)
+                                                viewModel.syncGithubRepo(useAi = ghUseAi, mirrorImages = false)
                                             },
                                         ) {
                                             Text(
@@ -317,19 +481,6 @@ fun AppsPublishScreen(
                                             Text(
                                                 if (ghUseAi) "DeepSeek 精编 · 开" else "DeepSeek 精编 · 关",
                                                 color = if (ghUseAi) p.gold else p.ink3,
-                                                fontSize = 10.5.sp,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            )
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (ghMirror) p.jade.copy(alpha = 0.14f) else p.surface2,
-                                            border = BorderStroke(0.6.dp, if (ghMirror) p.jade.copy(alpha = 0.5f) else p.lineStrong),
-                                            modifier = Modifier.clickable { ghMirror = !ghMirror },
-                                        ) {
-                                            Text(
-                                                if (ghMirror) "转存图片 · 开" else "转存图片 · 关",
-                                                color = if (ghMirror) p.jade else p.ink3,
                                                 fontSize = 10.5.sp,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             )

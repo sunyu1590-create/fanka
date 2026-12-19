@@ -97,8 +97,72 @@ type DraftPayload = {
   versionMinOs: string;
   versionArchs: string;
   privacySummary: string;
+  appVideoUrl?: string;
   updatedAt: string;
+  updatedAtMs?: number;
 };
+
+function normalizeDraftPayload(raw: unknown): DraftPayload | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const appName = String(r.appName ?? r.name ?? "").trim();
+  const appTagline = String(r.appTagline ?? r.tagline ?? "").trim();
+  const appDesc = String(r.appDesc ?? r.description ?? "").trim();
+  if (!appName && !appTagline && !appDesc) return null;
+  const rawMode = String(r.licenseMode ?? r.openSourceMode ?? "closed");
+  const licenseMode: LicenseMode =
+    rawMode === "oss_preset" || rawMode === "osi"
+      ? "oss_preset"
+      : rawMode === "oss_custom" || rawMode === "custom"
+        ? "oss_custom"
+        : "closed";
+  const rawChannels = Array.isArray(r.channelsList)
+    ? r.channelsList
+    : Array.isArray(r.channels)
+      ? r.channels
+      : [];
+  const channelsList: ChannelDraft[] = rawChannels
+    .map((c) => {
+      if (!c || typeof c !== "object") return null;
+      const item = c as Record<string, unknown>;
+      const channelType = String(item.channelType ?? item.type ?? "web_app");
+      const label = String(item.label ?? "Web 在线体验");
+      const url = String(item.url ?? "");
+      return { channelType, label, url };
+    })
+    .filter((c): c is ChannelDraft => Boolean(c));
+  const rawUpdatedAtMs = Number(r.updatedAtMs ?? 0);
+  const updatedAtMs = Number.isFinite(rawUpdatedAtMs) && rawUpdatedAtMs > 0 ? rawUpdatedAtMs : undefined;
+  const updatedAt = String(
+    r.updatedAt ??
+      r.savedAt ??
+      (updatedAtMs ? new Date(updatedAtMs).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : ""),
+  );
+  return {
+    appName,
+    appTagline,
+    appCategoryId: String(r.appCategoryId ?? r.categoryId ?? ""),
+    appTags: Array.isArray(r.appTags ?? r.tags) ? ((r.appTags ?? r.tags) as unknown[]).map(String).filter(Boolean).slice(0, 6) : [],
+    licenseMode,
+    appLicense: String(r.appLicense ?? r.license ?? ""),
+    appIconUrl: String(r.appIconUrl ?? r.iconUrl ?? ""),
+    appCoverUrl: String(r.appCoverUrl ?? r.coverUrl ?? ""),
+    screenshots: Array.isArray(r.screenshots) ? (r.screenshots as unknown[]).map(String).filter(Boolean).slice(0, 8) : [],
+    appDesc,
+    featureItems: Array.isArray(r.featureItems ?? r.features) ? ((r.featureItems ?? r.features) as unknown[]).map(String).filter(Boolean).slice(0, 12) : [],
+    channelsList: channelsList.length ? channelsList : [{ channelType: "web_app", label: "Web 在线体验", url: "" }],
+    appPricing: String(r.appPricing ?? r.pricingType ?? "free"),
+    storeProductIds: Array.isArray(r.storeProductIds) ? (r.storeProductIds as unknown[]).map(String).filter(Boolean) : [],
+    versionName: String(r.versionName ?? "1.0.0"),
+    versionChangelog: String(r.versionChangelog ?? r.changelog ?? ""),
+    versionMinOs: String(r.versionMinOs ?? r.minOs ?? ""),
+    versionArchs: String(r.versionArchs ?? r.targetPlatforms ?? "Web / 跨平台"),
+    privacySummary: String(r.privacySummary ?? ""),
+    appVideoUrl: String(r.appVideoUrl ?? r.videoUrl ?? ""),
+    updatedAt,
+    updatedAtMs,
+  };
+}
 
 const DRAFT_KEY = "heika-apps-publish-studio-draft-v4";
 
@@ -170,6 +234,8 @@ const CHANNEL_CONFIGS = [
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
+const MAX_VIDEO_BYTES = 30 * 1024 * 1024;
 
 function computeVersionSuggestions(baseVersion: string): { label: string; value: string }[] {
   const match = String(baseVersion || "").trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
@@ -206,6 +272,7 @@ export default function AppsPublishClient() {
   const suffix = searchParams?.get("app") === "1" ? "?app=1" : "";
   const queryAppId = searchParams?.get("appId") || "";
   const queryFromPost = searchParams?.get("from_post") || "";
+  const queryFromApp = searchParams?.get("from") === "app";
 
   const [loading, setLoading] = useState(true);
   const [devData, setDevData] = useState<DeveloperInit | null>(null);
@@ -248,7 +315,6 @@ export default function AppsPublishClient() {
   const [githubSyncUrl, setGithubSyncUrl] = useState("");
   const [githubSyncBusy, setGithubSyncBusy] = useState(false);
   const [ghUseAi, setGhUseAi] = useState(true);
-  const [ghMirrorImgs, setGhMirrorImgs] = useState(true);
   const [ghRiskHints, setGhRiskHints] = useState<string[]>([]);
   const [ghDupHint, setGhDupHint] = useState<string>("");
   const [batchOpen, setBatchOpen] = useState(false);
@@ -281,6 +347,7 @@ export default function AppsPublishClient() {
   const iconInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const shotsInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const replaceShotInputRef = useRef<HTMLInputElement | null>(null);
   const replaceShotIdxRef = useRef<number | null>(null);
   const descTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -299,10 +366,7 @@ export default function AppsPublishClient() {
   const readLocalDraft = useCallback((): DraftPayload | null => {
     if (typeof window === "undefined") return null;
     try {
-      const raw = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null") as DraftPayload | null;
-      if (raw && typeof raw === "object" && (raw.appName || raw.appTagline || raw.appDesc)) {
-        return raw;
-      }
+      return normalizeDraftPayload(JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"));
     } catch { /* ignore */ }
     return null;
   }, []);
@@ -331,6 +395,7 @@ export default function AppsPublishClient() {
     setVersionMinOs(d.versionMinOs || "");
     setVersionArchs(d.versionArchs || "Web / 跨平台");
     setPrivacySummary(d.privacySummary || "");
+    setAppVideoUrl(d.appVideoUrl || "");
   }, []);
 
   useEffect(() => {
@@ -348,6 +413,39 @@ export default function AppsPublishClient() {
         const res = (await cloudRequest("/api/v1/apps/developer")) as DeveloperInit | null;
         if (!active) return;
         setDevData(res);
+        if (!queryAppId && res?.developer) {
+          try {
+            const cloudRes = (await cloudRequest("/api/v1/apps/developer", { action: "get_cloud_draft" })) as {
+              draft?: unknown;
+              updatedAt?: number | null;
+            } | null;
+            if (active && cloudRes?.draft) {
+              const cloudDraft = normalizeDraftPayload({
+                ...(cloudRes.draft as Record<string, unknown>),
+                updatedAtMs: cloudRes.updatedAt ?? undefined,
+              });
+              if (cloudDraft) {
+                const localMs = local?.updatedAtMs || 0;
+                const cloudMs = cloudDraft.updatedAtMs || 0;
+                if (!local || cloudMs >= localMs) {
+                  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(cloudDraft)); } catch { /* ignore */ }
+                  setSavedDraftMeta({
+                    name: cloudDraft.appName || "未命名草稿",
+                    updatedAt: cloudDraft.updatedAt || "云端已同步",
+                  });
+                  if (queryFromApp) {
+                    applyDraft(cloudDraft);
+                    setPhase("editor");
+                    setFeedback("已自动同步 APP 端云端草稿");
+                  }
+                } else if (queryFromApp && local) {
+                  applyDraft(local);
+                  setPhase("editor");
+                }
+              }
+            }
+          } catch { /* 云端草稿不可用时保持本地草稿 */ }
+        }
         if (queryAppId && res?.apps) {
           const target = res.apps.find((a) => a.id === queryAppId);
           if (target) {
@@ -401,7 +499,7 @@ export default function AppsPublishClient() {
       }
     })();
     return () => { active = false; };
-  }, [queryAppId, readLocalDraft]);
+  }, [queryAppId, queryFromApp, readLocalDraft, applyDraft]);
 
   // 从工具帖跳转而来：读取帖子内容预填应用信息，提交后自动关联回原帖。
   useEffect(() => {
@@ -430,42 +528,57 @@ export default function AppsPublishClient() {
     if (phase !== "editor") return;
     if (!appName && !appTagline && !appDesc) return;
     setDraftState("saving");
+    const nowMs = Date.now();
+    const payload: DraftPayload = {
+      appName,
+      appTagline,
+      appCategoryId,
+      appTags,
+      licenseMode,
+      appLicense,
+      appIconUrl,
+      appCoverUrl,
+      screenshots,
+      appDesc,
+      featureItems,
+      channelsList,
+      appPricing,
+      storeProductIds,
+      versionName,
+      versionChangelog,
+      versionMinOs,
+      versionArchs,
+      privacySummary,
+      appVideoUrl,
+      updatedAt: new Date(nowMs).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
+      updatedAtMs: nowMs,
+    };
     const timer = window.setTimeout(() => {
       try {
-        const payload: DraftPayload = {
-          appName,
-          appTagline,
-          appCategoryId,
-          appTags,
-          licenseMode,
-          appLicense,
-          appIconUrl,
-          appCoverUrl,
-          screenshots,
-          appDesc,
-          featureItems,
-          channelsList,
-          appPricing,
-          storeProductIds,
-          versionName,
-          versionChangelog,
-          versionMinOs,
-          versionArchs,
-          privacySummary,
-          updatedAt: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
-        };
         localStorage.setItem(editingAppId ? `${DRAFT_KEY}:${editingAppId}` : DRAFT_KEY, JSON.stringify(payload));
         setDraftState("saved");
       } catch {
         setDraftState("idle");
       }
     }, 450);
-    return () => window.clearTimeout(timer);
+    const cloudTimer = !editingAppId
+      ? window.setTimeout(() => {
+          void cloudRequest("/api/v1/apps/developer", {
+            action: "save_cloud_draft",
+            draft: payload,
+            updatedAt: nowMs,
+          }).catch(() => { /* 静默忽略云端同步异常 */ });
+        }, 2200)
+      : null;
+    return () => {
+      window.clearTimeout(timer);
+      if (cloudTimer !== null) window.clearTimeout(cloudTimer);
+    };
   }, [
     phase, editingAppId, appName, appTagline, appCategoryId, appTags, licenseMode,
     appLicense, appIconUrl, appCoverUrl, screenshots, appDesc, featureItems,
     channelsList, appPricing, storeProductIds, versionName, versionChangelog,
-    versionMinOs, versionArchs, privacySummary,
+    versionMinOs, versionArchs, privacySummary, appVideoUrl,
   ]);
 
   const categoryName = useMemo(() => {
@@ -589,6 +702,44 @@ export default function AppsPublishClient() {
     if (url) {
       setAppCoverUrl(url);
       setFeedback("封面图已上传");
+    }
+  };
+
+  const handleVideoFileChange = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
+      setErrorMsg("仅支持 MP4 或 WebM 格式演示视频");
+      return;
+    }
+    if (!file.size || file.size > MAX_VIDEO_BYTES) {
+      setErrorMsg("演示视频不能超过 30 MB");
+      return;
+    }
+    setErrorMsg("");
+    setFeedback("");
+    setUploadingSlot("video");
+    setUploadPercent(0);
+    try {
+      const db = await browserDb();
+      const { data } = await db.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error("请先登录账号后再上传视频");
+      const uploaded = await uploadMediaWithRetry({
+        file,
+        token,
+        uploadId: makeUploadId(),
+        sortOrder: 0,
+        target: { kind: "staging" },
+        onProgress: (p) => setUploadPercent(p.percent),
+      });
+      setAppVideoUrl(`/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`);
+      setFeedback("演示视频已上传");
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "视频上传失败，请重试");
+    } finally {
+      setUploadingSlot(null);
+      setUploadPercent(0);
     }
   };
 
@@ -864,6 +1015,7 @@ export default function AppsPublishClient() {
 
       if (!editingAppId) {
         try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+        void cloudRequest("/api/v1/apps/developer", { action: "clear_cloud_draft" }).catch(() => {});
       }
       if (submitForReview) {
         setSubmittedInfo({
@@ -1031,6 +1183,16 @@ export default function AppsPublishClient() {
         hidden
         onChange={(e) => {
           void handleShotsFilesChange(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/mp4,video/webm"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          void handleVideoFileChange(e.target.files);
           e.currentTarget.value = "";
         }}
       />
@@ -1397,7 +1559,7 @@ export default function AppsPublishClient() {
                               action: "ai_repost_github",
                               repoUrl: githubSyncUrl.trim(),
                               useAi: ghUseAi,
-                              mirrorImages: ghMirrorImgs,
+                              mirrorImages: false,
                             })) as {
                               name?: string;
                               tagline?: string;
@@ -1461,14 +1623,7 @@ export default function AppsPublishClient() {
                       >
                         DeepSeek 中文精编{ghUseAi ? " · 开" : " · 关"}
                       </button>
-                      <button
-                        type="button"
-                        className={`apps-choice-chip${ghMirrorImgs ? " active" : ""}`}
-                        style={{ padding: "3px 10px", fontSize: 11.5 }}
-                        onClick={() => setGhMirrorImgs((v) => !v)}
-                      >
-                        转存图片到黑卡{ghMirrorImgs ? " · 开" : " · 关"}
-                      </button>
+
                     </div>
                     {ghDupHint && <div className="apps-notice-bar error" style={{ padding: "6px 10px", fontSize: 12 }}>{ghDupHint}</div>}
                     {ghRiskHints.length > 0 && (
@@ -1499,7 +1654,7 @@ export default function AppsPublishClient() {
                                   action: "batch_repost_github",
                                   repoUrls: batchText,
                                   useAi: ghUseAi,
-                                  mirrorImages: ghMirrorImgs,
+                                  mirrorImages: false,
                                   createDrafts: true,
                                 })) as { results?: { repoUrl: string; status: string; name?: string; message?: string }[] } | null;
                                 setBatchResults(res?.results || []);
@@ -1668,6 +1823,38 @@ export default function AppsPublishClient() {
                       <h2 className="apps-pub-stage-title">视觉封面与详情呈现</h2>
                     </div>
                   )}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 12,
+                      flexWrap: "wrap",
+                      padding: "12px 14px",
+                      borderRadius: 12,
+                      border: "1px solid rgba(212, 175, 55, 0.34)",
+                      background: "linear-gradient(135deg, rgba(212, 175, 55, 0.1), rgba(212, 175, 55, 0.03))",
+                    }}
+                  >
+                    <div style={{ display: "grid", gap: 3 }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--apps-ink)" }}>
+                        AI 视觉提示词图表（图标 · 封面头图 · 功能展示图）
+                      </span>
+                      <span style={{ fontSize: 12, color: "var(--apps-ink-3)" }}>
+                        一键生成统一风格提示词图表，复制给 AI 生图工具即可直接生成可上传素材
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="apps-btn-primary"
+                      style={{ whiteSpace: "nowrap" }}
+                      onClick={() => setAiPromptOpen(true)}
+                    >
+                      <IpSparkles size={14} />
+                      <span>生成 AI 提示词</span>
+                    </button>
+                  </div>
+
                   <div className="apps-upload-grid">
                     <div className="apps-upload-slot">
                       <span className="apps-label">应用图标（支持拖拽图片）</span>
@@ -1858,6 +2045,64 @@ export default function AppsPublishClient() {
                             </div>
                           </div>
                         ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="apps-field">
+                    <div className="apps-label-row">
+                      <label className="apps-label" htmlFor="pub-video">演示视频（选填 · 本地上传或直链，MP4/WebM ≤ 30MB）</label>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <button
+                          type="button"
+                          className="apps-btn-ghost apps-ctrl-btn-sm"
+                          disabled={uploadingSlot !== null}
+                          onClick={() => videoInputRef.current?.click()}
+                        >
+                          <IpUpload size={13} />
+                          <span>{uploadingSlot === "video" ? `上传中 ${uploadPercent}%` : appVideoUrl ? "重新上传视频" : "本地上传视频"}</span>
+                        </button>
+                        {appVideoUrl && (
+                          <button
+                            type="button"
+                            className="apps-icon-btn"
+                            aria-label="清除演示视频"
+                            onClick={() => setAppVideoUrl("")}
+                          >
+                            <IpDelete size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {uploadingSlot === "video" && (
+                      <div className="apps-quota-track" style={{ marginBottom: 6 }}>
+                        <div className="apps-quota-fill" style={{ width: `${uploadPercent}%` }} />
+                      </div>
+                    )}
+                    <input
+                      id="pub-video"
+                      className="apps-input"
+                      value={appVideoUrl}
+                      onChange={(e) => setAppVideoUrl(e.target.value)}
+                      placeholder="可直接粘贴 HTTPS MP4/WebM 直链，或点击右上角「本地上传视频」"
+                    />
+                    {appVideoUrl.trim() && (
+                      <div
+                        style={{
+                          marginTop: 8,
+                          borderRadius: 10,
+                          overflow: "hidden",
+                          border: "1px solid var(--apps-line)",
+                          background: "#000",
+                        }}
+                      >
+                        <video
+                          src={appVideoUrl.trim()}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          style={{ width: "100%", maxHeight: 240, display: "block", objectFit: "contain" }}
+                        />
                       </div>
                     )}
                   </div>
@@ -2191,10 +2436,7 @@ export default function AppsPublishClient() {
                     </div>
                   )}
 
-                  <div className="apps-field">
-                    <label className="apps-label" htmlFor="pub-video">演示视频直链（选填，HTTPS MP4/WebM，建议 ≤60s / ≤30MB）</label>
-                    <input id="pub-video" className="apps-input" value={appVideoUrl} onChange={(e) => setAppVideoUrl(e.target.value)} placeholder="https://..." />
-                  </div>
+
 
                   <div className="apps-field">
                     <div className="apps-label-row">

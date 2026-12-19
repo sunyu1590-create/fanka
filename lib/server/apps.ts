@@ -72,14 +72,19 @@ export function validateSafeExternalUrl(raw: string, fieldName = "外部链接")
 }
 
 const SAFE_INTERNAL_MEDIA_PATH =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-(?:480|960))?\.(?:jpg|png|webp|gif)$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-(?:480|960))?\.(?:jpg|png|webp|gif|mp4|webm)$/i;
 
 /**
- * 媒体图片地址校验：允许站内 /api/v1/media 签名路由，或经 SSRF 校验的外部 HTTP/HTTPS 链接。
+ * 媒体图片/视频地址校验：允许站内 /api/v1/media 签名路由（含携带本站域名的绝对地址，统一归一化为相对路径），
+ * 或经 SSRF 校验的外部 HTTP/HTTPS 链接。
  */
-export function validateSafeMediaUrl(raw: string, fieldName = "图片地址"): string {
+export function validateSafeMediaUrl(raw: string, fieldName = "媒体地址"): string {
   const trimmed = String(raw || "").trim();
-  if (trimmed.startsWith("/api/v1/media?")) {
+  if (!trimmed) throw new ApiError(400, `${fieldName}不能为空`);
+  const isInternalCandidate =
+    trimmed.startsWith("/api/v1/media?") ||
+    /^https?:\/\/[^/]+\/api\/v1\/media\?/i.test(trimmed);
+  if (isInternalCandidate) {
     try {
       const parsed = new URL(trimmed, "https://heika.local");
       const mediaPath = parsed.searchParams.get("path") || "";

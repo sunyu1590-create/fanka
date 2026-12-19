@@ -29,6 +29,8 @@ data class AccountUiState(
     val invitationWelcomePending: Boolean = false,
     /** 本机登录过的账号，用于快捷更换。 */
     val accounts: List<SecureSessionStore.StoredAccount> = emptyList(),
+    val mfaChallenge: MfaChallenge? = null,
+    val mfaEmailSent: Boolean = false,
 )
 
 @HiltViewModel
@@ -76,13 +78,41 @@ class AccountViewModel @Inject constructor(
     }
 
     fun signIn(email: String, password: String) = viewModelScope.launch(HeikaCoroutineGuard) {
-        // 连点两次会并发发出两个登录请求：第一个成功、第二个用同一口令拿到 400，
-        // 后到的失败把界面改成"密码不正确"，用户看到的就是"明明对了却报错"。
         if (mutableState.value.busy) return@launch
         if (email.isBlank() || password.isEmpty()) return@launch showError("请输入邮箱或手机号和密码")
-        perform({ auth.signIn(email, password) }) { session ->
-            mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, message = "登录成功") }
+        mutableState.update { it.copy(busy = true, error = null, message = null) }
+        try {
+            val session = auth.signIn(email, password)
+            mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, mfaChallenge = null, message = "登录成功") }
+        } catch (mfa: MfaRequiredException) {
+            mutableState.update { it.copy(busy = false, error = null, mfaChallenge = mfa.challenge, mfaEmailSent = false, message = "已开启二级验证（Beta），请完成第二步验证") }
+        } catch (e: Exception) {
+            mutableState.update { it.copy(busy = false, error = e.message ?: "登录失败，请稍后重试") }
         }
+    }
+
+    fun dismissMfaChallenge() = mutableState.update { it.copy(mfaChallenge = null, mfaEmailSent = false, error = null) }
+
+    fun sendMfaEmailCode() = viewModelScope.launch(HeikaCoroutineGuard) {
+        val challenge = mutableState.value.mfaChallenge ?: return@launch
+        if (mutableState.value.busy) return@launch
+        mutableState.update { it.copy(busy = true, error = null) }
+        runCatching { auth.sendMfaEmailCode(challenge.mfaTicket) }
+            .onSuccess { mutableState.update { it.copy(busy = false, mfaEmailSent = true, message = "验证码已发送至 ${challenge.emailMasked.ifBlank { "绑定邮箱" }}") } }
+            .onFailure { err -> mutableState.update { it.copy(busy = false, error = err.message ?: "验证码发送失败") } }
+    }
+
+    fun verifyMfa(method: String, code: String? = null, answers: List<String>? = null) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val challenge = mutableState.value.mfaChallenge ?: return@launch
+        if (mutableState.value.busy) return@launch
+        mutableState.update { it.copy(busy = true, error = null) }
+        runCatching { auth.verifyMfaLogin(challenge.mfaTicket, method, code, answers) }
+            .onSuccess { session ->
+                mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, mfaChallenge = null, mfaEmailSent = false, message = "登录成功") }
+            }
+            .onFailure { err ->
+                mutableState.update { it.copy(busy = false, error = err.message ?: "二级验证失败") }
+            }
     }
 
     /** 用户确认已保存恢复码后，放行进入主界面。 */

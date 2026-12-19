@@ -6,6 +6,8 @@ import { browserDb } from "@/lib/browser-db";
 import { cloudFetch } from "@/lib/cloud";
 import AnimatedNotice from "./AnimatedNotice";
 import { confirmInApp } from "@/lib/in-app-dialog";
+import SecurityCenterPanels from "./SecurityCenterPanels";
+import SecurityOverviewPage from "./SecurityOverviewPage";
 import { refreshClientSafetyPrefs, updateClientSafetyPrefs } from "@/lib/safety-prefs-client";
 
 type BlockedProfile = { id: string; nickname: string; bio: string };
@@ -50,6 +52,7 @@ export default function MessagingPreferences({
   const [blocked, setBlocked] = useState<BlockedProfile[]>([]);
   const [busyId, setBusyId] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [securityGuideOpen, setSecurityGuideOpen] = useState(false);
   const [phoneInput, setPhoneInput] = useState("");
   const [boundPhone, setBoundPhone] = useState<string | null>(null);
   const [phoneLoaded, setPhoneLoaded] = useState(false);
@@ -205,6 +208,10 @@ export default function MessagingPreferences({
 
   if (!accountId) return <section className="messaging-preferences-empty"><ShieldCheck size={22}/><strong>登录后使用安全中心</strong><p>登录账号后可以管理笔记可见范围、收藏公开状态、私聊接收范围和黑名单。</p><button className="primary-button" onClick={onLogin}>前往登录</button></section>;
 
+  if (securityGuideOpen) {
+    return <SecurityOverviewPage onBack={() => setSecurityGuideOpen(false)} />;
+  }
+
   return <div className="messaging-preferences">
     <section className={`security-overview${boundPhone ? "" : " is-warning"}`} aria-label="账号安全概览">
       <span className="security-overview-icon"><ShieldCheck size={20}/></span>
@@ -214,6 +221,13 @@ export default function MessagingPreferences({
       </span>
       {!phoneLoaded ? null : boundPhone ? null : <a href="#security-phone">去绑定</a>}
     </section>
+    <button type="button" className="security-guide-entry" onClick={() => setSecurityGuideOpen(true)}>
+      <span className="security-guide-entry-copy">
+        <strong>黑卡安全保障</strong>
+        <small>查看服务端验证码、RLS 权限隔离、上传魔数校验与会话防护说明</small>
+      </span>
+      <span>查看详情 →</span>
+    </button>
     <section className="settings-module">
       <div className="settings-module-heading"><strong>隐私设置</strong></div>
       <div className="switch-row"><span><strong>作品可见范围</strong><small>{notesPrivate ? "仅自己可见：已发布作品、图片、关联话题及评论不会向其他用户公开；管理员仍可审核。" : "公开展示：其他用户可按社区规则访问已发布作品及其关联内容。"}</small></span><button type="button" role="switch" aria-checked={notesPrivate} aria-label="作品仅自己可见" disabled={busyId === "notes"} className={`toggle-switch ${notesPrivate ? "on" : ""}`} onClick={() => void saveNotesPrivacy(!notesPrivate)}><i/></button></div>
@@ -259,6 +273,7 @@ export default function MessagingPreferences({
         <button type="button" className="soft-button" disabled={busyId === "phone"} onClick={() => void bindPhone()}>{busyId === "phone" ? "保存中…" : boundPhone ? "更换手机号" : "绑定手机号"}</button>
       </div>
     </section>
+    <SecurityCenterPanels accountId={accountId} onNotice={onNotice} onError={setError} />
     <section className="settings-module">
       <div className="settings-module-heading"><strong>账号安全 / 账号恢复码</strong></div>
       <p className="messaging-preferences-note">恢复码只展示一次。生成新码会让此前的所有恢复码失效，请离线保存在安全位置。</p>

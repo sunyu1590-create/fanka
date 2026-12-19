@@ -593,6 +593,9 @@ fun HeikaNativeApp(
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
                         onOpenSearch = { nav.navigate("search") },
+                        onOpenWebPublish = { webPath ->
+                            nav.navigate("apps-web-publish?path=${Uri.encode(webPath)}")
+                        },
                     )
                 }
                 composable("apps-home") {
@@ -688,6 +691,36 @@ fun HeikaNativeApp(
                         onSaved = {
                             nav.popBackStack()
                             nav.navigate("apps-developer") { launchSingleTop = true }
+                        },
+                        onOpenWebPublish = { webPath ->
+                            nav.navigate("apps-web-publish?path=${Uri.encode(webPath)}")
+                        },
+                    )
+                }
+                composable(
+                    route = "apps-web-publish?path={path}",
+                    arguments = listOf(
+                        navArgument("path") {
+                            type = NavType.StringType
+                            defaultValue = "/apps/developer/publish?app=1&from=app"
+                        },
+                    ),
+                ) { entry ->
+                    val publishWebViewModel: WebContainerViewModel = hiltViewModel()
+                    val publishWebState by publishWebViewModel.state.collectAsState()
+                    val path = entry.arguments?.getString("path").orEmpty()
+                        .ifBlank { "/apps/developer/publish?app=1&from=app" }
+                    NativeWebScreen(
+                        title = "网页端发布应用",
+                        path = path,
+                        sessionJson = publishWebState.sessionJson,
+                        bridgeTicket = publishWebState.ticket,
+                        sessionReady = publishWebState.ready,
+                        stageText = webStageText(publishWebState.stage),
+                        showHeader = true,
+                        onBack = { nav.popBackStack() },
+                        onEvent = { type, _ ->
+                            if (type == "close") nav.popBackStack()
                         },
                     )
                 }
@@ -1574,6 +1607,7 @@ private fun AppsNativePathHost(
     onBackToMain: () -> Unit,
     onOpenMall: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    onOpenWebPublish: (String) -> Unit = {},
 ) {
     val parsed = remember(rawPath) { runCatching { Uri.parse(rawPath) }.getOrNull() }
     val segs = remember(parsed) { parsed?.pathSegments.orEmpty().filter { it.isNotBlank() } }
@@ -1618,6 +1652,7 @@ private fun AppsNativePathHost(
             editAppId = parsed?.getQueryParameter("edit") ?: parsed?.getQueryParameter("appId"),
             onBack = onBackToMain,
             onSaved = onOpenDeveloper,
+            onOpenWebPublish = onOpenWebPublish,
         )
         sub[0] == "developer" -> AppsDeveloperScreen(
             onOpenHome = onOpenHome,

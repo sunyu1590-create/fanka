@@ -4,6 +4,7 @@ import { closeNativeWebView, isAtAppEmbedEntry, triggerNativeHaptic } from "@/li
 import { pushPrefsToCloud } from "@/lib/user-prefs-sync";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ThumbsUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cloudRequest, publicRequest } from "@/lib/cloud";
@@ -54,6 +55,8 @@ type ReviewItem = {
   value?: number | null;
   created_at: string;
   updated_at?: string | null;
+  like_count?: number;
+  liked_by_me?: boolean;
   profiles?: { nickname?: string } | null;
 };
 
@@ -229,7 +232,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [editingReview, setEditingReview] = useState(false);
   const [ratingBreakdown, setRatingBreakdown] = useState<Record<number, number>>({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
   const [subscoreAverages, setSubscoreAverages] = useState<{ smoothness: number | null; design: number | null; value: number | null; count: number }>({ smoothness: null, design: null, value: null, count: 0 });
-  const [reviewSort, setReviewSort] = useState<"latest" | "highest" | "lowest">("latest");
+  const [reviewSort, setReviewSort] = useState<"popular" | "latest" | "highest" | "lowest">("popular");
+  const [reviewsExpanded, setReviewsExpanded] = useState(false);
+  const [likingReviewId, setLikingReviewId] = useState<string | null>(null);
   const [relatedApps, setRelatedApps] = useState<{ id: string; slug: string; name: string; tagline: string; iconUrl: string | null; pricingType: string }[]>([]);
   const [linkedPosts, setLinkedPosts] = useState<{ id: string; client_id: number | null; title: string; status?: string }[]>([]);
   const [linkedPostFilter, setLinkedPostFilter] = useState<"all" | "review" | "tutorial">("all");
@@ -354,11 +359,41 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const totalRated = useMemo(() => Object.values(ratingBreakdown).reduce((acc, n) => acc + Number(n || 0), 0), [ratingBreakdown]);
   const visibleReviews = useMemo(() => {
     const list = reviews.filter((r) => r.id !== myReview?.id && (starFilter === null || r.rating === starFilter));
-    return list.sort((a, b) =>
-      reviewSort === "highest" ? b.rating - a.rating
-        : reviewSort === "lowest" ? a.rating - b.rating
-        : (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
+    return list.sort((a, b) => {
+      if (reviewSort === "popular") {
+        const diff = (b.like_count || 0) - (a.like_count || 0);
+        if (diff !== 0) return diff;
+        return (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+      }
+      if (reviewSort === "highest") return b.rating - a.rating;
+      if (reviewSort === "lowest") return a.rating - b.rating;
+      return (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+    });
   }, [reviews, myReview?.id, starFilter, reviewSort]);
+  const displayedReviews = useMemo(
+    () => (reviewsExpanded ? visibleReviews : visibleReviews.slice(0, 3)),
+    [visibleReviews, reviewsExpanded],
+  );
+
+  const toggleReviewLike = async (reviewId: string) => {
+    if (!app || likingReviewId === reviewId) return;
+    setLikingReviewId(reviewId);
+    triggerNativeHaptic("light");
+    try {
+      const res = (await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
+        action: "like_review",
+        reviewId,
+      })) as { reviewId?: string; liked?: boolean; likeCount?: number };
+      const nextLiked = Boolean(res?.liked);
+      const nextCount = Number(res?.likeCount || 0);
+      setReviews((prev) => prev.map((r) => (r.id === reviewId ? { ...r, liked_by_me: nextLiked, like_count: nextCount } : r)));
+      setMyReview((prev) => (prev && prev.id === reviewId ? { ...prev, liked_by_me: nextLiked, like_count: nextCount } : prev));
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "请先登录后点赞");
+    } finally {
+      setLikingReviewId(null);
+    }
+  };
 
   const primaryChannel = useMemo(
     () => app?.channels.find((c) => c.id === selectedChannelId) || app?.channels[0] || null,
@@ -1313,7 +1348,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                 </div>
                 {reviews.length > 1 && (
                   <div className="apps-sort-tabs" role="group" aria-label="评价排序">
-                    {([["latest", "最新"], ["highest", "高分"], ["lowest", "低分"]] as const).map(([k, lbl]) => (
+                    {([["popular", "最赞"], ["latest", "最新"], ["highest", "高分"], ["lowest", "低分"]] as const).map(([k, lbl]) => (
                       <button key={k} type="button" className={reviewSort === k ? "is-active" : ""} onClick={() => setReviewSort(k)} aria-pressed={reviewSort === k}>{lbl}</button>
                     ))}
                   </div>
@@ -1513,25 +1548,67 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               )}
 
               <div className="apps-review-list">
-                {visibleReviews.length > 0 ? visibleReviews.map((r) => (
-                  <article key={r.id} className="apps-review-card">
-                    <header className="apps-review-card-head">
-                      <strong>{r.profiles?.nickname || "黑卡用户"}</strong>
-                      <Stars value={r.rating} size={12} />
-                    </header>
-                    <div className="apps-review-card-meta">
-                      {(r.smoothness != null || r.design != null || r.value != null) && (
-                        <div className="apps-dim-chips">
-                          {r.smoothness != null && <span>流畅 {r.smoothness}</span>}
-                          {r.design != null && <span>颜值 {r.design}</span>}
-                          {r.value != null && <span>性价比 {r.value}</span>}
-                        </div>
-                      )}
-                      <span className="apps-review-date">{r.version_name ? `v${String(r.version_name).replace(/^v/i, "")} · ` : ""}{reviewDate(r.created_at)}</span>
-                    </div>
-                    <p className="apps-review-body">{r.body}</p>
-                  </article>
-                )) : (
+                {displayedReviews.length > 0 ? (
+                  <>
+                    {displayedReviews.map((r) => {
+                      const liked = Boolean(r.liked_by_me);
+                      const likes = Number(r.like_count || 0);
+                      return (
+                        <article key={r.id} className="apps-review-card">
+                          <header className="apps-review-card-head">
+                            <strong>{r.profiles?.nickname || "黑卡用户"}</strong>
+                            <Stars value={r.rating} size={12} />
+                          </header>
+                          <div className="apps-review-card-meta">
+                            {(r.smoothness != null || r.design != null || r.value != null) && (
+                              <div className="apps-dim-chips">
+                                {r.smoothness != null && <span>流畅 {r.smoothness}</span>}
+                                {r.design != null && <span>颜值 {r.design}</span>}
+                                {r.value != null && <span>性价比 {r.value}</span>}
+                              </div>
+                            )}
+                            <span className="apps-review-date">{r.version_name ? `v${String(r.version_name).replace(/^v/i, "")} · ` : ""}{reviewDate(r.created_at)}</span>
+                          </div>
+                          <p className="apps-review-body">{r.body}</p>
+                          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}>
+                            <button
+                              type="button"
+                              disabled={likingReviewId === r.id}
+                              onClick={() => void toggleReviewLike(r.id)}
+                              aria-pressed={liked}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                padding: "4px 10px",
+                                borderRadius: 999,
+                                fontSize: 12,
+                                fontWeight: liked ? 600 : 500,
+                                border: liked ? "1px solid rgba(214, 179, 106, 0.55)" : "1px solid var(--apps-line, rgba(255,255,255,0.12))",
+                                background: liked ? "rgba(214, 179, 106, 0.14)" : "transparent",
+                                color: liked ? "var(--apps-gold, #d6b36a)" : "var(--apps-ink-3, #9aa0a6)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              <ThumbsUp size={12} fill={liked ? "currentColor" : "none"} />
+                              <span>{likes > 0 ? likes : "赞"}</span>
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                    {visibleReviews.length > 3 && (
+                      <button
+                        type="button"
+                        className="apps-btn-ghost"
+                        onClick={() => setReviewsExpanded((prev) => !prev)}
+                        style={{ width: "100%", justifyContent: "center", marginTop: 4 }}
+                      >
+                        {reviewsExpanded ? "收起更多评价" : `展开其余 ${visibleReviews.length - 3} 条评价`}
+                      </button>
+                    )}
+                  </>
+                ) : (
                   <p className="apps-review-empty">
                     {starFilter !== null ? "该星级下暂无其他评价" : reviews.length > 0 ? "暂时没有其他评价" : "还没有评价，来写下第一条真实体验吧"}
                   </p>

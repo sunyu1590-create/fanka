@@ -11942,3 +11942,183 @@ html.heika-in-app .auth-exit {
   content-visibility: auto;
   contain-intrinsic-size: 0 240px;
 }
+
+
+/* === Security Center v2 (Devices, Beta MFA, Security Guide) === */
+.security-guide-entry {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 14px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  border: 0.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+}
+.security-guide-entry-copy { display: grid; gap: 3px; min-width: 0; }
+.security-guide-entry-copy strong { font-size: 14px; font-weight: 600; }
+.security-guide-entry-copy small { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.security-guide-entry > span:last-child { flex: none; font-size: 12px; font-weight: 600; color: #C5A665; }
+
+.security-guide-page { display: grid; gap: 14px; padding-bottom: 32px; }
+.security-guide-hero {
+  padding: 18px 16px;
+  border-radius: 16px;
+  border: 0.5px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+}
+.security-guide-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #C5A665;
+  background: rgba(197, 166, 101, 0.14);
+}
+.security-guide-hero h1 { margin: 0; font-size: 20px; font-weight: 650; color: var(--ink); }
+.security-guide-hero p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
+.security-guide-grid { display: grid; gap: 12px; }
+.security-guide-card {
+  padding: 15px 16px;
+  border-radius: 14px;
+  border: 0.5px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  gap: 10px;
+}
+.security-guide-card-head { display: flex; align-items: center; gap: 10px; }
+.security-guide-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(197, 166, 101, 0.12);
+  color: #C5A665;
+  flex: none;
+}
+.security-guide-card h2 { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.security-guide-card ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.security-guide-card li { display: flex; align-items: flex-start; gap: 8px; font-size: 12.8px; line-height: 1.55; color: var(--muted); }
+.security-guide-check { flex: none; margin-top: 3px; color: #34D399; }
+.security-guide-foot {
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 0.5px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  gap: 4px;
+}
+.security-guide-foot strong { font-size: 13.5px; color: var(--ink); }
+.security-guide-foot p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+
+.sec-device-list { display: grid; gap: 8px; margin-top: 8px; }
+.sec-device-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 0.5px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+}
+.sec-device-row.is-current { border-color: rgba(197, 166, 101, 0.42); }
+.sec-device-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.sec-device-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sec-device-title strong { font-size: 13.5px; color: var(--ink); }
+.sec-device-copy small { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.sec-device-tag {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--muted);
+}
+.sec-device-tag.is-current { background: rgba(197, 166, 101, 0.18); color: #D4B572; }
+.sec-device-revoke { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #F87171; }
+
+.sec-beta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #D4B572;
+  background: rgba(197, 166, 101, 0.16);
+}
+.sec-beta-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: rgba(214, 178, 113, 0.1);
+  border: 0.5px solid rgba(214, 178, 113, 0.3);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.55;
+  margin-bottom: 10px;
+}
+.sec-mfa-methods { display: grid; gap: 10px; margin-top: 10px; }
+.sec-mfa-card {
+  padding: 12px;
+  border-radius: 12px;
+  border: 0.5px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+  display: grid;
+  gap: 10px;
+}
+.sec-mfa-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sec-mfa-card-head > div { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.sec-mfa-card-head strong { font-size: 13px; color: var(--ink); }
+.sec-mfa-card-head small { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+.sec-totp-box { display: grid; gap: 8px; padding-top: 8px; border-top: 0.5px solid var(--line); }
+.sec-totp-secret-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sec-totp-secret-row code {
+  flex: 1;
+  min-width: 180px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  word-break: break-all;
+}
+.sec-qa-form { display: grid; gap: 8px; padding-top: 8px; border-top: 0.5px solid var(--line); }
+.sec-qa-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.sec-qa-form input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 0.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.sec-beta-modal { max-width: 400px; }
+.sec-beta-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  margin-top: 8px;
+  cursor: pointer;
+}

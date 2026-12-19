@@ -54,6 +54,7 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
   onTitle,
   onBody,
   onPasteFiles,
+  onInsertInlineImage,
 }: {
   title: string;
   body: string;
@@ -61,8 +62,12 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
   onTitle: (value: string) => void;
   onBody: (value: string) => void;
   onPasteFiles?: (files: FileList) => void;
+  onInsertInlineImage?: (file: File) => Promise<string | null>;
 }) {
   const titleRef = useRef<HTMLTextAreaElement>(null), bodyRef = useRef<HTMLTextAreaElement>(null);
+  const inlineImageInputRef = useRef<HTMLInputElement>(null);
+  const caretRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
+  const [inlineImageUploading, setInlineImageUploading] = useState(false);
   const [mode, setMode] = useState<"write" | "preview" | "split">("write");
   useLayoutEffect(() => {
     for (const element of [titleRef.current, mode !== "preview" ? bodyRef.current : null]) {
@@ -97,16 +102,39 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
   };
 
   /** 把文本插到光标处，超长则截断而不是整段丢弃。 */
-  const insertTextAtCaret = (raw: string) => {
+  const insertTextAtCaret = (raw: string, explicitPos?: { start: number; end: number }) => {
     const input = bodyRef.current;
-    if (!input) return;
-    const start = input.selectionStart, end = input.selectionEnd;
+    const start = explicitPos ? Math.min(explicitPos.start, body.length) : (input ? input.selectionStart : body.length);
+    const end = explicitPos ? Math.min(explicitPos.end, body.length) : (input ? input.selectionEnd : body.length);
     const room = 5000 - (body.length - (end - start));
     if (room <= 0) return;
     const text = raw.length > room ? raw.slice(0, room) : raw;
     const next = `${body.slice(0, start)}${text}${body.slice(end)}`;
     onBody(next);
-    requestAnimationFrame(() => { input.focus(); const caret = start + text.length; input.setSelectionRange(caret, caret); });
+    requestAnimationFrame(() => {
+      if (!input) return;
+      input.focus();
+      const caret = start + text.length;
+      input.setSelectionRange(caret, caret);
+      caretRef.current = { start: caret, end: caret };
+    });
+  };
+
+  const handleInlineImagePick = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !onInsertInlineImage || inlineImageUploading) return;
+    const savedPos = { ...caretRef.current };
+    setInlineImageUploading(true);
+    try {
+      const url = await onInsertInlineImage(file);
+      if (!url) return;
+      const beforeChar = savedPos.start > 0 ? body[savedPos.start - 1] : "";
+      const prefix = savedPos.start === 0 || beforeChar === "\n" ? "" : "\n\n";
+      insertTextAtCaret(`${prefix}![插图](${url})\n\n`, savedPos);
+    } finally {
+      setInlineImageUploading(false);
+    }
   };
 
   /**
@@ -182,6 +210,35 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
 
       {mode !== "preview" && (
         <div className="composer-md-toolbar" role="toolbar" aria-label="Markdown 工具栏" onMouseDown={(event) => event.preventDefault()}>
+          {onInsertInlineImage && (
+            <>
+              <input
+                ref={inlineImageInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                style={{ display: "none" }}
+                onChange={(event) => void handleInlineImagePick(event)}
+              />
+              <button
+                type="button"
+                aria-label="在光标处插入图片"
+                title="在光标处插入图片"
+                disabled={inlineImageUploading}
+                onClick={() => {
+                  const input = bodyRef.current;
+                  caretRef.current = input
+                    ? { start: input.selectionStart, end: input.selectionEnd }
+                    : { start: body.length, end: body.length };
+                  inlineImageInputRef.current?.click();
+                }}
+                tabIndex={-1}
+                style={{ color: "var(--accent, #d6b36a)", fontWeight: 600 }}
+              >
+                <ImagePlus size={15} aria-hidden="true" />
+                <span className="composer-md-btn-label" aria-hidden="true">{inlineImageUploading ? "上传中…" : "插入图片"}</span>
+              </button>
+            </>
+          )}
           {MD_TOOLS.map(({ label, before, after, Icon }) => (
             <button type="button" key={label} aria-label={label} title={label} onClick={() => insert(before, after)} tabIndex={-1}>
               <Icon size={15} aria-hidden="true" />

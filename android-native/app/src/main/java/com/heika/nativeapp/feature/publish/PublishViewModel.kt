@@ -658,6 +658,9 @@ class PublishViewModel @Inject constructor(
         }) { uploadPendingImage(key) }
     }
 
+    suspend fun uploadInlineImage(fileName: String, mimeType: String, bytes: ByteArray): String =
+        appsRepository.uploadAppImage(fileName, mimeType, bytes)
+
     private suspend fun uploadPendingImage(key: String) {
         val image = mutableState.value.images.firstOrNull { it.key == key } ?: return
         mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = true, progressPercent = 0, error = null) else it }) }

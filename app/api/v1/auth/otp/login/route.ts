@@ -7,6 +7,7 @@ import { clientIp } from "@/lib/server/client-ip";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { consumeEmailCode, isValidEmail, normalizeEmail, restoreEmailCode } from "@/lib/server/email-codes";
 import { issueSessionForEmail } from "@/lib/server/issue-session";
+import { recordUserSession } from "@/lib/server/security-center";
 import { normalizePhone } from "@/lib/server/phone";
 import { claimSignupSlot, createAccount, releaseSignupSlot, signupLimitMessage, validateInviteCode } from "@/lib/server/signup";
 
@@ -60,7 +61,10 @@ export async function POST(req: NextRequest) {
         uid = created.uid;
         const session = await issueSessionForEmail(email);
         clearLoginFailures(req);
-        return { created: true, invitation: created.invitation, ...session };
+        const rec = session.access_token
+          ? await recordUserSession({ userId: uid, accessToken: session.access_token, req, sessionMode: body.sessionMode, explicitClientType: body.clientType })
+          : null;
+        return { created: true, invitation: created.invitation, ...session, sessionMode: rec?.sessionMode ?? "daily", sessionExpiresAt: rec?.expiresAt ?? null };
       } catch (error) {
         if (!codeId) recordLoginFailure(req);
         await releaseSignupSlot(slot);
@@ -77,6 +81,9 @@ export async function POST(req: NextRequest) {
     }
     clearLoginFailures(req);
     const session = await issueSessionForEmail(email);
-    return { created: false, ...session };
+    const rec = session.access_token
+      ? await recordUserSession({ userId: uid, accessToken: session.access_token, req, sessionMode: body.sessionMode, explicitClientType: body.clientType })
+      : null;
+    return { created: false, ...session, sessionMode: rec?.sessionMode ?? "daily", sessionExpiresAt: rec?.expiresAt ?? null };
   });
 }

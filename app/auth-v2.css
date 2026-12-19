@@ -368,3 +368,68 @@
 /* 登录页次级链接一行排布 */
 .auth-links.is-inline { justify-content: flex-start; gap: 16px; flex-wrap: wrap; }
 .auth-links.is-inline .auth-link { font-size: 12px; }
+
+
+/* === Session Mode & Beta MFA Step 2 === */
+.auth-session-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.auth-session-pill {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 0.5px solid var(--line, rgba(255, 255, 255, 0.12));
+  background: color-mix(in srgb, var(--ink, #fff) 3%, transparent);
+  color: var(--ink, #f5f5f5);
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.auth-session-pill strong { font-size: 12.5px; font-weight: 600; }
+.auth-session-pill small { font-size: 10.5px; color: var(--muted, #94a3b8); }
+.auth-session-pill.is-active {
+  border-color: rgba(197, 166, 101, 0.65);
+  background: rgba(197, 166, 101, 0.12);
+}
+.auth-mfa-dialog {
+  display: grid;
+  gap: 12px;
+  width: min(380px, 92vw);
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--surface, #13151a);
+  border: 0.5px solid var(--line, rgba(255, 255, 255, 0.12));
+}
+.auth-mfa-head { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.auth-mfa-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.auth-mfa-tab {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 0.5px solid var(--line, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--muted, #94a3b8);
+  font-size: 12px;
+  cursor: pointer;
+}
+.auth-mfa-tab.is-active {
+  border-color: rgba(197, 166, 101, 0.6);
+  background: rgba(197, 166, 101, 0.14);
+  color: var(--ink, #f5f5f5);
+}
+.auth-mfa-body { display: grid; gap: 8px; }
+.auth-mfa-row { display: flex; gap: 8px; align-items: center; }
+.auth-mfa-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 0.5px solid var(--line, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--ink, #fff) 4%, transparent);
+  color: var(--ink, #f5f5f5);
+  font-size: 13.5px;
+}
+.auth-mfa-qa { display: grid; gap: 4px; font-size: 12px; color: var(--muted, #94a3b8); }

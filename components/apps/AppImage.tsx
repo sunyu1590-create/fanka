@@ -55,16 +55,24 @@ export function AppImage({
   }, [src]);
 
   const retryWithSignature = (current: string) => {
-    if (retrying || !current.startsWith("/api/v1/media?")) {
+    if (retrying) {
       setBroken(true);
       return;
     }
-    setRetrying(true);
-    const path = new URL(current, window.location.origin).searchParams.get("path");
+    let path: string | null = null;
+    try {
+      const parsed = new URL(current, window.location.origin);
+      if (parsed.pathname === "/api/v1/media") {
+        path = parsed.searchParams.get("path");
+      }
+    } catch {
+      path = null;
+    }
     if (!path) {
       setBroken(true);
       return;
     }
+    setRetrying(true);
     void cloudRequest(`/api/v1/media?path=${encodeURIComponent(path)}`)
       .then((data) => {
         const url = (data as { url?: string } | null)?.url;

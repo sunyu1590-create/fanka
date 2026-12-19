@@ -160,6 +160,19 @@ export default function Messages({
     [user, setUser] = useState<User | null>(null),
     [authReady, setAuthReady] = useState(false),
     [authView, setAuthView] = useState<AuthView>(initialAuthView || "login"),
+    [webSessionMode, setWebSessionMode] = useState<"daily" | "persistent">("daily"),
+    [mfaChallenge, setMfaChallenge] = useState<{
+      mfaTicket: string;
+      emailMasked: string;
+      methods: { email: boolean; totp: boolean; securityQuestions: boolean };
+      questions: string[];
+      sessionMode: "daily" | "persistent";
+    } | null>(null),
+    [mfaMethod, setMfaMethod] = useState<"totp" | "email" | "security_questions">("totp"),
+    [mfaCode, setMfaCode] = useState(""),
+    [mfaAns1, setMfaAns1] = useState(""),
+    [mfaAns2, setMfaAns2] = useState(""),
+    [mfaEmailSent, setMfaEmailSent] = useState(false),
     [email, setEmail] = useState(""),
     [nickname, setNickname] = useState(""),
     [inviteCode, setInviteCode] = useState(""),
@@ -633,7 +646,7 @@ export default function Messages({
           const verifyResponse = await fetch("/api/v1/auth/verify-code", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email: email.trim(), code: otp.trim() }),
+            body: JSON.stringify({ email: email.trim(), code: otp.trim(), sessionMode: webSessionMode }),
           });
           const verifyResult = (await verifyResponse.json().catch(() => ({}))) as { error?: string; data?: { ticket?: string } };
           if (!verifyResponse.ok || !verifyResult.data?.ticket) throw new Error(verifyResult.error || "验证码校验失败，请重新输入");
@@ -765,12 +778,16 @@ export default function Messages({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ email: email.trim(), code: otp.trim() }),
           });
-          const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { created?: boolean; access_token?: string; refresh_token?: string; invitation?: InvitationWelcome | null } };
+          const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { created?: boolean; access_token?: string; refresh_token?: string; sessionMode?: string; sessionExpiresAt?: string | null; invitation?: InvitationWelcome | null } };
           if (!response.ok) throw new Error(result.error || "验证码登录失败，请稍后重试");
           const data = result.data;
           if (!data?.access_token || !data?.refresh_token) throw new Error("登录失败，请稍后重试。");
           const { error: sessionError } = await db.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
           if (sessionError) throw sessionError;
+          try {
+            if (data.sessionMode === "daily" && data.sessionExpiresAt) window.localStorage.setItem("heika:daily-session-expires-at", data.sessionExpiresAt);
+            else window.localStorage.removeItem("heika:daily-session-expires-at");
+          } catch {}
           setOtpSent(false);
           if (data.created) {
             // 自动建号后与注册成功一致：立刻生成恢复码并展示。
@@ -813,21 +830,108 @@ export default function Messages({
         const response = await fetch("/api/v1/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ identifier, password }),
+          body: JSON.stringify({ identifier, password, sessionMode: webSessionMode }),
         });
-        const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { access_token?: string; refresh_token?: string } };
+        const result = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          data?: {
+            mfaRequired?: boolean;
+            mfaTicket?: string;
+            emailMasked?: string;
+            methods?: { email: boolean; totp: boolean; securityQuestions: boolean };
+            questions?: string[];
+            sessionMode?: "daily" | "persistent";
+            sessionExpiresAt?: string | null;
+            access_token?: string;
+            refresh_token?: string;
+          };
+        };
         if (!response.ok) throw new Error(result.error || "账号或密码不正确");
         const session = result.data;
+        if (session?.mfaRequired && session.mfaTicket && session.methods) {
+          const defaultMethod = session.methods.totp ? "totp" : session.methods.email ? "email" : "security_questions";
+          setMfaChallenge({
+            mfaTicket: session.mfaTicket,
+            emailMasked: session.emailMasked || "",
+            methods: session.methods,
+            questions: session.questions || [],
+            sessionMode: session.sessionMode || webSessionMode,
+          });
+          setMfaMethod(defaultMethod);
+          setMfaCode("");
+          setMfaAns1("");
+          setMfaAns2("");
+          setMfaEmailSent(false);
+          setAuthMessage("已开启二级验证（Beta），请完成第二步验证。");
+          return;
+        }
         if (!session?.access_token || !session?.refresh_token) throw new Error("登录失败，请稍后重试。");
         const { error } = await db.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
         if (error) throw error;
+        try {
+          if (session.sessionMode === "daily" && session.sessionExpiresAt) window.localStorage.setItem("heika:daily-session-expires-at", session.sessionExpiresAt);
+          else window.localStorage.removeItem("heika:daily-session-expires-at");
+        } catch {}
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "操作失败，请稍后重试。";
       setError(message.includes("Invalid login credentials") ? "邮箱或密码不正确。" : message.includes("User already registered") ? "这个邮箱已注册，请直接登录或找回密码。" : message.includes("Password should be") ? "密码至少需要 8 位。" : message);
     } finally { setBusy(false); }
   };
-  const resendConfirmation = async () => {
+  const sendMfaEmailCode = async () => {
+    if (!mfaChallenge || busy) return;
+    setBusy(true); setError(""); setAuthMessage("");
+    try {
+      const res = await fetch("/api/v1/auth/mfa/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "send_email_code", mfaTicket: mfaChallenge.mfaTicket }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "验证码发送失败");
+      setMfaEmailSent(true);
+      setAuthMessage(`验证码已发送至 ${mfaChallenge.emailMasked || "绑定邮箱"}，5 分钟内有效。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "验证码发送失败");
+    } finally { setBusy(false); }
+  };
+  const submitMfaVerify = async () => {
+    if (!db || !mfaChallenge || busy) return;
+    setBusy(true); setError(""); setAuthMessage("");
+    try {
+      const payload: Record<string, unknown> = {
+        mfaTicket: mfaChallenge.mfaTicket,
+        method: mfaMethod,
+      };
+      if (mfaMethod === "security_questions") {
+        payload.answers = [mfaAns1.trim(), mfaAns2.trim()];
+      } else {
+        payload.code = mfaCode.trim();
+      }
+      const res = await fetch("/api/v1/auth/mfa/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        data?: { access_token?: string; refresh_token?: string; sessionMode?: string; sessionExpiresAt?: string | null };
+      };
+      if (!res.ok) throw new Error(json.error || "二级验证失败");
+      const session = json.data;
+      if (!session?.access_token || !session?.refresh_token) throw new Error("会话签发失败，请重试");
+      const { error: setErr } = await db.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+      if (setErr) throw setErr;
+      try {
+        if (session.sessionMode === "daily" && session.sessionExpiresAt) window.localStorage.setItem("heika:daily-session-expires-at", session.sessionExpiresAt);
+        else window.localStorage.removeItem("heika:daily-session-expires-at");
+      } catch {}
+      setMfaChallenge(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "二级验证失败");
+    } finally { setBusy(false); }
+  };
+    const resendConfirmation = async () => {
     if (!db || !email.trim()) return;
     if (authPurpose === "recovery" && resendSeconds > 0) return;
     setBusy(true); setError(""); setAuthMessage("");
@@ -1652,6 +1756,30 @@ export default function Messages({
                 <button type="button" className="auth-mode-link" onClick={() => setSignupStep("code")}>返回上一步</button>
               </>
             )}
+            {(authView === "login" || authView === "otp-login") && (
+              <div className="auth-session-mode" role="radiogroup" aria-label="登录会话模式">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={webSessionMode === "daily"}
+                  className={`auth-session-pill${webSessionMode === "daily" ? " is-active" : ""}`}
+                  onClick={() => setWebSessionMode("daily")}
+                >
+                  <strong>普通会话</strong>
+                  <small>当日有效 · 次日自动销毁</small>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={webSessionMode === "persistent"}
+                  className={`auth-session-pill${webSessionMode === "persistent" ? " is-active" : ""}`}
+                  onClick={() => setWebSessionMode("persistent")}
+                >
+                  <strong>持久会话</strong>
+                  <small>一直保持 · 直到主动退出</small>
+                </button>
+              </div>
+            )}
             {authView !== "signup" && authView !== "confirm" && (
               <button type="submit" className="auth-submit" disabled={!db || busy || (authView === "forgot" && resendSeconds > 0) || (authView === "otp-login" && !otpSent && codeSeconds > 0)}>
                 {busy ? "请稍候" : submitLabel}
@@ -1703,7 +1831,58 @@ export default function Messages({
           <AnimatedNotice message={error || authMessage} className={authMessage && !error ? "account-success" : undefined} />
           <p className="auth-footnote">{signupOnly ? "注册即表示遵守黑卡社区规范" : "登录即表示遵守黑卡社区规范"}</p>
         </div>
-        {captchaOpen && (
+        {mfaChallenge && (
+          <div className="captcha-backdrop" role="dialog" aria-modal="true" aria-label="二级验证（Beta）">
+            <div className="captcha-backdrop-inner auth-mfa-dialog">
+              <div className="auth-mfa-head">
+                <strong>二级验证 <span className="sec-beta-pill">Beta</span></strong>
+                <button type="button" className="auth-link" onClick={() => setMfaChallenge(null)}>返回</button>
+              </div>
+              <div className="auth-mfa-tabs" role="tablist">
+                {mfaChallenge.methods.totp && (
+                  <button type="button" className={`auth-mfa-tab${mfaMethod === "totp" ? " is-active" : ""}`} onClick={() => { setMfaMethod("totp"); setMfaCode(""); }}>认证器</button>
+                )}
+                {mfaChallenge.methods.email && (
+                  <button type="button" className={`auth-mfa-tab${mfaMethod === "email" ? " is-active" : ""}`} onClick={() => { setMfaMethod("email"); setMfaCode(""); }}>邮箱验证码</button>
+                )}
+                {mfaChallenge.methods.securityQuestions && (
+                  <button type="button" className={`auth-mfa-tab${mfaMethod === "security_questions" ? " is-active" : ""}`} onClick={() => setMfaMethod("security_questions")}>密保问题</button>
+                )}
+              </div>
+              {mfaMethod === "totp" && (
+                <div className="auth-mfa-body">
+                  <p className="auth-hint">打开身份认证器 App，输入当前 6 位动态验证码。</p>
+                  <input className="auth-mfa-input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 位动态码" />
+                </div>
+              )}
+              {mfaMethod === "email" && (
+                <div className="auth-mfa-body">
+                  <p className="auth-hint">发送一次性验证码至 {mfaChallenge.emailMasked || "绑定邮箱"}。</p>
+                  <div className="auth-mfa-row">
+                    <input className="auth-mfa-input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 位邮箱验证码" />
+                    <button type="button" className="soft-button" disabled={busy} onClick={() => void sendMfaEmailCode()}>{mfaEmailSent ? "重新发送" : "发送验证码"}</button>
+                  </div>
+                </div>
+              )}
+              {mfaMethod === "security_questions" && (
+                <div className="auth-mfa-body">
+                  <label className="auth-mfa-qa">
+                    <span>1. {mfaChallenge.questions[0] || "密保问题 1"}</span>
+                    <input className="auth-mfa-input" value={mfaAns1} onChange={(e) => setMfaAns1(e.target.value)} placeholder="输入答案 1" />
+                  </label>
+                  <label className="auth-mfa-qa">
+                    <span>2. {mfaChallenge.questions[1] || "密保问题 2"}</span>
+                    <input className="auth-mfa-input" value={mfaAns2} onChange={(e) => setMfaAns2(e.target.value)} placeholder="输入答案 2" />
+                  </label>
+                </div>
+              )}
+              <button type="button" className="auth-submit" disabled={busy} onClick={() => void submitMfaVerify()}>
+                {busy ? "验证中…" : "确认并登录"}
+              </button>
+            </div>
+          </div>
+        )}
+                {captchaOpen && (
           <div className="captcha-backdrop" role="dialog" aria-modal="true" aria-label="人机验证">
             <div className="captcha-backdrop-inner">
               <CaptchaSlider

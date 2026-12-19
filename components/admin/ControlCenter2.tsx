@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, BarChart3, Bell, ChevronDown, ChevronRight, ChevronUp,
-  Cpu, Flag, Gauge, GitBranch, Globe, GripVertical, HardDrive, LayoutGrid, ListChecks, Loader2, Network,
+  Cpu, Flag, Gauge, GitBranch, Globe, GripVertical, HardDrive, LayoutGrid, ListChecks, Loader2, Mail, Network,
   Orbit, PackageCheck, Power, RefreshCw, RotateCcw, ScrollText, Server, Settings2, ShieldCheck, Sparkles, Trash2, UserX, Users, X,
 } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
@@ -281,6 +281,15 @@ export default function ControlCenter2({
   const media = useJson<MediaOverview>("/api/v1/admin/media-service?view=overview", 60_000);
   const cost = useJson<CostResponse>("/api/v1/admin/cost", 300_000);
   const storage = useJson<StorageResponse>("/api/v1/admin/storage", 300_000);
+  const healthRes = useJson<{
+    dbLatencyMs: number; apiP95Ms: number; cacheHitRatePct: number; totalHostedMb: number; runtimeMemoryMb: number;
+    email?: {
+      provider: string; configured: boolean; status: "healthy" | "degraded" | "unconfigured"; account: string | null;
+      sent1h: number; sent24h: number; failed1h: number; failed24h: number; lastSentAt: string | null;
+      lastFailure: { error: string; at: string | null } | null; error: string | null;
+    };
+  }>("/api/v1/admin/health", 30_000);
+  const healthData = healthRes.data;
   const [probedServices, setProbedServices] = useState<ServicesResponse | null>(null);
   const [probingServiceKey, setProbingServiceKey] = useState<string | null>(null);
   const liveSnapshot = useRealtime().snapshot;
@@ -295,9 +304,10 @@ export default function ControlCenter2({
       costError: cost.error,
       storage: storage.data,
       storageError: storage.error,
+      emailHealth: healthData?.email ?? null,
       snapshot: liveSnapshot,
     }),
-    [effectiveServices, media.data, media.error, cost.data, cost.error, storage.data, storage.error, liveSnapshot],
+    [effectiveServices, media.data, media.error, cost.data, cost.error, storage.data, storage.error, healthData?.email, liveSnapshot],
   );
   const onlineServiceCount = useMemo(
     () => serviceRows.filter((row) => row.state === "ok" || row.state === "warn").length,
@@ -325,15 +335,6 @@ export default function ControlCenter2({
   const tcp = useJson<TcpSummary>("/api/v1/admin/network/tcp?summary=1", 5_000);
   const appsReview = useJson<{ pendingRevisions?: unknown[]; diagnostics?: { pendingRevisionCount?: number } }>("/api/v1/admin/apps", 60_000);
   const pendingAppsCount = appsReview.data?.diagnostics?.pendingRevisionCount ?? appsReview.data?.pendingRevisions?.length ?? 0;
-  const healthRes = useJson<{
-    dbLatencyMs: number; apiP95Ms: number; cacheHitRatePct: number; totalHostedMb: number; runtimeMemoryMb: number;
-    email?: {
-      provider: string; configured: boolean; status: "healthy" | "degraded" | "unconfigured"; account: string | null;
-      sent1h: number; sent24h: number; failed1h: number; failed24h: number; lastSentAt: string | null;
-      lastFailure: { error: string; at: string | null } | null; error: string | null;
-    };
-  }>("/api/v1/admin/health", 30_000);
-  const healthData = healthRes.data;
 
   /* ---- 布局偏好：本地缓存优先，服务端覆盖 ---- */
   useEffect(() => {
@@ -455,24 +456,6 @@ export default function ControlCenter2({
                       <div><span>缓存命中率</span><strong style={{ color: "#34D399" }}>{healthData.cacheHitRatePct}%</strong></div>
                       <div><span>托管存储</span><strong>{healthData.totalHostedMb} MB</strong></div>
                       <div><span>运行内存</span><strong>{healthData.runtimeMemoryMb} MB</strong></div>
-                      {healthData.email && (
-                        <>
-                          <div title={healthData.email.account ? `发信地址：${healthData.email.account} · ${healthData.email.provider}` : healthData.email.provider}>
-                            <span>邮件系统</span>
-                            <strong style={{
-                              color: healthData.email.status === "healthy" ? "#34D399" : healthData.email.status === "unconfigured" ? "#FBBF24" : "#F87171",
-                            }}>
-                              {healthData.email.status === "healthy" ? "运行正常" : healthData.email.status === "unconfigured" ? "未配置" : "发送异常"}
-                            </strong>
-                          </div>
-                          <div title={healthData.email.lastFailure ? `最近失败：${healthData.email.lastFailure.error}` : (healthData.email.lastSentAt ? `最近发信：${new Date(healthData.email.lastSentAt).toLocaleString("zh-CN")}` : "暂无发信记录")}>
-                            <span>邮件 24h</span>
-                            <strong style={{ color: healthData.email.failed24h > 0 ? "#F87171" : undefined }}>
-                              {healthData.email.sent24h} 成功{healthData.email.failed24h > 0 ? ` / ${healthData.email.failed24h} 失败` : ""}
-                            </strong>
-                          </div>
-                        </>
-                      )}
                     </div>
                   )}
                   <TodoPanel dm={dm.data} dmError={dm.error} overview={overview.data} overviewError={overview.error} media={media.data} pendingApps={pendingAppsCount} onNavigate={onNavigate} />
@@ -979,6 +962,20 @@ function sourceText(source?: string | null): string {
   return "待接入探针";
 }
 
+type EmailHealth = {
+  provider: string;
+  configured: boolean;
+  status: "healthy" | "degraded" | "unconfigured";
+  account: string | null;
+  sent1h: number;
+  sent24h: number;
+  failed1h: number;
+  failed24h: number;
+  lastSentAt: string | null;
+  lastFailure: { error: string; at: string | null } | null;
+  error: string | null;
+};
+
 function buildServiceRows({
   services,
   media,
@@ -987,6 +984,7 @@ function buildServiceRows({
   costError,
   storage,
   storageError,
+  emailHealth,
   snapshot,
 }: {
   services: ServicesResponse | null;
@@ -996,6 +994,7 @@ function buildServiceRows({
   costError: string;
   storage: StorageResponse | null;
   storageError: string;
+  emailHealth: EmailHealth | null;
   snapshot: ReturnType<typeof useRealtime>["snapshot"];
 }): ServiceDisplayRow[] {
   if (!services) return [];
@@ -1205,6 +1204,31 @@ function buildServiceRows({
       detailText: counts?.tasksRunning ? `当前有 ${counts.tasksRunning} 个后台任务执行中` : "当前队列空闲",
       extraMeta: [],
     },
+    ...(emailHealth ? [{
+      key: "email",
+      probeKey: "web",
+      label: "邮件服务",
+      icon: Mail,
+      metric: `24h 成功 ${fmtNum(emailHealth.sent24h)}${emailHealth.failed24h > 0 ? ` · 失败 ${fmtNum(emailHealth.failed24h)}` : ""}`,
+      state: (emailHealth.status === "healthy" ? "ok" : emailHealth.status === "unconfigured" ? "warn" : "bad") as StatusTone,
+      stateText: emailHealth.status === "healthy" ? "运行正常" : emailHealth.status === "unconfigured" ? "未配置" : "发送异常",
+      section: "users",
+      container: emailHealth.provider || "smtp-mail",
+      sourceLabel: "健康检查",
+      probeMs: null,
+      updatedAt: emailHealth.lastSentAt || null,
+      detailText: emailHealth.lastFailure?.error
+        ? `最近失败：${emailHealth.lastFailure.error}`
+        : emailHealth.status === "healthy"
+          ? "发信通道可用，近 24h 运行平稳"
+          : emailHealth.status === "unconfigured"
+            ? "尚未配置发信服务"
+            : (emailHealth.error || "发信通道异常"),
+      extraMeta: [
+        ...(emailHealth.account ? [{ label: "发信账号", value: emailHealth.account }] : []),
+        { label: "近 1 小时", value: `${fmtNum(emailHealth.sent1h)} 成功 · ${fmtNum(emailHealth.failed1h)} 失败` },
+      ],
+    }] : []),
   ];
 }
 

@@ -115,6 +115,8 @@ data class AppReview(
     val design: Int? = null,
     val value: Int? = null,
     val updatedAt: String = "",
+    val likeCount: Int = 0,
+    val likedByMe: Boolean = false,
 )
 
 data class AppSubScores(
@@ -413,6 +415,11 @@ class AppsRepository @Inject constructor(
         post(slug, JSONObject().put("action", "delete_review"))
     }
 
+    suspend fun toggleReviewLike(slug: String, reviewId: String): Pair<Boolean, Int> {
+        val data = post(slug, JSONObject().put("action", "like_review").put("reviewId", reviewId))
+        return data.optBoolean("liked") to data.optInt("likeCount")
+    }
+
     suspend fun report(slug: String, reason: String) {
         post(slug, JSONObject().put("action", "report").put("reason", reason))
     }
@@ -443,7 +450,7 @@ class AppsRepository @Inject constructor(
                 slug = it.optString("slug"),
                 name = it.optString("name"),
                 tagline = it.optString("tagline"),
-                iconUrl = it.optString("iconUrl").takeIf { s -> s.isNotBlank() && s != "null" },
+                iconUrl = resolveAppMediaUrl(it.optString("iconUrl")),
                 priceCoins = it.optInt("priceCoins"),
             )
         }
@@ -547,7 +554,7 @@ class AppsRepository @Inject constructor(
                 appId = it.optString("app_id"),
                 appName = it.optString("appName").ifBlank { "应用" },
                 appSlug = it.optString("appSlug"),
-                appIconUrl = it.optString("appIconUrl").takeIf { s -> s.isNotBlank() && s != "null" },
+                appIconUrl = resolveAppMediaUrl(it.optString("appIconUrl")),
                 channelType = it.optString("channel_type"),
                 createdAt = it.optString("created_at"),
             )
@@ -557,7 +564,7 @@ class AppsRepository @Inject constructor(
                 appId = it.optString("app_id"),
                 appName = it.optString("appName").ifBlank { "应用" },
                 appSlug = it.optString("appSlug"),
-                appIconUrl = it.optString("appIconUrl").takeIf { s -> s.isNotBlank() && s != "null" },
+                appIconUrl = resolveAppMediaUrl(it.optString("appIconUrl")),
                 tagline = it.optString("tagline"),
                 createdAt = it.optString("created_at"),
             )
@@ -694,6 +701,27 @@ class AppsRepository @Inject constructor(
         request("/api/v1/apps/developer", "POST", body) ?: JSONObject()
     }
 
+    suspend fun getCloudDraft(): JSONObject? {
+        val res = developerAction(JSONObject().put("action", "get_cloud_draft"))
+        val draft = res.optJSONObject("draft") ?: return null
+        val updatedAt = res.optLong("updatedAt", 0L)
+        if (updatedAt > 0L && draft.optLong("updatedAtMs", 0L) <= 0L) {
+            draft.put("updatedAtMs", updatedAt)
+        }
+        return draft
+    }
+
+    suspend fun saveCloudDraft(draft: JSONObject, updatedAt: Long = System.currentTimeMillis()): JSONObject =
+        developerAction(
+            JSONObject()
+                .put("action", "save_cloud_draft")
+                .put("draft", draft)
+                .put("updatedAt", updatedAt),
+        )
+
+    suspend fun clearCloudDraft(): JSONObject =
+        developerAction(JSONObject().put("action", "clear_cloud_draft"))
+
     suspend fun respondTransfer(transferId: String, decision: String, note: String = ""): JSONObject =
         developerAction(JSONObject().put("action", "respond_transfer").put("transferId", transferId).put("decision", decision).put("note", note))
 
@@ -777,7 +805,7 @@ class AppsRepository @Inject constructor(
             val objectPath = data.optString("path")
             when {
                 direct.isNotBlank() -> direct
-                objectPath.isNotBlank() -> BuildConfig.API_BASE_URL.trimEnd('/') + "/api/v1/media?path=" +
+                objectPath.isNotBlank() -> "/api/v1/media?path=" +
                     java.net.URLEncoder.encode(objectPath, "UTF-8") + "&redirect=1"
                 else -> throw IOException("未返回图片地址")
             }
@@ -857,7 +885,7 @@ class AppsRepository @Inject constructor(
         iconUrl = resolveAppMediaUrl(row.optString("iconUrl")),
         coverUrl = resolveAppMediaUrl(row.optString("coverUrl")),
         screenshots = strings(row.optJSONArray("screenshots")).mapNotNull(::resolveAppMediaUrl),
-        videoUrl = row.optString("videoUrl").takeIf { it.isNotBlank() && it != "null" },
+        videoUrl = resolveAppMediaUrl(row.optString("videoUrl")),
         features = strings(row.optJSONArray("features")),
         privacySummary = row.optString("privacySummary"),
         permissions = strings(row.optJSONArray("permissionsSummary")),
@@ -944,6 +972,8 @@ class AppsRepository @Inject constructor(
             design = design,
             value = value,
             updatedAt = row.optString("updated_at"),
+            likeCount = row.optInt("like_count", row.optInt("likeCount", 0)),
+            likedByMe = row.optBoolean("liked_by_me", row.optBoolean("likedByMe", false)),
         )
     }
 

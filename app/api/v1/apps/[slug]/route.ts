@@ -59,7 +59,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     if (app.status === "published") {
       void admin.from("apps").update({ view_count: Number(app.view_count || 0) + 1 }).eq("id", app.id);
     }
-    const [revRes, devRes, catRes, verRes, chRes, revListRes, postLinksRes, favRes, storeProducts, filesRes, relatedRes] = await Promise.all([
+    const [revRes, devRes, catRes, verRes, chRes, revListRes, postLinksRes, favRes, storeProducts, filesRes, relatedRes, reviewLikesRes] = await Promise.all([
       app.public_revision_id
         ? admin.from("app_revisions").select("*").eq("id", app.public_revision_id).maybeSingle()
         : admin.from("app_revisions").select("*").eq("app_id", app.id).order("revision_number", { ascending: false }).limit(1).maybeSingle(),
@@ -73,6 +73,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       resolveUserStoreEntitlementsForApp(user?.id || null, app.id),
       admin.from("app_files").select("id,file_name,size_bytes,sha256,scan_status,recalled").eq("app_id", app.id).eq("recalled", false),
       admin.from("apps").select("id,slug,pricing_type,public_revision_id,rating_sum,rating_count,developer_id").eq("status", "published").not("public_revision_id", "is", null).is("deleted_at", null).neq("id", app.id).order("acquisition_count", { ascending: false }).limit(4),
+      admin.from("app_platform_settings").select("value").eq("key", `app_review_likes:${app.id}`).maybeSingle(),
     ]);
 
     dbError(revRes.error);
@@ -130,7 +131,22 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       })
       .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
 
-    const reviewsList = ((revListRes.data || []) as Record<string, unknown>[]).map(normalizeAppReview);
+    const likesMap = ((reviewLikesRes?.data?.value || {}) as Record<string, unknown>);
+    const reviewsList = ((revListRes.data || []) as Record<string, unknown>[])
+      .map(normalizeAppReview)
+      .map((r) => {
+        const rawLikers = likesMap[String(r.id || "")];
+        const likers = Array.isArray(rawLikers) ? rawLikers.filter((v): v is string => typeof v === "string") : [];
+        return {
+          ...r,
+          like_count: likers.length,
+          liked_by_me: Boolean(user && likers.includes(user.id)),
+        };
+      })
+      .sort((a, b) => {
+        if (b.like_count !== a.like_count) return b.like_count - a.like_count;
+        return String(b.created_at || "").localeCompare(String(a.created_at || ""));
+      });
     const myReview = user ? reviewsList.find((r) => r.user_id === user.id) || null : null;
     const stats = await loadReviewStats(admin, app.id);
     const ratingBreakdown = stats.ratingBreakdown;
@@ -244,6 +260,38 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
       const stats = await loadReviewStats(admin, app.id);
       await admin.from("apps").update({ rating_sum: stats.ratingAverage * stats.ratingCount, rating_count: stats.ratingCount }).eq("id", app.id);
       return { deleted: true, ratingCount: stats.ratingCount, ratingAverage: stats.ratingAverage, subscoreAverages: stats.subscoreAverages };
+    }
+
+    if (action === "like_review") {
+      const reviewId = String(body.reviewId || "").trim();
+      if (!reviewId) throw new ApiError(400, "缺少评价标识");
+      const { data: revRow } = await admin
+        .from("app_reviews")
+        .select("id")
+        .eq("id", reviewId)
+        .eq("app_id", app.id)
+        .maybeSingle();
+      if (!revRow) throw new ApiError(404, "评价不存在");
+      const likesKey = `app_review_likes:${app.id}`;
+      const { data: prevRow } = await admin.from("app_platform_settings").select("value").eq("key", likesKey).maybeSingle();
+      const map: Record<string, string[]> = {};
+      const rawMap = (prevRow?.value || {}) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(rawMap)) {
+        if (Array.isArray(v)) map[k] = v.filter((x): x is string => typeof x === "string");
+      }
+      const cur = new Set<string>(map[reviewId] || []);
+      const nextLiked = typeof body.value === "boolean" ? body.value : !cur.has(user!.id);
+      if (nextLiked) cur.add(user!.id);
+      else cur.delete(user!.id);
+      map[reviewId] = Array.from(cur).slice(0, 5000);
+      const { error: upErr } = await admin.from("app_platform_settings").upsert({
+        key: likesKey,
+        value: map,
+        updated_by: user!.id,
+        updated_at: new Date().toISOString(),
+      });
+      dbError(upErr);
+      return { reviewId, liked: nextLiked, likeCount: map[reviewId].length };
     }
 
     if (action === "claim_ownership") {

@@ -349,7 +349,7 @@ private fun PersonalizationHeroCard(
 }
 
 @Composable
-private fun SettingsGroupTitle(text: String) {
+internal fun SettingsGroupTitle(text: String) {
     Text(
         text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -360,7 +360,7 @@ private fun SettingsGroupTitle(text: String) {
 }
 
 @Composable
-private fun SettingsGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     // 一级、二级、三级共用同一个容器：18dp 圆角 + 细描边 + 略亮底色，内部靠分割线区分行。
     val shape = RoundedCornerShape(HeikaRadii.group)
     Column(
@@ -374,7 +374,7 @@ private fun SettingsGroup(modifier: Modifier = Modifier, content: @Composable Co
 }
 
 @Composable
-private fun SettingsDivider(start: Dp = 56.dp) {
+internal fun SettingsDivider(start: Dp = 56.dp) {
     HorizontalDivider(
         modifier = Modifier.padding(start = start),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .42f),
@@ -691,6 +691,14 @@ fun SettingsDetailScreen(
     val privacyData by viewModel.privacyData.collectAsStateWithLifecycle()
     val recoveryCodes by viewModel.recoveryCodes.collectAsStateWithLifecycle()
     val recoveryCodesLoading by viewModel.recoveryCodesLoading.collectAsStateWithLifecycle()
+    val securityData by viewModel.securityData.collectAsStateWithLifecycle()
+    val securityLoading by viewModel.securityLoading.collectAsStateWithLifecycle()
+    val securityBusy by viewModel.securityBusy.collectAsStateWithLifecycle()
+    val totpSetup by viewModel.totpSetup.collectAsStateWithLifecycle()
+    var pendingBetaEnable by remember { mutableStateOf(false) }
+    var questionsDialogOpen by remember { mutableStateOf(false) }
+    var pendingRevokeSession by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingRevokeAll by remember { mutableStateOf(false) }
     val phoneMasked by viewModel.phoneMasked.collectAsStateWithLifecycle()
     val phoneLoaded by viewModel.phoneLoaded.collectAsStateWithLifecycle()
     val phoneBusy by viewModel.phoneBusy.collectAsStateWithLifecycle()
@@ -722,6 +730,7 @@ fun SettingsDetailScreen(
         }
         if (section.startsWith("privacy")) {
             viewModel.loadPrivacySettings()
+            viewModel.loadSecurityCenter()
             viewModel.loadPhoneStatus()
         }
     }
@@ -735,6 +744,7 @@ fun SettingsDetailScreen(
         "body-size" -> "正文大小"
         "title-size" -> "标题大小"
         "privacy-dm" -> "私信接收范围"
+        "privacy-security-guide" -> "黑卡安全保障"
         "privacy-blocked" -> "黑名单"
         "theme" -> "主题模式"
         "layout" -> "发现页布局"
@@ -1202,6 +1212,16 @@ fun SettingsDetailScreen(
                             }
                         }
                     }
+                    item {
+                        SettingsGroup {
+                            SettingsRow(
+                                "黑卡安全保障",
+                                "查看服务端验证码、RLS 隔离、上传魔数校验与会话防护",
+                                HeikaIconRes.Shield,
+                                onClick = { onSection("privacy-security-guide") },
+                            )
+                        }
+                    }
                     item { SettingsGroupTitle("隐私可见性") }
                     item {
                         SettingsGroup {
@@ -1307,6 +1327,21 @@ fun SettingsDetailScreen(
                             }
                         }
                     }
+                    securityCenterDeviceAndMfaItems(
+                        securityData = securityData,
+                        securityLoading = securityLoading,
+                        securityBusy = securityBusy,
+                        onRevokeSession = { id, label -> pendingRevokeSession = id to label },
+                        onRevokeOthers = { pendingRevokeAll = true },
+                        onToggleMfaBeta = { wantEnable ->
+                            if (wantEnable) pendingBetaEnable = true
+                            else viewModel.setMfaBetaEnabled(false)
+                        },
+                        onStartTotp = { viewModel.startTotpSetup() },
+                        onDisableTotp = { viewModel.disableTotp() },
+                        onToggleMethod = { key, enabled -> viewModel.toggleMfaMethod(key, enabled) },
+                        onOpenQuestionsDialog = { questionsDialogOpen = true },
+                    )
                     item { SettingsGroupTitle("账号安全") }
                     item {
                         SettingsGroup {
@@ -1340,6 +1375,7 @@ fun SettingsDetailScreen(
                         }
                     }
                 }
+                "privacy-security-guide" -> securityGuideContent()
                 "privacy-dm" -> item {
                     ChoiceList(
                         SettingIconKey.MESSAGES,
@@ -1382,6 +1418,38 @@ fun SettingsDetailScreen(
         }
     }
     }
+    val mfaQuestionsArr = securityData?.optJSONObject("mfa")?.optJSONArray("securityQuestions")
+    SecurityCenterDialogs(
+        pendingBetaEnable = pendingBetaEnable,
+        onDismissBetaEnable = { pendingBetaEnable = false },
+        onConfirmBetaEnable = {
+            pendingBetaEnable = false
+            viewModel.setMfaBetaEnabled(true)
+        },
+        totpSetup = totpSetup,
+        onDismissTotp = { viewModel.dismissTotpSetup() },
+        onConfirmTotp = { code -> viewModel.confirmTotpSetup(code) },
+        questionsDialogOpen = questionsDialogOpen,
+        initialQ1 = mfaQuestionsArr?.optString(0).orEmpty(),
+        initialQ2 = mfaQuestionsArr?.optString(1).orEmpty(),
+        onDismissQuestions = { questionsDialogOpen = false },
+        onSaveQuestions = { q1, a1, q2, a2 ->
+            questionsDialogOpen = false
+            viewModel.saveSecurityQuestions(q1, a1, q2, a2)
+        },
+        pendingRevoke = pendingRevokeSession,
+        onDismissRevoke = { pendingRevokeSession = null },
+        onConfirmRevoke = { sid ->
+            pendingRevokeSession = null
+            viewModel.revokeSecuritySession(sid)
+        },
+        pendingRevokeAll = pendingRevokeAll,
+        onDismissRevokeAll = { pendingRevokeAll = false },
+        onConfirmRevokeAll = {
+            pendingRevokeAll = false
+            viewModel.revokeOtherSecuritySessions()
+        },
+    )
     pendingNotesPrivate?.let { value ->
         HeikaGlassDialog(
             title = "更新作品可见范围？",

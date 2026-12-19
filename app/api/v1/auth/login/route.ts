@@ -4,15 +4,22 @@ import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, config, jsonBody, respond } from "@/lib/server/api";
 import { tryNormalizePhone } from "@/lib/server/phone";
 import { assertLoginNotLocked, clearLoginFailures, recordLoginFailure } from "@/lib/server/guest-rate";
+import {
+  createMfaTicket,
+  getUserMfaConfig,
+  maskEmailAddress,
+  parseClientInfo,
+  recordUserSession,
+  type SessionMode,
+} from "@/lib/server/security-center";
 
 /**
  * 统一登录入口：支持「邮箱 + 密码」与「手机号 + 密码」。
- * 手机号通过 account_phones 解析出账号邮箱后，再用 Supabase 密码登录，
- * 返回与 GoTrue 一致的 session JSON，客户端 setSession 即可。
+ * - 支持 sessionMode: "daily"（普通会话，网页端默认，次日零点失效）或 "persistent"（持久会话）。
+ * - 若账号启用了二级验证（Beta），密码校验后签发 5 分钟 mfaTicket，不提前下发 access_token。
  */
 export async function POST(req: NextRequest) {
   return respond(async () => {
-    // 防撞库：锁定期内直接拒绝，失败次数超阈值后锁定 15 分钟。
     assertLoginNotLocked(req);
     const body = await jsonBody(req);
     const identifier = typeof body.identifier === "string" ? body.identifier.trim() : "";
@@ -42,11 +49,58 @@ export async function POST(req: NextRequest) {
     const anon = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await anon.auth.signInWithPassword({ email, password });
     if (error || !data.session) {
-      // 密码错误计数：超阈值即锁定，防暴力破解
       recordLoginFailure(req);
       throw new ApiError(401, "账号或密码不正确");
     }
     clearLoginFailures(req);
+
+    const clientInfo = parseClientInfo(req, body.clientType);
+    const sessionMode: SessionMode =
+      body.sessionMode === "persistent"
+        ? "persistent"
+        : body.sessionMode === "daily"
+          ? "daily"
+          : clientInfo.clientType === "app"
+            ? "persistent"
+            : "daily";
+
+    const userId = data.user?.id || data.session.user?.id;
+    if (userId) {
+      const mfa = await getUserMfaConfig(userId);
+      const hasAnyMethod = mfa.methods.email || mfa.methods.totp || mfa.methods.securityQuestions;
+      if (mfa.enabled && hasAnyMethod) {
+        const ticket = await createMfaTicket({
+          userId,
+          email,
+          session: data.session as unknown as Record<string, unknown>,
+          sessionMode,
+          req,
+          explicitClientType: body.clientType,
+        });
+        return {
+          mfaRequired: true,
+          mfaTicket: ticket.ticketId,
+          beta: true,
+          emailMasked: maskEmailAddress(email),
+          methods: mfa.methods,
+          questions: mfa.methods.securityQuestions ? mfa.securityQuestions.map((q) => q.question) : [],
+          sessionMode,
+        };
+      }
+      const rec = await recordUserSession({
+        userId,
+        accessToken: data.session.access_token,
+        req,
+        sessionMode,
+        explicitClientType: body.clientType,
+      });
+      return {
+        ...(data.session as unknown as Record<string, unknown>),
+        sessionMode: rec.sessionMode,
+        sessionExpiresAt: rec.expiresAt,
+      };
+    }
+
     return data.session as unknown as Record<string, unknown>;
   });
 }

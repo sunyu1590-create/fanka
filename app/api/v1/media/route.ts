@@ -10,6 +10,8 @@ import { adminClient } from "@/lib/server/admin-client";
 
 export const runtime = "nodejs";
 
+const MAX_VIDEO_BYTES = 30 * 1024 * 1024;
+
 const validImage = async (file: File) => {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 4 * 1024 * 1024 || !file.size) throw new ApiError(400, "仅支持不超过 4 MB 的 JPG、PNG、WebP 图片");
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
@@ -18,6 +20,18 @@ const validImage = async (file: File) => {
   const webp = String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
   const gif = String.fromCharCode(...bytes.slice(0, 3)) === "GIF";
   if (!(file.type === "image/jpeg" && jpg || file.type === "image/png" && png || file.type === "image/webp" && webp || file.type === "image/gif" && gif)) throw new ApiError(400, "图片内容与格式不符");
+};
+
+const validVideo = async (file: File) => {
+  if (!["video/mp4", "video/webm"].includes(file.type) || file.size > MAX_VIDEO_BYTES || !file.size) {
+    throw new ApiError(400, "仅支持不超过 30 MB 的 MP4、WebM 演示视频");
+  }
+  const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const mp4 = bytes.length >= 8 && String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]) === "ftyp";
+  const webm = bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+  if (!((file.type === "video/mp4" && mp4) || (file.type === "video/webm" && webm))) {
+    throw new ApiError(400, "视频文件内容与格式不符，请上传标准 MP4 或 WebM 视频");
+  }
 };
 
 const imagePaths = (path: string) => {
@@ -52,53 +66,125 @@ async function findMedia(db: Awaited<ReturnType<typeof context>>["db"], path: st
   return null;
 }
 
+function extractMediaPathFromCandidate(candidate: unknown): string | null {
+  if (typeof candidate !== "string") return null;
+  const raw = candidate.trim();
+  if (!raw) return null;
+  if (!raw.includes("/api/v1/media")) return null;
+  try {
+    const parsed = new URL(raw, "https://heika.local");
+    if (parsed.pathname !== "/api/v1/media") return null;
+    const p = parsed.searchParams.get("path") || "";
+    return p || null;
+  } catch {
+    return null;
+  }
+}
+
+function matchesAppMediaPath(candidate: unknown, targetPath: string): boolean {
+  const extracted = extractMediaPathFromCandidate(candidate);
+  if (!extracted) return false;
+  if (extracted === targetPath) return true;
+  // 兼容原图与派生缩略图路径比对
+  const norm = (p: string) => p.replace(/-(?:480|960)\.webp$/i, "").replace(/\.[a-z0-9]+$/i, "");
+  return norm(extracted) === norm(targetPath);
+}
+
 /**
- * 应用素材公开性：只有「已发布应用」当前公开修订里的图标/封面/截图允许匿名读取。
- * 草稿修订与未发布应用仍走鉴权路径，避免草稿素材被外部访问。
+ * 应用素材读取权限：
+ * 1) 「已发布应用」当前公开修订的图标/封面/截图/演示视频对所有访客（含已登录网页端与携带 Authorization 的原生 App）开放；
+ * 2) 兼容相对路径 (/api/v1/media?path=...) 与历史绝对路径 (https://.../api/v1/media?path=...)；
+ * 3) 草稿或待审核修订素材仅允许所属应用开发者本人或管理员读取（避免审核页与跨端预览裂图）。
  */
-async function isPublishedAppMedia(path: string): Promise<boolean> {
+async function canReadAppMedia(path: string, viewerUserId: string | null): Promise<boolean> {
+  if (!validMediaPath.test(path)) return false;
   const admin = adminClient();
-  const url = `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
-  const fileId = (path.split("/")[1] || "").replace(/\.[a-z0-9]+$/i, "");
+  const fileId = (path.split("/")[1] || "").replace(/-(?:480|960)\.webp$/i, "").replace(/\.[a-z0-9]+$/i, "");
   if (!fileId) return false;
+
   const { data: rows } = await admin
     .from("app_revisions")
-    .select("id,icon_url,cover_url,apps!app_revisions_app_id_fkey!inner(status,public_revision_id)")
-    .eq("apps.status", "published")
-    .or(`icon_url.like.%${fileId}%,cover_url.like.%${fileId}%`)
+    .select("id,icon_url,cover_url,video_url,screenshots,apps!app_revisions_app_id_fkey!inner(status,public_revision_id,owner_user_id,developer_id)")
+    .or(`icon_url.like.%${fileId}%,cover_url.like.%${fileId}%,video_url.like.%${fileId}%`)
     .limit(20);
-  const direct = (rows || []).some((row) => {
-    const app = row.apps as unknown as { status?: string; public_revision_id?: string | null } | null;
-    return Boolean(app && app.status === "published" && app.public_revision_id === row.id
-      && (row.icon_url === url || row.cover_url === url));
-  });
-  if (direct) return true;
-  const { data: shots } = await admin
+
+  let viewerIsAdmin: boolean | null = null;
+  const isViewerAuthorizedForDraft = async (ownerUserId?: string | null) => {
+    if (!viewerUserId) return false;
+    if (ownerUserId && ownerUserId === viewerUserId) return true;
+    if (viewerIsAdmin === null) {
+      const { data: prof } = await admin.from("profiles").select("role").eq("id", viewerUserId).maybeSingle();
+      viewerIsAdmin = prof?.role === "admin";
+    }
+    return viewerIsAdmin;
+  };
+
+  for (const row of rows || []) {
+    const hit =
+      matchesAppMediaPath(row.icon_url, path) ||
+      matchesAppMediaPath(row.cover_url, path) ||
+      matchesAppMediaPath(row.video_url, path);
+    if (!hit) continue;
+    const app = row.apps as unknown as { status?: string; public_revision_id?: string | null; owner_user_id?: string | null } | null;
+    if (app && app.status === "published" && app.public_revision_id === row.id) return true;
+    if (await isViewerAuthorizedForDraft(app?.owner_user_id)) return true;
+  }
+
+  // screenshots 是 JSONB 字符串数组：同时支持精确相对路径与历史绝对路径（过滤 text 匹配 fileId）。
+  const url = `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
+  const { data: shotsExact } = await admin
     .from("app_revisions")
-    .select("id,screenshots,apps!app_revisions_app_id_fkey!inner(status,public_revision_id)")
-    .eq("apps.status", "published")
+    .select("id,screenshots,apps!app_revisions_app_id_fkey!inner(status,public_revision_id,owner_user_id)")
     .contains("screenshots", [url])
-    .limit(5);
-  return (shots || []).some((row) => {
-    const app = row.apps as unknown as { status?: string; public_revision_id?: string | null } | null;
-    return Boolean(app && app.status === "published" && app.public_revision_id === row.id);
-  });
+    .limit(10);
+  for (const row of shotsExact || []) {
+    const app = row.apps as unknown as { status?: string; public_revision_id?: string | null; owner_user_id?: string | null } | null;
+    if (app && app.status === "published" && app.public_revision_id === row.id) return true;
+    if (await isViewerAuthorizedForDraft(app?.owner_user_id)) return true;
+  }
+
+  // 兜底匹配历史绝对 URL 截图（如 https://moonclean.shop/api/v1/media?path=...&redirect=1）
+  const { data: shotsFallback } = await admin
+    .from("app_revisions")
+    .select("id,screenshots,apps!app_revisions_app_id_fkey!inner(status,public_revision_id,owner_user_id)")
+    .not("screenshots", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(120);
+  for (const row of shotsFallback || []) {
+    const list = Array.isArray(row.screenshots) ? row.screenshots : [];
+    if (!list.some((item) => matchesAppMediaPath(item, path))) continue;
+    const app = row.apps as unknown as { status?: string; public_revision_id?: string | null; owner_user_id?: string | null } | null;
+    if (app && app.status === "published" && app.public_revision_id === row.id) return true;
+    if (await isViewerAuthorizedForDraft(app?.owner_user_id)) return true;
+  }
+
+  // 文章正文内嵌图片（Markdown 插图）授权：已发布文章对所有读者开放，草稿/待审仅作者与管理员可见
+  const { data: postRows } = await admin
+    .from("posts")
+    .select("id,status,author_id")
+    .like("body", `%${fileId}%`)
+    .limit(10);
+  for (const post of postRows || []) {
+    if (post.status === "published") return true;
+    if (await isViewerAuthorizedForDraft(post.author_id as string | null)) return true;
+  }
+  return false;
 }
 
 export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("redirect") === "1") {
     try {
-      const { db } = await context(req, false);
+      const { db, user } = await context(req, false);
       const path = req.nextUrl.searchParams.get("path") || "";
       const variant = req.nextUrl.searchParams.get("variant");
       // card 是「卡片原图」：与不传 variant 等价，保留参数只为让缓存地址自解释；
       // 只有 feed 会走缩略图重绘，其他值一律视为非法。
       if (variant && variant !== "feed" && variant !== "card") throw new ApiError(400, "图片尺寸无效");
       const media = await findMedia(db, path, variant === "feed");
-      // 公开应用素材：未携带登录态的 <img> 请求也能读取已发布应用的图片。
-      const publicAppMedia = !media && !req.headers.get("authorization") && await isPublishedAppMedia(path);
+      // 公开应用素材（含已登录网页端与携带 Authorization 的原生 App 请求）均可通过服务角色签名读取。
+      const publicAppMedia = !media && await canReadAppMedia(path, user?.id || null);
       if (!media && !publicAppMedia) throw new ApiError(404, "媒体不存在");
-      // 公开应用素材的签名必须用服务角色，匿名用户对 storage.objects 没有读权限。
+      // 公开应用素材的签名必须用服务角色，非作者/匿名用户对 storage.objects 没有读权限。
       const signer = publicAppMedia ? adminClient() : db;
       const { data, error } = await signer.storage.from(mediaBucketForPath(path)).createSignedUrl(path, 604800);
       dbError(error);
@@ -130,11 +216,13 @@ export async function GET(req: NextRequest) {
     }
   }
   return respond(async () => {
-    const { db } = await context(req, false);
+    const { db, user } = await context(req, false);
     const path = req.nextUrl.searchParams.get("path") || "";
     const media = await findMedia(db, path);
-    if (!media) throw new ApiError(404, "媒体不存在");
-    const { data, error } = await db.storage.from(mediaBucketForPath(path)).createSignedUrl(path, 604800);
+    const publicAppMedia = !media && await canReadAppMedia(path, user?.id || null);
+    if (!media && !publicAppMedia) throw new ApiError(404, "媒体不存在");
+    const signer = publicAppMedia ? adminClient() : db;
+    const { data, error } = await signer.storage.from(mediaBucketForPath(path)).createSignedUrl(path, 604800);
     dbError(error);
     return { url: data?.signedUrl, expires_in: 604800 };
   });
@@ -147,12 +235,72 @@ export async function POST(req: NextRequest) {
     await requireAbility(user!.id, "upload");
     const form = await req.formData() as unknown as { get: (name: string) => unknown; has: (name: string) => boolean };
     const file = form.get("file");
-    if (!(file instanceof File)) throw new ApiError(400, "请选择图片");
-    await validImage(file);
+    if (!(file instanceof File)) throw new ApiError(400, "请选择媒体文件");
     const revisionMode = form.has("revision_post_id");
     const stagingMode = !revisionMode && !form.has("post_id") && form.get("staging") === "1";
-    const postId = stagingMode ? null : uuid(revisionMode ? form.get("revision_post_id") : form.get("post_id"), revisionMode ? "内容" : "草稿");
     const uploadId = uuid(form.get("upload_id"), "上传编号");
+    const isVideoUpload = ["video/mp4", "video/webm"].includes(file.type) || form.get("kind") === "app_video";
+
+    if (isVideoUpload) {
+      if (!stagingMode) throw new ApiError(400, "演示视频仅支持应用发布暂存上传");
+      await validVideo(file);
+      const ext = file.type === "video/webm" ? "webm" : "mp4";
+      const videoPath = `${user!.id}/${uploadId}.${ext}`;
+      const bucket = mediaBucketForPath(videoPath);
+      const source = Buffer.from(await file.arrayBuffer());
+      const checksum = sha256Hex(source);
+      const { error: upErr } = await db.storage.from(bucket).upload(videoPath, source, {
+        contentType: file.type,
+        upsert: true,
+        cacheControl: "31536000",
+      });
+      if (upErr) dbError(upErr);
+      const verify = await verifyStoredMedia(db, [videoPath]);
+      const clientType = typeof form.get("client_type") === "string" ? String(form.get("client_type")).slice(0, 32) : null;
+      const clientVersion = typeof form.get("client_version") === "string" ? String(form.get("client_version")).slice(0, 32) : null;
+      const taskKey = typeof form.get("task_key") === "string" ? String(form.get("task_key")).slice(0, 120) : `${user!.id}:${uploadId}`;
+      const nowIso = new Date().toISOString();
+      if (!verify.ok) {
+        await db.from("upload_tasks").upsert({
+          user_id: user!.id, task_key: taskKey, media_upload_id: uploadId, post_id: null,
+          file_name: file.name || null, file_size: file.size, mime_type: file.type,
+          client_type: clientType, client_version: clientVersion,
+          status: "failed", progress: 100, bytes_sent: file.size, attempts: 1,
+          error_code: "verify_failed", error_message: `存储对象缺失: ${verify.missing.join(", ")}`,
+          storage_path: videoPath, checksum_sha256: checksum, verify_result: "missing_object",
+          started_at: nowIso, finished_at: nowIso, updated_at: nowIso,
+        }, { onConflict: "user_id,task_key" });
+        throw new ApiError(502, "视频存储校验失败，请重试");
+      }
+      const { error: assetError } = await upsertMediaAsset(db, {
+        userId: user!.id, uploadId, storagePath: videoPath,
+        thumbnailPath: null, retinaPath: null,
+        width: null, height: null,
+        byteSize: file.size, mimeType: file.type, checksum,
+        clientType, clientVersion,
+      });
+      dbError(assetError);
+      await db.from("upload_tasks").upsert({
+        user_id: user!.id, task_key: taskKey, media_upload_id: uploadId, post_id: null,
+        file_name: file.name || null, file_size: file.size, mime_type: file.type,
+        client_type: clientType, client_version: clientVersion,
+        status: "ready", progress: 100, bytes_sent: file.size, attempts: 1,
+        storage_path: videoPath, checksum_sha256: checksum, verify_result: "ok",
+        started_at: nowIso, finished_at: nowIso, duration_ms: null, updated_at: nowIso,
+      }, { onConflict: "user_id,task_key" });
+      return {
+        path: videoPath,
+        url: `/api/v1/media?path=${encodeURIComponent(videoPath)}&redirect=1`,
+        mime_type: file.type,
+        byte_size: file.size,
+        checksum_sha256: checksum,
+        verified: true,
+        staged: true,
+      };
+    }
+
+    await validImage(file);
+    const postId = stagingMode ? null : uuid(revisionMode ? form.get("revision_post_id") : form.get("post_id"), revisionMode ? "内容" : "草稿");
     const sortOrder = Number(form.get("sort_order") || 0);
     if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 8) throw new ApiError(400, "图片顺序无效");
     if (postId) {

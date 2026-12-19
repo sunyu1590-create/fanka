@@ -83,13 +83,70 @@ class AuthRepository @Inject constructor(
 
     suspend fun signIn(identifier: String, password: String) = withContext(Dispatchers.IO) {
         require(identifier.isNotBlank() && password.isNotEmpty()) { "请输入邮箱或手机号和密码" }
-        // 统一登录接口同时接受邮箱和手机号，并返回与 Supabase 同结构的 session。
         val payload = apiRequest(
             "/api/v1/auth/login",
-            body = JSONObject().put("identifier", identifier.trim()).put("password", password),
+            body = JSONObject()
+                .put("identifier", identifier.trim())
+                .put("password", password)
+                .put("clientType", "app")
+                .put("sessionMode", "persistent"),
         ) as? JSONObject
         val sessionJson = payload?.optJSONObject("data") ?: throw IOException("账号或密码不正确")
+        if (sessionJson.optBoolean("mfaRequired", false)) {
+            val methodsObj = sessionJson.optJSONObject("methods") ?: JSONObject()
+            val qArr = sessionJson.optJSONArray("questions")
+            val questions = buildList {
+                if (qArr != null) for (i in 0 until qArr.length()) add(qArr.optString(i))
+            }
+            throw MfaRequiredException(
+                MfaChallenge(
+                    mfaTicket = sessionJson.optString("mfaTicket"),
+                    emailMasked = sessionJson.optString("emailMasked"),
+                    allowTotp = methodsObj.optBoolean("totp", false),
+                    allowEmail = methodsObj.optBoolean("email", false),
+                    allowQuestions = methodsObj.optBoolean("securityQuestions", false),
+                    questions = questions,
+                ),
+            )
+        }
         save(bootstrap(sessionFromAuth(sessionJson)))
+    }
+
+    suspend fun sendMfaEmailCode(mfaTicket: String) = withContext(Dispatchers.IO) {
+        apiRequest(
+            "/api/v1/auth/mfa/verify",
+            body = JSONObject().put("action", "send_email_code").put("mfaTicket", mfaTicket),
+        )
+    }
+
+    suspend fun verifyMfaLogin(
+        mfaTicket: String,
+        method: String,
+        code: String? = null,
+        answers: List<String>? = null,
+    ): HeikaSession = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("mfaTicket", mfaTicket).put("method", method)
+        if (!code.isNullOrBlank()) body.put("code", code.trim())
+        if (answers != null) {
+            val arr = JSONArray()
+            answers.forEach { arr.put(it.trim()) }
+            body.put("answers", arr)
+        }
+        val payload = apiRequest("/api/v1/auth/mfa/verify", body = body) as? JSONObject
+        val sessionJson = payload?.optJSONObject("data") ?: throw IOException("二级验证失败")
+        save(bootstrap(sessionFromAuth(sessionJson)))
+    }
+
+    suspend fun getSecurityCenter(): JSONObject = withContext(Dispatchers.IO) {
+        val token = currentToken() ?: throw IOException("请先登录")
+        val payload = apiRequest("/api/v1/auth/security", token = token) as? JSONObject
+        payload?.optJSONObject("data") ?: JSONObject()
+    }
+
+    suspend fun postSecurityAction(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val token = currentToken() ?: throw IOException("请先登录")
+        val payload = apiRequest("/api/v1/auth/security", token = token, body = body) as? JSONObject
+        payload?.optJSONObject("data") ?: JSONObject()
     }
 
     /** 发送邮箱验证码：purpose 为 signup（注册）、login（验证码登录）或 reset（找回密码）。 */
@@ -289,7 +346,12 @@ class AuthRepository @Inject constructor(
     }
 
     private suspend fun apiRequest(path: String, token: String? = null, body: JSONObject? = null): Any? {
-        val builder = Request.Builder().url("${BuildConfig.API_BASE_URL}$path").header("Accept", "application/json")
+        val deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().take(48)
+        val builder = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}$path")
+            .header("Accept", "application/json")
+            .header("X-Heika-Client", "android-app")
+            .header("X-Heika-Device", deviceModel)
         token?.let { builder.header("Authorization", "Bearer $it") }
         if (body != null) {
             builder.header("Content-Type", "application/json")
@@ -407,3 +469,15 @@ data class EmailCodeLoginResult(
     val created: Boolean,
     val invitation: JSONObject?,
 )
+
+
+data class MfaChallenge(
+    val mfaTicket: String,
+    val emailMasked: String,
+    val allowTotp: Boolean,
+    val allowEmail: Boolean,
+    val allowQuestions: Boolean,
+    val questions: List<String>,
+)
+
+class MfaRequiredException(val challenge: MfaChallenge) : IOException("请完成二级验证（Beta）")

@@ -225,6 +225,6 @@ test("邮件日志与后台监控：健康检查邮件状态、用户详情账�
   assert.match(adminUi, /账号与密码/);
   assert.match(adminUi, /邮件发送记录/);
   const cc = read("components/admin/ControlCenter2.tsx");
-  assert.match(cc, /healthData\.email/);
-  assert.match(cc, /邮件系统/);
+  assert.match(cc, /healthData\??\.email/);
+  assert.match(cc, /邮件服务/);
 });

@@ -116,6 +116,14 @@ class SettingsViewModel @Inject constructor(
     val recoveryCodes = mutableRecoveryCodes.asStateFlow()
     private val mutableRecoveryCodesLoading = kotlinx.coroutines.flow.MutableStateFlow(false)
     val recoveryCodesLoading = mutableRecoveryCodesLoading.asStateFlow()
+    private val mutableSecurityData = kotlinx.coroutines.flow.MutableStateFlow<org.json.JSONObject?>(null)
+    val securityData = mutableSecurityData.asStateFlow()
+    private val mutableSecurityLoading = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val securityLoading = mutableSecurityLoading.asStateFlow()
+    private val mutableSecurityBusy = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val securityBusy = mutableSecurityBusy.asStateFlow()
+    private val mutableTotpSetup = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+    val totpSetup = mutableTotpSetup.asStateFlow()
     private var activeUserId: String? = null
     private var notificationSettingsLoadedFor: String? = null
     private var privacySettingsLoadedFor: String? = null
@@ -301,6 +309,88 @@ class SettingsViewModel @Inject constructor(
         }
     }
     fun clearRecoveryCodes() { mutableRecoveryCodes.value = emptyList() }
+
+    fun loadSecurityCenter() = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (auth.restore() == null) return@launch
+        mutableSecurityLoading.value = true
+        runCatching { auth.getSecurityCenter() }
+            .onSuccess { mutableSecurityData.value = it }
+            .onFailure { err -> mutablePrivacyError.value = err.message ?: "安全状态读取失败" }
+        mutableSecurityLoading.value = false
+    }
+
+    private fun performSecurityAction(body: org.json.JSONObject, okMsg: String? = null, onData: ((org.json.JSONObject) -> Unit)? = null) =
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            if (mutableSecurityBusy.value) return@launch
+            mutableSecurityBusy.value = true
+            runCatching { auth.postSecurityAction(body) }
+                .onSuccess { data ->
+                    val current = org.json.JSONObject((mutableSecurityData.value ?: org.json.JSONObject()).toString())
+                    if (data.has("sessions")) current.put("sessions", data.optJSONArray("sessions"))
+                    if (data.has("mfa")) current.put("mfa", data.optJSONObject("mfa"))
+                    mutableSecurityData.value = current
+                    onData?.invoke(data)
+                    if (!okMsg.isNullOrBlank()) mutableMessage.value = okMsg
+                }
+                .onFailure { err -> mutableMessage.value = err.message ?: "安全操作失败" }
+            mutableSecurityBusy.value = false
+        }
+
+    fun revokeSecuritySession(sessionId: String) = performSecurityAction(
+        org.json.JSONObject().put("action", "revoke_session").put("sessionId", sessionId),
+        "已移除该设备并强制下线",
+    )
+
+    fun revokeOtherSecuritySessions() = performSecurityAction(
+        org.json.JSONObject().put("action", "revoke_other_sessions"),
+        "已下线其他全部设备",
+    )
+
+    fun startTotpSetup() = performSecurityAction(org.json.JSONObject().put("action", "totp_setup")) { data ->
+        val secret = data.optString("secret")
+        val uri = data.optString("otpauthUri")
+        if (secret.isNotBlank()) mutableTotpSetup.value = secret to uri
+    }
+
+    fun dismissTotpSetup() { mutableTotpSetup.value = null }
+
+    fun confirmTotpSetup(code: String) = performSecurityAction(
+        org.json.JSONObject().put("action", "totp_confirm").put("code", code.trim()),
+        "认证器已绑定成功",
+    ) { mutableTotpSetup.value = null }
+
+    fun disableTotp() = performSecurityAction(
+        org.json.JSONObject().put("action", "totp_disable"),
+        "已解绑认证器",
+    )
+
+    fun saveSecurityQuestions(q1: String, a1: String, q2: String, a2: String) = performSecurityAction(
+        org.json.JSONObject()
+            .put("action", "save_security_questions")
+            .put(
+                "questions",
+                org.json.JSONArray()
+                    .put(org.json.JSONObject().put("question", q1.trim()).put("answer", a1.trim()))
+                    .put(org.json.JSONObject().put("question", q2.trim()).put("answer", a2.trim())),
+            ),
+        "2 道密保已加密保存",
+    )
+
+    fun setMfaBetaEnabled(enabled: Boolean) = performSecurityAction(
+        org.json.JSONObject()
+            .put("action", "set_mfa_beta")
+            .put("enabled", enabled)
+            .put("betaRiskAccepted", true)
+            .put("recoveryConfirmed", true),
+        if (enabled) "已开启二级验证（Beta）" else "已关闭二级验证（Beta）",
+    )
+
+    fun toggleMfaMethod(key: String, enabled: Boolean) = performSecurityAction(
+        org.json.JSONObject()
+            .put("action", "update_mfa_methods")
+            .put("methods", org.json.JSONObject().put(key, enabled)),
+        "已更新二级验证方式",
+    )
     fun setPageTransition(value: String) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setPageTransition(value) }
 
     fun setMotionMode(value: String) { viewModelScope.launch(HeikaCoroutineGuard) { preferences.setMotionMode(value) } }

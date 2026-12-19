@@ -73,7 +73,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,10 +135,29 @@ fun PublishScreen(
         if (undoStack.size > 60) undoStack.removeAt(0)
         redoStack.clear()
     }
+    var bodyFieldValue by remember { mutableStateOf(TextFieldValue(state.body)) }
+    var inlineImageUploading by remember { mutableStateOf(false) }
+    LaunchedEffect(state.body) {
+        if (state.body != bodyFieldValue.text) {
+            val clampedStart = bodyFieldValue.selection.start.coerceIn(0, state.body.length)
+            val clampedEnd = bodyFieldValue.selection.end.coerceIn(0, state.body.length)
+            bodyFieldValue = TextFieldValue(state.body, TextRange(clampedStart, clampedEnd))
+        }
+    }
     fun applyBody(next: String, recordHistory: Boolean = true) {
-        if (next == state.body) return
+        val trimmed = next.take(5000)
+        if (trimmed == state.body) return
         if (recordHistory) pushBodyHistory(state.body)
-        viewModel.edit(body = next.take(5000))
+        viewModel.edit(body = trimmed)
+    }
+    fun insertBodyAtCursor(snippet: String) {
+        val cur = bodyFieldValue.text
+        val start = bodyFieldValue.selection.min.coerceIn(0, cur.length)
+        val end = bodyFieldValue.selection.max.coerceIn(0, cur.length)
+        val next = (cur.substring(0, start) + snippet + cur.substring(end)).take(5000)
+        val newCursor = (start + snippet.length).coerceIn(0, next.length)
+        bodyFieldValue = TextFieldValue(next, TextRange(newCursor))
+        applyBody(next)
     }
 
     // AI 创作工作台
@@ -211,6 +232,25 @@ fun PublishScreen(
                     .onFailure { viewModel.reportError(it.message ?: "无法读取所选图片") }
             }
             if (uris.isNotEmpty()) HeikaNoticeBus.show("已选择 ${uris.size} 张图片", HeikaNoticeKind.SUCCESS)
+        }
+    }
+    val inlineImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null || inlineImageUploading) return@rememberLauncherForActivityResult
+        scope.launch(HeikaCoroutineGuard) {
+            inlineImageUploading = true
+            runCatching {
+                val (name, mime, bytes) = prepareImage(context, uri)
+                viewModel.uploadInlineImage(name, mime, bytes)
+            }.onSuccess { mediaUrl ->
+                val curText = bodyFieldValue.text
+                val start = bodyFieldValue.selection.min.coerceIn(0, curText.length)
+                val prefix = if (start == 0 || curText[start - 1] == '\n') "" else "\n\n"
+                insertBodyAtCursor("${prefix}![插图]($mediaUrl)\n\n")
+                HeikaNoticeBus.show("图片已插入正文光标处", HeikaNoticeKind.SUCCESS)
+            }.onFailure { err ->
+                HeikaNoticeBus.show(err.message ?: "正文图片上传失败，请重试", HeikaNoticeKind.ERROR)
+            }
+            inlineImageUploading = false
         }
     }
     val replaceImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -379,6 +419,35 @@ fun PublishScreen(
                                     }
                                 } else {
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                                .border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                                    RoundedCornerShape(999.dp),
+                                                )
+                                                .clickable(enabled = !inlineImageUploading) {
+                                                    inlineImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                }
+                                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = HeikaIcons.Image,
+                                                contentDescription = "在光标处插入图片",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                if (inlineImageUploading) "上传中…" else "插入图片",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
                                         listOf(
                                             "撤销" to "{{undo}}", "重做" to "{{redo}}", "放大" to "{{expand}}",
                                             "粗体" to "**", "小标题" to "\n## ", "引用" to "\n> ",
@@ -414,8 +483,7 @@ fun PublishScreen(
                                                             }
                                                             "{{expand}}" -> editorExpanded = !editorExpanded
                                                             else -> {
-                                                                val separator = if (state.body.isEmpty() || state.body.endsWith("\n")) "" else "\n"
-                                                                applyBody(state.body + separator + token)
+                                                                insertBodyAtCursor(token)
                                                             }
                                                         }
                                                     }
@@ -426,8 +494,15 @@ fun PublishScreen(
                                         }
                                     }
                                     BasicTextField(
-                                        value = state.body,
-                                        onValueChange = { applyBody(it) },
+                                        value = bodyFieldValue,
+                                        onValueChange = { nextVal ->
+                                            val clamped = if (nextVal.text.length > 5000) {
+                                                val t = nextVal.text.take(5000)
+                                                nextVal.copy(text = t, selection = TextRange(nextVal.selection.start.coerceAtMost(t.length), nextVal.selection.end.coerceAtMost(t.length)))
+                                            } else nextVal
+                                            bodyFieldValue = clamped
+                                            applyBody(clamped.text)
+                                        },
                                         modifier = Modifier.fillMaxWidth().heightIn(min = if (editorExpanded) 420.dp else 200.dp).padding(top = 12.dp),
                                         textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, lineHeight = 24.sp),
                                         decorationBox = { inner ->
@@ -1211,7 +1286,7 @@ fun PublishScreen(
                         val insertableUrl = remember(image.path, image.preview) {
                             when {
                                 !image.path.isNullOrBlank() ->
-                                    "${com.heika.nativeapp.BuildConfig.API_BASE_URL.trimEnd('/')}/api/v1/media?path=${android.net.Uri.encode(image.path)}"
+                                    "/api/v1/media?path=${android.net.Uri.encode(image.path)}&redirect=1"
                                 image.preview is String && (image.preview.startsWith("http") || image.preview.startsWith("/api/")) ->
                                     image.preview
                                 else -> null
@@ -1220,11 +1295,12 @@ fun PublishScreen(
                         OutlinedButton(
                             onClick = {
                                 val target = insertableUrl ?: return@OutlinedButton
-                                val snippet = "\n\n![图片 ${index + 1}]($target)\n\n"
-                                val nextBody = if (state.body.isBlank()) snippet.trimStart() else "${state.body.trimEnd()}$snippet"
-                                viewModel.edit(body = nextBody)
+                                val curText = bodyFieldValue.text
+                                val start = bodyFieldValue.selection.min.coerceIn(0, curText.length)
+                                val prefix = if (start == 0 || curText[start - 1] == '\n') "" else "\n\n"
+                                insertBodyAtCursor("${prefix}![图片 ${index + 1}]($target)\n\n")
                                 imageManagerKey = null
-                                HeikaNoticeBus.showSelection("已插入正文末尾，可自由调整位置")
+                                HeikaNoticeBus.showSelection("已插入正文光标处")
                             },
                             enabled = insertableUrl != null && !image.progress,
                             modifier = Modifier.fillMaxWidth(),

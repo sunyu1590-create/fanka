@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.87",
+    date: "2026.12.19",
+    notes: [
+      { category: "新功能", text: "安全中心 v2 上线：新增登录设备与会话管理，可查看应用端/浏览器登录 IP 与会话模式、移除单台设备或一键下线其他设备；支持可选二级验证（Beta：认证器动态码、邮箱验证码、密保问题）与一次性账号恢复。" },
+      { category: "安全优化", text: "网页端登录支持选择普通会话（当日有效、次日自动销毁）或持久会话；登录、邮箱验证码、MFA 校验与账号恢复均由服务端签发票据并实施频控锁定。" },
+      { category: "体验优化", text: "新增「黑卡安全保障」透明说明页，覆盖认证防护、RLS 数据隔离、上传魔数校验、传输响应头与设备会话五个层面；设置页、关于页与应用端均可直达。" },
+      { category: "体验优化", text: "应用发布支持本地上传演示视频（MP4/WebM ≤ 30MB）与云端草稿同步；文章发布支持在光标处直接插入正文图片，图片管理支持设为封面、前后调整与替换。" },
+      { category: "体验优化", text: "应用评价区支持按最赞/最新/高分/低分排序与展开更多评价；管理后台新增邮件服务健康巡检卡片，App 端设置页与安全中心同步改版。" },
+    ],
+  },
+  {
     version: "2.78.86",
     date: "2026.12.19",
     notes: [

@@ -129,6 +129,11 @@ export async function context(req: NextRequest, required = true) {
   const db = client(token);
   if (!token) return { db, user: null };
   const user = await resolveUser(db, token);
+  // 校验设备会话未被移除且普通会话未过次日零点。
+  if (!req.nextUrl.pathname.startsWith("/api/v1/auth/login") && !req.nextUrl.pathname.startsWith("/api/v1/auth/mfa")) {
+    const { verifyActiveSession } = await import("./security-center");
+    await verifyActiveSession(user.id, token);
+  }
   // 账号级能力限制：管理端不受影响，避免管理员被内容限制锁在外面。
   if (!req.nextUrl.pathname.startsWith("/api/v1/admin")) {
     const { requireAbility } = await import("./account-limits");

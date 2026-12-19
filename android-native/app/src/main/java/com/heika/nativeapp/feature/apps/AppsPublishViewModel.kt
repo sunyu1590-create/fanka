@@ -45,6 +45,7 @@ data class AppsPublishState(
     val uploadingImage: Boolean = false,
     val uploadingPackage: Boolean = false,
     val syncingGithub: Boolean = false,
+    val syncingDraftToWeb: Boolean = false,
     val showChooser: Boolean = true,
     val viewMode: String = "step", // "step" | "all"
     val currentStep: Int = 1,
@@ -162,8 +163,26 @@ class AppsPublishViewModel @Inject constructor(
             _state.update { it.copy(loading = true, appId = editAppId) }
             val prefs = context.getSharedPreferences(draftPrefsName, Context.MODE_PRIVATE)
             val savedRaw = prefs.getString(draftJsonKey, null)
-            val savedObj = savedRaw?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val hasDraft = savedObj != null && savedObj.optString("name").isNotBlank()
+            val localObj = savedRaw?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val cloudObj = runCatching { repo.getCloudDraft() }.getOrNull()
+            val localTs = localObj?.optLong("updatedAtMs", 0L) ?: 0L
+            val cloudTs = cloudObj?.optLong("updatedAtMs", 0L) ?: 0L
+            val savedObj = when {
+                cloudObj != null && hasDraftContent(cloudObj) && (localObj == null || !hasDraftContent(localObj) || cloudTs > localTs) -> {
+                    val normalized = normalizeDraftForLocal(cloudObj, cloudTs)
+                    prefs.edit().putString(draftJsonKey, normalized.toString()).apply()
+                    normalized
+                }
+                localObj != null && hasDraftContent(localObj) -> {
+                    if (cloudObj == null || localTs > cloudTs) {
+                        val ts = if (localTs > 0L) localTs else System.currentTimeMillis()
+                        runCatching { repo.saveCloudDraft(localObj, ts) }
+                    }
+                    localObj
+                }
+                else -> localObj ?: cloudObj
+            }
+            val hasDraft = savedObj != null && hasDraftContent(savedObj)
 
             runCatching { repo.workspaceData() }.onSuccess { ws ->
                 val existing = editAppId?.let { id -> ws.apps.firstOrNull { it.id == id } }
@@ -174,8 +193,8 @@ class AppsPublishViewModel @Inject constructor(
                         categories = ws.categories,
                         existingApps = ws.apps,
                         hasLocalDraft = hasDraft,
-                        localDraftName = savedObj?.optString("name").orEmpty(),
-                        localDraftTime = savedObj?.optString("savedAt").orEmpty(),
+                        localDraftName = savedObj?.optString("name").orEmpty().ifBlank { savedObj?.optString("appName").orEmpty().ifBlank { "未命名草稿" } },
+                        localDraftTime = savedObj?.optString("savedAt").orEmpty().ifBlank { formatDraftTime(savedObj?.optLong("updatedAtMs", 0L) ?: 0L) },
                         showChooser = editAppId.isNullOrBlank(),
                     )
                     if (existing != null) applyExistingToState(base, existing) else base.copy(
@@ -187,8 +206,8 @@ class AppsPublishViewModel @Inject constructor(
                     it.copy(
                         loading = false,
                         hasLocalDraft = hasDraft,
-                        localDraftName = savedObj?.optString("name").orEmpty(),
-                        localDraftTime = savedObj?.optString("savedAt").orEmpty(),
+                        localDraftName = savedObj?.optString("name").orEmpty().ifBlank { savedObj?.optString("appName").orEmpty().ifBlank { "未命名草稿" } },
+                        localDraftTime = savedObj?.optString("savedAt").orEmpty().ifBlank { formatDraftTime(savedObj?.optLong("updatedAtMs", 0L) ?: 0L) },
                         showChooser = editAppId.isNullOrBlank(),
                     )
                 }
@@ -324,10 +343,76 @@ class AppsPublishViewModel @Inject constructor(
         HeikaNoticeBus.show("已恢复本机草稿")
     }
 
+    private fun hasDraftContent(obj: JSONObject): Boolean {
+        val name = obj.optString("name").ifBlank { obj.optString("appName") }
+        val tagline = obj.optString("tagline").ifBlank { obj.optString("appTagline") }
+        val desc = obj.optString("description").ifBlank { obj.optString("appDesc") }
+        return name.isNotBlank() || tagline.isNotBlank() || desc.isNotBlank()
+    }
+
+    private fun formatDraftTime(ts: Long): String {
+        if (ts <= 0L) return ""
+        return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts))
+    }
+
+    private fun normalizeDraftForLocal(raw: JSONObject, updatedAtMs: Long): JSONObject {
+        val ts = if (updatedAtMs > 0L) updatedAtMs else raw.optLong("updatedAtMs", System.currentTimeMillis())
+        val name = raw.optString("name").ifBlank { raw.optString("appName") }
+        val tagline = raw.optString("tagline").ifBlank { raw.optString("appTagline") }
+        val description = raw.optString("description").ifBlank { raw.optString("appDesc") }
+        val iconUrl = raw.optString("iconUrl").ifBlank { raw.optString("appIconUrl") }
+        val coverUrl = raw.optString("coverUrl").ifBlank { raw.optString("appCoverUrl") }
+        val videoUrl = raw.optString("videoUrl").ifBlank { raw.optString("appVideoUrl") }
+        val categoryId = raw.optString("categoryId").ifBlank { raw.optString("appCategoryId") }
+        val pricingType = raw.optString("pricingType").ifBlank { raw.optString("appPricing", "free") }
+        val license = raw.optString("license").ifBlank { raw.optString("appLicense", "MIT") }
+        val versionName = raw.optString("versionName").ifBlank { raw.optString("appVersionName", "1.0.0") }
+        val changelog = raw.optString("changelog").ifBlank { raw.optString("appChangelog") }
+        val privacySummary = raw.optString("privacySummary").ifBlank { raw.optString("appPrivacySummary") }
+        val savedAt = raw.optString("savedAt").ifBlank { formatDraftTime(ts) }
+        val out = JSONObject(raw.toString())
+        out.put("updatedAtMs", ts)
+        out.put("savedAt", savedAt)
+        out.put("name", name)
+        out.put("tagline", tagline)
+        out.put("description", description)
+        out.put("iconUrl", iconUrl)
+        out.put("coverUrl", coverUrl)
+        out.put("videoUrl", videoUrl)
+        out.put("categoryId", categoryId)
+        out.put("pricingType", pricingType)
+        out.put("license", license)
+        out.put("versionName", versionName)
+        out.put("changelog", changelog)
+        out.put("privacySummary", privacySummary)
+        return out
+    }
+
+    fun prepareWebPublish(context: Context, webPath: String, onReady: (String) -> Unit) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(syncingDraftToWeb = true) }
+            try {
+                val prefs = context.getSharedPreferences(draftPrefsName, Context.MODE_PRIVATE)
+                val savedRaw = prefs.getString(draftJsonKey, null)
+                val localObj = savedRaw?.let { runCatching { JSONObject(it) }.getOrNull() }
+                if (localObj != null && hasDraftContent(localObj)) {
+                    val ts = localObj.optLong("updatedAtMs", 0L).takeIf { it > 0L } ?: System.currentTimeMillis()
+                    localObj.put("updatedAtMs", ts)
+                    runCatching { repo.saveCloudDraft(localObj, ts) }
+                }
+            } finally {
+                _state.update { it.copy(syncingDraftToWeb = false) }
+            }
+            onReady(webPath)
+        }
+    }
+
     fun saveLocalDraft(context: Context) {
         val s = _state.value
-        val nowStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val nowMs = System.currentTimeMillis()
+        val nowStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMs))
         val obj = JSONObject()
+            .put("updatedAtMs", nowMs)
             .put("savedAt", nowStr)
             .put("name", s.name)
             .put("tagline", s.tagline)
@@ -364,7 +449,10 @@ class AppsPublishViewModel @Inject constructor(
                 localDraftTime = nowStr,
             )
         }
-        HeikaNoticeBus.show("草稿已保存至本机 ($nowStr)")
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.saveCloudDraft(obj, nowMs) }
+        }
+        HeikaNoticeBus.show("草稿已同步保存 ($nowStr)")
     }
 
     fun uploadImage(target: String, fileName: String, mimeType: String, bytes: ByteArray) {
@@ -609,6 +697,7 @@ class AppsPublishViewModel @Inject constructor(
                         saveLocalDraft(context)
                         HeikaNoticeBus.show("云端草稿已保存")
                     } else {
+                        runCatching { repo.clearCloudDraft() }
                         HeikaNoticeBus.show("已提交审核")
                         onDone()
                     }

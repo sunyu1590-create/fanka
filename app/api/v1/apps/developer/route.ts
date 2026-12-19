@@ -364,6 +364,41 @@ export async function POST(req: NextRequest) {
     const { dev, role } = access;
     if (role === "viewer") throw new ApiError(403, "只读成员无权修改应用或团队配置");
 
+    const cloudDraftKey = `dev_cloud_draft:${user!.id}`;
+    if (action === "get_cloud_draft") {
+      const { data: row } = await admin
+        .from("app_platform_settings")
+        .select("value,updated_at")
+        .eq("key", cloudDraftKey)
+        .maybeSingle();
+      const val = (row?.value && typeof row.value === "object") ? (row.value as Record<string, unknown>) : null;
+      return {
+        draft: val?.draft ?? null,
+        updatedAt: typeof val?.updatedAt === "number" ? val.updatedAt : (row?.updated_at ? Date.parse(String(row.updated_at)) : null),
+      };
+    }
+
+    if (action === "save_cloud_draft") {
+      const draftObj = body.draft && typeof body.draft === "object" ? (body.draft as Record<string, unknown>) : null;
+      if (!draftObj) throw new ApiError(400, "草稿内容无效");
+      const rawJson = JSON.stringify(draftObj);
+      if (rawJson.length > 64 * 1024) throw new ApiError(400, "草稿体积过大，请精简文本内容");
+      const updatedAt = typeof body.updatedAt === "number" && Number.isFinite(body.updatedAt) ? body.updatedAt : Date.now();
+      const { error: draftErr } = await admin
+        .from("app_platform_settings")
+        .upsert(
+          { key: cloudDraftKey, value: { draft: draftObj, updatedAt }, updated_at: new Date(updatedAt).toISOString() },
+          { onConflict: "key" },
+        );
+      dbError(draftErr);
+      return { ok: true, updatedAt };
+    }
+
+    if (action === "clear_cloud_draft") {
+      await admin.from("app_platform_settings").delete().eq("key", cloudDraftKey);
+      return { ok: true };
+    }
+
     if (action === "save_app") {
       const name = textField(body.name, "应用名称", 1, 80);
       const tagline = typeof body.tagline === "string" ? body.tagline.trim().slice(0, 140) : "";
@@ -375,7 +410,7 @@ export async function POST(req: NextRequest) {
       const submitForReview = Boolean(body.submitForReview);
       const iconUrl = body.iconUrl ? validateSafeMediaUrl(String(body.iconUrl), "图标地址") : null;
       const coverUrl = body.coverUrl ? validateSafeMediaUrl(String(body.coverUrl), "封面地址") : null;
-      const videoUrl = body.videoUrl ? validateSafeExternalUrl(String(body.videoUrl), "演示视频地址") : null;
+      const videoUrl = body.videoUrl ? validateSafeMediaUrl(String(body.videoUrl), "演示视频地址") : null;
       const screenshots = Array.isArray(body.screenshots)
         ? body.screenshots.filter((s): s is string => typeof s === "string").slice(0, 8).map((u) => validateSafeMediaUrl(u, "截图地址"))
         : [];

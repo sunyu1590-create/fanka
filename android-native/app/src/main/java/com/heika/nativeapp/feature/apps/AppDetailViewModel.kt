@@ -243,6 +243,26 @@ class AppDetailViewModel @Inject constructor(
         }
     }
 
+    fun toggleReviewLike(reviewId: String) {
+        val d = _state.value.detail ?: return
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.toggleReviewLike(d.app.slug, reviewId) }
+                .onSuccess { (liked, likeCount) ->
+                    _state.update { s ->
+                        val cur = s.detail ?: return@update s
+                        val nextReviews = cur.reviews.map { r ->
+                            if (r.id == reviewId) r.copy(likedByMe = liked, likeCount = likeCount) else r
+                        }
+                        val nextMy = cur.myReview?.let { m ->
+                            if (m.id == reviewId) m.copy(likedByMe = liked, likeCount = likeCount) else m
+                        }
+                        s.copy(detail = cur.copy(reviews = nextReviews, myReview = nextMy))
+                    }
+                }
+                .onFailure { HeikaNoticeBus.show(it.message ?: "请先登录后点赞") }
+        }
+    }
+
     fun submitReport(reason: String) {
         val slug = _state.value.detail?.app?.slug ?: return
         viewModelScope.launch(HeikaCoroutineGuard) {
