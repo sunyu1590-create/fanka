@@ -416,36 +416,34 @@ export default function AiPromptChartModal({
               background: "color-mix(in srgb, var(--apps-surface, #111317) 96%, #000)",
               display: "flex",
               alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
+              justifyContent: "center",
               flexShrink: 0,
             }}
           >
-            <span style={{ fontSize: 11.5, color: "var(--apps-ink-3)" }}>
-              共 {rows.length} 组 · 无水印无乱码
-            </span>
             <button
               type="button"
               onClick={copyAllForDoubao}
               style={{
-                fontSize: 12.5,
+                width: "100%",
+                fontSize: 13,
                 fontWeight: 600,
-                padding: "7px 14px",
+                padding: "9px 16px",
                 borderRadius: 999,
                 border: "none",
                 background: copiedId === "__all__" ? "#10B981" : "var(--apps-gold, #D4AF37)",
                 color: "#0B0D11",
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 5,
+                justifyContent: "center",
+                gap: 6,
                 cursor: "pointer",
                 whiteSpace: "nowrap",
               }}
             >
               {copiedId === "__all__" ? (
-                <><IpCheck size={13} /> 已复制全套提示词</>
+                <><IpCheck size={14} /> 已复制全套提示词</>
               ) : (
-                <><IpCopy size={13} /> 复制全套 {rows.length} 条（发给豆包）</>
+                <><IpCopy size={14} /> 复制全套提示词（发给豆包）</>
               )}
             </button>
           </div>

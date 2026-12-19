@@ -92,11 +92,14 @@ const timeAgo = (iso: string) => {
  * 但分区本身随真实数据隐藏：没有阅读记录就整块不出现。
  */
 function ContinueReading({ cards, onOpenSeries }: { cards: SeriesCard[]; onOpenSeries: (id: string) => void }) {
+  const [expanded, setExpanded] = useState(false);
   if (!cards.length) return null;
+  const visible = expanded ? cards : cards.slice(0, 3);
+  const hiddenCount = cards.length - visible.length;
   return <section className="series-block" aria-label="继续阅读">
     <header className="series-section-head"><div><h2>继续阅读</h2></div><span>上次读到的位置</span></header>
     <div className="series-continue-list">
-      {cards.map((card) => <button key={card.id} type="button" className="series-continue" onClick={() => onOpenSeries(card.id)}>
+      {visible.map((card) => <button key={card.id} type="button" className="series-continue" onClick={() => onOpenSeries(card.id)}>
         <span className="series-continue-cover"><Cover card={card} /></span>
         <span className="series-continue-copy">
           <strong>{card.title}</strong>
@@ -106,6 +109,16 @@ function ContinueReading({ cards, onOpenSeries }: { cards: SeriesCard[]; onOpenS
         <span className="series-continue-action">{card.progress?.percent ? "继续" : "开始"}<ChevronRight size={15} /></span>
       </button>)}
     </div>
+    {cards.length > 3 && (
+      <button
+        type="button"
+        className="series-continue-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+      >
+        {expanded ? "收起 ▴" : `展开其余 ${hiddenCount} 个合集 ▾`}
+      </button>
+    )}
   </section>;
 }
 

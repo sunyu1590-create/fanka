@@ -19,6 +19,7 @@ import {
   IpHistory,
   IpShield,
   IpDelete,
+  IpDownload,
   IpEdit,
   IpExternal,
   IpLogIn,
@@ -61,6 +62,19 @@ type DisputeReport = {
 };
 
 type DeveloperData = {
+  userProfile?: {
+    id: string;
+    nickname: string;
+    bio: string;
+    avatarUrl: string | null;
+    coverUrl: string | null;
+    membershipTier: string;
+    role: string;
+    blackCoins: number;
+    paidCoins: number;
+    giftCoins: number;
+    favoriteCount: number;
+  };
   developer: { id: string; slug: string; display_name: string; bio: string; website_url: string | null; verified: boolean } | null;
   role?: "owner" | "maintainer" | "viewer" | null;
   members?: { user_id: string; role: string; created_at: string }[];
@@ -229,7 +243,8 @@ export default function AppsDeveloperClient() {
     originalUrl: string;
   } | null>(null);
   const [memberFormOpen, setMemberFormOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(true);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [appsListOpen, setAppsListOpen] = useState(false);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
   const [analyticsRange, setAnalyticsRange] = useState<"7d" | "30d">("7d");
   const [analyticsAppId, setAnalyticsAppId] = useState<string>("all");
@@ -790,33 +805,94 @@ export default function AppsDeveloperClient() {
           }}
         />
 
-        <div className="apc-mine-head">
-          <div className="apc-mine-profile">
-            <span className="apc-mine-avatar">{(data?.developer?.display_name || devName || "我").slice(0, 1)}</span>
-            <div>
-              <h1>我的</h1>
-              <p>{data?.developer?.display_name || (data ? "尚未入驻开发者" : "登录后同步应用与收藏")}</p>
-            </div>
-            {auditMode && <span className="apps-badge-gold">审核视图</span>}
-          </div>
-          <div className="apc-mine-actions">
-            <button type="button" className="apc-icon-btn" onClick={() => void load()} disabled={loading} aria-label="刷新">
-              <IpRefresh size={16} />
-            </button>
-            {data?.developer && data.role !== "viewer" && (
-              <Link href={`/apps/developer/publish${suffix}`} className="apc-publish-btn">
-                <IpPlus size={15} /> <span>发布</span>
-              </Link>
-            )}
-          </div>
-        </div>
-        {data && (
-          <div className="apc-mine-stats">
-            <div><strong>{data.stats.totalApps}</strong><span>已发布</span></div>
-            <div><strong>{data.stats.totalAcquisitions}</strong><span>总获取</span></div>
-            <div><strong>{favoriteCount === null ? "—" : favoriteCount}</strong><span>收藏数</span></div>
-          </div>
-        )}
+        {(() => {
+          const up = data?.userProfile;
+          const displayName = up?.nickname || data?.developer?.display_name || devName || "黑卡用户";
+          const displayBio = up?.bio || data?.developer?.bio || "发现好应用，记录你的黑卡数字生活";
+          const userCode = up?.id ? up.id.slice(0, 8).toUpperCase() : "";
+          const coinsVal = up?.blackCoins ?? 0;
+          const favVal = favoriteCount ?? up?.favoriteCount ?? 0;
+          return (
+            <section className="apc-mine-hero-card">
+              <div
+                className={`apc-mine-cover${up?.coverUrl ? " has-image" : ""}`}
+                style={up?.coverUrl ? { backgroundImage: `url(${up.coverUrl})` } : undefined}
+              >
+                <div className="apc-mine-cover-scrim" />
+                <div className="apc-mine-cover-actions">
+                  <button type="button" className="apc-mine-cover-pill" onClick={() => void load()} disabled={loading} aria-label="刷新">
+                    <IpRefresh size={14} />
+                  </button>
+                  <Link href={`/store${suffix}`} className="apc-mine-cover-pill" style={{ textDecoration: "none" }}>
+                    <span>黑卡币 {coinsVal}</span>
+                  </Link>
+                </div>
+              </div>
+
+              <div className="apc-mine-identity-row">
+                <div className="apc-mine-avatar-lg">
+                  {up?.avatarUrl ? (
+                    <img src={up.avatarUrl} alt={displayName} />
+                  ) : (
+                    <span>{displayName.slice(0, 1).toUpperCase()}</span>
+                  )}
+                </div>
+                <div className="apc-mine-identity-copy">
+                  <div className="apc-mine-name-line">
+                    <h1>{displayName}</h1>
+                    {data?.developer?.verified && (
+                      <span className="apps-badge-gold" style={{ fontSize: 10.5, padding: "2px 7px" }}>
+                        <IpCertified size={11} color="var(--apps-gold)" /> 官方认证
+                      </span>
+                    )}
+                    {auditMode && <span className="apps-badge-gold">审核视图</span>}
+                  </div>
+                  {userCode && <div className="apc-mine-uid">用户编号 · {userCode}</div>}
+                </div>
+              </div>
+
+              <p className="apc-mine-bio">{displayBio}</p>
+
+              {data && (
+                <div className="apc-mine-stats apc-mine-stats-4">
+                  <Link href={`/store${suffix}`} className="apc-mine-stat-link">
+                    <strong style={{ color: "var(--apps-gold)" }}>{coinsVal}</strong>
+                    <span>黑卡币</span>
+                  </Link>
+                  <div><strong>{data.stats.totalApps}</strong><span>已发布</span></div>
+                  <div><strong>{data.stats.totalAcquisitions}</strong><span>总获取</span></div>
+                  <div><strong>{favVal}</strong><span>收藏数</span></div>
+                </div>
+              )}
+
+              <div className="apc-mine-quick-grid">
+                <Link href={`/apps/developer/publish${suffix}`} className="apc-mine-quick-item">
+                  <span className="apc-mine-quick-icon"><IpPlus size={18} /></span>
+                  <strong>发布应用</strong>
+                </Link>
+                <Link href={`/apps/acquisitions${suffix}`} className="apc-mine-quick-item">
+                  <span className="apc-mine-quick-icon"><IpDownload size={18} /></span>
+                  <strong>已获取</strong>
+                </Link>
+                <Link href={`/store${suffix}`} className="apc-mine-quick-item">
+                  <span className="apc-mine-quick-icon"><IpShield size={18} /></span>
+                  <strong>黑卡商城</strong>
+                </Link>
+                {data?.developer ? (
+                  <Link href={`/apps/developers/${encodeURIComponent(data.developer.slug)}${suffix}`} className="apc-mine-quick-item">
+                    <span className="apc-mine-quick-icon"><IpExternal size={18} /></span>
+                    <strong>开发者主页</strong>
+                  </Link>
+                ) : (
+                  <button type="button" className="apc-mine-quick-item" onClick={() => setEditingDevProfile(true)}>
+                    <span className="apc-mine-quick-icon"><IpEdit size={18} /></span>
+                    <strong>入驻开发</strong>
+                  </button>
+                )}
+              </div>
+            </section>
+          );
+        })()}
 
         {error && <p className="apps-notice-bar error" role="alert">{error}</p>}
         {notice && <p className="apps-notice-bar" role="status">{notice}</p>}
@@ -1202,8 +1278,33 @@ export default function AppsDeveloperClient() {
             )}
 
             <section className="apps-panel">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>我的应用（{filteredApps.length}）</h2>
+              <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={appsListOpen}
+                onClick={() => setAppsListOpen((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setAppsListOpen((v) => !v);
+                  }
+                }}
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, cursor: "pointer" }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>我的应用（{data.apps.length}）</h2>
+                  <span className="dev-status-pill is-published" style={{ fontSize: 11 }}>
+                    <span className="dev-review-dot is-approved" />
+                    <span>{data.apps.filter((x) => x.status === "published").length} 已上架</span>
+                  </span>
+                </div>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, color: "var(--apps-ink-3)" }}>
+                  {appsListOpen ? <>收起 <IpChevronUp size={14} /></> : <>展开管理 <IpChevronDown size={14} /></>}
+                </span>
+              </div>
+
+              {appsListOpen && (
+                <>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   {data.apps.some((a) => (a.channels || []).some((c) => c.channel_type !== "heika_hosted" && c.url)) && (
                     <button
@@ -1240,7 +1341,6 @@ export default function AppsDeveloperClient() {
                   ))}
                   </div>
                 </div>
-              </div>
 
               {filteredApps.length === 0 ? (
                 <div className="apps-empty-compact">
@@ -1575,6 +1675,8 @@ export default function AppsDeveloperClient() {
                     );
                   })}
                 </div>
+              )}
+                </>
               )}
             </section>
 

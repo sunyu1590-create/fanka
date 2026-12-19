@@ -481,14 +481,10 @@ fun PostDetailScreen(
                             if (state.offlineCached || state.loadedFromOfflineCache) {
                                 Text(
                                     if (state.loadedFromOfflineCache) "离线已载" else "离线可用",
-                                    color = reading.accent,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier
-                                        .padding(end = 8.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(reading.accent.copy(alpha = 0.12f))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    color = reading.muted,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    modifier = Modifier.padding(end = 8.dp),
                                 )
                             }
                             Text("${item.viewCount} 阅读", Modifier.detailContentReveal(sharedElementsEnabled, delayMillis = 30), color = reading.muted, fontSize = 10.sp)
@@ -504,35 +500,37 @@ fun PostDetailScreen(
                             )
                         }
                         item.aiSummary?.let { summary ->
-                            // 默认收起为单行精致胶囊，避免标题与作者信息之间显得杂乱；点击展开并支持一键复制要点。
+                            // 对齐网页端无边框内联样式：星星图标 + 默认展示 3 行正文，超出可展开/收起并支持复制要点。
                             var summaryExpanded by remember(summary) { mutableStateOf(false) }
+                            var summaryHasOverflow by remember(summary) { mutableStateOf(summary.length > 90) }
                             val summaryContext = LocalContext.current
                             Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .detailContentReveal(enabled = true, delayMillis = 75)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
-                                    .border(0.6.dp, reading.accent.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
                                     .animateContentSize()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    .padding(vertical = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
-                                        .clickable { summaryExpanded = !summaryExpanded },
+                                        .clickable(enabled = summaryHasOverflow || summaryExpanded) {
+                                            summaryExpanded = !summaryExpanded
+                                        },
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    Icon(HeikaIcons.Robot, contentDescription = null, tint = reading.accent, modifier = Modifier.size(13.dp))
-                                    Text("AI 摘要", color = reading.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        if (summaryExpanded) "收起" else "查看核心要点 ▾",
-                                        color = reading.muted,
-                                        fontSize = 10.5.sp,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = reading.accent, modifier = Modifier.size(13.dp))
+                                    Text("AI 摘要", color = reading.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    if (summaryHasOverflow || summaryExpanded) {
+                                        Text(
+                                            if (summaryExpanded) "收起 ▴" else "展开 ▾",
+                                            color = reading.muted,
+                                            fontSize = 10.5.sp,
+                                        )
+                                    }
+                                    Spacer(Modifier.weight(1f))
                                     if (summaryExpanded) {
                                         Text(
                                             "复制要点",
@@ -540,25 +538,31 @@ fun PostDetailScreen(
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Medium,
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(reading.accent.copy(alpha = 0.12f))
                                                 .clickable {
                                                     val cm = summaryContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("AI 摘要", summary))
                                                     HeikaNoticeBus.show("已复制 AI 摘要", HeikaNoticeKind.SUCCESS)
                                                 }
-                                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                .padding(horizontal = 4.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
-                                if (summaryExpanded) {
-                                    Text(
-                                        summary,
-                                        color = reading.secondary,
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 19.sp,
-                                    )
-                                }
+                                Text(
+                                    text = summary,
+                                    color = reading.secondary,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 19.sp,
+                                    maxLines = if (summaryExpanded) Int.MAX_VALUE else 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    onTextLayout = { layout ->
+                                        if (!summaryExpanded && layout.hasVisualOverflow) {
+                                            summaryHasOverflow = true
+                                        }
+                                    },
+                                    modifier = Modifier.clickable(enabled = summaryHasOverflow || summaryExpanded) {
+                                        summaryExpanded = !summaryExpanded
+                                    },
+                                )
                             }
                         }
                         if (item.postKind == "help") {

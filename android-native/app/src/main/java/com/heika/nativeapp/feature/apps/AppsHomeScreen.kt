@@ -204,7 +204,7 @@ fun AppsHomeScreen(
                     .clickable { onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "") },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = Color(0xFFE4E4E7), modifier = Modifier.size(17.dp))
+                Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = p.ink, modifier = Modifier.size(17.dp))
             }
         }
 
@@ -314,7 +314,7 @@ fun AppsHomeScreen(
                                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
                                                         AppSquircleIcon(app.iconUrl, app.name, size = 52.dp, cornerRadius = 10.dp)
-                                                        Text(app.name, color = Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                                        Text(app.name, color = p.ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                                     }
                                                 }
                                                 repeat(4 - rowItems.size) { Spacer(Modifier.width(68.dp)) }
@@ -417,37 +417,49 @@ private fun FeatureEditorialCard(
     onCta: () -> Unit,
 ) {
     val p = rememberAppsPalette()
+    val cardBg = if (p.dark) {
+        Brush.linearGradient(listOf(Color(0xFF2A2313), Color(0xFF141416), Color(0xFF0C0C0E)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFFFBF6EA), Color(0xFFF5EFE0), Color(0xFFEDE4CE)))
+    }
+    val cardBorder = if (p.dark) Color.White.copy(alpha = 0.10f) else p.goldLine.copy(alpha = 0.45f)
+    val badgeBg = if (p.dark) Color(0x55000000) else p.gold.copy(alpha = 0.14f)
+    val badgeInk = if (p.dark) Color(0xFFE8D9A8) else p.gold
+    val titleInk = if (p.dark) Color.White else p.ink
+    val subInk = if (p.dark) Color(0xB3FFFFFF) else p.ink2
+    val mutedInk = if (p.dark) Color(0x85FFFFFF) else p.ink3
     Column(
         modifier = Modifier
             .width(width)
             .height(252.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF2A2313), Color(0xFF141416), Color(0xFF0C0C0E))))
+            .background(cardBg)
+            .border(0.8.dp, cardBorder, RoundedCornerShape(16.dp))
             .clickable(onClick = onOpen)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x55000000)).padding(horizontal = 8.dp, vertical = 4.dp),
+                Modifier.clip(RoundedCornerShape(999.dp)).background(badgeBg).padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(HeikaIcons.Discovery, null, Modifier.size(11.dp), tint = Color(0xFFE8D9A8))
-                Text("编辑精选", color = Color(0xFFE8D9A8), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                Icon(HeikaIcons.Discovery, null, Modifier.size(11.dp), tint = badgeInk)
+                Text("编辑精选", color = badgeInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
             }
-            Text("01", color = Color(0x66FFFFFF), fontSize = 11.sp)
+            Text("01", color = mutedInk, fontSize = 11.sp)
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(app.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(app.tagline.ifBlank { "黑卡编辑部本周精选的独立精品应用。" }, color = Color(0xB3FFFFFF), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(app.name, color = titleInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(app.tagline.ifBlank { "黑卡编辑部本周精选的独立精品应用。" }, color = subInk, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppSquircleIcon(app.iconUrl, app.name, size = 40.dp, cornerRadius = 10.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(app.developer?.name ?: "独立开发者", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(app.tagline.ifBlank { "本周精选" }, color = Color(0x85FFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(app.developer?.name ?: "独立开发者", color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(app.tagline.ifBlank { "本周精选" }, color = mutedInk, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Box(
@@ -473,22 +485,36 @@ private fun FeatureCollectionCard(
     onBrowse: () -> Unit,
 ) {
     val p = rememberAppsPalette()
+    val cardBg = if (p.dark) {
+        Brush.linearGradient(listOf(Color(0xFF1C1D24), Color(0xFF131418), Color(0xFF0B0B0D)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFFF6F7FB), Color(0xFFEEF1F7), Color(0xFFE5EAF3)))
+    }
+    val cardBorder = if (p.dark) Color.White.copy(alpha = 0.10f) else p.lineStrong
+    val badgeBg = if (p.dark) Color(0x55000000) else Color.Black.copy(alpha = 0.06f)
+    val badgeInk = if (p.dark) Color(0xFFE4E4E7) else p.ink2
+    val titleInk = if (p.dark) Color.White else p.ink
+    val subInk = if (p.dark) Color(0xB3FFFFFF) else p.ink2
+    val mutedInk = if (p.dark) Color(0x85FFFFFF) else p.ink3
+    val ctaBg = if (p.dark) Color.White else p.primaryBg
+    val ctaInk = if (p.dark) Color.Black else p.primaryInk
     Column(
         modifier = Modifier
             .width(width)
             .height(252.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF1C1D24), Color(0xFF131418), Color(0xFF0B0B0D))))
+            .background(cardBg)
+            .border(0.8.dp, cardBorder, RoundedCornerShape(16.dp))
             .clickable(onClick = onOpen)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0x55000000)).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Text("专题合集 · ${apps.size} 款", color = Color(0xFFE4E4E7), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.clip(RoundedCornerShape(999.dp)).background(badgeBg).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Text("专题合集 · ${apps.size} 款", color = badgeInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("效率与创作\n黑卡精选组合", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
-            Text(apps.joinToString(" · ") { it.name }, color = Color(0xB3FFFFFF), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("效率与创作\n黑卡精选组合", color = titleInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+            Text(apps.joinToString(" · ") { it.name }, color = subInk, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -500,20 +526,20 @@ private fun FeatureCollectionCard(
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("查看专题", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("共 ${apps.size} 款应用", color = Color(0x85FFFFFF), fontSize = 11.sp)
+                    Text("查看专题", color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("共 ${apps.size} 款应用", color = mutedInk, fontSize = 11.sp)
                 }
             }
             Box(
                 modifier = Modifier
                     .height(32.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color.White)
+                    .background(ctaBg)
                     .clickable(onClick = onBrowse)
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("浏览专题", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("浏览专题", color = ctaInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -527,36 +553,46 @@ private fun FeatureRankingCard(
     onAll: () -> Unit,
 ) {
     val p = rememberAppsPalette()
+    val cardBg = if (p.dark) {
+        Brush.linearGradient(listOf(Color(0xFF17181C), Color(0xFF101113), Color(0xFF09090B)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFFFAF9F5), Color(0xFFF3F0E9), Color(0xFFEBE7DC)))
+    }
+    val cardBorder = if (p.dark) Color.White.copy(alpha = 0.10f) else p.lineStrong
+    val labelInk = if (p.dark) Color(0xFFE4E4E7) else p.ink2
+    val titleInk = if (p.dark) Color.White else p.ink
+    val mutedInk = if (p.dark) Color(0x85FFFFFF) else p.ink3
     Column(
         modifier = Modifier
             .width(width)
             .height(252.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF17181C), Color(0xFF101113), Color(0xFF09090B))))
+            .background(cardBg)
+            .border(0.8.dp, cardBorder, RoundedCornerShape(16.dp))
             .clickable(onClick = onOpen)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("本周榜单", color = Color(0xFFE4E4E7), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("本周榜单", color = labelInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
             Text("TOP ${apps.size}", color = p.ink3, fontSize = 11.sp)
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("黑卡人气榜", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("黑卡人气榜", color = titleInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 apps.forEachIndexed { idx, a ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("${idx + 1}", color = p.gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(14.dp))
                         AppSquircleIcon(a.iconUrl, a.name, size = 24.dp, cornerRadius = 7.dp)
-                        Text(a.name, color = Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(a.name, color = labelInk, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
-                Text("完整榜单", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("按获取量与评分实时更新", color = Color(0x85FFFFFF), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("完整榜单", color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("按获取量与评分实时更新", color = mutedInk, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
                 modifier = Modifier

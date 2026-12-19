@@ -122,9 +122,30 @@ export async function GET(req: NextRequest) {
       }));
     };
 
+    const [profileRes, walletRes, favAppsRes] = await Promise.all([
+      admin.from("profiles").select("id,nickname,bio,avatar_url,cover_url,membership_tier,role").eq("id", user!.id).maybeSingle(),
+      admin.from("store_wallet_accounts").select("paid_points,gift_points").eq("user_id", user!.id).maybeSingle(),
+      admin.from("app_favorites").select("id", { count: "exact", head: true }).eq("user_id", user!.id),
+    ]);
+    const paidCoins = Number(walletRes.data?.paid_points || 0);
+    const giftCoins = Number(walletRes.data?.gift_points || 0);
+    const userProfile = {
+      id: user!.id,
+      nickname: String(profileRes.data?.nickname || "黑卡用户"),
+      bio: String(profileRes.data?.bio || ""),
+      avatarUrl: typeof profileRes.data?.avatar_url === "string" ? profileRes.data.avatar_url : null,
+      coverUrl: typeof profileRes.data?.cover_url === "string" ? profileRes.data.cover_url : null,
+      membershipTier: String(profileRes.data?.membership_tier || "free"),
+      role: String(profileRes.data?.role || "member"),
+      blackCoins: paidCoins + giftCoins,
+      paidCoins,
+      giftCoins,
+      favoriteCount: Number(favAppsRes.count || 0),
+    };
+
     if (!access) {
       const transfers = await enrichTransfers(transferRows);
-      return { developer: null, role: null, categories: categories || [], members: [], apps: [], transfers, disputeReports: [], myStoreProducts: [], storeEarnings: null, stats: { totalApps: 0, totalViews: 0, totalAcquisitions: 0 } };
+      return { userProfile, developer: null, role: null, categories: categories || [], members: [], apps: [], transfers, disputeReports: [], myStoreProducts: [], storeEarnings: null, stats: { totalApps: 0, totalViews: 0, totalAcquisitions: 0 } };
     }
     const { dev, role } = access;
 
@@ -270,6 +291,7 @@ export async function GET(req: NextRequest) {
     }));
 
     return {
+      userProfile,
       developer: dev,
       role,
       categories: categories || [],
@@ -447,6 +469,7 @@ export async function POST(req: NextRequest) {
             is_open_source: isOpenSource,
             license,
             pricing_type: pricingType,
+            price_coins: pricingType === "free" ? 0 : Math.max(0, Math.min(99999, Math.floor(Number(body.priceCoins || 0)))),
             ...(sourcePostId ? { source_post_id: sourcePostId } : {}),
           })
           .select("*")
@@ -464,6 +487,7 @@ export async function POST(req: NextRequest) {
             is_open_source: isOpenSource,
             license,
             pricing_type: pricingType,
+            price_coins: pricingType === "free" ? 0 : Math.max(0, Math.min(99999, Math.floor(Number(body.priceCoins || 0)))),
             ...(sourcePostId && !existingApp.source_post_id ? { source_post_id: sourcePostId } : {}),
             ...(submitForReview && existingApp.status === "draft" ? { status: "pending_review" } : {}),
             updated_at: new Date().toISOString(),

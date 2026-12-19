@@ -122,7 +122,7 @@ export async function GET(req: NextRequest) {
         developer: devMap.get(app.developer_id) || null,
         category: catMap.get(app.category_id) || null,
         channels: chByApp.get(app.id) || [],
-        priceCoins: minPriceByApp.get(app.id) ?? 0,
+        priceCoins: minPriceByApp.get(app.id) || Number((app as { price_coins?: number }).price_coins || 0),
       }),
     );
 

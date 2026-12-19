@@ -158,7 +158,7 @@ fun rememberAppsPalette(): AppsPalette {
                 surface3 = Color(0xFFE6E9EE),
                 ink = Color(0xFF1A1D23),
                 ink2 = Color(0xFF4B5563),
-                ink3 = Color(0xFF9CA3AF),
+                ink3 = Color(0xFF6B7280),
                 primaryBg = Color(0xFF1A1D23),
                 primaryInk = Color(0xFFFFFFFF),
                 gold = Color(0xFF8A6D2F),

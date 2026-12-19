@@ -3585,24 +3585,25 @@ hr, [class*="divider"], .section-head, .editorial-section-head,
 .messages-filter-row { display: flex; gap: 16px; min-height: 36px; align-items: center; border-bottom: 0; }
 .messages-filter-row button { min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 11px; }
 .messages-filter-row button.selected { color: var(--ink); font-weight: 650; }
-.conversation-item { display: grid; grid-template-columns: minmax(0,1fr) 38px; align-items: stretch; border-bottom: 1px solid color-mix(in srgb, var(--line) 74%, transparent); }
-.conversation-row { display: flex; min-width: 0; width: 100%; align-items: center; gap: 10px; padding: 10px 2px; border: 0; background: transparent; color: var(--ink); text-align: left; }
+.conversation-item { display: grid; grid-template-columns: minmax(0,1fr) 34px; align-items: center; border-bottom: 1px solid color-mix(in srgb, var(--line) 74%, transparent); }
+.conversation-row { display: flex; min-width: 0; width: 100%; align-items: center; gap: 8px; padding: 7px 2px; border: 0; background: transparent; color: var(--ink); text-align: left; }
 .conversation-row:hover { background: color-mix(in srgb, var(--surface) 58%, transparent); }
-.conversation-row-head { display: grid; width: 100%; min-width: 0; grid-template-columns: 44px minmax(0,1fr) auto; align-items: center; gap: 10px; }
+.conversation-row-head { display: grid; width: 100%; min-width: 0; grid-template-columns: 40px minmax(0,1fr) auto; align-items: center; gap: 9px; }
 .conversation-row-head>strong { display: none; }
-.conversation-person-row .conversation-row-head { grid-template-columns: 44px minmax(0,1fr) auto; }
+.conversation-person-row .conversation-row-head { grid-template-columns: 40px minmax(0,1fr) auto; }
 .conversation-person-row .conversation-row-copy>strong { display: block; }
 .conversation-person-row .conversation-row-meta>small { color: var(--muted); font-size: 10px; }
-.conversation-row-copy { display: grid; min-width: 0; gap: 4px; }
-.conversation-row-copy>strong { display: flex; min-width: 0; align-items: center; gap: 5px; overflow: hidden; font-size: 12px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-row-copy { display: grid; min-width: 0; gap: 2px; }
+.conversation-row-copy>strong { display: flex; min-width: 0; align-items: center; gap: 5px; overflow: hidden; font-size: 12.5px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-row-copy>strong svg { flex: none; color: var(--action); fill: color-mix(in srgb, var(--action) 18%, transparent); }
 .conversation-row-copy>small { display: block; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.conversation-row-meta { display: grid; justify-items: end; gap: 5px; }
-.conversation-row-meta time { color: var(--muted); font-size: 9px; white-space: nowrap; }
-.conversation-pin { display: grid; width: 36px; min-height: 42px; place-items: center; align-self: center; border: 0; background: transparent; color: var(--muted); opacity: .58; transition: opacity 160ms ease, color 160ms ease; }
+.conversation-row-meta { display: grid; justify-items: end; gap: 3px; }
+.conversation-row-meta time { color: var(--muted); font-size: 9.5px; white-space: nowrap; }
+.conversation-row-actions { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; }
+.conversation-pin { display: grid; width: 32px; min-height: 26px; height: 26px; place-items: center; align-self: center; border: 0; background: transparent; color: var(--muted); opacity: .58; transition: opacity 160ms ease, color 160ms ease; }
 .conversation-pin:hover, .conversation-pin.is-pinned { color: var(--action); opacity: 1; }
 .conversation-pin.is-pinned svg { fill: color-mix(in srgb, var(--action) 24%, transparent); }
-.conversation-avatar { width: 44px; height: 44px; border-radius: 50%; }
+.conversation-avatar { width: 40px; height: 40px; border-radius: 50%; }
 .conversation-preview { display: none; }
 .messages-empty { display: grid; justify-items: center; gap: 7px; padding: 34px 12px; color: var(--muted); text-align: center; }
 .messages-empty>svg { margin-bottom: 3px; color: var(--action); }

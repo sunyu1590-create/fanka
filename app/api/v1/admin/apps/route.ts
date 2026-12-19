@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
+import { normalizeCampaignConfig } from "@/app/api/v1/apps/monthly-report/route";
 import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
 import { getAppPlatformSettings } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   return respond(async () => {
     await requirePermission(req, "content.read");
     const admin = adminClient();
-    const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews, verifyReqRow] = await Promise.all([
+    const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews, verifyReqRow, monthlyCampaignRes] = await Promise.all([
       admin.from("app_revisions").select("*,apps!app_revisions_app_id_fkey(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(50),
       admin.from("apps").select("id,slug,status,featured,pricing_type,acquisition_count,created_at,public_revision_id").order("updated_at", { ascending: false }).limit(60),
       admin.from("app_home_sections").select("*").order("sort_order"),
@@ -23,6 +24,7 @@ export async function GET(req: NextRequest) {
       admin.from("developers").select("id,slug,display_name,verified,status,created_at").order("created_at", { ascending: false }).limit(60),
       admin.from("app_reviews").select("id,app_id,rating,body,status,created_at,profiles(nickname)").order("created_at", { ascending: false }).limit(30),
       admin.from("app_platform_settings").select("value").eq("key", "dev_verify_requests").maybeSingle(),
+      admin.from("app_platform_settings").select("value").eq("key", "apps_monthly_campaign").maybeSingle(),
     ]);
     dbError(pendingRevs.error);
     dbError(allApps.error);
@@ -103,6 +105,7 @@ export async function GET(req: NextRequest) {
       developers: developers.data || [],
       reviews: reviews.data || [],
       transferDisputes,
+      monthlyCampaign: normalizeCampaignConfig(monthlyCampaignRes?.data?.value),
       verificationRequests: Array.isArray((verifyReqRow.data?.value as { items?: unknown } | null)?.items)
         ? ((verifyReqRow.data?.value as { items: unknown[] }).items)
         : [],
@@ -225,6 +228,18 @@ export async function PATCH(req: NextRequest) {
       const { data, error } = await admin.from("app_home_sections").update(patch).eq("section_key", sectionKey).select("*").single();
       dbError(error);
       return { section: data };
+    }
+
+    if (action === "save_monthly_campaign") {
+      const normalized = normalizeCampaignConfig(body.campaign);
+      const { error } = await admin.from("app_platform_settings").upsert({
+        key: "apps_monthly_campaign",
+        value: normalized,
+        updated_by: user!.id,
+        updated_at: new Date().toISOString(),
+      });
+      dbError(error);
+      return { saved: true, monthlyCampaign: normalized };
     }
 
     if (action === "update_settings") {

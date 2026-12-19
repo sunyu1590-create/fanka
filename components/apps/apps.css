@@ -8224,3 +8224,174 @@ html[data-theme="light"] .apps-compare-bar {
   border: 1px solid rgba(248, 113, 113, 0.24);
   color: #FCA5A5;
 }
+
+/* Round 24: 应用中心「我的」页沉浸式个人主页升级（复用主站头像与背景图） */
+.apc-mine-hero-card {
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--apps-line, rgba(255, 255, 255, 0.09));
+  background: var(--apps-surface, #111317);
+  display: flex;
+  flex-direction: column;
+}
+.apc-mine-cover {
+  position: relative;
+  height: 156px;
+  background: radial-gradient(circle at 75% 22%, rgba(212, 175, 55, 0.24), transparent 52%),
+    linear-gradient(140deg, #1b2229 0%, #101318 65%, #0a0c10 100%);
+  background-size: cover;
+  background-position: center;
+}
+.apc-mine-cover-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.25) 0%, rgba(11, 13, 17, 0.18) 45%, var(--apps-surface, #111317) 100%);
+}
+.apc-mine-cover-actions {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.apc-mine-cover-pill {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 14, 18, 0.56);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: #f3f4f6;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.apc-mine-identity-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 13px;
+  padding: 0 16px;
+  margin-top: -36px;
+}
+.apc-mine-avatar-lg {
+  width: 68px;
+  height: 68px;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 2.5px solid var(--apps-surface, #111317);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  background: linear-gradient(145deg, #252932, #12141a);
+  display: grid;
+  place-items: center;
+  color: var(--apps-gold, #D4AF37);
+  font-size: 24px;
+  font-weight: 700;
+}
+.apc-mine-avatar-lg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.apc-mine-identity-copy {
+  min-width: 0;
+  flex: 1;
+  padding-bottom: 4px;
+}
+.apc-mine-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.apc-mine-name-line h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--apps-ink, #F3F4F6);
+  line-height: 1.25;
+}
+.apc-mine-uid {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--apps-ink-3, #8A93A2);
+  font-variant-numeric: tabular-nums;
+}
+.apc-mine-bio {
+  margin: 10px 16px 0;
+  font-size: 12.5px;
+  color: var(--apps-ink-2, #CBD5E1);
+  line-height: 1.5;
+}
+.apc-mine-stats-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 14px 14px 0;
+  padding: 12px 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--apps-ink, #fff) 3%, transparent);
+  border: 1px solid color-mix(in srgb, var(--apps-ink, #fff) 6%, transparent);
+  text-align: center;
+}
+.apc-mine-stats-4 > div,
+.apc-mine-stat-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-decoration: none;
+  color: inherit;
+}
+.apc-mine-stats-4 strong {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--apps-ink, #F3F4F6);
+}
+.apc-mine-stats-4 span {
+  font-size: 11px;
+  color: var(--apps-ink-3, #8A93A2);
+}
+.apc-mine-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px 12px 16px;
+}
+.apc-mine-quick-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  color: var(--apps-ink-2, #CBD5E1);
+  cursor: pointer;
+  padding: 4px 2px;
+}
+.apc-mine-quick-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--apps-ink, #fff) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--apps-ink, #fff) 10%, transparent);
+  color: var(--apps-gold, #D4AF37);
+  display: grid;
+  place-items: center;
+}
+.apc-mine-quick-item strong {
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}

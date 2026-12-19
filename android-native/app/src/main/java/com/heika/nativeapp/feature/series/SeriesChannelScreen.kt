@@ -162,9 +162,12 @@ fun SeriesChannelPane(
             }
         }
 
-        // 继续阅读固定排在近期热门之后；没有阅读记录时整块不渲染。
+        // 继续阅读固定排在近期热门之后；默认展示前 3 个，其余折叠；没有阅读记录时整块不渲染。
         if (data.continueReading.isNotEmpty()) {
             item(key = "continue") {
+                var continueExpanded by remember { mutableStateOf(false) }
+                val visibleContinue = if (continueExpanded) data.continueReading else data.continueReading.take(3)
+                val hiddenCount = (data.continueReading.size - visibleContinue.size).coerceAtLeast(0)
                 Column(Modifier.padding(top = 16.dp)) {
                     SeriesSectionDivider()
                     SeriesSectionHead(kicker = "接着上次", title = "继续阅读", trailing = "${data.continueReading.size} 个合集")
@@ -172,8 +175,28 @@ fun SeriesChannelPane(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(data.continueReading, key = { "continue-${it.id}" }) { card ->
+                        items(visibleContinue, key = { "continue-${it.id}" }) { card ->
                             ContinueSeriesCard(card) { onOpenSeries(card.id) }
+                        }
+                    }
+                    if (data.continueReading.size > 3) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp)
+                                .padding(top = 10.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .clickable { continueExpanded = !continueExpanded }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (continueExpanded) "收起 ▴" else "展开其余 $hiddenCount 个合集 ▾",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
                         }
                     }
                 }

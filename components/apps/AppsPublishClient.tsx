@@ -313,6 +313,7 @@ export default function AppsPublishClient() {
     { channelType: "web_app", label: "Web 在线体验", url: "" },
   ]);
   const [appPricing, setAppPricing] = useState("free");
+  const [appPriceCoins, setAppPriceCoins] = useState<number>(0);
   const [storeProductIds, setStoreProductIds] = useState<string[]>([]);
   const [versionName, setVersionName] = useState("1.0.0");
   const [githubSyncUrl, setGithubSyncUrl] = useState("");
@@ -471,6 +472,7 @@ export default function AppsPublishClient() {
               setAppLicense(rawLic);
             }
             setAppPricing(target.pricing_type || "free");
+            setAppPriceCoins(Number((target as { price_coins?: number }).price_coins || 0));
             setAppIconUrl(latestRev?.icon_url || "");
             setAppCoverUrl(latestRev?.cover_url || "");
             setScreenshots(Array.isArray(latestRev?.screenshots) ? latestRev.screenshots.slice(0, 8) : []);
@@ -976,6 +978,7 @@ export default function AppsPublishClient() {
         screenshots,
         features: cleanFeatures,
         pricingType: appPricing,
+        priceCoins: appPricing === "free" ? 0 : Math.max(0, Math.floor(Number(appPriceCoins || 0))),
         storeProductId: storeProductIds[0] || null,
         isOpenSource: appOpenSource,
         license: resolvedLicense || null,
@@ -2417,7 +2420,11 @@ export default function AppsPublishClient() {
                     <ChoiceSelect
                       label="定价模式"
                       value={appPricing}
-                      onChange={setAppPricing}
+                      onChange={(val) => {
+                        setAppPricing(val);
+                        if (val === "free") setAppPriceCoins(0);
+                        else if (appPriceCoins <= 0) setAppPriceCoins(30);
+                      }}
                       options={[
                         { value: "free", label: "免费获取" },
                         { value: "freemium", label: "免费 + 商城权益" },
@@ -2425,6 +2432,45 @@ export default function AppsPublishClient() {
                       ]}
                     />
                   </div>
+
+                  {appPricing !== "free" && (
+                    <div className="apps-field">
+                      <div className="apps-label-row">
+                        <span className="apps-label">黑卡币售价</span>
+                        <span className="apps-pub-counter" style={{ color: "var(--apps-gold)" }}>
+                          {appPriceCoins > 0 ? `${appPriceCoins} 黑卡币` : "请设置售价"}
+                        </span>
+                      </div>
+                      <input
+                        className="apps-input"
+                        type="number"
+                        min={1}
+                        max={99999}
+                        value={appPriceCoins || ""}
+                        onChange={(e) => setAppPriceCoins(Math.max(0, Math.min(99999, Math.floor(Number(e.target.value || 0)))))}
+                        placeholder="输入解锁所需黑卡币数量（如 30）"
+                      />
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                        {[10, 30, 60, 120, 299].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            className="apps-btn-ghost"
+                            onClick={() => setAppPriceCoins(preset)}
+                            style={{
+                              fontSize: 11.5,
+                              padding: "4px 10px",
+                              borderRadius: 999,
+                              borderColor: appPriceCoins === preset ? "var(--apps-gold)" : undefined,
+                              color: appPriceCoins === preset ? "var(--apps-gold)" : undefined,
+                            }}
+                          >
+                            {preset} 币
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {appPricing !== "free" && (devData.myStoreProducts || []).length > 0 && (
                     <div className="apps-field">

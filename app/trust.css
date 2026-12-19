@@ -615,7 +615,7 @@
 .message-requests-copy strong { font-size: 12.5px; font-weight: 600; }
 .message-requests-copy small { color: var(--muted); font-size: 10.5px; }
 .message-requests-empty { color: var(--muted); font-size: 10px; }
-.conversation-row { padding: 14px 0; }
+.conversation-row { padding: 7px 2px; }
 .messages-page .messages-inbox-pane { padding-bottom: 8px; }
 
 @media (max-width: 520px) {

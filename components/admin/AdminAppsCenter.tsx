@@ -15,6 +15,7 @@ import {
 } from "../apps/IconParkIcons";
 import { cloudRequest } from "@/lib/cloud";
 import { runAppPrecheck } from "@/lib/apps-precheck";
+import ChoiceSelect from "../ChoiceSelect";
 import { promptInApp } from "@/lib/in-app-dialog";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import { AppImage } from "../apps/AppImage";
@@ -87,6 +88,14 @@ type AdminAppsState = {
     response_note?: string | null;
     created_at: string;
   }[];
+  monthlyCampaign?: {
+    enabled: boolean;
+    campaignId: string;
+    monthLabel: string;
+    title: string;
+    subtitle: string;
+    tasks: { id: string; metric: "reviews" | "acquisitions" | "developer"; title: string; target: number; rewardCoins: number; href: string }[];
+  };
   verificationRequests?: {
     developerId: string;
     displayName: string;
@@ -141,6 +150,14 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
   useAdminToastSync(notice, error);
   const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminAppsTab>("review");
+  const [campaignForm, setCampaignForm] = useState<{
+    enabled: boolean;
+    campaignId: string;
+    monthLabel: string;
+    title: string;
+    subtitle: string;
+    tasks: { id: string; metric: "reviews" | "acquisitions" | "developer"; title: string; target: number; rewardCoins: number; href: string }[];
+  } | null>(null);
   const [selectedRevId, setSelectedRevId] = useState<string>("");
   const [precheckExpanded, setPrecheckExpanded] = useState(false);
   const [basicInfoExpanded, setBasicInfoExpanded] = useState(false);
@@ -163,6 +180,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
       const res = (await cloudRequest("/api/v1/admin/apps")) as AdminAppsState | null;
       if (!res) throw new Error("应用审核数据加载失败");
       setData(res);
+      if (res.monthlyCampaign) setCampaignForm(res.monthlyCampaign);
       setMaxMb(String(Math.round((res.settings?.maxFileBytes || 104857600) / (1024 * 1024))));
       setSelectedRevId((prev) => {
         if (prev && res.pendingRevisions.some((r) => r.id === prev)) return prev;
@@ -1003,6 +1021,182 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
               <small style={{ color: "var(--muted)" }}>当前无待审核的认证申请</small>
             )}
           </section>
+
+          {campaignForm && (
+            <section className="admin-user-detail-section" style={{ display: "grid", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <h3 style={{ margin: 0 }}>黑卡生态足迹与激励活动配置</h3>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={campaignForm.enabled}
+                    onChange={(e) => setCampaignForm((prev) => prev ? { ...prev, enabled: e.target.checked } : prev)}
+                  />
+                  <span>启用当期活动展示</span>
+                </label>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                  <span>活动期号（变更后用户重新首次展开）</span>
+                  <input
+                    className="apps-input"
+                    value={campaignForm.campaignId}
+                    onChange={(e) => setCampaignForm((prev) => prev ? { ...prev, campaignId: e.target.value } : prev)}
+                    placeholder="如 2026-12"
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                  <span>月份标签</span>
+                  <input
+                    className="apps-input"
+                    value={campaignForm.monthLabel}
+                    onChange={(e) => setCampaignForm((prev) => prev ? { ...prev, monthLabel: e.target.value } : prev)}
+                    placeholder="如 2026 年 12 月"
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                  <span>活动标题</span>
+                  <input
+                    className="apps-input"
+                    value={campaignForm.title}
+                    onChange={(e) => setCampaignForm((prev) => prev ? { ...prev, title: e.target.value } : prev)}
+                    placeholder="2026 年 12 月 · 黑卡生态足迹与激励"
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                  <span>活动副标题</span>
+                  <input
+                    className="apps-input"
+                    value={campaignForm.subtitle}
+                    onChange={(e) => setCampaignForm((prev) => prev ? { ...prev, subtitle: e.target.value } : prev)}
+                    placeholder="完成本月生态互动任务，解锁黑卡币激励"
+                  />
+                </label>
+              </div>
+              <div style={{ display: "grid", gap: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong style={{ fontSize: 12.5 }}>激励任务列表（{campaignForm.tasks.length}）</strong>
+                  <button
+                    type="button"
+                    className="soft-button"
+                    style={{ fontSize: 12, padding: "4px 10px" }}
+                    onClick={() =>
+                      setCampaignForm((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              tasks: [
+                                ...prev.tasks,
+                                {
+                                  id: `task-${Date.now().toString(36)}`,
+                                  metric: "acquisitions",
+                                  title: "新激励任务",
+                                  target: 1,
+                                  rewardCoins: 10,
+                                  href: "/apps",
+                                },
+                              ],
+                            }
+                          : prev,
+                      )
+                    }
+                  >
+                    + 新增任务
+                  </button>
+                </div>
+                {campaignForm.tasks.map((task, idx) => (
+                  <div key={task.id} style={{ display: "grid", gridTemplateColumns: "minmax(140px, 2fr) 110px 72px 86px auto", gap: 6, alignItems: "center" }}>
+                    <input
+                      className="apps-input"
+                      value={task.title}
+                      onChange={(e) =>
+                        setCampaignForm((prev) =>
+                          prev
+                            ? { ...prev, tasks: prev.tasks.map((t, i) => (i === idx ? { ...t, title: e.target.value } : t)) }
+                            : prev,
+                        )
+                      }
+                      placeholder="任务名称"
+                    />
+                    <ChoiceSelect
+                      label="任务指标"
+                      value={task.metric}
+                      onChange={(value) =>
+                        setCampaignForm((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                tasks: prev.tasks.map((t, i) =>
+                                  i === idx ? { ...t, metric: value as "reviews" | "acquisitions" | "developer" } : t,
+                                ),
+                              }
+                            : prev,
+                        )
+                      }
+                      options={[
+                        { value: "acquisitions", label: "获取应用数" },
+                        { value: "reviews", label: "发布评测数" },
+                        { value: "developer", label: "开发者入驻" },
+                      ]}
+                    />
+                    <input
+                      className="apps-input"
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={task.target}
+                      onChange={(e) =>
+                        setCampaignForm((prev) =>
+                          prev
+                            ? { ...prev, tasks: prev.tasks.map((t, i) => (i === idx ? { ...t, target: Math.max(1, Number(e.target.value || 1)) } : t)) }
+                            : prev,
+                        )
+                      }
+                      title="目标次数"
+                    />
+                    <input
+                      className="apps-input"
+                      type="number"
+                      min={0}
+                      max={99999}
+                      value={task.rewardCoins}
+                      onChange={(e) =>
+                        setCampaignForm((prev) =>
+                          prev
+                            ? { ...prev, tasks: prev.tasks.map((t, i) => (i === idx ? { ...t, rewardCoins: Math.max(0, Number(e.target.value || 0)) } : t)) }
+                            : prev,
+                        )
+                      }
+                      title="奖励黑卡币"
+                    />
+                    <button
+                      type="button"
+                      className="admin-user-delete"
+                      style={{ fontSize: 12, padding: "5px 9px" }}
+                      disabled={campaignForm.tasks.length <= 1}
+                      onClick={() =>
+                        setCampaignForm((prev) =>
+                          prev ? { ...prev, tasks: prev.tasks.filter((_, i) => i !== idx) } : prev,
+                        )
+                      }
+                    >
+                      删
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={busy}
+                  onClick={() => void act({ action: "save_monthly_campaign", campaign: campaignForm }, "已保存黑卡生态活动配置")}
+                >
+                  保存活动配置
+                </button>
+              </div>
+            </section>
+          )}
 
           <section className="admin-user-detail-section">
             <h3>开发者认证管理（{data.developers?.length || 0}）</h3>

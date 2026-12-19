@@ -202,6 +202,21 @@
 .series-progress { display: block; height: 3px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .series-progress i { display: block; height: 100%; border-radius: inherit; background: var(--action); }
 .series-continue-action { display: inline-flex; align-items: center; gap: 1px; color: var(--action); font-size: 11.5px; font-weight: 600; }
+.series-continue-toggle {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  align-items: center;
+  margin-top: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.series-continue-toggle:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ink) 22%, transparent); }
 
 /* ---------- 横向书架 ---------- */
 .series-shelf {

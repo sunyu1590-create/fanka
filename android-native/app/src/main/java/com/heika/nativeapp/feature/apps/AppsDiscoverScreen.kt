@@ -186,7 +186,7 @@ fun AppsDiscoverScreen(
                                 .clickable { viewModel.setFilterSheetOpen(true) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(HeikaIcons.Filter, contentDescription = "多维筛选", tint = Color(0xFFE4E4E7), modifier = Modifier.size(18.dp))
+                            Icon(HeikaIcons.Filter, contentDescription = "多维筛选", tint = p.ink, modifier = Modifier.size(18.dp))
                         }
                     }
                     Row(
@@ -303,7 +303,7 @@ fun AppsDiscoverScreen(
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         AppSquircleIcon(app.iconUrl, app.name, size = 52.dp, cornerRadius = 10.dp)
-                                        Text(app.name, color = Color(0xFFE4E4E7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                        Text(app.name, color = p.ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                     }
                                 }
                                 repeat(4 - rowItems.size) { Spacer(Modifier.width(68.dp)) }

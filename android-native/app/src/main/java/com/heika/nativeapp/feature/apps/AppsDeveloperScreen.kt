@@ -43,8 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import android.content.ClipData
@@ -114,37 +117,6 @@ fun AppsDeveloperScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 1. 顶栏标题 + 刷新 + 发布应用（1:1 对标截图 6）
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("我的", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
-                                modifier = Modifier.clickable { viewModel.load() },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(HeikaIcons.Retry, contentDescription = null, tint = p.ink, modifier = Modifier.size(13.dp))
-                                    Text("刷新", color = p.ink, fontSize = 12.sp)
-                                }
-                            }
-
-                        }
-                    }
-                }
-
                 when {
                     state.loading -> item {
                         Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
@@ -154,86 +126,341 @@ fun AppsDeveloperScreen(
                     state.error != null -> item {
                         AppsEmptyBlock(state.error ?: "加载失败", "请登录后重试", "重试") { viewModel.load() }
                     }
-                    state.workspace?.registered != true -> item {
-                        DeveloperOnboardingCard(busy = state.busy) { name, bio, site, email ->
-                            viewModel.registerDeveloper(name, bio, site, email)
+                    state.workspace?.registered != true -> {
+                        val up = state.workspace?.userProfile
+                        if (up != null) {
+                            item {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = p.surface,
+                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                ) {
+                                    Column {
+                                        Box(modifier = Modifier.fillMaxWidth().height(110.dp)) {
+                                            if (!up.coverUrl.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = up.coverUrl,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier.fillMaxSize().background(
+                                                        Brush.linearGradient(listOf(Color(0xFF1F1B14), Color(0xFF141821), Color(0xFF101217))),
+                                                    ),
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier.fillMaxSize().background(
+                                                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.12f), p.surface)),
+                                                ),
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color.Black.copy(alpha = 0.45f),
+                                                border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.4f)),
+                                                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clickable(onClick = onOpenMall),
+                                            ) {
+                                                Text(
+                                                    "✦ ${up.blackCoins} 黑卡币",
+                                                    color = p.gold,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(54.dp)
+                                                    .clip(CircleShape)
+                                                    .background(p.surface2)
+                                                    .border(1.5.dp, p.gold.copy(alpha = 0.45f), CircleShape),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (!up.avatarUrl.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = up.avatarUrl,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    Text((up.nickname.firstOrNull() ?: '黑').toString(), color = p.gold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(up.nickname.ifBlank { "黑卡用户" }, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                                if (up.id.isNotBlank()) {
+                                                    Text("用户编号 · ${up.id.take(8).uppercase()}", color = p.ink3, fontSize = 11.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            DeveloperOnboardingCard(busy = state.busy) { name, bio, site, email ->
+                                viewModel.registerDeveloper(name, bio, site, email)
+                            }
                         }
                     }
                     else -> {
                         val ws = state.workspace!!
                         val dev = ws.developer!!
+                        val up = ws.userProfile
+                        val heroCover = up?.coverUrl
+                        val heroAvatar = up?.avatarUrl ?: dev.avatarUrl
+                        val displayName = up?.nickname?.takeIf { it.isNotBlank() } ?: dev.name
+                        val displayBio = up?.bio?.takeIf { it.isNotBlank() } ?: dev.bio
+                        val uidShort = up?.id?.take(8)?.uppercase().orEmpty()
+                        val blackCoins = up?.blackCoins ?: 0
+                        val favoriteCount = up?.favoriteCount ?: 0
 
-                        // 2. 开发者身份与托管空间卡片（1:1 对标截图 6）
+                        // 1. 升级版「我的」视觉头图卡片（复用主站头像/背景/黑卡币余额，对标 13768）
                         item {
                             Surface(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(20.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.5f)),
                             ) {
-                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Text(dev.name, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                            if (dev.verified) AppTier3Badge("✓ 官方认证", accent = p.gold)
+                                Column {
+                                    // 顶部背景图 + 暗色渐变融合 + 悬浮刷新与黑卡币胶囊
+                                    Box(modifier = Modifier.fillMaxWidth().height(126.dp)) {
+                                        if (!heroCover.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = heroCover,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier.fillMaxSize().background(
+                                                    Brush.linearGradient(
+                                                        listOf(Color(0xFF231D12), Color(0xFF141822), Color(0xFF0E1015)),
+                                                    ),
+                                                ),
+                                            )
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize().background(
+                                                Brush.verticalGradient(
+                                                    colorStops = arrayOf(
+                                                        0f to Color.Black.copy(alpha = 0.16f),
+                                                        0.55f to p.surface.copy(alpha = 0.42f),
+                                                        1f to p.surface,
+                                                    ),
+                                                ),
+                                            ),
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
                                             Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = p.surface2,
-                                                border = BorderStroke(0.6.dp, p.line),
-                                                modifier = Modifier.clickable { onOpenDeveloperProfile(dev.slug) },
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color.Black.copy(alpha = 0.45f),
+                                                border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.42f)),
+                                                modifier = Modifier.clickable(onClick = onOpenMall),
                                             ) {
-                                                Text("主页", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.gold, modifier = Modifier.size(12.dp))
+                                                    Text("$blackCoins 黑卡币", color = p.gold, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                                }
                                             }
                                             Surface(
-                                                shape = RoundedCornerShape(8.dp),
+                                                shape = CircleShape,
+                                                color = Color.Black.copy(alpha = 0.45f),
+                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.18f)),
+                                                modifier = Modifier.size(28.dp).clickable { viewModel.load() },
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = Color.White, modifier = Modifier.size(13.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 头像 + 昵称 + 用户编号 + 编辑
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(62.dp)
+                                                    .clip(CircleShape)
+                                                    .background(p.surface2)
+                                                    .border(2.dp, p.gold.copy(alpha = 0.48f), CircleShape),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (!heroAvatar.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = heroAvatar,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        (displayName.firstOrNull() ?: '黑').toString(),
+                                                        color = p.gold,
+                                                        fontSize = 22.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        displayName,
+                                                        color = p.ink,
+                                                        fontSize = 18.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false),
+                                                    )
+                                                    if (dev.verified) {
+                                                        AppTier3Badge("✓ 认证", accent = p.gold)
+                                                    }
+                                                }
+                                                if (uidShort.isNotBlank()) {
+                                                    Text("用户编号 · $uidShort", color = p.ink3, fontSize = 11.5.sp)
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
                                                 color = p.surface2,
-                                                border = BorderStroke(0.6.dp, p.line),
+                                                border = BorderStroke(0.6.dp, p.lineStrong),
                                                 modifier = Modifier.clickable { viewModel.setEditProfileOpen(true) },
                                             ) {
-                                                Text("编辑", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Icon(HeikaIcons.Edit, contentDescription = null, tint = p.ink2, modifier = Modifier.size(12.dp))
+                                                    Text("编辑", color = p.ink, fontSize = 11.5.sp)
+                                                }
                                             }
                                         }
-                                    }
-                                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                    Row(modifier = Modifier.fillMaxWidth()) {
-                                        DevStatCol(ws.apps.size.toString(), "应用", Modifier.weight(1f))
-                                        DevStatCol(ws.totalViews.toString(), "浏览", Modifier.weight(1f))
-                                        DevStatCol(ws.totalAcquisitions.toString(), "获取", Modifier.weight(1f))
-                                    }
-                                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                    val usedMb = ws.storageUsedBytes / (1024f * 1024f)
-                                    val quotaGb = (ws.storageQuotaBytes / (1024f * 1024f * 1024f)).coerceAtLeast(1f)
-                                    val pct = (ws.storageUsedBytes.toFloat() / ws.storageQuotaBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("托管空间", color = p.ink2, fontSize = 12.sp)
-                                            Text("${String.format("%.0f", usedMb)} MB / ${String.format("%.2f", quotaGb)} GB (${(pct * 100).toInt()}%)", color = p.ink2, fontSize = 12.sp)
+
+                                        if (displayBio.isNotBlank()) {
+                                            Text(
+                                                displayBio,
+                                                color = p.ink2,
+                                                fontSize = 12.5.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
-                                        LinearProgressIndicator(
-                                            progress = { pct },
-                                            color = p.gold,
-                                            trackColor = p.surface3,
-                                            gapSize = 0.dp,
-                                            drawStopIndicator = {},
-                                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
-                                        )
+
+                                        // 4 栏统一核心数据（黑卡币 / 已发布 / 总获取 / 收藏数）
+                                        HorizontalDivider(color = p.line.copy(alpha = 0.6f), thickness = 0.5.dp)
+                                        Row(modifier = Modifier.fillMaxWidth()) {
+                                            Column(
+                                                modifier = Modifier.weight(1f).clickable(onClick = onOpenMall),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(blackCoins.toString(), color = p.gold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                Text("黑卡币", color = p.ink3, fontSize = 11.sp)
+                                            }
+                                            DevStatCol(ws.apps.size.toString(), "已发布", Modifier.weight(1f))
+                                            DevStatCol(ws.totalAcquisitions.toString(), "总获取", Modifier.weight(1f))
+                                            DevStatCol(favoriteCount.toString(), "收藏数", Modifier.weight(1f))
+                                        }
+
+                                        // 4 宫格圆角快捷入口（对标主站我的页）
+                                        HorizontalDivider(color = p.line.copy(alpha = 0.6f), thickness = 0.5.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            listOf(
+                                                Triple("发布应用", HeikaIcons.Add) { onOpenPublish(null) },
+                                                Triple("已获取", HeikaIcons.Download, onOpenAcquisitions),
+                                                Triple("黑卡商城", HeikaIcons.Sparkles, onOpenMall),
+                                                Triple("开发者主页", HeikaIcons.Profile) { onOpenDeveloperProfile(dev.slug) },
+                                            ).forEach { (label, icon, action) ->
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .clickable(onClick = action)
+                                                        .padding(vertical = 6.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .clip(CircleShape)
+                                                            .background(p.gold.copy(alpha = 0.12f))
+                                                            .border(0.6.dp, p.gold.copy(alpha = 0.3f), CircleShape),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(icon, contentDescription = label, tint = p.gold, modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Text(label, color = p.ink2, fontSize = 11.sp, maxLines = 1)
+                                                }
+                                            }
+                                        }
+
+                                        // 托管空间进度条
+                                        HorizontalDivider(color = p.line.copy(alpha = 0.6f), thickness = 0.5.dp)
+                                        val usedMb = ws.storageUsedBytes / (1024f * 1024f)
+                                        val quotaGb = (ws.storageQuotaBytes / (1024f * 1024f * 1024f)).coerceAtLeast(1f)
+                                        val pct = (ws.storageUsedBytes.toFloat() / ws.storageQuotaBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text("托管空间", color = p.ink2, fontSize = 12.sp)
+                                                Text("${String.format("%.0f", usedMb)} MB / ${String.format("%.2f", quotaGb)} GB (${(pct * 100).toInt()}%)", color = p.ink2, fontSize = 12.sp)
+                                            }
+                                            LinearProgressIndicator(
+                                                progress = { pct },
+                                                color = p.gold,
+                                                trackColor = p.surface3,
+                                                gapSize = 0.dp,
+                                                drawStopIndicator = {},
+                                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        // 3. 审核动态通知
+                        // 2. 审核动态通知（默认折叠，点击展开）
                         if (ws.reviewNotifications.isNotEmpty()) {
                             item {
+                                var notifExpanded by remember { mutableStateOf(false) }
                                 Surface(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                     shape = RoundedCornerShape(14.dp),
@@ -241,24 +468,36 @@ fun AppsDeveloperScreen(
                                     border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("审核动态通知", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                        ws.reviewNotifications.take(4).forEach { note ->
-                                            Surface(
-                                                shape = RoundedCornerShape(14.dp),
-                                                color = p.surface2.copy(alpha = 0.6f),
-                                            ) {
-                                                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        val approved = note.status == "approved"
-                                                        AppTier3Badge(
-                                                            text = if (approved) "已通过" else note.status,
-                                                            accent = if (approved) p.jade else p.gold,
-                                                        )
-                                                        Text(note.appName, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                        Text("修订 #${note.revisionNumber}", color = p.ink3, fontSize = 11.sp)
-                                                    }
-                                                    note.reviewNote?.let {
-                                                        Text("审核意见：$it", color = p.ink2, fontSize = 12.sp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().clickable { notifExpanded = !notifExpanded },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text("审核动态通知", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                                AppTier3Badge("${ws.reviewNotifications.size} 条", accent = p.gold)
+                                            }
+                                            Text(if (notifExpanded) "收起 ▴" else "展开 ▾", color = p.ink3, fontSize = 11.5.sp)
+                                        }
+                                        if (notifExpanded) {
+                                            ws.reviewNotifications.take(4).forEach { note ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = p.surface2.copy(alpha = 0.6f),
+                                                ) {
+                                                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                            val approved = note.status == "approved"
+                                                            AppTier3Badge(
+                                                                text = if (approved) "已通过" else note.status,
+                                                                accent = if (approved) p.jade else p.gold,
+                                                            )
+                                                            Text(note.appName, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                            Text("修订 #${note.revisionNumber}", color = p.ink3, fontSize = 11.sp)
+                                                        }
+                                                        note.reviewNote?.let {
+                                                            Text("审核意见：$it", color = p.ink2, fontSize = 12.sp)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -312,9 +551,10 @@ fun AppsDeveloperScreen(
                             }
                         }
 
-                        // 5. 我的应用管理（1:1 对齐网页端：搜索筛选 / 独立子卡 / 小绿点审核状态 / 4键操作 / 完整更多菜单 / 渠道状态）
+                        // 5. 我的应用管理（默认折叠，展开后完整对齐网页端：搜索筛选 / 独立子卡 / 小绿点审核状态 / 4键操作 / 完整更多菜单 / 渠道状态）
                         item {
                             val ctx = LocalContext.current
+                            var appsListOpen by remember { mutableStateOf(false) }
                             var appSearchQuery by remember { mutableStateOf("") }
                             var statusFilter by remember { mutableStateOf("all") }
                             var expandedMoreAppId by remember { mutableStateOf<String?>(null) }
@@ -346,14 +586,30 @@ fun AppsDeveloperScreen(
                                 border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    // 顶部标题 + 全局巡检外链
+                                    // 顶部折叠标题栏（默认折叠）
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { appsListOpen = !appsListOpen },
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text("我的应用（${filteredApps.size}）", color = p.ink, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                                        if (hasExternalChannels) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("我的应用（${ws.apps.size}）", color = p.ink, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                                            val pubCount = ws.apps.count { it.status == "published" }
+                                            AppTier3Badge("● $pubCount 已上架", accent = p.jade)
+                                        }
+                                        Text(
+                                            if (appsListOpen) "收起 ▴" else "展开管理 ▾",
+                                            color = p.ink3,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+
+                                    if (appsListOpen) {
+                                    if (hasExternalChannels) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                             SmallActionChip(if (state.busy) "巡检中…" else "巡检外链", color = p.ink2) {
                                                 if (!state.busy) viewModel.checkChannelsHealth(null)
                                             }
@@ -698,6 +954,7 @@ fun AppsDeveloperScreen(
                                                 }
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }

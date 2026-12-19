@@ -652,13 +652,19 @@ function buildFallbackVisualPrompts(
 ): VisualPromptRow[] {
   const safeName = name.trim() || "软件应用";
   const safeTag = tagline.trim() || "简洁高效的现代数字工具";
-  const safeFeat = features.slice(0, 3).join("、") || safeTag;
-  const profile = detectVisualDomain(`${safeName} ${safeTag} ${description} ${category} ${safeFeat}`);
+  const feat1 = features[0]?.trim() || safeTag;
+  const feat2 = features[1]?.trim() || "极简高效体验";
+  const feat3 = features[2]?.trim() || "多端流畅协同";
+  const profile = detectVisualDomain(`${safeName} ${safeTag} ${description} ${category} ${features.join(" ")}`);
   const palette = styleTone === "light" ? profile.lightPalette : profile.darkPalette;
-  const studioFinish =
+  const iconFinish =
     styleTone === "light"
-      ? "苹果与小米旗舰发布会画廊级棚拍布光，柔和顶部漫反射自然光，拉丝钛铝与高透磨砂光学玻璃微距质感，大面积纯净留白，8K 产品级渲染，严禁出现任何文字、字母、水印或杂乱噪点"
-      : "苹果与小米旗舰新品发布会棚拍级布光，单侧柔和轮廓光与精密倒角高光，CNC 阳极氧化金属与高透磨砂玻璃微距质感，大面积克制留白，8K 产品级渲染，严禁出现任何文字、字母、水印或廉价霓虹";
+      ? "苹果与小米旗舰发布会画廊级棚拍布光，柔和顶部漫反射自然光，拉丝钛铝与高透磨砂光学玻璃微距质感，大面积纯净留白，8K 产品级渲染，图标内不堆砌杂乱小字与水印"
+      : "苹果与小米旗舰新品发布会棚拍级布光，单侧柔和轮廓光与精密倒角高光，CNC 阳极氧化金属与高透磨砂玻璃微距质感，大面积克制留白，8K 产品级渲染，图标内不堆砌杂乱小字与水印";
+  const posterFinish =
+    styleTone === "light"
+      ? "苹果与小米官网旗舰新品宣传海报级质感，采用极简高级中文无衬线大标题与清晰副标题直接融入留白区域排版，字体锐利端正无错别字无乱码，画廊级顶部漫反射自然光，拉丝铝与磨砂光学玻璃微距材质，8K 商业海报直出效果"
+      : "苹果与小米旗舰新品发布会官方宣传海报级质感，采用极简高级中文无衬线大标题与克制副标题直接融入画面留白区排版，字形清晰准确无乱码无水印，棚拍级轮廓光与高透磨砂玻璃微距材质，8K 商业海报直出效果";
 
   return [
     {
@@ -666,35 +672,35 @@ function buildFallbackVisualPrompts(
       label: "应用图标",
       aspectRatio: "1:1",
       usage: "上传至应用图标",
-      prompt: `1:1 正方形旗舰应用图标设计，主题契合「${safeName}」（${safeTag}）：${profile.iconObject}，四周预留标准圆角安全边距，视觉重心稳固凝练。配色与材质：${palette}；${studioFinish}。`,
+      prompt: `1:1 正方形旗舰应用图标设计，主题契合「${safeName}」（${safeTag}）：${profile.iconObject}，四周预留标准圆角安全边距，视觉重心稳固凝练。配色与材质：${palette}；${iconFinish}。`,
     },
     {
       id: "cover",
       label: "封面头图",
       aspectRatio: "16:9",
       usage: "上传至应用封面",
-      prompt: `16:9 横幅旗舰宣传主视觉（Key Visual），呈现「${safeName}」（${safeTag}）的品牌气质：${profile.coverScene}，构图大气舒展，视觉留白超过 40%。配色与材质：${palette}；${studioFinish}。`,
+      prompt: `16:9 横幅旗舰新品宣传主视觉海报（Key Visual），为「${safeName}」打造可直接发布的大图：右侧呈现${profile.coverScene}，左侧大面积纯净留白区域直接清晰排版白色/高对比无衬线主标题「${safeName}」与副标题「${safeTag}」，层级克制高级。配色与材质：${palette}；${posterFinish}。`,
     },
     {
       id: "scene",
       label: "详情轮播 1 · 核心场景",
       aspectRatio: "16:9",
       usage: "上传至详情截图 1",
-      prompt: `16:9 横幅产品详情宣传图，展示「${safeName}」的核心使用体验（${safeTag}）：${profile.detailScene}，突出纯净沉浸感与现代设计美学。配色与材质：${palette}；${studioFinish}。`,
+      prompt: `16:9 横幅产品详情宣传海报，展示「${safeName}」的核心使用体验：画面主体为${profile.detailScene}，上方或左侧留白区直接精准排版极简标题「${feat1}」与辅助短句「${safeTag}」，整体如科技旗舰官网首屏直出。配色与材质：${palette}；${posterFinish}。`,
     },
     {
       id: "feature",
       label: "详情轮播 2 · 功能亮点",
       aspectRatio: "16:9",
       usage: "上传至详情截图 2",
-      prompt: `16:9 横幅产品亮点概念图，围绕「${safeName}」的核心能力（${safeFeat}）构建视觉隐喻：${profile.featureScene}，层次分明且极具工业设计精密度。配色与材质：${palette}；${studioFinish}。`,
+      prompt: `16:9 横幅核心卖点宣传海报，围绕「${safeName}」构建：画面呈现${profile.featureScene}，在对应留白或极简磨砂标签上直接清晰印出核心卖点标题「${feat1}」「${feat2}」「${feat3}」，排版利落对齐、直接可当成品详情图使用。配色与材质：${palette}；${posterFinish}。`,
     },
     {
       id: "ecosystem",
       label: "详情轮播 3 · 多端质感",
       aspectRatio: "16:9",
       usage: "上传至详情截图 3",
-      prompt: `16:9 横幅多端体验宣传图，展现「${safeName}」的高端日常使用氛围：${profile.ecosystemScene}，整体光影柔和克制、构图如顶级科技品牌官网首屏。配色与材质：${palette}；${studioFinish}。`,
+      prompt: `16:9 横幅多端体验收官宣传海报，展现「${safeName}」的高端日常氛围：画面呈现${profile.ecosystemScene}，顶部留白区直接排版极简发布会金句主标题「${safeName} · 全端静享」与小字副标「${feat3}」，构图克制大气。配色与材质：${palette}；${posterFinish}。`,
     },
   ];
 }
@@ -723,20 +729,19 @@ export async function generateVisualPrompts(input: {
         {
           role: "system",
           content: `你是苹果（Apple）与小米旗舰发布会级别的资深品牌视觉总监。
-请根据用户提供的具体软件项目信息，量身定制一整套 5 条可直接复制给豆包（Doubao）生图的中文视觉提示词，涵盖：
-1. icon（1:1 应用图标）
-2. cover（16:9 封面主视觉 KV）
-3. scene（16:9 详情轮播 1 · 核心主场景）
-4. feature（16:9 详情轮播 2 · 核心功能亮点）
-5. ecosystem（16:9 详情轮播 3 · 多端与质感体验）
+请根据用户提供的具体软件项目信息，量身定制一整套 5 条可直接复制给豆包（Doubao）生图、出图即成品（无需后期 P 字）的中文视觉提示词，涵盖：
+1. icon（1:1 应用图标）：纯粹高级的图形徽标，不加杂乱小字。
+2. cover（16:9 封面主视觉海报 KV）：必须在画面留白区直接指定清晰排版的主标题（应用名）与副标题（一句话亮点）。
+3. scene（16:9 详情轮播 1 · 核心场景海报）：必须直接指定一句简短有力的中文场景主标题与副标题，融入构图留白。
+4. feature（16:9 详情轮播 2 · 功能亮点海报）：必须直接指定 2–3 个凝练的中文核心卖点标签文字，融入磨砂卡片或留白排版。
+5. ecosystem（16:9 详情轮播 3 · 多端与质感收官海报）：必须直接指定一句简洁的发布会收官标语与副标，出图即可直接上传。
 
 硬性创作规范：
-- 必须紧扣这个项目的真实领域、核心功能和气质，为不同项目定制专属的物理视觉意象与高级点缀配色（例如音乐播放器用声波光学玻璃/黑胶韵律/温润琥珀蓝紫，笔记软件用建筑感纸层/金属笔触/青瓷暖银，开发者/AI工具用钛金属模块/光学棱镜/冰川蓝等），绝不能千篇一律！
-- 整体质感对标苹果、小米官方新品宣传图：棚拍级体积光与轮廓光、CNC 阳极氧化金属/拉丝铝/磨砂光学玻璃微距材质、大面积克制留白、8K 产品级渲染感。
+- 必须紧扣这个项目的真实领域、核心功能和气质，为不同项目定制专属的物理视觉意象与高级点缀配色（音乐用声波光学玻璃/黑胶韵律，笔记用建筑感纸层/金属笔触，AI/开发用钛金属模块/光学棱镜等），绝不千篇一律！
+- 封面和 3 张详情轮播图**必须自带清晰中文/英文海报文案**（用引号明确写出要豆包渲染的准确文字，字数精炼、苹果/小米发布会无衬线字体风格、字形清晰无错别字），做到生成出来就能直接当成品图上传，无需后期再加字！
 - 基调遵循：${toneDesc}。
-- 绝对禁止在提示词中出现任何平台名称（如 HEIKA、黑卡）、十六进制色号（如 #0B0D11），并明确要求画面“严禁出现任何文字、字母、水印或乱码”。
-- 每条提示词控制在 95–145 个中文字符，句式流畅完整，可直接粘贴进豆包出图。
-- 只返回合法 JSON 对象：{"icon":"...","cover":"...","scene":"...","feature":"...","ecosystem":"..."}`,
+- 绝对禁止在提示词中出现平台名（如 HEIKA、黑卡）或十六进制色号（如 #0B0D11），并要求画面杜绝乱码与多余水印。
+- 每条提示词控制在 100–155 个中文字符，只返回合法 JSON 对象：{"icon":"...","cover":"...","scene":"...","feature":"...","ecosystem":"..."}`,
         },
         {
           role: "user",
@@ -748,7 +753,7 @@ export async function generateVisualPrompts(input: {
         },
       ],
       temperature: 0.55,
-      maxTokens: 1200,
+      maxTokens: 1350,
       jsonObject: true,
     });
     const rawOut = String(completion?.output || "");
@@ -769,7 +774,7 @@ export async function generateVisualPrompts(input: {
       }
     }
   } catch {
-    // 静默降级为领域定制旗舰模板
+    // 静默降级为领域定制旗舰带文字海报模板
   }
   return { prompts: fallback, styleTone, source: "template" };
 }

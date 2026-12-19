@@ -185,6 +185,10 @@ data class MonthlyTaskItem(
 )
 
 data class MonthlyReportData(
+    val enabled: Boolean = true,
+    val campaignId: String = "",
+    val title: String = "",
+    val subtitle: String = "",
     val monthLabel: String,
     val monthlyAcquisitions: Int,
     val monthlyReviews: Int,
@@ -275,9 +279,20 @@ data class DevReviewNotification(
 
 data class DevAnalyticsPoint(val date: String, val views: Int, val acquisitions: Int)
 
+data class DevUserProfile(
+    val id: String = "",
+    val nickname: String = "",
+    val bio: String = "",
+    val avatarUrl: String? = null,
+    val coverUrl: String? = null,
+    val blackCoins: Int = 0,
+    val favoriteCount: Int = 0,
+)
+
 data class DeveloperWorkspaceData(
     val registered: Boolean,
     val developer: AppDeveloper? = null,
+    val userProfile: DevUserProfile? = null,
     val role: String = "owner",
     val categories: List<AppCategory> = emptyList(),
     val apps: List<DevAppItem> = emptyList(),
@@ -527,6 +542,10 @@ class AppsRepository @Inject constructor(
     suspend fun monthlyReport(): MonthlyReportData = withContext(Dispatchers.IO) {
         val data = request("/api/v1/apps/monthly-report") ?: JSONObject()
         MonthlyReportData(
+            enabled = data.optBoolean("enabled", true),
+            campaignId = data.optString("campaignId"),
+            title = data.optString("title"),
+            subtitle = data.optString("subtitle"),
             monthLabel = data.optString("monthLabel"),
             monthlyAcquisitions = data.optInt("monthlyAcquisitions"),
             monthlyReviews = data.optInt("monthlyReviews"),
@@ -578,10 +597,23 @@ class AppsRepository @Inject constructor(
 
     suspend fun workspaceData(): DeveloperWorkspaceData = withContext(Dispatchers.IO) {
         val data = request("/api/v1/apps/developer?view=workspace") ?: JSONObject()
+        val profileObj = data.optJSONObject("userProfile")
+        val parsedProfile = profileObj?.let { up ->
+            DevUserProfile(
+                id = up.optString("id"),
+                nickname = up.optString("nickname"),
+                bio = up.optString("bio"),
+                avatarUrl = resolveAppMediaUrl(up.optString("avatar_url")),
+                coverUrl = resolveAppMediaUrl(up.optString("cover_url")),
+                blackCoins = up.optInt("black_coins", 0),
+                favoriteCount = up.optInt("favorite_count", 0),
+            )
+        }
         val devObj = data.optJSONObject("developer")
         if (devObj == null) {
             return@withContext DeveloperWorkspaceData(
                 registered = false,
+                userProfile = parsedProfile,
                 categories = data.optJSONArray("categories").jsonObjects().map(::category),
             )
         }
@@ -640,6 +672,7 @@ class AppsRepository @Inject constructor(
         }
         DeveloperWorkspaceData(
             registered = true,
+            userProfile = parsedProfile,
             developer = AppDeveloper(
                 id = devObj.optString("id"),
                 slug = devObj.optString("slug"),

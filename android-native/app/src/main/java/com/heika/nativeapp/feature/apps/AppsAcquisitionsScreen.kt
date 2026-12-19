@@ -28,9 +28,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import android.content.Context
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
@@ -155,9 +158,26 @@ fun AppsAcquisitionsScreen(
                     }
                 }
 
-                // 3. 月度黑卡生态足迹与激励卡片（1:1 对标截图 5）
-                state.report?.let { report ->
+                // 3. 月度黑卡生态足迹与激励卡片（首次访问展开，之后默认折叠为一行摘要）
+                state.report?.takeIf { it.enabled }?.let { report ->
                     item {
+                        val campaignKey = remember(report.campaignId, report.monthLabel) {
+                            report.campaignId.ifBlank { report.monthLabel }.ifBlank { "default" }
+                        }
+                        val prefs = remember(context) {
+                            context.getSharedPreferences("heika_monthly_campaign_seen_v1", Context.MODE_PRIVATE)
+                        }
+                        var expanded by remember(campaignKey) {
+                            val seen = prefs.getBoolean(campaignKey, false)
+                            if (!seen) {
+                                prefs.edit().putBoolean(campaignKey, true).apply()
+                            }
+                            mutableStateOf(!seen)
+                        }
+                        val headingText = report.title.ifBlank {
+                            "${report.monthLabel} · 黑卡生态足迹与激励"
+                        }
+
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -166,9 +186,14 @@ fun AppsAcquisitionsScreen(
                             color = p.surface,
                             border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = if (expanded) 14.dp else 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { expanded = !expanded },
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
@@ -178,82 +203,109 @@ fun AppsAcquisitionsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
-                                        Text(
-                                            "${report.monthLabel} · 黑卡生态足迹与激励",
-                                            color = p.ink,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Spacer(Modifier.size(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = p.surface2,
-                                        border = BorderStroke(0.6.dp, p.lineStrong),
-                                        modifier = Modifier.clickable {
-                                            val summary = "【${report.monthLabel} 黑卡应用生态足迹】本月获取 ${report.monthlyAcquisitions} 款应用，撰写 ${report.monthlyReviews} 篇结构化评测，已解锁 +${report.earnedPotentialCoins} 黑卡币奖励。"
-                                            clipboard.setText(AnnotatedString(summary))
-                                            HeikaNoticeBus.show("已复制生态足迹卡片")
-                                        },
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(HeikaIcons.Copy, contentDescription = null, tint = p.ink2, modifier = Modifier.size(12.dp))
-                                            Text("复制卡片", color = p.ink, fontSize = 11.sp)
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                headingText,
+                                                color = p.ink,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (!expanded) {
+                                                Text(
+                                                    "已获 +${report.earnedPotentialCoins} / ${report.totalRewardCoins} 黑卡币 · ${report.tasks.count { it.completed }}/${report.tasks.size} 任务达成",
+                                                    color = p.ink3,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                     }
+                                    Spacer(Modifier.size(8.dp))
+                                    Text(
+                                        text = if (expanded) "收起 ▴" else "展开 ▾",
+                                        color = p.ink3,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
                                 }
-                                HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                Row(modifier = Modifier.fillMaxWidth()) {
-                                    ReportCell(report.monthlyAcquisitions.toString(), "本月获取", p.ink, Modifier.weight(1f))
-                                    ReportCell(report.monthlyReviews.toString(), "结构化评测", p.ink, Modifier.weight(1f))
-                                    ReportCell("+${report.earnedPotentialCoins}", "已获黑卡币", p.gold, Modifier.weight(1f))
-                                    ReportCell(report.totalRewardCoins.toString(), "本月可领上限", p.ink, Modifier.weight(1f))
-                                }
-                                report.tasks.forEach { task ->
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = p.surface2,
-                                        border = BorderStroke(0.6.dp, if (task.completed) p.jade.copy(alpha = 0.45f) else p.line),
+                                if (expanded) {
+                                    if (report.subtitle.isNotBlank()) {
+                                        Text(report.subtitle, color = p.ink2, fontSize = 12.sp)
+                                    }
+                                    Row(
                                         modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = p.surface2,
+                                            border = BorderStroke(0.6.dp, p.lineStrong),
+                                            modifier = Modifier.clickable {
+                                                val summary = "【${report.monthLabel} 黑卡应用生态足迹】本月获取 ${report.monthlyAcquisitions} 款应用，撰写 ${report.monthlyReviews} 篇结构化评测，已解锁 +${report.earnedPotentialCoins} 黑卡币奖励。"
+                                                clipboard.setText(AnnotatedString(summary))
+                                                HeikaNoticeBus.show("已复制生态足迹卡片")
+                                            },
                                         ) {
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                Text(task.title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    AppTier3Badge("+${task.rewardCoins} 黑卡币", accent = p.gold)
-                                                    Text("进度 ${task.progress} / ${task.target}", color = p.ink3, fontSize = 11.sp)
-                                                }
-                                            }
-                                            Spacer(Modifier.size(8.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = if (task.completed) p.jade.copy(alpha = 0.14f) else p.surface3,
-                                                border = BorderStroke(0.6.dp, if (task.completed) p.jade.copy(alpha = 0.5f) else p.lineStrong),
-                                                modifier = Modifier.clickable(enabled = !task.completed) {
-                                                    when {
-                                                        task.href.contains("discover") -> onOpenDiscover()
-                                                        task.href.contains("developer") -> onOpenDeveloper()
-                                                        else -> onOpenHome()
-                                                    }
-                                                },
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
-                                                Text(
-                                                    text = if (task.completed) "✓ 已达成" else "去完成",
-                                                    color = if (task.completed) p.jade else p.ink,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                                                )
+                                                Icon(HeikaIcons.Copy, contentDescription = null, tint = p.ink2, modifier = Modifier.size(12.dp))
+                                                Text("复制卡片", color = p.ink, fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        ReportCell(report.monthlyAcquisitions.toString(), "本月获取", p.ink, Modifier.weight(1f))
+                                        ReportCell(report.monthlyReviews.toString(), "结构化评测", p.ink, Modifier.weight(1f))
+                                        ReportCell("+${report.earnedPotentialCoins}", "已获黑卡币", p.gold, Modifier.weight(1f))
+                                        ReportCell(report.totalRewardCoins.toString(), "本月可领上限", p.ink, Modifier.weight(1f))
+                                    }
+                                    report.tasks.forEach { task ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = p.surface2,
+                                            border = BorderStroke(0.6.dp, if (task.completed) p.jade.copy(alpha = 0.45f) else p.line),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                    Text(task.title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        AppTier3Badge("+${task.rewardCoins} 黑卡币", accent = p.gold)
+                                                        Text("进度 ${task.progress} / ${task.target}", color = p.ink3, fontSize = 11.sp)
+                                                    }
+                                                }
+                                                Spacer(Modifier.size(8.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = if (task.completed) p.jade.copy(alpha = 0.14f) else p.surface3,
+                                                    border = BorderStroke(0.6.dp, if (task.completed) p.jade.copy(alpha = 0.5f) else p.lineStrong),
+                                                    modifier = Modifier.clickable(enabled = !task.completed) {
+                                                        when {
+                                                            task.href.contains("discover") -> onOpenDiscover()
+                                                            task.href.contains("developer") -> onOpenDeveloper()
+                                                            else -> onOpenHome()
+                                                        }
+                                                    },
+                                                ) {
+                                                    Text(
+                                                        text = if (task.completed) "✓ 已达成" else "去完成",
+                                                        color = if (task.completed) p.jade else p.ink,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                                    )
+                                                }
                                             }
                                         }
                                     }

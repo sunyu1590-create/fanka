@@ -82,7 +82,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     dbError(chRes.error);
 
     const onSaleProducts = storeProducts.filter((p) => p.productStatus === "on_sale");
-    const minPrice = onSaleProducts.length ? Math.min(...onSaleProducts.map((p) => p.priceCoins)) : 0;
+    const directPrice = Number((app as { price_coins?: number }).price_coins || 0);
+    const minPrice = onSaleProducts.length ? Math.min(...onSaleProducts.map((p) => p.priceCoins)) : directPrice;
 
     const fileMap = new Map((filesRes.data || []).map((f) => [f.id, f]));
     const dto = publicAppDTO(app, revRes.data, {

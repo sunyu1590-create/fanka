@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.90",
+    date: "2026.12.19",
+    notes: [
+      { category: "新功能", text: "「已获取」页新增黑卡月度数据卡片与生态激励任务：展示本月获取应用、结构化评测、已获黑卡币与本轮可领上限，支持展开任务明细、一键复制数据卡片；首次展开后默认折叠为一行摘要。" },
+      { category: "新功能", text: "管理后台「应用中心」新增黑卡生态足迹与激励活动配置：可切换当期展示、设置期号/月份标签/标题副标题，并增删排序激励任务（获取应用数、发布评测数、开发者入驻）。" },
+      { category: "体验优化", text: "开发者工作台个人主页改版：顶部背景图、头像、昵称、用户编号、官方认证与黑卡币余额统一展示；应用发布新增黑卡币售价设置并可选择预设价格。" },
+      { category: "体验优化", text: "Android 端应用中心首页、详情页与开发者「我的」页同步改版；帖子详情 AI 摘要与系列合集支持展开收起；后台活动任务指标选择改用统一 ChoiceSelect 组件。" },
+    ],
+  },
+  {
     version: "2.78.89",
     date: "2026.12.19",
     notes: [

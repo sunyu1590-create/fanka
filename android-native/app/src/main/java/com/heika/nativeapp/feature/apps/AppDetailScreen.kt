@@ -183,9 +183,9 @@ fun AppDetailScreen(
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to heroTint.copy(alpha = if (isDark) 0.74f else 0.62f),
-                            0.46f to heroTint.copy(alpha = if (isDark) 0.36f else 0.28f),
-                            0.78f to heroTint.copy(alpha = if (isDark) 0.12f else 0.09f),
+                            0.0f to heroTint.copy(alpha = if (isDark) 0.74f else 0.48f),
+                            0.46f to heroTint.copy(alpha = if (isDark) 0.36f else 0.20f),
+                            0.78f to heroTint.copy(alpha = if (isDark) 0.12f else 0.06f),
                             1.0f to Color.Transparent,
                         ),
                     ),
@@ -508,10 +508,10 @@ fun AppDetailScreen(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomCenter)
                                                     .fillMaxWidth()
-                                                    .height(26.dp)
+                                                    .height(18.dp)
                                                     .background(
                                                         Brush.verticalGradient(
-                                                            colors = listOf(Color.Transparent, p.surface),
+                                                            colors = listOf(Color.Transparent, p.surface.copy(alpha = 0.88f)),
                                                         ),
                                                     ),
                                             )
@@ -908,7 +908,7 @@ fun AppDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
-                    Icon(HeikaIcons.Back, contentDescription = "返回", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(18.dp))
                 }
                 // 收藏移至返回按钮旁，避免与右侧操作按钮重叠
                 state.detail?.app?.let {
@@ -916,7 +916,7 @@ fun AppDetailScreen(
                         Icon(
                             if (state.detail?.favorited == true) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
                             contentDescription = if (state.detail?.favorited == true) "已收藏" else "收藏",
-                            tint = if (state.detail?.favorited == true) p.gold else Color.White,
+                            tint = if (state.detail?.favorited == true) p.gold else p.ink,
                             modifier = Modifier.size(17.dp),
                         )
                     }
@@ -941,18 +941,18 @@ fun AppDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 AppSquircleIcon(dApp.iconUrl, dApp.name, size = 28.dp, cornerRadius = 8.dp)
-                                Text(dApp.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                Text(dApp.name, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             }
                         }
                     }
                 }
                 state.detail?.app?.let { app ->
                     HeikaLiquidGlassIconButton(onClick = { onShareApp(app) }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
-                        Icon(HeikaIcons.Share, contentDescription = "分享应用", tint = Color.White, modifier = Modifier.size(17.dp))
+                        Icon(HeikaIcons.Share, contentDescription = "分享应用", tint = p.ink, modifier = Modifier.size(17.dp))
                     }
                 }
                 HeikaLiquidGlassIconButton(onClick = { viewModel.setMoreMenuOpen(!state.moreMenuOpen) }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
-                    Icon(HeikaIcons.More, contentDescription = "更多", tint = Color.White, modifier = Modifier.size(17.dp))
+                    Icon(HeikaIcons.More, contentDescription = "更多", tint = p.ink, modifier = Modifier.size(17.dp))
                 }
             }
         }
@@ -991,7 +991,7 @@ fun AppDetailScreen(
                             Icon(
                                 if (detail.favorited) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
                                 contentDescription = if (detail.favorited) "已收藏" else "收藏",
-                                tint = if (detail.favorited) p.gold else Color(0xFFE4E4E7),
+                                tint = if (detail.favorited) p.gold else p.ink,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
