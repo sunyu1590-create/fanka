@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { cloudRequest, publicRequest } from "@/lib/cloud";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import AppsShell from "./AppsShell";
+import AppGuideModal from "./AppGuideModal";
 import SharePanel from "../SharePanel";
 import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
@@ -205,6 +206,13 @@ function reviewDate(value?: string | null) {
   return d.toLocaleDateString("zh-CN", { year: "numeric", month: "short", day: "numeric" });
 }
 
+function classifyLinkedPost(title: string): "review" | "tutorial" | "other" {
+  const t = String(title || "").toLowerCase();
+  if (/(教程|指南|实战|配置|安装|入门|部署|上手|攻略|howto|guide|tutorial)/.test(t)) return "tutorial";
+  if (/(评测|测评|体验|对比|推荐|盘点|安利|分享|review|vs)/.test(t)) return "review";
+  return "other";
+}
+
 export default function AppDetailClient({ slug }: { slug: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -223,7 +231,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [subscoreAverages, setSubscoreAverages] = useState<{ smoothness: number | null; design: number | null; value: number | null; count: number }>({ smoothness: null, design: null, value: null, count: 0 });
   const [reviewSort, setReviewSort] = useState<"latest" | "highest" | "lowest">("latest");
   const [relatedApps, setRelatedApps] = useState<{ id: string; slug: string; name: string; tagline: string; iconUrl: string | null; pricingType: string }[]>([]);
-  const [linkedPosts, setLinkedPosts] = useState<{ id: string; client_id: number | null; title: string }[]>([]);
+  const [linkedPosts, setLinkedPosts] = useState<{ id: string; client_id: number | null; title: string; status?: string }[]>([]);
+  const [linkedPostFilter, setLinkedPostFilter] = useState<"all" | "review" | "tutorial">("all");
+  const [guideOpen, setGuideOpen] = useState(false);
   const [linkedProducts, setLinkedProducts] = useState<LinkedProduct[]>([]);
   const [favorited, setFavorited] = useState(false);
   const [selectedChannelId, setSelectedChannelId] = useState("");
@@ -1020,9 +1030,25 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               <div className="apps-editorial-section">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>获取渠道</h2>
-                  <span style={{ fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-                    {app.channels.length} 个可用
-                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span style={{ fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                      {app.channels.length} 个
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setGuideOpen(true)}
+                      style={{
+                        fontSize: 12,
+                        color: "var(--apps-ink-3)",
+                        background: "transparent",
+                        border: "none",
+                        padding: 0,
+                        cursor: "pointer",
+                      }}
+                    >
+                      说明
+                    </button>
+                  </div>
                 </div>
                 {app.channels.length ? (
                   <div style={{ display: "grid", gap: 8 }}>
@@ -1155,27 +1181,91 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                 );
               })()}
 
-              {linkedPosts.length > 0 && (
-                <div className="apps-editorial-section">
+              <div className="apps-editorial-section">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <IpBookOpen size={15} color="var(--apps-ink-2)" />
                     <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>社区相关讨论与评测</h2>
                   </div>
-                  <div style={{ display: "grid", gap: 6 }}>
-                    {linkedPosts.map((p) => (
-                      <Link
-                        key={p.id}
-                        href={p.client_id ? `/?post=${p.client_id}` : "/"}
-                        className="apps-toggle-row"
-                        style={{ textDecoration: "none", color: "var(--apps-ink)" }}
-                      >
-                        <span style={{ fontSize: 13 }}>{p.title}</span>
-                        <IpArrowRight size={14} color="var(--apps-ink-3)" />
-                      </Link>
-                    ))}
-                  </div>
+                  <Link
+                    href={`/?compose=1&app=${encodeURIComponent(slug)}`}
+                    style={{ fontSize: 12, color: "var(--apps-gold)", textDecoration: "none", fontWeight: 560 }}
+                  >
+                    发一篇评测 →
+                  </Link>
                 </div>
-              )}
+                {linkedPosts.length > 0 ? (() => {
+                  const filteredLinkedPosts = linkedPostFilter === "all"
+                    ? linkedPosts
+                    : linkedPosts.filter((p) => classifyLinkedPost(p.title) === linkedPostFilter);
+                  return (
+                    <div style={{ display: "grid", gap: 8 }}>
+                      {linkedPosts.length >= 2 && (
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {([
+                          ["all", "全部"],
+                          ["review", "评测"],
+                          ["tutorial", "教程"],
+                        ] as const).map(([key, label]) => {
+                          const active = linkedPostFilter === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setLinkedPostFilter(key)}
+                              style={{
+                                fontSize: 11.5,
+                                padding: "3px 10px",
+                                borderRadius: 999,
+                                border: active ? "1px solid var(--apps-gold)" : "1px solid var(--apps-line)",
+                                background: active ? "rgba(212,175,55,0.16)" : "transparent",
+                                color: active ? "var(--apps-gold)" : "var(--apps-ink-2)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      )}
+                      {filteredLinkedPosts.length > 0 ? (
+                        <div style={{ display: "grid", gap: 6 }}>
+                          {filteredLinkedPosts.map((p) => (
+                            <Link
+                              key={p.id}
+                              href={p.client_id ? `/?post=${p.client_id}` : "/"}
+                              className="apps-toggle-row"
+                              style={{ textDecoration: "none", color: "var(--apps-ink)" }}
+                            >
+                              <span style={{ fontSize: 13, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {p.title}
+                                {p.status && p.status !== "published" && (
+                                  <span style={{ marginLeft: 8, fontSize: 10.5, padding: "1px 6px", borderRadius: 999, background: "rgba(212,175,55,0.16)", color: "var(--apps-gold)" }}>
+                                    {p.status === "pending_review" ? "审核中" : "草稿"}
+                                  </span>
+                                )}
+                              </span>
+                              <IpArrowRight size={14} color="var(--apps-ink-3)" />
+                            </Link>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 12, color: "var(--apps-ink-3)", padding: "8px 10px", borderRadius: 10, border: "1px dashed var(--apps-line)" }}>
+                          暂无内容
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : (
+                  <div style={{ fontSize: 12.5, color: "var(--apps-ink-3)", padding: "10px 12px", borderRadius: 12, border: "1px dashed var(--apps-line)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <span>暂无关联内容</span>
+                    <Link href={`/?compose=1&app=${encodeURIComponent(slug)}`} className="apps-btn-ghost" style={{ fontSize: 12, padding: "4px 10px" }}>
+                      去写评测
+                    </Link>
+                  </div>
+                )}
+              </div>
             </article>
 
             {linkedProducts.length > 0 && (
@@ -1597,6 +1687,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
           </div>
         </div>
       )}
+      <AppGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </AppsShell>
   );
 }

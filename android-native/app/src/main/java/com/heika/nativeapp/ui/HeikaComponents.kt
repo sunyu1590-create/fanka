@@ -319,14 +319,25 @@ fun HeikaGlassHeaderAction(
 ) {
     val motion = LocalHeikaMotion.current
     val haptics = LocalHapticFeedback.current
+    val dark = LocalHeikaDark.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val activePress = pressed && enabled
+    val pressTintAlpha by animateFloatAsState(
+        targetValue = if (activePress) (if (dark) 0.28f else 0.88f) else (if (dark) 0.16f else 0.72f),
+        animationSpec = tween(140),
+        label = "header-action-tint",
+    )
+    val pressRim by animateFloatAsState(
+        targetValue = if (activePress) 1.22f else 0.85f,
+        animationSpec = tween(140),
+        label = "header-action-rim",
+    )
     HeikaLiquidGlassBox(
         hazeState = hazeState,
         modifier = modifier
             .height(36.dp)
-            .heikaElasticPress(pressed && enabled, pressedScale = 0.92f)
-            .clip(CircleShape)
+            .heikaElasticPress(activePress, inflateOnPress = true, glowShape = CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -340,10 +351,12 @@ fun HeikaGlassHeaderAction(
         shape = CircleShape,
         contentPadding = PaddingValues(horizontal = 13.dp),
         contentAlignment = Alignment.Center,
+        tintAlpha = pressTintAlpha,
+        rimIntensity = pressRim,
         refractionHeight = 7.dp,
         refractionAmount = 9.dp,
         dispersionAmount = 1.2.dp,
-        shadowElevation = if (enabled) 3.dp else 0.dp,
+        shadowElevation = if (enabled) (if (activePress) 6.dp else 2.dp) else 0.dp,
     ) {
         Text(
             text,

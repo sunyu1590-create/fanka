@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -115,7 +117,7 @@ fun AppsDeveloperScreen(
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                                 modifier = Modifier.clickable { viewModel.load() },
                             ) {
                                 Row(
@@ -127,21 +129,7 @@ fun AppsDeveloperScreen(
                                     Text("刷新", color = p.ink, fontSize = 12.sp)
                                 }
                             }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = p.surface,
-                                border = BorderStroke(0.5.dp, p.gold.copy(alpha = 0.32f)),
-                                modifier = Modifier.clickable { onOpenPublish(null) },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(HeikaIcons.Add, contentDescription = null, tint = p.gold, modifier = Modifier.size(14.dp))
-                                    Text("发布", color = p.gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
+
                         }
                     }
                 }
@@ -168,34 +156,40 @@ fun AppsDeveloperScreen(
                         item {
                             Surface(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                             ) {
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(dev.name, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        if (dev.verified) AppTier3Badge("✓ 官方认证", accent = p.gold)
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = p.surface2,
-                                            border = BorderStroke(0.6.dp, p.lineStrong),
-                                            modifier = Modifier.clickable { onOpenDeveloperProfile(dev.slug) },
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Text("主页", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                            Text(dev.name, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            if (dev.verified) AppTier3Badge("✓ 官方认证", accent = p.gold)
                                         }
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = p.surface2,
-                                            border = BorderStroke(0.6.dp, p.lineStrong),
-                                            modifier = Modifier.clickable { viewModel.setEditProfileOpen(true) },
-                                        ) {
-                                            Text("编辑", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = p.surface2,
+                                                border = BorderStroke(0.6.dp, p.line),
+                                                modifier = Modifier.clickable { onOpenDeveloperProfile(dev.slug) },
+                                            ) {
+                                                Text("主页", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = p.surface2,
+                                                border = BorderStroke(0.6.dp, p.line),
+                                                modifier = Modifier.clickable { viewModel.setEditProfileOpen(true) },
+                                            ) {
+                                                Text("编辑", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                            }
                                         }
                                     }
                                     HorizontalDivider(color = p.line, thickness = 0.5.dp)
@@ -217,7 +211,9 @@ fun AppsDeveloperScreen(
                                             progress = { pct },
                                             color = p.gold,
                                             trackColor = p.surface3,
-                                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                            gapSize = 0.dp,
+                                            drawStopIndicator = {},
+                                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
                                         )
                                     }
                                 }
@@ -229,17 +225,16 @@ fun AppsDeveloperScreen(
                             item {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.7.dp, p.lineStrong),
+                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("审核动态通知", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                         ws.reviewNotifications.take(4).forEach { note ->
                                             Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = p.surface2,
-                                                border = BorderStroke(0.6.dp, p.line),
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = p.surface2.copy(alpha = 0.6f),
                                             ) {
                                                 Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -267,9 +262,9 @@ fun AppsDeveloperScreen(
                             val points = if (state.trendRange == 30) ws.series30d else ws.series7d
                             Surface(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +283,20 @@ fun AppsDeveloperScreen(
                                         height = 34.dp,
                                         fontSize = 11.sp,
                                     )
-                                    DevTrendChart(points = points, gold = p.gold, jade = p.jade, grid = p.line)
+                                    if (points.isEmpty() || points.all { it.views == 0 && it.acquisitions == 0 }) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(p.surface2.copy(alpha = 0.5f))
+                                                .padding(vertical = 18.dp, horizontal = 12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("暂无数据", color = p.ink3, fontSize = 12.sp)
+                                        }
+                                    } else {
+                                        DevTrendChart(points = points, gold = p.gold, jade = p.jade, grid = p.line)
+                                    }
                                 }
                             }
                         }
@@ -297,9 +305,9 @@ fun AppsDeveloperScreen(
                         item {
                             Surface(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("我的应用 (${ws.apps.size})", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -329,8 +337,21 @@ fun AppsDeveloperScreen(
                                                         accent = if (item.status == "published") p.jade else p.gold,
                                                     )
                                                 }
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
                                                     SmallActionChip("编辑") { onOpenPublish(item.id) }
+                                                    if (!item.originalUrl.isNullOrBlank() && item.originalUrl.contains("github.com/")) {
+                                                        SmallActionChip("同步新版", color = p.jade) {
+                                                            viewModel.syncGithubRelease(rev?.name ?: item.slug, item.originalUrl)
+                                                        }
+                                                    }
+                                                    if (item.status == "published") {
+                                                        SmallActionChip("推送更新", color = p.gold) {
+                                                            viewModel.pushUpdateNotice(item.id, rev?.name ?: item.slug)
+                                                        }
+                                                    }
                                                     SmallActionChip(if (item.status == "published") "下架" else "上架") {
                                                         viewModel.toggleAppStatus(item.id)
                                                     }
@@ -349,9 +370,9 @@ fun AppsDeveloperScreen(
                             item {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.7.dp, p.lineStrong),
+                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text("应用转让与认领", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -481,7 +502,7 @@ private fun DeveloperOnboardingCard(
     var email by remember { mutableStateOf("") }
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(14.dp),
         color = p.surface,
         border = BorderStroke(0.7.dp, p.goldLine),
     ) {

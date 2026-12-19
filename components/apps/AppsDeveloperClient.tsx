@@ -603,6 +603,29 @@ export default function AppsDeveloperClient() {
     }
   };
 
+  const syncGithubNewVersion = async (appItem: DeveloperData["apps"][number], appTitle: string) => {
+    const repoUrl = appItem.original_url || appItem.channels?.find((c) => c.url && c.url.includes("github.com/"))?.url || "";
+    if (!repoUrl || !repoUrl.includes("github.com/")) {
+      setError(`《${appTitle}》尚未关联 GitHub 仓库地址，可在编辑页补充后再同步`);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = (await cloudRequest("/api/v1/apps/developer", {
+        action: "sync_github_release",
+        repoUrl,
+      })) as { versionName?: string; changelog?: string } | null;
+      const ver = res?.versionName || "未知";
+      const lines = (res?.changelog || "").split(/\r?\n/).filter((x) => x.trim()).slice(0, 3).join(" / ");
+      setNotice(`《${appTitle}》检测到 GitHub 最新版本 v${ver}${lines ? ` · ${lines.slice(0, 72)}` : ""}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "同步 GitHub 新版本失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const pushSubscriberUpdate = async (appId: string, appTitle: string) => {
     const note = await promptInApp(`向《${appTitle}》的订阅用户推送站内更新提醒（可选填简短更新亮点）`, "", { title: "推送更新提醒" });
     if (note === null) return;
@@ -1359,6 +1382,21 @@ export default function AppsDeveloperClient() {
                                       }}
                                     >
                                       <IpRefresh size={13} /> {a.status === "published" ? "暂停上架" : "重新上架"}
+                                    </button>
+                                  )}
+
+                                  {data.role !== "viewer" && (a.original_url?.includes("github.com/") || a.channels?.some((c) => c.url?.includes("github.com/"))) && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="dev-more-item"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setOpenMenuAppId(null);
+                                        void syncGithubNewVersion(a, appTitle);
+                                      }}
+                                    >
+                                      <IpRefresh size={13} /> 同步 GitHub 新版
                                     </button>
                                   )}
 

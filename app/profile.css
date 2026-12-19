@@ -1235,3 +1235,41 @@
   content-visibility: auto;
   contain-intrinsic-size: 0 220px;
 }
+
+
+/* === Round 15 Favorites UI Cleanup === */
+.page.mine-page {
+  padding-bottom: 108px;
+}
+.collection-toolbar,
+.bookmark-toolbar,
+.favorites-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.page.mine-page .mine-works-masonry > *,
+.page.mine-page .bookmark-card,
+.page.mine-page .favorite-card,
+.page.mine-page .post-card {
+  border-radius: 16px !important;
+  overflow: hidden;
+}
+.page.mine-page input,
+.page.mine-page select,
+.page.mine-page .collection-chip {
+  border-radius: 12px;
+}
+
+/* ── Round 15 Phase 2: 个人页收藏卡片哑光顶边受光（暗/亮自适应） ── */
+.profile-fav-card,
+.profile-collection-card {
+  border-color: transparent;
+  box-shadow: inset 0 0.5px 0 var(--apps-specular-top, rgba(255, 255, 255, 0.07));
+}
+
+:root[data-theme="light"] .profile-fav-card,
+:root[data-theme="light"] .profile-collection-card {
+  border-color: rgba(28, 25, 20, 0.07);
+}

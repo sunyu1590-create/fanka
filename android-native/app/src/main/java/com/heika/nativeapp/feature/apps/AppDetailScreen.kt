@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -67,10 +68,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.Brush
 import coil3.compose.AsyncImage
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import coil3.size.Precision
 import com.heika.nativeapp.feature.detail.ImagePreviewOverlay
 import com.heika.nativeapp.ui.HeikaMarkdown
+import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaAppleGlass
@@ -104,12 +111,76 @@ fun AppDetailScreen(
 
     LaunchedEffect(slug) { viewModel.load(slug) }
     val detailListState = rememberLazyListState()
+    val isDark = LocalHeikaDark.current
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+    var guideOpen by remember { mutableStateOf(false) }
+    val defaultHeroTint = if (isDark) Color(0xFF2B2416) else Color(0xFFF3EFE6)
+    var heroTintTarget by remember(slug, isDark) { mutableStateOf(defaultHeroTint) }
+    val heroTint by animateColorAsState(
+        targetValue = heroTintTarget,
+        animationSpec = tween(durationMillis = 480),
+        label = "app_hero_tint",
+    )
+    val iconUrlForTint = state.detail?.app?.iconUrl
+    val imgLoader = LocalHeikaImageLoader.current
+    LaunchedEffect(iconUrlForTint, isDark) {
+        if (iconUrlForTint.isNullOrBlank()) {
+            heroTintTarget = defaultHeroTint
+            return@LaunchedEffect
+        }
+        val req = ImageRequest.Builder(context)
+            .data(iconUrlForTint)
+            .size(32, 32)
+            .allowHardware(false)
+            .build()
+        val result = runCatching { imgLoader.execute(req) }.getOrNull()
+        val bmp = runCatching { result?.image?.toBitmap() }.getOrNull()
+        if (bmp != null && bmp.width > 0 && bmp.height > 0) {
+            var rSum = 0L; var gSum = 0L; var bSum = 0L; var count = 0L
+            for (y in 0 until bmp.height step 2) {
+                for (x in 0 until bmp.width step 2) {
+                    val px = bmp.getPixel(x, y)
+                    val a = (px ushr 24) and 0xFF
+                    if (a < 180) continue
+                    val r = (px ushr 16) and 0xFF
+                    val g = (px ushr 8) and 0xFF
+                    val b = px and 0xFF
+                    val maxC = maxOf(r, g, b)
+                    val minC = minOf(r, g, b)
+                    // 跳过近纯白 / 近纯黑像素，取真正有彩度的主色
+                    if (maxC - minC < 18 && maxC > 220) continue
+                    if (maxC < 24) continue
+                    rSum += r; gSum += g; bSum += b; count++
+                }
+            }
+            if (count > 0L) {
+                val rr = if (isDark) ((rSum / count) * 0.42f).toInt().coerceIn(18, 118) else ((rSum / count) * 0.20f + 204f).toInt().coerceIn(210, 248)
+                val gg = if (isDark) ((gSum / count) * 0.42f).toInt().coerceIn(18, 118) else ((gSum / count) * 0.20f + 204f).toInt().coerceIn(210, 248)
+                val bb = if (isDark) ((bSum / count) * 0.42f).toInt().coerceIn(18, 128) else ((bSum / count) * 0.20f + 204f).toInt().coerceIn(210, 248)
+                heroTintTarget = Color(red = rr, green = gg, blue = bb)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize().statusBarsPadding()
             .background(p.bg),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(320.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to heroTint.copy(alpha = if (isDark) 0.58f else 0.52f),
+                            0.52f to heroTint.copy(alpha = if (isDark) 0.20f else 0.18f),
+                            1.0f to Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -181,7 +252,14 @@ fun AppDetailScreen(
                                     verticalAlignment = Alignment.Top,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    AppSquircleIcon(app.iconUrl, app.name, size = 68.dp, cornerRadius = 12.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(68.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .border(0.6.dp, if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+                                    ) {
+                                        AppSquircleIcon(app.iconUrl, app.name, size = 68.dp, cornerRadius = 16.dp)
+                                    }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -253,7 +331,7 @@ fun AppDetailScreen(
                                     }
                                 }
                             }
-                            HorizontalDivider(color = p.line, thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 16.dp))
+                            HorizontalDivider(color = dividerColor, thickness = 0.7.dp, modifier = Modifier.padding(horizontal = 16.dp))
                         }
 
                         // 2. 截图画廊
@@ -338,7 +416,7 @@ fun AppDetailScreen(
                                         }
                                     }
                                     if (app.openSource || app.privacySummary.isNotBlank() || app.permissions.isNotEmpty()) {
-                                        HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                        HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
                                         if (app.openSource) {
                                             AppTier3Badge(app.license?.let { "开源 · $it" } ?: "开源项目", accent = p.jade)
                                         }
@@ -360,9 +438,9 @@ fun AppDetailScreen(
                             item {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.7.dp, p.lineStrong),
+                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Row(
@@ -371,7 +449,18 @@ fun AppDetailScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text("获取渠道", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                            Text("${app.channels.size} 个可用", color = p.ink3, fontSize = 12.sp)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                Text("${app.channels.size} 个", color = p.ink3, fontSize = 12.sp)
+                                                Text(
+                                                    text = "说明",
+                                                    color = p.ink3,
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.clickable { guideOpen = true },
+                                                )
+                                            }
                                         }
                                         app.channels.forEach { ch ->
                                             Surface(
@@ -403,7 +492,7 @@ fun AppDetailScreen(
                                                             verticalAlignment = Alignment.CenterVertically,
                                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                         ) {
-                                                            Text(ch.label.ifBlank { ch.type }, color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                                            Text(ch.label.ifBlank { ch.type }, color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                             if (abiMatch) {
                                                                 Surface(
                                                                     shape = RoundedCornerShape(999.dp),
@@ -456,14 +545,14 @@ fun AppDetailScreen(
                             item {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = p.surface,
-                                    border = BorderStroke(0.7.dp, p.lineStrong),
+                                    border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("版本记录", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                         app.versions.take(5).forEachIndexed { idx, ver ->
-                                            if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                                            if (idx > 0) HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
                                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     Text("v${ver.name}", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -543,30 +632,61 @@ fun AppDetailScreen(
                         }
 
                         // 6. 关联社区内容
-                        if (detail.linkedPosts.isNotEmpty()) {
-                            item {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = p.surface,
-                                    border = BorderStroke(0.7.dp, p.lineStrong),
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("相关社区评测与教程", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                        detail.linkedPosts.forEachIndexed { idx, post ->
-                                            if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clickable { onOpenPost(post.clientId.ifBlank { post.id }) }
-                                                    .padding(vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Text(post.title, color = p.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                Icon(HeikaIcons.Forward, contentDescription = null, tint = p.ink3, modifier = Modifier.size(14.dp))
+                        item {
+                            var linkedFilter by remember { mutableStateOf("all") }
+                            val filteredPosts = remember(detail.linkedPosts, linkedFilter) {
+                                if (linkedFilter == "all") detail.linkedPosts
+                                else detail.linkedPosts.filter { classifyLinkedPostKind(it.title) == linkedFilter }
+                            }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                color = p.surface,
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("相关社区评测与教程", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    if (detail.linkedPosts.isNotEmpty()) {
+                                        if (detail.linkedPosts.size >= 2) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            listOf("all" to "全部", "review" to "评测", "tutorial" to "教程").forEach { (key, label) ->
+                                                val active = linkedFilter == key
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = if (active) p.gold.copy(alpha = 0.16f) else Color.Transparent,
+                                                    border = BorderStroke(0.6.dp, if (active) p.gold else p.line),
+                                                    modifier = Modifier.clickable { linkedFilter = key },
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        color = if (active) p.gold else p.ink2,
+                                                        fontSize = 11.5.sp,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    )
+                                                }
                                             }
                                         }
+                                        }
+                                        if (filteredPosts.isNotEmpty()) {
+                                            filteredPosts.forEachIndexed { idx, post ->
+                                                if (idx > 0) HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { onOpenPost(post.clientId.ifBlank { post.id }) }
+                                                        .padding(vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(post.title, color = p.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                                    Icon(HeikaIcons.Forward, contentDescription = null, tint = p.ink3, modifier = Modifier.size(14.dp))
+                                                }
+                                            }
+                                        } else {
+                                            Text("暂无内容", color = p.ink3, fontSize = 12.sp)
+                                        }
+                                    } else {
+                                        Text("暂无关联内容", color = p.ink3, fontSize = 12.sp, lineHeight = 17.sp)
                                     }
                                 }
                             }
@@ -755,22 +875,22 @@ fun AppDetailScreen(
                         viewModel.setMoreMenuOpen(false)
                         viewModel.toggleInstallLater()
                     }
-                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
                     DetailMenuRow(if (state.subscribed) "取消更新提醒" else "订阅版本更新") {
                         viewModel.setMoreMenuOpen(false)
                         viewModel.toggleSubscription()
                     }
-                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
                     DetailMenuRow("兑换内测邀请码") {
                         viewModel.setMoreMenuOpen(false)
                         viewModel.setBetaDialogOpen(true)
                     }
-                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
                     DetailMenuRow("认领作者归属") {
                         viewModel.setMoreMenuOpen(false)
                         viewModel.setClaimDialogOpen(true)
                     }
-                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                    HorizontalDivider(color = dividerColor, thickness = 0.7.dp)
                     DetailMenuRow("举报违规应用", color = p.danger) {
                         viewModel.setMoreMenuOpen(false)
                         viewModel.setReportDialogOpen(true)
@@ -875,6 +995,10 @@ fun AppDetailScreen(
                 onDelete = { viewModel.deleteCollection(it) },
                 onOpenDiscover = { viewModel.closeCollections() },
             )
+        }
+
+        if (guideOpen) {
+            AppGuideDialog(onDismiss = { guideOpen = false })
         }
 
         // 截图全屏画廊预览（接入全局统一图片查看器）
@@ -1070,7 +1194,7 @@ private fun AppReviewsSection(
             }
             val subs = detail.subscoreAverages
             if (subs != null && (subs.smoothness != null || subs.design != null || subs.value != null)) {
-                HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                HorizontalDivider(color = if (LocalHeikaDark.current) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f), thickness = 0.7.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1102,7 +1226,7 @@ private fun AppReviewsSection(
             }
         }
 
-        HorizontalDivider(color = p.line, thickness = 0.5.dp)
+        HorizontalDivider(color = if (LocalHeikaDark.current) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f), thickness = 0.7.dp)
 
         // 我的评价 / 编辑表单 / 写评价入口
         when {
@@ -1305,7 +1429,7 @@ private fun AppReviewsSection(
         }
 
         if (otherReviews.isNotEmpty()) {
-            HorizontalDivider(color = p.line, thickness = 0.5.dp)
+            HorizontalDivider(color = if (LocalHeikaDark.current) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f), thickness = 0.7.dp)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 otherReviews.forEach { rev ->
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1495,4 +1619,51 @@ private fun formatAppSize(bytes: Long): String = when {
     bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
     bytes >= 1024L -> "${bytes / 1024} KB"
     else -> "$bytes B"
+}
+
+private fun classifyLinkedPostKind(title: String): String {
+    val t = title.lowercase()
+    return when {
+        Regex("(教程|指南|实战|配置|安装|入门|部署|上手|攻略|howto|guide|tutorial)").containsMatchIn(t) -> "tutorial"
+        Regex("(评测|测评|体验|对比|推荐|盘点|安利|分享|review|vs)").containsMatchIn(t) -> "review"
+        else -> "other"
+    }
+}
+
+@Composable
+private fun AppGuideDialog(onDismiss: () -> Unit) {
+    val p = rememberAppsPalette()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        title = {
+            Text("说明", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                GuideSection("渠道与安全", "平台托管提供 SHA-256 校验；开源直链指向 GitHub 官方地址；外链由外部站点提供。")
+                GuideSection("版本与日志", "较长更新日志默认折叠，点击展开全文；收藏或订阅后可接收新版本提醒。")
+                GuideSection("评测与关联", "发帖时选择本应用即可自动聚合到此，多篇内容时可按评测或教程筛选。")
+                GuideSection("同步与分享", "关联仓库的应用可在开发者页检测新版；收藏页支持一键分享清单。")
+            }
+        },
+        confirmButton = {
+            Text(
+                text = "知道了",
+                color = p.gold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { onDismiss() }.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        },
+    )
+}
+
+@Composable
+private fun GuideSection(title: String, body: String) {
+    val p = rememberAppsPalette()
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, color = p.gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(body, color = p.ink2, fontSize = 12.5.sp, lineHeight = 18.sp)
+    }
 }

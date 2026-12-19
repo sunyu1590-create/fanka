@@ -410,3 +410,108 @@
     border-color: rgba(197, 166, 101, 0.45);
   }
 }
+
+
+/* === Round 15 Mobile Review Fixes === */
+.admin-precheck-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0;
+}
+.admin-precheck-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.admin-precheck-chevron {
+  font-size: 11.5px;
+  color: #D4B572;
+  white-space: nowrap;
+  flex: none;
+}
+.admin-precheck-filter-row,
+.admin-quick-reject-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+}
+.admin-precheck-chip {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted, #CBD5E1);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.admin-precheck-chip.active {
+  border-color: rgba(197, 166, 101, 0.6);
+  background: rgba(197, 166, 101, 0.18);
+  color: #E8D5A8;
+}
+.admin-precheck-chip.is-risk.active {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.16);
+  color: #FCA5A5;
+}
+@media (max-width: 767px) {
+  .admin-review-split {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 108px;
+  }
+  .admin-review-detail {
+    padding: 14px;
+    overflow: hidden;
+  }
+  .admin-review-detail-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-review-item-foot {
+    flex-wrap: wrap;
+  }
+  .apps-precheck-score {
+    white-space: normal;
+    line-height: 1.4;
+  }
+  .admin-shell .ab-tabs,
+  .admin-shell .apps-tabs,
+  .admin-shell [role="tablist"] {
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .admin-shell [role="tablist"]::-webkit-scrollbar {
+    display: none;
+  }
+  .admin-shell [role="tablist"] > * {
+    flex: 0 0 auto;
+  }
+}
+
+/* ── Round 15 Phase 2: 审核页哑光灰阶与顶边静态受光（暗/亮自适应） ── */
+.apps-precheck-card {
+  border-color: transparent !important;
+  box-shadow: inset 0 0.5px 0 var(--apps-specular-top, rgba(255, 255, 255, 0.07)) !important;
+}
+
+:root[data-theme="light"] .apps-precheck-card {
+  border-color: rgba(28, 25, 20, 0.07) !important;
+}

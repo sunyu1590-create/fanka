@@ -3,7 +3,7 @@ import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "
 import { adminClient } from "@/lib/server/admin-client";
 import { validateSafeExternalUrl, validateSafeMediaUrl } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
-import { checkDuplicateApp, parseGithubRepoUrl, runRepostPipeline } from "@/lib/server/apps-repost-ai";
+import { checkDuplicateApp, parseGithubRepoUrl, runRepostPipeline , aiSummarizeChangelog } from "@/lib/server/apps-repost-ai";
 
 export const dynamic = "force-dynamic";
 
@@ -976,6 +976,12 @@ export async function POST(req: NextRequest) {
       } finally {
         clearTimeout(timer);
       }
+    }
+
+    if (action === "summarize_changelog") {
+      const changelog = String(body.changelog || "").trim();
+      if (!changelog) throw new ApiError(400, "缺少更新日志内容");
+      return await aiSummarizeChangelog(changelog);
     }
 
     if (action === "sync_github_release") {

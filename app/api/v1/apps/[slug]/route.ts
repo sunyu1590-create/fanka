@@ -118,8 +118,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     });
 
     const linkedPosts = (postLinksRes.data || [])
-      .map((row: Record<string, unknown>) => row.posts as Record<string, unknown> | null)
-      .filter((p): p is Record<string, unknown> => Boolean(p && p.status === "published"));
+      .map((row: Record<string, unknown>) => {
+        const raw = row.posts;
+        if (Array.isArray(raw)) return (raw[0] || null) as Record<string, unknown> | null;
+        return (raw || null) as Record<string, unknown> | null;
+      })
+      .filter((p): p is Record<string, unknown> => {
+        if (!p) return false;
+        if (p.status === "published") return true;
+        return isTeam && (p.status === "pending_review" || p.status === "draft");
+      })
+      .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
 
     const reviewsList = ((revListRes.data || []) as Record<string, unknown>[]).map(normalizeAppReview);
     const myReview = user ? reviewsList.find((r) => r.user_id === user.id) || null : null;

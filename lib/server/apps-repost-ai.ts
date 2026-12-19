@@ -437,3 +437,62 @@ export async function runRepostPipeline(
 
   return data;
 }
+
+export function extractChangelogSummary(changelog: string): string[] {
+  const raw = String(changelog || "").trim();
+  if (!raw) return [];
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 4 && !/^#{1,6}\s*/.test(l) && !/^[-*_]{3,}$/.test(l) && !/^```/.test(l));
+  const candidates: string[] = [];
+  for (const line of lines) {
+    const cleaned = line
+      .replace(/^[-*+•\d.)]+\s+/, "")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/[*_`~]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleaned.length < 4 || /^https?:\/\//i.test(cleaned)) continue;
+    const clipped = cleaned.length > 38 ? `${cleaned.slice(0, 37)}…` : cleaned;
+    if (!candidates.includes(clipped)) candidates.push(clipped);
+    if (candidates.length >= 3) break;
+  }
+  return candidates;
+}
+
+export async function aiSummarizeChangelog(changelog: string): Promise<{ bullets: string[]; source: "ai" | "heuristic" }> {
+  const fallback = extractChangelogSummary(changelog);
+  const raw = String(changelog || "").trim().slice(0, 3000);
+  if (raw.length < 30) return { bullets: fallback, source: "heuristic" };
+  try {
+    const text = await completeAiChat({
+      purpose: "summary",
+      messages: [
+        {
+          role: "system",
+          content: "你是软件版本日志编辑。请把下面的更新日志提炼为恰好 3 条中文核心更新亮点（每条不超过 24 个字），只返回 JSON 字符串数组，不要输出任何额外解释。",
+        },
+        { role: "user", content: raw },
+      ],
+      temperature: 0.2,
+      maxTokens: 220,
+    });
+    const m = String(text || "").match(/\[[\s\S]*?\]/);
+    if (m) {
+      const arr = JSON.parse(m[0]) as unknown;
+      if (Array.isArray(arr)) {
+        const bullets = arr
+          .map((x) => String(x || "").trim().replace(/^[-*•]\s*/, ""))
+          .filter((x) => x.length >= 2)
+          .slice(0, 3)
+          .map((x) => (x.length > 38 ? `${x.slice(0, 37)}…` : x));
+        if (bullets.length > 0) return { bullets, source: "ai" };
+      }
+    }
+  } catch {
+    // 静默降级为规则提取
+  }
+  return { bullets: fallback, source: "heuristic" };
+}

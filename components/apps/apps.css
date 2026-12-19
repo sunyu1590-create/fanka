@@ -7908,3 +7908,73 @@ html[data-theme="light"] .apps-compare-bar {
     gap: 32px;
   }
 }
+
+/* ── Round 15 Phase 1: 哑光灰阶层级与静态顶边受光（暗/亮双模式自适应，零呼吸动画、零外发光） ── */
+:root {
+  --apps-obsidian-0: #090a0d;
+  --apps-obsidian-1: #111317;
+  --apps-obsidian-2: #171a20;
+  --apps-specular-top: rgba(255, 255, 255, 0.075);
+}
+
+:root[data-theme="light"] {
+  --apps-obsidian-0: #f4f3ef;
+  --apps-obsidian-1: #ffffff;
+  --apps-obsidian-2: #f7f6f2;
+  --apps-specular-top: rgba(255, 255, 255, 0.85);
+}
+
+.apps-panel,
+.apps-inset-group {
+  border-color: transparent !important;
+  box-shadow: inset 0 0.5px 0 var(--apps-specular-top) !important;
+}
+
+:root[data-theme="light"] .apps-panel,
+:root[data-theme="light"] .apps-inset-group {
+  border-color: rgba(28, 25, 20, 0.06) !important;
+  box-shadow: inset 0 0.5px 0 var(--apps-specular-top), 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+}
+
+.apps-channel-row,
+.apps-toggle-row {
+  border-color: color-mix(in srgb, var(--apps-ink) 5%, transparent) !important;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.apps-channel-row:hover,
+.apps-toggle-row:hover {
+  background: var(--apps-surface-2, var(--apps-obsidian-2));
+}
+
+.apps-channel-row.selected {
+  border-color: rgba(212, 175, 55, 0.30) !important;
+  box-shadow: inset 0 0.5px 0 rgba(212, 175, 55, 0.18) !important;
+}
+
+/* ── Round 15: 桌面端布局与统一说明弹窗暗/亮自适应 ── */
+:root {
+  --apps-guide-backdrop: rgba(0, 0, 0, 0.60);
+  --apps-guide-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.085), 0 24px 64px rgba(0, 0, 0, 0.52);
+}
+
+:root[data-theme="light"] {
+  --apps-guide-backdrop: rgba(24, 24, 27, 0.28);
+  --apps-guide-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.9), 0 20px 48px rgba(0, 0, 0, 0.14);
+}
+
+@media (min-width: 1024px) {
+  .apps-panel {
+    border-radius: 16px;
+  }
+
+  .apps-editorial-section {
+    gap: 12px;
+  }
+
+  .apps-channel-row,
+  .apps-toggle-row {
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+}

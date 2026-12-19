@@ -169,6 +169,105 @@ export default function AppsAcquisitionsClient() {
     return true;
   });
 
+  const shareFavoritesLink = async () => {
+    if (!data?.favorites.length) return;
+    const names = data.favorites.slice(0, 8).map((f, i) => `${i + 1}. ${f.appName || f.apps?.slug || "应用"}`).join("\n");
+    const url = typeof window !== "undefined" ? `${window.location.origin}/apps/discover` : "";
+    const text = `黑卡应用 · 我的收藏清单（${data.favorites.length} 款）\n${names}\n${url}`;
+    try {
+      await navigator.clipboard?.writeText(text);
+      setActionNotice("已复制收藏清单分享文案与链接");
+    } catch {
+      setActionNotice("已生成分享清单，请手动复制");
+    }
+  };
+
+  const downloadFavoritesPoster = () => {
+    if (!data?.favorites.length || typeof document === "undefined") return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1350;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // OLED 黑金背景
+    const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
+    bg.addColorStop(0, "#0A0B0E");
+    bg.addColorStop(0.55, "#111319");
+    bg.addColorStop(1, "#08090C");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1080, 1350);
+
+    // 顶部暗金氛围光晕
+    const glow = ctx.createRadialGradient(540, 120, 40, 540, 120, 560);
+    glow.addColorStop(0, "rgba(212,175,55,0.22)");
+    glow.addColorStop(1, "rgba(212,175,55,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 1080, 700);
+
+    // 外框描边
+    ctx.strokeStyle = "rgba(212,175,55,0.32)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(48, 48, 984, 1254);
+
+    // 标题
+    ctx.fillStyle = "#D4AF37";
+    ctx.font = "600 28px sans-serif";
+    ctx.fillText("HEIKA · 黑卡应用清单", 96, 138);
+
+    ctx.fillStyle = "#F5F5F7";
+    ctx.font = "700 54px sans-serif";
+    ctx.fillText(`我的精选收藏 (${data.favorites.length})`, 96, 214);
+
+    ctx.strokeStyle = "rgba(255,255,255,0.12)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(96, 260);
+    ctx.lineTo(984, 260);
+    ctx.stroke();
+
+    // 应用列表（最多展示 8 款）
+    const list = data.favorites.slice(0, 8);
+    list.forEach((item, idx) => {
+      const y = 330 + idx * 104;
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      ctx.fillRect(96, y - 48, 888, 82);
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.strokeRect(96, y - 48, 888, 82);
+
+      ctx.fillStyle = "#D4AF37";
+      ctx.font = "700 26px sans-serif";
+      ctx.fillText(String(idx + 1).padStart(2, "0"), 126, y + 2);
+
+      ctx.fillStyle = "#F5F5F7";
+      ctx.font = "600 30px sans-serif";
+      const title = String(item.appName || item.apps?.slug || "应用").slice(0, 22);
+      ctx.fillText(title, 192, y + 2);
+
+      ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.font = "400 22px sans-serif";
+      const dateStr = new Date(item.created_at).toLocaleDateString("zh-CN");
+      ctx.fillText(dateStr, 830, y + 2);
+    });
+
+    if (data.favorites.length > 8) {
+      ctx.fillStyle = "rgba(255,255,255,0.52)";
+      ctx.font = "400 24px sans-serif";
+      ctx.fillText(`还有 ${data.favorites.length - 8} 款应用未展开`, 96, 1185);
+    }
+
+    // 底部签名
+    ctx.fillStyle = "#D4AF37";
+    ctx.font = "500 24px sans-serif";
+    ctx.fillText("来自黑卡应用中心 · 发现值得装的好软件", 96, 1252);
+
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = `heika-favorites-${Date.now()}.png`;
+    a.click();
+    setActionNotice("已生成并下载黑金收藏清单海报");
+  };
+
   return (
     <AppsShell>
       <div className="apc-acq-flow">
@@ -392,6 +491,23 @@ export default function AppsAcquisitionsClient() {
               )
             ) : tab === "favorites" ? (
               data.favorites.length ? (
+                <div style={{ display: "grid", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 16, padding: "0 4px" }}>
+                    <button
+                      type="button"
+                      onClick={() => void shareFavoritesLink()}
+                      style={{ fontSize: 12.5, color: "var(--apps-ink-3)", background: "transparent", border: "none", padding: 0, cursor: "pointer" }}
+                    >
+                      复制清单
+                    </button>
+                    <button
+                      type="button"
+                      onClick={downloadFavoritesPoster}
+                      style={{ fontSize: 12.5, color: "var(--apps-gold)", background: "transparent", border: "none", padding: 0, cursor: "pointer" }}
+                    >
+                      保存海报
+                    </button>
+                  </div>
                 <div className="apps-inset-group">
                   {data.favorites.map((f) => {
                     const slug = f.apps?.slug?.trim() || "";
@@ -427,6 +543,7 @@ export default function AppsAcquisitionsClient() {
                       </div>
                     );
                   })}
+                </div>
                 </div>
               ) : (
                 <div className="apps-empty-compact">

@@ -244,6 +244,7 @@ data class DevAppItem(
     val latestRevision: DevAppRevision?,
     val versions: List<AppVersion>,
     val channels: List<AppChannel>,
+    val originalUrl: String? = null,
 )
 
 data class DevTransferItem(
@@ -594,6 +595,7 @@ class AppsRepository @Inject constructor(
                 acquisitionCount = row.optInt("acquisition_count"),
                 favoriteCount = row.optInt("favorite_count"),
                 ratingAverage = row.optDouble("rating_average"),
+                originalUrl = row.optString("original_url").takeIf { it.isNotBlank() && it != "null" },
                 latestRevision = revObj?.let { r ->
                     DevAppRevision(
                         id = r.optString("id"),
@@ -697,6 +699,12 @@ class AppsRepository @Inject constructor(
 
     suspend fun initiateTransfer(appId: String, targetUserId: String, reason: String = ""): JSONObject =
         developerAction(JSONObject().put("action", "initiate_transfer").put("appId", appId).put("targetUserId", targetUserId).put("reason", reason))
+
+    suspend fun syncGithubRelease(repoUrl: String): JSONObject =
+        developerAction(JSONObject().put("action", "sync_github_release").put("repoUrl", repoUrl))
+
+    suspend fun pushUpdateNotice(appId: String, note: String = ""): JSONObject =
+        developerAction(JSONObject().put("action", "push_update_notice").put("appId", appId).put("note", note))
 
     suspend fun syncGithubRepo(repoUrl: String): JSONObject =
         developerAction(JSONObject().put("action", "sync_github_repo").put("repoUrl", repoUrl))

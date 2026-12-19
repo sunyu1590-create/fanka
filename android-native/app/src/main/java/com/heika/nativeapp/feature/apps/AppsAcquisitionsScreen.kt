@@ -1,6 +1,7 @@
 package com.heika.nativeapp.feature.apps
 
 import androidx.compose.foundation.layout.statusBarsPadding
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -62,6 +64,7 @@ fun AppsAcquisitionsScreen(
     val p = rememberAppsPalette()
     val hazeState = remember { HazeState() }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) { viewModel.load() }
 
@@ -113,7 +116,7 @@ fun AppsAcquisitionsScreen(
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                                 modifier = Modifier.clickable(onClick = onOpenDiscover),
                             ) {
                                 Text("去发现应用", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
@@ -121,7 +124,7 @@ fun AppsAcquisitionsScreen(
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = p.surface,
-                                border = BorderStroke(0.7.dp, p.lineStrong),
+                                border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                                 modifier = Modifier.clickable { viewModel.load() },
                             ) {
                                 Row(
@@ -159,9 +162,9 @@ fun AppsAcquisitionsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = p.surface,
-                            border = BorderStroke(0.7.dp, p.lineStrong),
+                            border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(
@@ -295,7 +298,38 @@ fun AppsAcquisitionsScreen(
                                 item {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Spacer(Modifier.weight(1f))
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = Color.Transparent,
+                                                modifier = Modifier.clickable {
+                                                    val lines = favList.take(10).mapIndexed { i, f -> "${i + 1}. ${f.appName}" }.joinToString("\n")
+                                                    val shareText = "HEIKA 黑卡应用 · 我的收藏清单（${favList.size} 款）\n$lines\n来自黑卡应用中心"
+                                                    runCatching {
+                                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                                            type = "text/plain"
+                                                            putExtra(Intent.EXTRA_TEXT, shareText)
+                                                        }
+                                                        context.startActivity(Intent.createChooser(send, "分享收藏清单"))
+                                                    }
+                                                },
+                                            ) {
+                                                Text(
+                                                    text = "分享",
+                                                    color = p.gold,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
                                         Column {
                                             favList.forEachIndexed { idx, fav ->
                                                 if (idx > 0) HorizontalDivider(color = p.line, thickness = 0.5.dp)

@@ -656,24 +656,24 @@ fun Modifier.heikaElasticPress(
     val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
     val bloomStrength = config.pressBloomStrength.coerceIn(0f, 1.8f)
     val targetScale = if (inflateOnPress && bloomStrength > 0.01f) {
-        1f + 0.14f * (0.20f + 0.80f * bloomStrength)
+        (1f + 0.055f * (0.35f + 0.65f * bloomStrength)).coerceAtMost(1.075f)
     } else if (inflateOnPress) {
         1f
     } else {
         1f - (1f - pressedScale) * (0.45f + 0.55f * jelly)
     }
-    val damping = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.85f)
+    val damping = (0.78f - 0.12f * jelly).coerceIn(0.58f, 0.88f)
     val scale by animateFloatAsState(
         targetValue = if (pressed) targetScale else 1f,
-        animationSpec = spring(dampingRatio = damping, stiffness = 430f),
+        animationSpec = spring(dampingRatio = damping, stiffness = 460f),
         label = "elastic-press-scale",
     )
-    val glowAlpha by animateFloatAsState(
+    val sheenAlpha by animateFloatAsState(
         targetValue = if (pressed && enableGlow && bloomStrength > 0.01f) {
-            (0.14f * bloomStrength).coerceIn(0f, 0.24f)
+            (0.11f * bloomStrength).coerceIn(0f, 0.16f)
         } else 0f,
-        animationSpec = tween(110),
-        label = "elastic-press-glow",
+        animationSpec = tween(130),
+        label = "elastic-press-sheen",
     )
     this
         .graphicsLayer {
@@ -682,12 +682,16 @@ fun Modifier.heikaElasticPress(
         }
         .drawWithCache {
             val outline = glowShape.createOutline(size, layoutDirection, this)
+            val sheenBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                0.0f to (if (dark) Color.White else Color(0xFFF5F5F7)).copy(alpha = sheenAlpha * 1.15f),
+                0.42f to (if (dark) Color.White else Color(0xFFF5F5F7)).copy(alpha = sheenAlpha * 0.25f),
+                1.0f to Color.Transparent,
+            )
             onDrawWithContent {
-                drawContent()
-                if (glowAlpha > 0.005f) {
-                    val tint = if (dark) Color.White else Color(0xFFFFFFFF)
-                    drawOutline(outline, color = tint.copy(alpha = glowAlpha))
+                if (sheenAlpha > 0.004f) {
+                    drawOutline(outline, brush = sheenBrush)
                 }
+                drawContent()
             }
         }
 }

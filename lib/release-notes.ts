@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.84",
+    date: "2026.12.19",
+    notes: [
+      { category: "体验优化", text: "应用详情页完成桌面端与暗/亮双模式全量适配：图标取色环境光、分割线与圆角描边随主题切换，亮色模式改为浅暖纸感。" },
+      { category: "新功能", text: "新增统一应用说明弹窗，接入亮/暗双主题遮罩与阴影；应用详情页关联帖子支持按评测/教程筛选，并新增「发一篇评测」直达入口。" },
+      { category: "体验优化", text: "应用开发者、收录与发现页布局优化；帖子详情页与通用组件圆角、间距及液态玻璃细节收尾。" },
+    ],
+  },
+  {
     version: "2.78.83",
     date: "2026.12.19",
     notes: [

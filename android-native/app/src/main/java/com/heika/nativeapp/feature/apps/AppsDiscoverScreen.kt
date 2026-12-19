@@ -595,9 +595,9 @@ private fun DiscoverGridCard(
     val p = rememberAppsPalette()
     Surface(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(14.dp),
         color = p.surface,
-        border = BorderStroke(0.7.dp, p.lineStrong),
+        border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val cardCover = app.coverUrl?.takeIf { it.isNotBlank() } ?: app.screenshots.firstOrNull()

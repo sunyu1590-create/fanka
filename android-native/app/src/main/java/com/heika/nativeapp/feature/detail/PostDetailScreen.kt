@@ -879,6 +879,7 @@ fun PostDetailScreen(
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             if (app.available && app.tagline.isNotBlank()) {
                                                 Text(
@@ -886,6 +887,7 @@ fun PostDetailScreen(
                                                     color = reading.muted,
                                                     fontSize = 11.sp,
                                                     maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
@@ -1564,16 +1566,7 @@ private fun DetailImage(
         }
     }
 
-    val fullAlpha by animateFloatAsState(
-        targetValue = if (fullReady) 1f else 0f,
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
-        label = "detail-image-full-$index",
-    )
-    val thumbAlpha by animateFloatAsState(
-        targetValue = if (fullReady) 0f else 1f,
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "detail-image-thumb-$index",
-    )
+    val primaryRequest = thumbRequest ?: fullRequest
 
     Box(
         modifier
@@ -1581,21 +1574,13 @@ private fun DetailImage(
             .graphicsLayer { clip = true }
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        if (thumbRequest != null) {
-            AsyncImage(
-                model = thumbRequest,
-                contentDescription = null,
-                imageLoader = imageLoader,
-                contentScale = contentScale,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = thumbAlpha },
-            )
-        }
+        // 默认只渲染预览图，避免高清图二次回填导致的闪屏与视觉割裂；仅无预览图时使用原图。
         AsyncImage(
-            model = fullRequest,
+            model = primaryRequest,
             contentDescription = contentDescription,
             imageLoader = imageLoader,
             contentScale = contentScale,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = fullAlpha },
+            modifier = Modifier.fillMaxSize(),
             onState = { state ->
                 when (state) {
                     is coil3.compose.AsyncImagePainter.State.Success -> {

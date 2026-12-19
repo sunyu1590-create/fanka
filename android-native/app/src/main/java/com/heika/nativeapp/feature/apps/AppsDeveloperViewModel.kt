@@ -71,6 +71,40 @@ class AppsDeveloperViewModel @Inject constructor(
         }
     }
 
+    fun syncGithubRelease(appName: String, repoUrl: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(busy = true) }
+            runCatching { repo.syncGithubRelease(repoUrl) }
+                .onSuccess { res ->
+                    _state.update { it.copy(busy = false) }
+                    val ver = res.optString("versionName").ifBlank { "最新" }
+                    val preview = res.optString("changelog").lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+                    val msg = if (preview.isNotBlank()) "《$appName》检测到 v$ver · ${preview.take(36)}" else "《$appName》检测到 GitHub 最新版本 v$ver"
+                    HeikaNoticeBus.show(msg)
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(busy = false) }
+                    HeikaNoticeBus.show(err.message ?: "同步 GitHub 新版本失败")
+                }
+        }
+    }
+
+    fun pushUpdateNotice(appId: String, appName: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(busy = true) }
+            runCatching { repo.pushUpdateNotice(appId, "") }
+                .onSuccess { res ->
+                    _state.update { it.copy(busy = false) }
+                    val count = res.optInt("notifiedCount", 0)
+                    HeikaNoticeBus.show(if (count > 0) "已向《$appName》的 $count 位订阅用户推送更新" else "已记录推送（暂无其他订阅用户）")
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(busy = false) }
+                    HeikaNoticeBus.show(err.message ?: "推送更新失败")
+                }
+        }
+    }
+
     fun toggleAppStatus(appId: String) {
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repo.developerAction(JSONObject().put("action", "toggle_app_status").put("appId", appId)) }

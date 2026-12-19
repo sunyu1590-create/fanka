@@ -142,6 +142,8 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
   const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminAppsTab>("review");
   const [selectedRevId, setSelectedRevId] = useState<string>("");
+  const [precheckExpanded, setPrecheckExpanded] = useState(false);
+  const [precheckOnlyRisks, setPrecheckOnlyRisks] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const [maxMb, setMaxMb] = useState("100");
   const [appSearch, setAppSearch] = useState("");
@@ -280,7 +282,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                       role="option"
                       aria-selected={active}
                       className={`admin-review-item${active ? " active" : ""}`}
-                      onClick={() => setSelectedRevId(rev.id)}
+                      onClick={() => { setSelectedRevId(rev.id); setPrecheckOnlyRisks(false); }}
                     >
                       <div className="admin-review-item-head">
                         {rev.icon_url ? (
@@ -357,22 +359,56 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                           screenshots: selectedRev.screenshots || [],
                           channels: selectedRev.channels || [],
                         });
+                        const riskCount = report.warnings + report.failures;
+                        const visibleItems = precheckOnlyRisks
+                          ? report.items.filter((it) => it.status !== "pass")
+                          : report.items;
                         return (
-                          <div className="apps-precheck-card" style={{ marginBottom: 12 }}>
-                            <div className="apps-precheck-head">
-                              <strong>自动预审规则体检单</strong>
-                              <span className={`apps-precheck-score${report.failures === 0 ? " pass" : " fail"}`}>
-                                {report.score} 分 · 通过 {report.passed} / 警告 {report.warnings} / 拦截 {report.failures}
+                          <div className="apps-precheck-card admin-precheck-collapsible" style={{ marginBottom: 12 }}>
+                            <button
+                              type="button"
+                              className="apps-precheck-head admin-precheck-toggle"
+                              aria-expanded={precheckExpanded}
+                              onClick={() => setPrecheckExpanded((v) => !v)}
+                            >
+                              <span className="admin-precheck-title-wrap">
+                                <strong>预审体检</strong>
+                                <span className={`apps-precheck-score${report.failures === 0 ? " pass" : " fail"}`}>
+                                  {report.score} 分
+                                </span>
                               </span>
-                            </div>
-                            <div className="apps-precheck-list">
-                              {report.items.map((it) => (
-                                <div key={it.id} className={`apps-precheck-row is-${it.status}`}>
-                                  <span>{it.label}</span>
-                                  <small>{it.detail}</small>
+                              <span className="admin-precheck-chevron">{precheckExpanded ? "收起" : "展开"}</span>
+                            </button>
+                            {precheckExpanded && (
+                              <>
+                                {riskCount > 0 && (
+                                  <div className="admin-precheck-filter-row">
+                                    <button
+                                      type="button"
+                                      className={`admin-precheck-chip${!precheckOnlyRisks ? " active" : ""}`}
+                                      onClick={() => setPrecheckOnlyRisks(false)}
+                                    >
+                                      全部 ({report.items.length})
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`admin-precheck-chip is-risk${precheckOnlyRisks ? " active" : ""}`}
+                                      onClick={() => setPrecheckOnlyRisks(true)}
+                                    >
+                                      仅看风险项 ({riskCount})
+                                    </button>
+                                  </div>
+                                )}
+                                <div className="apps-precheck-list">
+                                  {visibleItems.map((it) => (
+                                    <div key={it.id} className={`apps-precheck-row is-${it.status}`}>
+                                      <span>{it.label}</span>
+                                      <small>{it.detail}</small>
+                                    </div>
+                                  ))}
                                 </div>
-                              ))}
-                            </div>
+                              </>
+                            )}
                           </div>
                         );
                       })()}
