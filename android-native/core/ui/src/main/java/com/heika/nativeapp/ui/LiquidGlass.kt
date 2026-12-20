@@ -1135,9 +1135,9 @@ fun HeikaJellyExpandMenu(
     }
 
     val speedScale = HeikaMotion.speedScale(motion.speed)
-    val openMs = (145 * speedScale).toInt().coerceIn(85, 210)
-    val closeMs = (115 * speedScale).toInt().coerceIn(70, 165)
-    val openStiffness = (HeikaMotion.bouncyStiffness / speedScale).coerceIn(360f, 760f)
+    val openMs = (195 * speedScale).toInt().coerceIn(85, 420)
+    val closeMs = (150 * speedScale).toInt().coerceIn(70, 320)
+    val openStiffness = (HeikaMotion.bouncyStiffness / speedScale).coerceIn(200f, 760f)
 
     // 永远从收起态初始化，确保父级条件挂载时打开过渡 100% 必播
     var mounted by remember { mutableStateOf(visible) }

@@ -529,9 +529,16 @@ private fun DiscoveryFeedHeading(title: String, count: Int?, onRefresh: () -> Un
     }
 }
 
-/** 最近翻开的卡：横向卡片流，点击直接回到上次阅读的文章。 */
+/** 最近翻开的卡：横向卡片流，点击直接回到上次阅读的文章（接入共享元素连贯动画）。 */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun RecentOpenedSection(items: List<RecentOpenedPost>, onOpen: (String) -> Unit) {
+private fun RecentOpenedSection(
+    items: List<RecentOpenedPost>,
+    onOpen: (String) -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+) {
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Text("最近翻开的卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -543,16 +550,39 @@ private fun RecentOpenedSection(items: List<RecentOpenedPost>, onOpen: (String) 
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(items.take(6), key = { "recent-${it.key}" }) { item ->
-                RecentOpenedCard(item, onClick = { onOpen(item.key) })
+                RecentOpenedCard(
+                    item = item,
+                    onClick = { onOpen(item.key) },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharedElementsEnabled = sharedElementsEnabled,
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun RecentOpenedCard(item: RecentOpenedPost, onClick: () -> Unit) {
+private fun RecentOpenedCard(
+    item: RecentOpenedPost,
+    onClick: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+) {
     val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val shape = RoundedCornerShape(HeikaRadii.feedCard)
+    val sharedCoverModifier = if (sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null && item.key.isNotBlank()) {
+        Modifier.heikaSharedPostImage(
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            postKey = item.key,
+            isDetail = false,
+            enabled = true,
+            sourceCornerRadius = 9.dp,
+        )
+    } else Modifier
     Row(
         Modifier.width(248.dp)
             .clip(shape)
@@ -563,7 +593,7 @@ private fun RecentOpenedCard(item: RecentOpenedPost, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.width(56.dp).height(78.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            Modifier.width(56.dp).height(78.dp).then(sharedCoverModifier).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             val cover = item.cover
             if (!cover.isNullOrBlank()) {
@@ -603,8 +633,15 @@ private fun RecentOpenedCard(item: RecentOpenedPost, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun DiscoveryAdCard(ad: DiscoveryAd, onClick: () -> Unit) {
+private fun DiscoveryAdCard(
+    ad: DiscoveryAd,
+    onClick: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+) {
     val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val shape = RoundedCornerShape(18.dp)
     val imagePainter = ad.imageUrl?.takeIf { ad.kind == "image" }?.let { image ->
@@ -636,11 +673,21 @@ private fun DiscoveryAdCard(ad: DiscoveryAd, onClick: () -> Unit) {
             if (ad.body.isNotBlank()) Text(ad.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (imageState is AsyncImagePainter.State.Success) {
+            val sharedAdModifier = if (sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) {
+                Modifier.heikaSharedPostImage(
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    postKey = ad.post.sharedImageKey(),
+                    isDetail = false,
+                    enabled = true,
+                    sourceCornerRadius = 10.dp,
+                )
+            } else Modifier
             Image(
                 painter = imagePainter,
                 contentDescription = "广告：${ad.title}",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 76.dp, height = 76.dp).clip(RoundedCornerShape(10.dp)),
+                modifier = Modifier.size(width = 76.dp, height = 76.dp).then(sharedAdModifier).clip(RoundedCornerShape(10.dp)),
             )
         }
         Icon(HeikaIcons.Forward, contentDescription = "打开推荐作品", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -920,7 +967,13 @@ internal fun FeedGrid(
         }
         // 黑卡推荐公告置顶：位于筛选条下方、最近翻开与为你推荐之前。
         if (ad != null) item(key = "discovery-ad", span = StaggeredGridItemSpan.FullLine) {
-            DiscoveryAdCard(ad, onClick = { onPost(ad.post) })
+            DiscoveryAdCard(
+                ad = ad,
+                onClick = { onPost(ad.post) },
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                sharedElementsEnabled = sharedElementsEnabled,
+            )
         }
         if (ad == null && adUnavailable) item(key = "discovery-ad-unavailable", span = StaggeredGridItemSpan.FullLine) {
             Text("广告暂时无法加载", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
@@ -933,7 +986,13 @@ internal fun FeedGrid(
         // 最近翻开的卡：只在「精选 + 全部分类 + 为你推荐」时出现，和网页端条件一致。
         if (filter.channel == "community" && filter.category == null && filter.sort == "推荐" && recentOpened.isNotEmpty()) {
             item(key = "recent-opened", span = StaggeredGridItemSpan.FullLine) {
-                RecentOpenedSection(items = recentOpened, onOpen = onOpenRecent)
+                RecentOpenedSection(
+                    items = recentOpened,
+                    onOpen = onOpenRecent,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharedElementsEnabled = sharedElementsEnabled,
+                )
             }
         }
         if (filter.channel == "community") item(key = "discovery-feed-heading", span = StaggeredGridItemSpan.FullLine) {

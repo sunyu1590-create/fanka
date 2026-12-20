@@ -13,8 +13,8 @@ android {
         minSdk = 26
         buildConfigField("String", "API_BASE_URL", "\"https://moonclean.shop\"")
         buildConfigField("String", "GITHUB_URL", "\"https://github.com/sunyu1590-create/fanka\"")
-        buildConfigField("String", "VERSION_NAME", "\"2.40.61\"")
-        buildConfigField("int", "VERSION_CODE", "196")
+        buildConfigField("String", "VERSION_NAME", "\"2.40.62\"")
+        buildConfigField("int", "VERSION_CODE", "197")
     }
 
     buildFeatures {

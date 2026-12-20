@@ -124,20 +124,20 @@ fun rememberReduceMotion(): Boolean {
 }
 
 object HeikaMotion {
-    const val quick = 100
-    const val control = 130
-    const val transition = 160
-    const val spatial = 200
-    /** 卡片 -> 详情的共享元素迁移时长。提速后依然保留清晰飞行感。 */
-    const val morph = 220
-    const val rating = 180
+    const val quick = 130
+    const val control = 180
+    const val transition = 240
+    const val spatial = 320
+    /** 卡片 -> 详情的共享元素迁移时长。保留清晰的非线性空间落位曲线。 */
+    const val morph = 360
+    const val rating = 240
     /** 轻盈微 Q 弹弹簧参数（全局统一，极速性能模式自动退化）。 */
     const val bouncyDamping = 0.68f
-    const val bouncyStiffness = 520f
+    const val bouncyStiffness = 440f
     const val sheetDamping = 0.78f
-    const val sheetStiffness = 460f
+    const val sheetStiffness = 380f
     const val popDamping = 0.56f
-    const val popStiffness = 620f
+    const val popStiffness = 560f
     val standard = FastOutSlowInEasing
     val spatialEasing = CubicBezierEasing(0.22f, 0.78f, 0.18f, 1f)
 
@@ -167,12 +167,12 @@ object HeikaMotion {
         in modes -> value
         else -> "standard"
     }
-    fun normalizeSpeed(value: String): String = value.takeIf { it in speeds } ?: "standard"
+    fun normalizeSpeed(value: String): String = value.takeIf { it in speeds } ?: "calm"
 
-    /** 速度系数：与网页端保持一致。 */
+    /** 速度系数：拉开三档明显体感（快速 / 标准 / 舒适）。 */
     fun speedScale(speed: String): Float = when (normalizeSpeed(speed)) {
-        "fast" -> 0.78f
-        "calm" -> 1.28f
+        "fast" -> 0.55f
+        "calm" -> 1.65f
         else -> 1f
     }
 
@@ -195,10 +195,10 @@ object HeikaMotion {
  */
 data class HeikaMotionSettings(
     val mode: String = "standard",
-    val speed: String = "standard",
+    val speed: String = "calm",
     val glass: Boolean = true,
     val haptics: Boolean = true,
-    val turboPerformance: Boolean = true,
+    val turboPerformance: Boolean = false,
     val smartPrompts: Boolean = true,
     val dataSaver: Boolean = false,
 )

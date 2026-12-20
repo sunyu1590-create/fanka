@@ -112,7 +112,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             speed = HeikaMotion.normalizeSpeed(value[motionSpeedKey].orEmpty()),
             glass = value[motionGlassKey] ?: true,
             haptics = value[motionHapticsKey] ?: true,
-            turboPerformance = value[turboPerformanceKey] ?: true,
+            turboPerformance = value[turboPerformanceKey] ?: false,
             smartPrompts = value[smartPromptsKey] ?: true,
             dataSaver = value[dataSaverKey] ?: false,
         )

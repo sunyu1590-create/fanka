@@ -1499,24 +1499,46 @@ private fun HeroImageBackdrop(
     heroShift: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
-    // 复刻 iOS 锁屏壁纸自动延展：取封面最顶部像素带垂直镜像翻转（scaleY = -1f）并向上拉伸 + 高斯模糊，
-    // 让延展区底边与原图顶边像素严格连续，彻底消除顶栏与封面之间的硬接缝。
-    val model = url.ifBlank { thumbUrl.orEmpty() }
+    // 复刻 iOS 锁屏壁纸自动延展：复用 DetailImage 同一缩略图缓存键，避免首帧黑闪、二次请求或硬切闪现。
+    val context = LocalContext.current
+    val motion = com.heika.nativeapp.ui.LocalHeikaMotion.current
+    val reduced = com.heika.nativeapp.ui.rememberMotionReduced()
+    val backdropRequest = remember(postId) {
+        val thumb = thumbUrl?.takeIf { it.isNotBlank() }
+        if (thumb != null) {
+            heikaThumbnailRequest(context, thumb, postId, "feed-thumb", crossfadeMs = 0)
+        } else {
+            heikaDetailImageRequest(context, url, imageCacheKey(postId, url, "detail-full-0"), crossfadeMs = 0)
+        }
+    }
+    var backdropReady by remember(postId) { mutableStateOf(false) }
+    val fadeMs = if (reduced) 0 else HeikaMotion.scaled(HeikaMotion.transition, motion.mode, motion.speed)
+    val backdropAlpha by animateFloatAsState(
+        targetValue = if (backdropReady) 1f else 0f,
+        animationSpec = tween(durationMillis = fadeMs, easing = HeikaMotion.openEasing),
+        label = "hero-backdrop-fade",
+    )
     Box(
         modifier
             .fillMaxWidth()
             .height(topGap + 20.dp)
             .graphicsLayer {
                 translationY = -heroShift
+                alpha = backdropAlpha
                 clip = true
             },
     ) {
         coil3.compose.AsyncImage(
-            model = model,
+            model = backdropRequest,
             imageLoader = imageLoader,
             contentDescription = null,
             alignment = Alignment.TopCenter,
             contentScale = ContentScale.FillWidth,
+            onState = { state ->
+                if (state is coil3.compose.AsyncImagePainter.State.Success) {
+                    backdropReady = true
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(topGap + 20.dp)
@@ -1530,7 +1552,7 @@ private fun HeroImageBackdrop(
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.44f),
+                    0f to Color.Black.copy(alpha = 0.42f),
                     0.52f to Color.Black.copy(alpha = 0.12f),
                     1f to Color.Transparent,
                 ),

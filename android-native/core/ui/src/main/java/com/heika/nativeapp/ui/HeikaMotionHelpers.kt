@@ -106,8 +106,8 @@ fun HeikaExpandable(
         return
     }
     val speedScale = HeikaMotion.speedScale(motion.speed)
-    val openMs = (165 * speedScale).toInt().coerceIn(95, 240)
-    val closeMs = (125 * speedScale).toInt().coerceIn(80, 185)
+    val openMs = (200 * speedScale).toInt().coerceIn(90, 420)
+    val closeMs = (150 * speedScale).toInt().coerceIn(75, 320)
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -144,8 +144,8 @@ fun HeikaBottomSheetHost(
     val motion = LocalHeikaMotion.current
     val scope = rememberCoroutineScope()
     val speedScale = HeikaMotion.speedScale(motion.speed)
-    val openMs = (165 * speedScale).toInt().coerceIn(90, 240)
-    val closeMs = (130 * speedScale).toInt().coerceIn(75, 190)
+    val openMs = (210 * speedScale).toInt().coerceIn(90, 420)
+    val closeMs = (160 * speedScale).toInt().coerceIn(75, 320)
 
     var mounted by remember { mutableStateOf(visible) }
     var closing by remember { mutableStateOf(false) }
@@ -162,7 +162,7 @@ fun HeikaBottomSheetHost(
                     targetValue = 1f,
                     animationSpec = spring(
                         dampingRatio = HeikaMotion.sheetDamping,
-                        stiffness = (HeikaMotion.sheetStiffness / speedScale).coerceIn(320f, 700f),
+                        stiffness = (HeikaMotion.sheetStiffness / speedScale).coerceIn(170f, 700f),
                     ),
                 )
             }

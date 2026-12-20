@@ -438,14 +438,16 @@ fun MediaPreviewOverlay(
     }
 
     val viewerReduced = com.heika.nativeapp.ui.rememberMotionReduced()
+    val viewerMotion = com.heika.nativeapp.ui.LocalHeikaMotion.current
+    val viewerSpeedScale = com.heika.nativeapp.ui.HeikaMotion.speedScale(viewerMotion.speed)
     val viewerEnter = remember { androidx.compose.animation.core.Animatable(if (viewerReduced) 1f else 0f) }
-    LaunchedEffect(viewerReduced) {
+    LaunchedEffect(viewerReduced, viewerSpeedScale) {
         if (viewerReduced) viewerEnter.snapTo(1f)
         else viewerEnter.animateTo(
             targetValue = 1f,
             animationSpec = androidx.compose.animation.core.spring(
                 dampingRatio = com.heika.nativeapp.ui.HeikaMotion.sheetDamping,
-                stiffness = com.heika.nativeapp.ui.HeikaMotion.bouncyStiffness,
+                stiffness = (com.heika.nativeapp.ui.HeikaMotion.bouncyStiffness / viewerSpeedScale).coerceIn(170f, 700f),
             ),
         )
     }

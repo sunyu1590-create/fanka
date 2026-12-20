@@ -395,6 +395,10 @@ fun HeikaNativeApp(
             ) {
                 SharedTransitionLayout(Modifier.fillMaxSize()) {
                 val sharedTransitionScope = this
+                val navQuickMs = HeikaMotion.scaled(HeikaMotion.quick, motionSettings.mode, motionSettings.speed)
+                val navControlMs = HeikaMotion.scaled(HeikaMotion.control, motionSettings.mode, motionSettings.speed)
+                val navTransitionMs = HeikaMotion.scaled(HeikaMotion.transition, motionSettings.mode, motionSettings.speed)
+                val navSpatialMs = HeikaMotion.scaled(HeikaMotion.spatial, motionSettings.mode, motionSettings.speed)
                 NavHost(
                     navController = nav,
                     startDestination = "home",
@@ -405,69 +409,69 @@ fun HeikaNativeApp(
                         .imePadding(),
                     enterTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
-                            fadeIn(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
+                            fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
-                            fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
+                            fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
-                            fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
+                            fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         } else if (sharedEnabled && initialState.destination.route.orEmpty() in sharedCardSourceRoutes && targetState.destination.route == postDetailRoute) {
                             // 目标页背景先落位，剩下的连续感交给共享元素；快速淡入避免和飞行抢注意力。
-                            fadeIn(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
+                            fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else when (pageTransition) {
-                            "crossfade" -> fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
-                            "shared" -> fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
-                            else -> fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard)) +
-                                slideInVertically(tween(HeikaMotion.transition, easing = HeikaMotion.standard)) { it / 36 }
+                            "crossfade" -> fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
+                            "shared" -> fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
+                            else -> fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing)) +
+                                slideInVertically(tween(navTransitionMs, easing = HeikaMotion.spatialEasing)) { it / 36 }
                         }
                     },
                     exitTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
-                            fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
+                            fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
-                            fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
+                            fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
-                            fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
+                            fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
                         } else if (sharedEnabled && initialState.destination.route.orEmpty() in sharedCardSourceRoutes && targetState.destination.route == postDetailRoute) {
                             // 源页只做淡出，连"轻微后退"的缩放也去掉：连贯感交给共享元素，
                             // 背景层任何位移都会和飞行的封面打架，看起来像两套动画。
-                            fadeOut(tween(HeikaMotion.spatial, easing = HeikaMotion.standard))
+                            fadeOut(tween(navSpatialMs, easing = HeikaMotion.spatialEasing))
                         } else when (pageTransition) {
-                            "crossfade" -> fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
-                            "shared" -> fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
-                            else -> fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard)) +
-                                slideOutVertically(tween(HeikaMotion.control, easing = HeikaMotion.standard)) { -it / 48 }
+                            "crossfade" -> fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
+                            "shared" -> fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
+                            else -> fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing)) +
+                                slideOutVertically(tween(navControlMs, easing = HeikaMotion.spatialEasing)) { -it / 48 }
                         }
                     },
                     popEnterTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
-                            fadeIn(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
+                            fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
-                            fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
+                            fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
-                            fadeIn(tween(HeikaMotion.control, easing = HeikaMotion.standard))
+                            fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         } else if (sharedEnabled && initialState.destination.route == postDetailRoute && targetState.destination.route.orEmpty() in sharedCardSourceRoutes) {
-                            fadeIn(tween(HeikaMotion.control, easing = HeikaMotion.standard))
+                            fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         } else when (pageTransition) {
-                            "crossfade" -> fadeIn(tween(HeikaMotion.control, easing = HeikaMotion.standard))
-                            "shared" -> fadeIn(tween(HeikaMotion.control, easing = HeikaMotion.standard))
-                            else -> fadeIn(tween(HeikaMotion.control, easing = HeikaMotion.standard)) +
-                                slideInVertically(tween(HeikaMotion.control, easing = HeikaMotion.standard)) { -it / 48 }
+                            "crossfade" -> fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
+                            "shared" -> fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
+                            else -> fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing)) +
+                                slideInVertically(tween(navControlMs, easing = HeikaMotion.spatialEasing)) { -it / 48 }
                         }
                     },
                     popExitTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
-                            fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
+                            fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
-                            fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
+                            fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
-                            fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
+                            fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (sharedEnabled && initialState.destination.route == postDetailRoute && targetState.destination.route.orEmpty() in sharedCardSourceRoutes) {
-                            fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
+                            fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else when (pageTransition) {
-                            "crossfade" -> fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
-                            "shared" -> fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
-                            else -> fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard)) +
-                                slideOutVertically(tween(HeikaMotion.quick, easing = HeikaMotion.standard)) { it / 36 }
+                            "crossfade" -> fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
+                            "shared" -> fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
+                            else -> fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing)) +
+                                slideOutVertically(tween(navQuickMs, easing = HeikaMotion.spatialEasing)) { it / 36 }
                         }
                     },
                 ) {

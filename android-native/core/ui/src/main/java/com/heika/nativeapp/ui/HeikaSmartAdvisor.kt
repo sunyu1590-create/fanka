@@ -36,7 +36,7 @@ object HeikaSmartAdvisor {
         val totalGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
         val lowRam = am?.isLowRamDevice == true
         val memClass = am?.memoryClass ?: 256
-        val oldApi = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+        val oldApi = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
         return lowRam || totalGb in 0.1..4.2 || memClass <= 192 || oldApi
     }
 
@@ -54,7 +54,7 @@ object HeikaSmartAdvisor {
         }
     }
 
-    /** 1. 冷启动检测低性能手机并自动开启极速性能模式。 */
+    /** 1. 冷启动智能识别手机性能状态并给出推荐档位（默认动效标准 + 速度舒适，关闭极速性能）。 */
     suspend fun checkDevicePerformanceOnStartup(
         context: Context,
         preferences: NativePreferences,
@@ -67,14 +67,20 @@ object HeikaSmartAdvisor {
         preferences.markAutoPerfChecked()
         if (isLowPerformanceDevice(context)) {
             preferences.setTurboPerformance(true)
+            preferences.setMotionMode("reduce")
+            preferences.setMotionSpeed("fast")
             if (smartEnabled && "smart_low_perf_device" !in dismissed && shownThisSession.add("smart_low_perf_device")) {
                 HeikaNoticeBus.showSmart(
-                    message = "检测到设备配置偏轻，已自动开启极速性能模式",
+                    message = "检测到设备配置偏轻，已自动切换为极速性能档",
                     smartKey = "smart_low_perf_device",
                     actionLabel = "去调整",
                     onAction = onOpenMotionSettings,
                 )
             }
+        } else {
+            preferences.setTurboPerformance(false)
+            preferences.setMotionMode("standard")
+            preferences.setMotionSpeed("calm")
         }
     }
 

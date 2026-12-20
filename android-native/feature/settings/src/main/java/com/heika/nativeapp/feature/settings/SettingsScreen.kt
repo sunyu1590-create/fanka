@@ -959,7 +959,7 @@ fun SettingsDetailScreen(
                     item { SettingsGroupTitle("动效模式") }
                     item { ChoiceList(SettingIconKey.TRANSITION, listOf("enhanced" to "增强", "standard" to "标准", "reduce" to "极简"), motionSettings.mode, viewModel::setMotionMode) }
                     item { SettingsGroupTitle("动画速度") }
-                    item { ChoiceList(SettingIconKey.TRANSITION, listOf("fast" to "快速", "standard" to "标准", "calm" to "舒缓"), motionSettings.speed, viewModel::setMotionSpeed) }
+                    item { ChoiceList(SettingIconKey.TRANSITION, listOf("fast" to "快速", "standard" to "标准", "calm" to "舒适"), motionSettings.speed, viewModel::setMotionSpeed) }
                     item { SettingsGroupTitle("材质与反馈") }
                     item {
                         SettingsGroup {
