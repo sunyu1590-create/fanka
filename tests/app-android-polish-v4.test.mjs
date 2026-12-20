@@ -23,8 +23,9 @@ test("v4 安卓端主流程与体验优化静态校验", async () => {
 
   const shell = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppsShellComponents.kt");
   assert.doesNotMatch(shell, /fillMaxWidth\(\)\.background\(Color\(0xFF000000\)\)/);
-  assert.match(shell, /detectHorizontalDragGestures/);
-  assert.match(shell, /onHorizontalDrag/);
+  assert.match(shell, /awaitEachGesture/);
+  assert.match(shell, /awaitFirstDown/);
+  assert.match(shell, /clipContent = false/);
 
   const publish = read("android-native/app/src/main/java/com/heika/nativeapp/feature/publish/PublishScreen.kt");
   assert.match(publish, /footer: \(@Composable \(\) -> Unit\)\? = null/);
@@ -36,6 +37,6 @@ test("v4 安卓端主流程与体验优化静态校验", async () => {
   assert.match(home, /AppsHomeSkeleton/);
 
   assert.match(read("package.json"), /"version": "2\.78\.99"/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 190/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2.40.55"/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 192/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2.40.57"/);
 });

@@ -3,6 +3,7 @@ package com.heika.nativeapp.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.zIndex
 import dev.chrisbanes.haze.HazeState
 
 @Composable
@@ -337,7 +340,7 @@ fun HeikaGlassHeaderAction(
         hazeState = hazeState,
         modifier = modifier
             .height(36.dp)
-            .heikaElasticPress(activePress, inflateOnPress = true, glowShape = CircleShape)
+            .heikaElasticPress(activePress, inflateOnPress = true, glowShape = CircleShape, inflateAmount = 0.11f)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -380,6 +383,10 @@ fun SectionLabel(title: String, subtitle: String? = null, modifier: Modifier = M
 @Composable
 fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(HeikaRadii.control)
+    val motion = LocalHeikaMotion.current
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val chipBackground by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
         tween(HeikaMotion.control),
@@ -399,10 +406,18 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
     )
     Box(
         modifier
+            .heikaElasticPress(pressed, inflateOnPress = true, glowShape = shape, inflateAmount = 0.09f)
             .clip(shape)
             .background(chipBackground)
             .border(BorderStroke(1.dp, chipBorder), shape)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {
+                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            )
             .defaultMinSize(minHeight = 42.dp)
             .padding(horizontal = 15.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
@@ -432,6 +447,7 @@ fun GlassNavigationBar(
     val motion = LocalHeikaMotion.current
     val glassConfig = LocalHeikaGlassConfig.current
     val jelly = glassConfig.jellyStrength.coerceIn(0f, 1.8f)
+    val bloom = glassConfig.pressBloomStrength.coerceIn(0f, 1.8f)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -459,11 +475,42 @@ fun GlassNavigationBar(
         }
     }
 
-    val pressDamping = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.80f)
+    val pressDamping = (0.74f - 0.16f * jelly).coerceIn(0.46f, 0.84f)
+    // 底栏外框按压时轻微增大（对齐 iOS 液态玻璃呼吸感），随按压膨大强度调节。
+    val barTargetScale = if ((isPressed || isDragging) && bloom > 0.01f) {
+        (1f + 0.032f * (0.35f + 0.65f * bloom)).coerceIn(1f, 1.048f)
+    } else {
+        1f
+    }
+    val barPressScale by animateFloatAsState(
+        targetValue = barTargetScale,
+        animationSpec = spring(dampingRatio = (0.78f - 0.12f * jelly).coerceIn(0.54f, 0.88f), stiffness = 430f),
+        label = "nav-bar-press-scale",
+    )
+    // 悬浮液态水滴按压时膨大至底栏框外（静止高度 48dp -> 默认 ~61dp，上下各溢出约 3dp）。
+    val lensTargetScale = if ((isPressed || isDragging) && bloom > 0.01f) {
+        (1f + 0.28f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.38f)
+    } else {
+        1f
+    }
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed || isDragging) (1f + 0.11f * (0.4f + 0.6f * jelly)) else 1f,
-        animationSpec = spring(dampingRatio = pressDamping, stiffness = 430f),
+        targetValue = lensTargetScale,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
         label = "lens-press-scale",
+    )
+    val iconPressBoost by animateFloatAsState(
+        targetValue = if ((isPressed || isDragging) && bloom > 0.01f) {
+            (0.08f * (0.35f + 0.65f * bloom)).coerceIn(0f, 0.13f)
+        } else {
+            0f
+        },
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
+        label = "lens-icon-boost",
+    )
+    val lensElevation by animateDpAsState(
+        targetValue = if ((isPressed || isDragging) && bloom > 0.01f) 10.dp else 1.5.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "lens-elevation",
     )
     val velocityStretch = (abs(dragVelocity) * 0.020f * jelly).coerceIn(0f, 0.16f)
     val stretchX = (if (isDragging) 1f + velocityStretch else 1f) * pressScale
@@ -499,19 +546,25 @@ fun GlassNavigationBar(
             hazeState = hazeState,
             modifier = Modifier
                 .weight(1f)
-                .height(barHeight),
+                .height(barHeight)
+                .zIndex(if (isPressed || isDragging) 1f else 0f)
+                .graphicsLayer {
+                    scaleX = barPressScale
+                    scaleY = barPressScale
+                },
             tier = LiquidGlassTier.Navigation,
             shape = tabShape,
             contentPadding = PaddingValues(innerPad),
             glassColor = obsidianGlassBg,
             tintAlpha = liquidAlpha,
             refractionHeight = 11.dp,
-                            refractionAmount = 14.dp,
+            refractionAmount = 14.dp,
             dispersionAmount = 2.8.dp,
             vibrancy = 1.16f,
             rimWidth = 0.85.dp,
             rimIntensity = 1.0f,
             shadowElevation = 8.dp,
+            clipContent = false,
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -592,7 +645,7 @@ fun GlassNavigationBar(
                     Color(0xFFFFFFFF).copy(alpha = if (isPressed || isDragging) 0.96f else 0.88f)
                 }
 
-                // 悬浮液态水滴指示器（同心圆角 + Q 弹缩放 + 水滴按压扩散 + 定向细高光）
+                // 悬浮液态水滴指示器（可膨大出外胶囊边界 + Q 弹缩放 + 柔和悬浮阴影 + 定向细高光）
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(activeLensX, 0) }
@@ -602,14 +655,20 @@ fun GlassNavigationBar(
                             scaleX = stretchX
                             scaleY = squishY
                         }
+                        .shadow(
+                            elevation = lensElevation,
+                            shape = lensShape,
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.14f),
+                            spotColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.18f),
+                        )
                         .clip(lensShape)
-                        .heikaElasticPress(isPressed || isDragging, pressedScale = 0.97f)
                         .background(lensFillColor, lensShape)
                         .kyantLiquidSpecularRim(
                             shape = lensShape,
                             dark = false,
                             rimWidth = 0.75.dp,
-                            rimIntensity = if (isPressed || isDragging) 1.15f else 0.9f,
+                            rimIntensity = if (isPressed || isDragging) 1.25f else 0.9f,
                             drawMeniscusSheen = true,
                             enabled = true,
                         ),
@@ -626,6 +685,7 @@ fun GlassNavigationBar(
                             key = key,
                             label = tabLabels[idx],
                             lensProximity = lensProximity,
+                            pressBoost = iconPressBoost,
                             selected = selected == key,
                             dark = dark,
                             custom = decor.bar.icon(tabIcons[idx]),
@@ -640,7 +700,7 @@ fun GlassNavigationBar(
             hazeState = hazeState,
             modifier = Modifier
                 .size(barHeight)
-                .heikaElasticPress(publishPressed, pressedScale = 0.91f)
+                .heikaElasticPress(publishPressed, pressedScale = 0.91f, glowShape = CircleShape, inflateAmount = 0.13f)
                 .clip(CircleShape)
                 .clickable(
                     interactionSource = publishInteraction,
@@ -691,13 +751,14 @@ private fun RowScope.NavigationItem(
     key: String,
     label: String,
     lensProximity: Float,
+    pressBoost: Float = 0f,
     selected: Boolean,
     dark: Boolean,
     custom: com.heika.nativeapp.data.DecorIcon?,
 ) {
     val active = selected || lensProximity > 0.55f
-    // 水滴滑过图标时产生真实的透镜微放大效果（1.0 -> 1.14）
-    val iconScale = 0.96f + 0.14f * lensProximity
+    // 水滴滑过图标时产生真实的透镜微放大效果（1.0 -> 1.14，按压膨大时协同轻微放大）
+    val iconScale = 0.96f + (0.14f + pressBoost) * lensProximity
     // 选中态图标统一为高对比黑色 (#1C1C1E)，未选中统一中性灰 (#8E8E93)
     val activeTint = HeikaAppleGlass.LightInk
     val tint by animateColorAsState(
@@ -796,11 +857,38 @@ fun HeikaLiquidSegmentedBar(
         }
     }
 
-    val pressDamping = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.80f)
+    val pressDamping = (0.74f - 0.16f * jelly).coerceIn(0.46f, 0.84f)
+    val barTargetScale = if ((isPressed || isDragging) && bloom > 0.01f) {
+        (1f + 0.036f * (0.35f + 0.65f * bloom)).coerceIn(1f, 1.055f)
+    } else {
+        1f
+    }
+    val barPressScale by animateFloatAsState(
+        targetValue = barTargetScale,
+        animationSpec = spring(dampingRatio = (0.78f - 0.12f * jelly).coerceIn(0.54f, 0.88f), stiffness = 430f),
+        label = "seg-bar-press-scale",
+    )
+    val lensTargetScale = if ((isPressed || isDragging) && bloom > 0.01f) {
+        (1f + 0.28f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.38f)
+    } else {
+        1f
+    }
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed || isDragging) (1f + 0.10f * (0.25f + 0.75f * bloom)) else 1f,
-        animationSpec = spring(dampingRatio = pressDamping, stiffness = 430f),
+        targetValue = lensTargetScale,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
         label = "seg-press-scale",
+    )
+    val lensElevation by animateDpAsState(
+        targetValue = if ((isPressed || isDragging) && bloom > 0.01f) 9.dp else 1.5.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "seg-lens-elevation",
+    )
+    val labelPressBoost by animateFloatAsState(
+        targetValue = if ((isPressed || isDragging) && bloom > 0.01f) {
+            (0.06f * (0.35f + 0.65f * bloom)).coerceIn(0f, 0.10f)
+        } else 0f,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
+        label = "seg-label-boost",
     )
     val velocityStretch = (abs(dragVelocity) * 0.018f * jelly).coerceIn(0f, 0.14f)
     val stretchX = (if (isDragging) 1f + velocityStretch else 1f) * pressScale
@@ -815,7 +903,13 @@ fun HeikaLiquidSegmentedBar(
 
     HeikaLiquidGlassBox(
         hazeState = hazeState,
-        modifier = modifier.height(height),
+        modifier = modifier
+            .height(height)
+            .zIndex(if (isPressed || isDragging) 1f else 0f)
+            .graphicsLayer {
+                scaleX = barPressScale
+                scaleY = barPressScale
+            },
         tier = LiquidGlassTier.Navigation,
         shape = outerShape,
         contentPadding = PaddingValues(innerPad),
@@ -827,6 +921,7 @@ fun HeikaLiquidSegmentedBar(
         refractionAmount = 9.dp,
         dispersionAmount = 1.4.dp,
         shadowElevation = 4.dp,
+        clipContent = false,
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -910,13 +1005,20 @@ fun HeikaLiquidSegmentedBar(
                         scaleX = stretchX
                         scaleY = squishY
                     }
+                    .shadow(
+                        elevation = lensElevation,
+                        shape = lensShape,
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f),
+                        spotColor = Color.Black.copy(alpha = if (dark) 0.38f else 0.18f),
+                    )
                     .clip(lensShape)
                     .background(lensFillColor, lensShape)
                     .kyantLiquidSpecularRim(
                         shape = lensShape,
                         dark = false,
                         rimWidth = 0.75.dp,
-                        rimIntensity = if (isPressed || isDragging) 1.15f else 0.85f,
+                        rimIntensity = if (isPressed || isDragging) 1.25f else 0.85f,
                         drawMeniscusSheen = true,
                         enabled = true,
                     ),
@@ -928,7 +1030,9 @@ fun HeikaLiquidSegmentedBar(
             ) {
                 labels.forEachIndexed { idx, label ->
                     val distance = abs(lensPos.value - idx)
-                    val active = (idx == safeIndex && !isDragging) || (1f - distance) > 0.52f
+                    val proximity = (1f - distance).coerceIn(0f, 1f)
+                    val active = (idx == safeIndex && !isDragging) || proximity > 0.52f
+                    val itemScale = 1f + labelPressBoost * proximity
                     val textColor by animateColorAsState(
                         targetValue = if (active) HeikaAppleGlass.LightInk else MaterialTheme.colorScheme.onSurfaceVariant,
                         animationSpec = tween(HeikaMotion.control),
@@ -936,7 +1040,13 @@ fun HeikaLiquidSegmentedBar(
                     )
                     val icon = leadingIcons?.getOrNull(idx)
                     Row(
-                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = itemScale
+                                scaleY = itemScale
+                            },
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

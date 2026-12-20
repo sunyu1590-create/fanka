@@ -3,6 +3,7 @@ package com.heika.nativeapp.feature.apps
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -63,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -81,6 +83,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.data.AppCollectionItem
@@ -333,6 +336,9 @@ fun AppsGlassBottomBar(
 ) {
     val p = rememberAppsPalette()
     val motion = LocalHeikaMotion.current
+    val glassConfig = LocalHeikaGlassConfig.current
+    val jelly = glassConfig.jellyStrength.coerceIn(0f, 1.8f)
+    val bloom = glassConfig.pressBloomStrength.coerceIn(0f, 1.8f)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -341,143 +347,191 @@ fun AppsGlassBottomBar(
     val tabIcons = listOf(HeikaIcons.Home, HeikaIcons.Discovery, HeikaIcons.Download, HeikaIcons.Profile)
     val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
     val lastIndex = tabKeys.lastIndex
-    var lensPos by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    var pressedTab by remember { mutableStateOf<String?>(null) }
+    val lensPos = remember { Animatable(selectedIndex.toFloat()) }
+    var isPressed by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
-    var dragOrigin by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    var dragAccum by remember { mutableFloatStateOf(0f) }
-    var lensJob by remember { mutableStateOf<Job?>(null) }
+    var dragVelocity by remember { mutableFloatStateOf(0f) }
+    var lastHapticSlot by remember { mutableIntStateOf(selectedIndex) }
 
-    fun animateLensTo(target: Float) {
-        lensJob?.cancel()
-        lensJob = scope.launch {
-            animate(
-                initialValue = lensPos,
-                targetValue = target,
+    LaunchedEffect(selectedIndex, dragging) {
+        if (!dragging) {
+            lensPos.animateTo(
+                targetValue = selectedIndex.toFloat(),
                 animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-            ) { value, _ -> lensPos = value }
+            )
+            dragVelocity = 0f
         }
     }
 
-    LaunchedEffect(selectedIndex) {
-        if (!dragging) animateLensTo(selectedIndex.toFloat())
-    }
+    val pressDamping = (0.74f - 0.16f * jelly).coerceIn(0.46f, 0.84f)
+    val barPressScale by animateFloatAsState(
+        targetValue = if ((isPressed || dragging) && bloom > 0.01f) {
+            (1f + 0.032f * (0.35f + 0.65f * bloom)).coerceIn(1f, 1.048f)
+        } else 1f,
+        animationSpec = spring(dampingRatio = (0.78f - 0.12f * jelly).coerceIn(0.54f, 0.88f), stiffness = 430f),
+        label = "apps-bar-press-scale",
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if ((isPressed || dragging) && bloom > 0.01f) {
+            (1f + 0.28f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.38f)
+        } else 1f,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
+        label = "apps-lens-press-scale",
+    )
+    val iconPressBoost by animateFloatAsState(
+        targetValue = if ((isPressed || dragging) && bloom > 0.01f) {
+            (0.08f * (0.35f + 0.65f * bloom)).coerceIn(0f, 0.13f)
+        } else 0f,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
+        label = "apps-icon-boost",
+    )
+    val lensElevation by animateDpAsState(
+        targetValue = if ((isPressed || dragging) && bloom > 0.01f) 10.dp else 1.5.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "apps-lens-elev",
+    )
+    val velocityStretch = (kotlin.math.abs(dragVelocity) * 0.020f * jelly).coerceIn(0f, 0.16f)
+    val stretchX = (if (dragging) 1f + velocityStretch else 1f) * pressScale
+    val squishY = (if (dragging) 1f - velocityStretch * 0.65f else 1f) * pressScale
 
     HeikaLiquidGlassBox(
         hazeState = hazeState,
         modifier = modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .height(62.dp),
+            .height(62.dp)
+            .zIndex(if (isPressed || dragging) 1f else 0f)
+            .graphicsLayer {
+                scaleX = barPressScale
+                scaleY = barPressScale
+            },
         tier = LiquidGlassTier.Navigation,
         shape = RoundedCornerShape(31.dp),
         contentPadding = PaddingValues(6.dp),
         shadowElevation = 10.dp,
         rimWidth = 0.85.dp,
+        clipContent = false,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(tabKeys) {
+                    val count = tabKeys.size
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slotW = size.width.toFloat() / count.coerceAtLeast(1)
+                        if (slotW <= 1f) return@awaitEachGesture
+                        isPressed = true
+                        val startIdx = (down.position.x / slotW).toInt().coerceIn(0, count - 1)
+                        lastHapticSlot = startIdx
+                        var lastX = down.position.x
+                        var lastTime = down.uptimeMillis
+                        var dragged = false
+                        val touchSlop = viewConfiguration.touchSlop
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                val targetIdx = if (dragged) lensPos.value.roundToInt().coerceIn(0, lastIndex) else startIdx
+                                isPressed = false
+                                dragging = false
+                                dragVelocity = 0f
+                                if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(tabKeys[targetIdx])
+                                scope.launch {
+                                    lensPos.animateTo(
+                                        targetValue = targetIdx.toFloat(),
+                                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                                    )
+                                }
+                                break
+                            }
+                            val dx = change.position.x - down.position.x
+                            if (!dragged && kotlin.math.abs(dx) > touchSlop * 0.6f) {
+                                dragged = true
+                                dragging = true
+                            }
+                            if (dragged) {
+                                change.consume()
+                                val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L).toFloat()
+                                val vx = (change.position.x - lastX) / dt
+                                dragVelocity = (vx * 2.2f).coerceIn(-6f, 6f)
+                                lastX = change.position.x
+                                lastTime = change.uptimeMillis
+                                val clamped = ((change.position.x / slotW) - 0.5f).coerceIn(0f, lastIndex.toFloat())
+                                scope.launch { lensPos.snapTo(clamped) }
+                                val hoverIdx = clamped.roundToInt().coerceIn(0, lastIndex)
+                                if (hoverIdx != lastHapticSlot) {
+                                    lastHapticSlot = hoverIdx
+                                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        }
+                    }
+                },
+        ) {
             val slotWidthDp = maxWidth / tabKeys.size.coerceAtLeast(1)
             val slotWidthPx = with(density) { slotWidthDp.toPx() }
-            val lensFill = if (p.dark) Color(0xFFEBEBF0).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.90f)
-            val lensX = (lensPos * slotWidthPx).roundToInt()
-            var lastHapticSlot by remember { mutableIntStateOf(selectedIndex) }
+            val lensFill = if (p.dark) {
+                Color(0xFFEBEBF0).copy(alpha = if (isPressed || dragging) 0.92f else 0.84f)
+            } else {
+                Color.White.copy(alpha = if (isPressed || dragging) 0.96f else 0.90f)
+            }
+            val lensX = (lensPos.value * slotWidthPx).roundToInt()
 
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(slotWidthPx, selectedIndex) {
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                dragging = true
-                                lensJob?.cancel()
-                                dragOrigin = lensPos
-                                dragAccum = 0f
-                                lastHapticSlot = lensPos.roundToInt().coerceIn(0, lastIndex)
-                                pressedTab = null
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                dragAccum += dragAmount
-                                val next = (dragOrigin + dragAccum / slotWidthPx).coerceIn(0f, lastIndex.toFloat())
-                                lensPos = next
-                                val slot = next.roundToInt().coerceIn(0, lastIndex)
-                                if (slot != lastHapticSlot) {
-                                    lastHapticSlot = slot
-                                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            },
-                            onDragEnd = {
-                                dragging = false
-                                val target = lensPos.roundToInt().coerceIn(0, lastIndex)
-                                if (target != selectedIndex) onSelect(tabKeys[target])
-                                animateLensTo(target.toFloat())
-                            },
-                            onDragCancel = {
-                                dragging = false
-                                animateLensTo(selectedIndex.toFloat())
-                            },
-                        )
-                    },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(lensX, 0) }
-                        .width(slotWidthDp)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            val activePressed = pressedTab == tabKeys.getOrNull(selectedIndex)
-                            val s = when {
-                                dragging -> 1.075f
-                                activePressed -> 1.06f
-                                else -> 1f
-                            }
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .clip(CircleShape)
-                        .background(lensFill, CircleShape)
-                        .kyantLiquidSpecularRim(
-                            shape = CircleShape,
-                            dark = false,
-                            rimWidth = 0.75.dp,
-                            rimIntensity = if (dragging || pressedTab != null) 1.15f else 0.9f,
-                            drawMeniscusSheen = true,
-                            enabled = true,
-                        ),
-                )
+                    .offset { IntOffset(lensX, 0) }
+                    .width(slotWidthDp)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = stretchX
+                        scaleY = squishY
+                    }
+                    .shadow(
+                        elevation = lensElevation,
+                        shape = CircleShape,
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = if (p.dark) 0.34f else 0.14f),
+                        spotColor = Color.Black.copy(alpha = if (p.dark) 0.42f else 0.18f),
+                    )
+                    .clip(CircleShape)
+                    .background(lensFill, CircleShape)
+                    .kyantLiquidSpecularRim(
+                        shape = CircleShape,
+                        dark = false,
+                        rimWidth = 0.75.dp,
+                        rimIntensity = if (isPressed || dragging) 1.25f else 0.9f,
+                        drawMeniscusSheen = true,
+                        enabled = true,
+                    ),
+            )
 
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    tabKeys.forEachIndexed { index, key ->
-                        val active = key == selectedTab
-                        val interaction = remember(key) { MutableInteractionSource() }
-                        val pressed by interaction.collectIsPressedAsState()
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .heikaElasticPress(pressed && !dragging, pressedScale = 0.90f, glowShape = CircleShape)
-                                .clip(CircleShape)
-                                .clickable(interactionSource = interaction, indication = null) {
-                                    pressedTab = key
-                                    if (motion.haptics) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    onSelect(key)
-                                    animateLensTo(index.toFloat())
-                                    pressedTab = null
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = tabIcons[index],
-                                contentDescription = tabLabels[index],
-                                tint = if (active) Color(0xFF111113) else p.ink3,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabKeys.forEachIndexed { index, key ->
+                    val distance = kotlin.math.abs(lensPos.value - index)
+                    val proximity = (1f - distance).coerceIn(0f, 1f)
+                    val active = key == selectedTab || proximity > 0.55f
+                    val iconScale = 0.96f + (0.14f + iconPressBoost) * proximity
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = tabIcons[index],
+                            contentDescription = tabLabels[index],
+                            tint = if (active) Color(0xFF111113) else p.ink3,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }

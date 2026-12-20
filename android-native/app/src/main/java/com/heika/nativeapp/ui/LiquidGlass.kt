@@ -65,7 +65,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,6 +75,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -648,6 +648,7 @@ fun Modifier.heikaElasticPress(
     enableGlow: Boolean = true,
     inflateOnPress: Boolean = true,
     glowShape: Shape = RoundedCornerShape(999.dp),
+    inflateAmount: Float = 0.105f,
 ): Modifier = composed {
     val config = LocalHeikaGlassConfig.current
     val motion = LocalHeikaMotion.current
@@ -656,26 +657,27 @@ fun Modifier.heikaElasticPress(
     val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
     val bloomStrength = config.pressBloomStrength.coerceIn(0f, 1.8f)
     val targetScale = if (inflateOnPress && bloomStrength > 0.01f) {
-        (1f + 0.055f * (0.35f + 0.65f * bloomStrength)).coerceAtMost(1.075f)
+        (1f + inflateAmount * (0.32f + 0.68f * bloomStrength) * (0.70f + 0.30f * jelly)).coerceIn(1f, 1.26f)
     } else if (inflateOnPress) {
         1f
     } else {
         1f - (1f - pressedScale) * (0.45f + 0.55f * jelly)
     }
-    val damping = (0.78f - 0.12f * jelly).coerceIn(0.58f, 0.88f)
+    val damping = (0.76f - 0.14f * jelly).coerceIn(0.50f, 0.86f)
     val scale by animateFloatAsState(
         targetValue = if (pressed) targetScale else 1f,
-        animationSpec = spring(dampingRatio = damping, stiffness = 460f),
+        animationSpec = spring(dampingRatio = damping, stiffness = 440f),
         label = "elastic-press-scale",
     )
     val sheenAlpha by animateFloatAsState(
         targetValue = if (pressed && enableGlow && bloomStrength > 0.01f) {
-            (0.11f * bloomStrength).coerceIn(0f, 0.16f)
+            (0.13f * bloomStrength).coerceIn(0f, 0.20f)
         } else 0f,
         animationSpec = tween(130),
         label = "elastic-press-sheen",
     )
     this
+        .zIndex(if (pressed && inflateOnPress) 1f else 0f)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -719,6 +721,7 @@ fun HeikaLiquidGlassBox(
     drawMeniscusSheen: Boolean = true,
     shadowElevation: Dp = 7.dp,
     borderColor: Color? = null,
+    clipContent: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = LocalHeikaDark.current
@@ -794,19 +797,21 @@ fun HeikaLiquidGlassBox(
         Color.White.copy(alpha = if (isMenuTier) 0.18f else 0.28f)
     }
 
+    val glassSurfaceMod = Modifier
+        .clip(shape)
+        .kyantLiquidSpecularRim(
+            shape = shape,
+            dark = dark,
+            rimWidth = rimWidth,
+            rimIntensity = config.rimBrightness * rimIntensity,
+            drawMeniscusSheen = drawMeniscusSheen && glassOn,
+            baseBorderColor = borderColor ?: if (!dark) Color.Black.copy(alpha = 0.22f) else null,
+            enabled = true,
+        )
+
     Box(
         propagateMinConstraints = true,
-        modifier = modifier
-            .clip(shape)
-            .kyantLiquidSpecularRim(
-                shape = shape,
-                dark = dark,
-                rimWidth = rimWidth,
-                rimIntensity = config.rimBrightness * rimIntensity,
-                drawMeniscusSheen = drawMeniscusSheen && glassOn,
-                baseBorderColor = borderColor ?: if (!dark) Color.Black.copy(alpha = 0.22f) else null,
-                enabled = true,
-            ),
+        modifier = if (clipContent) modifier.then(glassSurfaceMod) else modifier,
     ) {
         if (hazeState != null && (glassOn || blurOnlyMode)) {
             val useLens = glassOn && shaderActive && resolvedRefractionH > 0.dp && resolvedRefractionAmt > 0.dp
@@ -815,6 +820,7 @@ fun HeikaLiquidGlassBox(
             Box(
                 Modifier
                     .matchParentSize()
+                    .then(if (clipContent) Modifier else glassSurfaceMod)
                     .then(
                         if (useLens) {
                             Modifier.kyantLiquidLensLayer(
@@ -855,6 +861,7 @@ fun HeikaLiquidGlassBox(
             Box(
                 Modifier
                     .matchParentSize()
+                    .then(if (clipContent) Modifier else glassSurfaceMod)
                     .background(baseColor.copy(alpha = effectiveAlpha), shape),
             )
         }
@@ -891,7 +898,7 @@ fun HeikaLiquidGlassIconButton(
         hazeState = hazeState,
         modifier = modifier
             .size(size)
-            .heikaElasticPress(pressed, pressedScale = 0.89f)
+            .heikaElasticPress(pressed, pressedScale = 0.89f, glowShape = CircleShape, inflateAmount = 0.14f)
             .clip(CircleShape)
             .clickable(
                 interactionSource = interaction,
@@ -927,7 +934,9 @@ fun HeikaLiquidSwitch(
 ) {
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
-    val jelly = LocalHeikaGlassConfig.current.jellyStrength.coerceIn(0f, 1.8f)
+    val glassConfig = LocalHeikaGlassConfig.current
+    val jelly = glassConfig.jellyStrength.coerceIn(0f, 1.8f)
+    val bloom = glassConfig.pressBloomStrength.coerceIn(0f, 1.8f)
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -937,7 +946,7 @@ fun HeikaLiquidSwitch(
     val pad = 3.dp
     val knobH = trackH - pad * 2
     val stretchedW = (knobH.value + 7f * (0.4f + 0.6f * jelly)).dp
-    val damping = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.82f)
+    val damping = (0.74f - 0.16f * jelly).coerceIn(0.46f, 0.84f)
     val knobW by animateDpAsState(
         targetValue = if (pressed && enabled) stretchedW else knobH,
         animationSpec = spring(dampingRatio = damping, stiffness = 430f),
@@ -948,6 +957,33 @@ fun HeikaLiquidSwitch(
         animationSpec = spring(dampingRatio = damping, stiffness = 420f),
         label = "lswitch-ox",
     )
+    // 按住时轨道轻微增大，水滴滑块膨大突破轨道上下框外（对齐底栏液态玻璃手感）
+    val trackScale by animateFloatAsState(
+        targetValue = if (pressed && enabled && bloom > 0.01f) {
+            (1f + 0.045f * (0.35f + 0.65f * bloom)).coerceIn(1f, 1.07f)
+        } else 1f,
+        animationSpec = spring(dampingRatio = (0.78f - 0.12f * jelly).coerceIn(0.54f, 0.88f), stiffness = 430f),
+        label = "lswitch-track-scale",
+    )
+    val knobScaleY by animateFloatAsState(
+        targetValue = if (pressed && enabled && bloom > 0.01f) {
+            (1f + 0.28f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.38f)
+        } else 1f,
+        animationSpec = spring(dampingRatio = damping, stiffness = 410f),
+        label = "lswitch-knob-sy",
+    )
+    val knobScaleX by animateFloatAsState(
+        targetValue = if (pressed && enabled && bloom > 0.01f) {
+            (1f + 0.14f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.24f)
+        } else 1f,
+        animationSpec = spring(dampingRatio = damping, stiffness = 410f),
+        label = "lswitch-knob-sx",
+    )
+    val knobElevation by animateDpAsState(
+        targetValue = if (pressed && enabled && bloom > 0.01f) 7.dp else 2.5.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "lswitch-knob-elev",
+    )
     val trackColor by animateColorAsState(
         targetValue = when {
             checked -> if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
@@ -956,22 +992,18 @@ fun HeikaLiquidSwitch(
         animationSpec = tween(180),
         label = "lswitch-track",
     )
-    val knobBg = if (pressed) Color.White.copy(alpha = 0.72f) else Color.White
+    val knobBg = if (pressed) Color.White.copy(alpha = 0.80f) else Color.White
+    val pillShape = RoundedCornerShape(999.dp)
 
     Box(
         modifier = modifier
             .width(trackW)
             .height(trackH)
-            .clip(RoundedCornerShape(999.dp))
-            .background(trackColor)
-            .kyantLiquidSpecularRim(
-                shape = RoundedCornerShape(999.dp),
-                dark = dark,
-                rimWidth = 0.7.dp,
-                rimIntensity = if (checked) 0.95f else 0.55f,
-                drawMeniscusSheen = false,
-                enabled = true,
-            )
+            .zIndex(if (pressed) 1f else 0f)
+            .graphicsLayer {
+                scaleX = trackScale
+                scaleY = trackScale
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -983,18 +1015,42 @@ fun HeikaLiquidSwitch(
             ),
     ) {
         Box(
+            Modifier
+                .matchParentSize()
+                .clip(pillShape)
+                .background(trackColor)
+                .kyantLiquidSpecularRim(
+                    shape = pillShape,
+                    dark = dark,
+                    rimWidth = 0.7.dp,
+                    rimIntensity = if (checked) 0.95f else 0.55f,
+                    drawMeniscusSheen = false,
+                    enabled = true,
+                ),
+        )
+        Box(
             modifier = Modifier
                 .offset(x = knobOffsetX, y = pad)
                 .width(knobW)
                 .height(knobH)
-                .shadow(2.5.dp, RoundedCornerShape(999.dp))
-                .clip(RoundedCornerShape(999.dp))
+                .graphicsLayer {
+                    scaleX = knobScaleX
+                    scaleY = knobScaleY
+                }
+                .shadow(
+                    elevation = knobElevation,
+                    shape = pillShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = if (dark) 0.34f else 0.16f),
+                    spotColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.22f),
+                )
+                .clip(pillShape)
                 .background(knobBg)
                 .kyantLiquidSpecularRim(
-                    shape = RoundedCornerShape(999.dp),
+                    shape = pillShape,
                     dark = false,
                     rimWidth = 0.8.dp,
-                    rimIntensity = if (pressed) 1.3f else 0.8f,
+                    rimIntensity = if (pressed) 1.35f else 0.8f,
                     drawMeniscusSheen = true,
                     enabled = true,
                 ),

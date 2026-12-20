@@ -25,7 +25,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextButton
@@ -98,7 +97,7 @@ internal fun ChatToggleRow(
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
             subtitle?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        com.heika.nativeapp.ui.HeikaLiquidSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

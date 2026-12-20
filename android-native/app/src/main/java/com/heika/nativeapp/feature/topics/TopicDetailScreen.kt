@@ -7,6 +7,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ import com.heika.nativeapp.data.TopicSummary
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaLiquidSegmentedBar
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaShareBus
 import com.heika.nativeapp.ui.HeikaSharePayload
@@ -73,6 +76,7 @@ import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.TopicIconSize
 import com.heika.nativeapp.ui.TopicIconVariant
+import com.heika.nativeapp.ui.heikaElasticPress
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -461,17 +465,22 @@ fun TopicDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // 主按钮（冷银克制对比，统一 40.dp 等高全胶囊）
+                        // 主按钮（冷银克制对比，统一 40.dp 等高全胶囊 + 单按钮按压膨大）
                         val primaryBg = if (topic?.following == true) (if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)) else (if (dark) Color(0xFFF2F3F5) else Color(0xFF1C1C1E))
                         val primaryFg = if (topic?.following == true) onBg else (if (dark) Color(0xFF0B0C0F) else Color.White)
+                        val followInteraction = remember { MutableInteractionSource() }
+                        val followPressed by followInteraction.collectIsPressedAsState()
+                        val publishInteraction = remember { MutableInteractionSource() }
+                        val publishPressed by publishInteraction.collectIsPressedAsState()
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(40.dp)
+                                .heikaElasticPress(followPressed && topic != null, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.075f)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(primaryBg)
                                 .border(0.6.dp, if (topic?.following == true) hairline else Color.Transparent, RoundedCornerShape(999.dp))
-                                .clickable(enabled = topic != null) { viewModel.toggleFollow() },
+                                .clickable(interactionSource = followInteraction, indication = null, enabled = topic != null) { viewModel.toggleFollow() },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -491,8 +500,9 @@ fun TopicDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(40.dp)
+                                .heikaElasticPress(publishPressed, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.075f)
                                 .clip(RoundedCornerShape(999.dp))
-                                .clickable { onPublishWithTopic(displayTitle) },
+                                .clickable(interactionSource = publishInteraction, indication = null) { onPublishWithTopic(displayTitle) },
                         ) {
                             Text(
                                 text = "参与发布",
@@ -639,63 +649,40 @@ fun TopicDetailScreen(
                 }
             }
 
-            // 统一长条液态玻璃排序分段器 + 同系全胶囊频道筛选（彻底消除方形混用）
+            // 统一长条液态玻璃排序分段器（支持拖动与水滴膨大出框）+ 同系全胶囊频道筛选
             item(key = "filters") {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HeikaLiquidGlassBox(
+                    val sortKeys = remember { listOf("latest", "hot", "featured") }
+                    val sortLabels = remember { listOf("最新", "最热", "精选") }
+                    HeikaLiquidSegmentedBar(
+                        labels = sortLabels,
+                        selectedIndex = sortKeys.indexOf(state.sort).coerceAtLeast(0),
+                        onSelect = { idx -> viewModel.load(topicName, sort = sortKeys[idx], channel = state.channel) },
                         hazeState = hazeState,
-                        tier = LiquidGlassTier.Navigation,
-                        shape = RoundedCornerShape(999.dp),
-                        contentPadding = PaddingValues(3.dp),
-                        shadowElevation = 0.dp,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            listOf("latest" to "最新", "hot" to "最热", "featured" to "精选").forEach { (key, label) ->
-                                val active = state.sort == key
-                                val segBg by animateColorAsState(
-                                    if (active) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent,
-                                    spring(stiffness = Spring.StiffnessMediumLow),
-                                    label = "topic-sort-bg",
-                                )
-                                val segFg by animateColorAsState(
-                                    if (active) (if (dark) Color.Black else Color.White) else muted,
-                                    spring(stiffness = Spring.StiffnessMediumLow),
-                                    label = "topic-sort-fg",
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .height(28.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(segBg)
-                                        .clickable { viewModel.load(topicName, sort = key, channel = state.channel) }
-                                        .padding(horizontal = 11.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        label,
-                                        color = segFg,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        height = 34.dp,
+                        fontSize = 12.sp,
+                        modifier = Modifier.width(168.dp),
+                    )
+
+                    Spacer(Modifier.weight(1f))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         listOf("all" to "全部", "community" to "社区", "ai" to "AI").forEach { (key, label) ->
                             val active = state.channel == key
+                            val chInteraction = remember(key) { MutableInteractionSource() }
+                            val chPressed by chInteraction.collectIsPressedAsState()
                             Box(
                                 modifier = Modifier
                                     .height(28.dp)
+                                    .heikaElasticPress(chPressed, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.12f)
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(if (active) (if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)) else Color.Transparent)
                                     .border(0.6.dp, if (active) hairline else Color.Transparent, RoundedCornerShape(999.dp))
-                                    .clickable { viewModel.load(topicName, sort = state.sort, channel = key) }
+                                    .clickable(interactionSource = chInteraction, indication = null) { viewModel.load(topicName, sort = state.sort, channel = key) }
                                     .padding(horizontal = 9.dp),
                                 contentAlignment = Alignment.Center,
                             ) {

@@ -4,11 +4,14 @@ package com.heika.nativeapp.feature.search
 
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.heikaElasticPress
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -213,13 +216,14 @@ fun SearchScreen(
         }
 
         if (state.submittedQuery.isNotBlank()) {
-            // 长条液态玻璃范围分段选择器
+            // 长条液态玻璃范围分段选择器（支持按压膨大与外框呼应）
             com.heika.nativeapp.ui.HeikaLiquidGlassBox(
                 hazeState = null,
                 tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
                 shape = RoundedCornerShape(999.dp),
                 contentPadding = PaddingValues(3.dp),
                 shadowElevation = 0.dp,
+                clipContent = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 2.dp),
@@ -242,6 +246,8 @@ fun SearchScreen(
                             else -> null
                         }
                         val selected = state.kind == key
+                        val segInteraction = remember(key) { MutableInteractionSource() }
+                        val segPressed by segInteraction.collectIsPressedAsState()
                         val pillBg by animateColorAsState(
                             if (selected) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent,
                             spring(stiffness = Spring.StiffnessMediumLow),
@@ -254,9 +260,13 @@ fun SearchScreen(
                         )
                         Row(
                             modifier = Modifier
+                                .heikaElasticPress(segPressed, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.11f)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(pillBg)
-                                .clickable {
+                                .clickable(
+                                    interactionSource = segInteraction,
+                                    indication = null,
+                                ) {
                                     if (state.kind != key) {
                                         viewModel.setKind(key)
                                         HeikaNoticeBus.showSelection("搜索范围：$label")
@@ -305,9 +315,12 @@ fun SearchScreen(
                 ) {
                     searchSorts.forEach { (key, label) ->
                         val selected = state.sort == key
+                        val sortInteraction = remember(key) { MutableInteractionSource() }
+                        val sortPressed by sortInteraction.collectIsPressedAsState()
                         Text(
                             label,
                             Modifier
+                                .heikaElasticPress(sortPressed, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.10f)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     if (selected) {
@@ -321,7 +334,10 @@ fun SearchScreen(
                                     if (selected) hairline else Color.Transparent,
                                     RoundedCornerShape(999.dp),
                                 )
-                                .clickable { viewModel.setSort(key) }
+                                .clickable(
+                                    interactionSource = sortInteraction,
+                                    indication = null,
+                                ) { viewModel.setSort(key) }
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
                             color = if (selected) onBg else muted,
                             fontSize = 11.sp,
@@ -330,10 +346,13 @@ fun SearchScreen(
                         )
                     }
                 }
+                val listViewInteraction = remember { MutableInteractionSource() }
+                val listViewPressed by listViewInteraction.collectIsPressedAsState()
+                val gridViewInteraction = remember { MutableInteractionSource() }
+                val gridViewPressed by gridViewInteraction.collectIsPressedAsState()
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (dark) Color(0xFF14161B) else Color(0xFFF3F4F6))
+                        .background(if (dark) Color(0xFF14161B) else Color(0xFFF3F4F6), RoundedCornerShape(9.dp))
                         .border(0.6.dp, hairline, RoundedCornerShape(9.dp))
                         .padding(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -341,9 +360,10 @@ fun SearchScreen(
                     Box(
                         modifier = Modifier
                             .size(width = 28.dp, height = 24.dp)
+                            .heikaElasticPress(listViewPressed, inflateOnPress = true, glowShape = RoundedCornerShape(6.dp), inflateAmount = 0.16f)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (!gridMode) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent)
-                            .clickable { gridMode = false },
+                            .clickable(interactionSource = listViewInteraction, indication = null) { gridMode = false },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -356,9 +376,10 @@ fun SearchScreen(
                     Box(
                         modifier = Modifier
                             .size(width = 28.dp, height = 24.dp)
+                            .heikaElasticPress(gridViewPressed, inflateOnPress = true, glowShape = RoundedCornerShape(6.dp), inflateAmount = 0.16f)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (gridMode) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent)
-                            .clickable { gridMode = true },
+                            .clickable(interactionSource = gridViewInteraction, indication = null) { gridMode = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

@@ -1044,7 +1044,7 @@ fun SettingsDetailScreen(
                                 HeikaIconRes.Notifications,
                                 enabled = comments != null,
                                 trailing = {
-                                    Switch(
+                                    com.heika.nativeapp.ui.HeikaLiquidSwitch(
                                         checked = comments == true,
                                         enabled = comments != null,
                                         onCheckedChange = { value ->

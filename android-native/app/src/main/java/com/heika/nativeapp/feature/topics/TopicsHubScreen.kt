@@ -51,6 +51,7 @@ import com.heika.nativeapp.data.TopicSummary
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaLiquidSegmentedBar
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaTopicIcon
 import com.heika.nativeapp.ui.LiquidGlassTier
@@ -225,34 +226,19 @@ fun TopicsHubScreen(
                 }
             }
 
-            // Tab 切换：热门 / 已订阅 / 最新
+            // Tab 切换：热门 / 已订阅 / 最新（统一液态玻璃分段条，支持拖动与水滴膨大出框）
             item(key = "tabs") {
-                Row(
+                val tabKeys = remember { listOf("hot", "followed", "latest") }
+                val tabLabels = remember { listOf("热门", "已订阅", "最新") }
+                HeikaLiquidSegmentedBar(
+                    labels = tabLabels,
+                    selectedIndex = tabKeys.indexOf(state.tab).coerceAtLeast(0),
+                    onSelect = { idx -> viewModel.setTab(tabKeys[idx]) },
+                    hazeState = hazeState,
+                    height = 38.dp,
+                    fontSize = 12.5.sp,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("hot" to "热门", "followed" to "已订阅", "latest" to "最新").forEach { (key, label) ->
-                        val active = state.tab == key
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (active) (if (dark) Color.White else Color(0xFF1C1C1E))
-                                    else cardBg,
-                                )
-                                .border(0.6.dp, if (active) Color.Transparent else hairline, RoundedCornerShape(999.dp))
-                                .clickable { viewModel.setTab(key) }
-                                .padding(horizontal = 16.dp, vertical = 7.dp),
-                        ) {
-                            Text(
-                                label,
-                                color = if (active) (if (dark) Color.Black else Color.White) else muted,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            )
-                        }
-                    }
-                }
+                )
             }
 
             if (state.loading) {

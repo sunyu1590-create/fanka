@@ -2,13 +2,15 @@ package com.heika.nativeapp.feature.settings
 
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,6 +61,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaGlassHeaderAction
 import com.heika.nativeapp.ui.HeikaAppleGlass
@@ -70,6 +78,8 @@ import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaGlassConfig
 import com.heika.nativeapp.ui.LocalHeikaGlassPreset
 import com.heika.nativeapp.ui.heikaElasticPress
+import com.heika.nativeapp.ui.kyantLiquidSpecularRim
+import com.heika.nativeapp.ui.LocalHeikaMotion
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.abs
@@ -95,18 +105,47 @@ fun LiquidGlassSettingsScreen(
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val sampleOffsetX = remember { Animatable(0f) }
+    val haptics = LocalHapticFeedback.current
+    val motion = LocalHeikaMotion.current
+    var previewTab by remember { mutableIntStateOf(1) }
+    val previewLensPos = remember { Animatable(1f) }
+    var samplePressed by remember { mutableStateOf(false) }
     var draggingSample by remember { mutableStateOf(false) }
     var dragVelocity by remember { mutableFloatStateOf(0f) }
+    var lastHapticTab by remember { mutableIntStateOf(1) }
 
     val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
+    val bloom = config.pressBloomStrength.coerceIn(0f, 1.8f)
+    val pressDamping = (0.74f - 0.16f * jelly).coerceIn(0.46f, 0.84f)
+    val barPressScale by animateFloatAsState(
+        targetValue = if ((samplePressed || draggingSample) && bloom > 0.01f) {
+            (1f + 0.032f * (0.35f + 0.65f * bloom)).coerceIn(1f, 1.048f)
+        } else 1f,
+        animationSpec = spring(dampingRatio = (0.78f - 0.12f * jelly).coerceIn(0.54f, 0.88f), stiffness = 430f),
+        label = "preview-bar-scale",
+    )
     val pressScale by animateFloatAsState(
-        targetValue = if (draggingSample) (1f + 0.08f * (0.4f + 0.6f * jelly)) else 1f,
-        animationSpec = spring(dampingRatio = (0.72f - 0.16f * jelly).coerceIn(0.42f, 0.82f), stiffness = 430f),
+        targetValue = if ((samplePressed || draggingSample) && bloom > 0.01f) {
+            (1f + 0.28f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.38f)
+        } else 1f,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
         label = "preview-pill-scale",
     )
-    val stretchX = (if (draggingSample) 1f + (abs(dragVelocity) * 0.014f).coerceIn(0f, 0.14f) * jelly else 1f) * pressScale
-    val squishY = (if (draggingSample) 1f - (abs(dragVelocity) * 0.008f).coerceIn(0f, 0.09f) * jelly else 1f) * pressScale
+    val previewLensElevation by animateDpAsState(
+        targetValue = if ((samplePressed || draggingSample) && bloom > 0.01f) 10.dp else 1.5.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "preview-lens-elev",
+    )
+    val previewIconBoost by animateFloatAsState(
+        targetValue = if ((samplePressed || draggingSample) && bloom > 0.01f) {
+            (0.08f * (0.35f + 0.65f * bloom)).coerceIn(0f, 0.13f)
+        } else 0f,
+        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
+        label = "preview-icon-boost",
+    )
+    val velocityStretch = (abs(dragVelocity) * 0.020f * jelly).coerceIn(0f, 0.16f)
+    val stretchX = (if (draggingSample) 1f + velocityStretch else 1f) * pressScale
+    val squishY = (if (draggingSample) 1f - velocityStretch * 0.65f else 1f) * pressScale
 
     Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         BackHeader(
@@ -213,7 +252,7 @@ fun LiquidGlassSettingsScreen(
                 }
             }
 
-            // 干净高对比实时光学测试舞台：左纯白海报区 + 右深色画布区，无会被遮挡的说明文字。
+            // 干净高对比实时光学测试舞台：左纯白海报区 + 右深色画布区，悬浮可按压/拖动的真实底栏样本与单按钮。
             val previewShape = RoundedCornerShape(HeikaRadii.group)
             BoxWithConstraints(
                 Modifier
@@ -222,7 +261,9 @@ fun LiquidGlassSettingsScreen(
                     .clip(previewShape)
                     .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), previewShape),
             ) {
-                val maxOffsetPx = with(density) { (maxWidth - 210.dp).coerceAtLeast(24.dp).toPx() * 0.48f }
+                val sampleBarH = 54.dp
+                val sampleInnerPad = 4.dp
+                val sampleLensShape = RoundedCornerShape(sampleBarH / 2 - sampleInnerPad)
 
                 Row(Modifier.fillMaxSize().hazeSource(previewHaze)) {
                     // 左半：纯白海报高对比几何色块与大字
@@ -286,87 +327,208 @@ fun LiquidGlassSettingsScreen(
                     }
                 }
 
-                // 可直接点击按压或左右拖动体验 Q 弹、按压膨大与实时折射的悬浮液态玻璃样本
+                // 真实复刻主底栏按压/拖动体验：水滴膨大冲破外胶囊边界 + 外框微增 + 右侧独立单按钮膨大测试
                 CompositionLocalProvider(
                     LocalHeikaDark provides previewDark,
                     LocalHeikaGlassPreset provides activePreset,
                     LocalHeikaGlassConfig provides config,
                 ) {
-                    val sampleInteraction = remember { MutableInteractionSource() }
-                    val samplePressed by sampleInteraction.collectIsPressedAsState()
-                    Box(
-                        Modifier
-                            .align(Alignment.Center)
-                            .offset { IntOffset(sampleOffsetX.value.roundToInt(), 0) }
-                            .graphicsLayer {
-                                scaleX = stretchX
-                                scaleY = squishY
-                            }
-                            .pointerInput(maxOffsetPx) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = { draggingSample = true },
-                                    onDragEnd = {
-                                        draggingSample = false
-                                        dragVelocity = 0f
-                                        scope.launch {
-                                            sampleOffsetX.animateTo(
-                                                0f,
-                                                spring(dampingRatio = (0.70f - 0.16f * jelly).coerceIn(0.42f, 0.80f), stiffness = 360f),
-                                            )
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        draggingSample = false
-                                        dragVelocity = 0f
-                                        scope.launch { sampleOffsetX.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 380f)) }
-                                    },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragVelocity = (dragAmount * 0.6f).coerceIn(-8f, 8f)
-                                        val next = (sampleOffsetX.value + dragAmount).coerceIn(-maxOffsetPx, maxOffsetPx)
-                                        scope.launch { sampleOffsetX.snapTo(next) }
-                                    },
-                                )
-                            },
+                    val sampleIcons = listOf(HeikaIcons.Home, HeikaIcons.Discovery, HeikaIcons.Messages, HeikaIcons.Profile)
+                    val orbInteraction = remember { MutableInteractionSource() }
+                    val orbPressed by orbInteraction.collectIsPressedAsState()
+                    val modeInteraction = remember { MutableInteractionSource() }
+                    val modePressed by modeInteraction.collectIsPressedAsState()
+
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         HeikaLiquidGlassBox(
                             hazeState = previewHaze,
                             modifier = Modifier
-                                .size(width = 196.dp, height = 58.dp)
-                                .heikaElasticPress(samplePressed || draggingSample, pressedScale = 0.93f)
-                                .clip(RoundedCornerShape(29.dp))
-                                .clickable(
-                                    interactionSource = sampleInteraction,
-                                    indication = null,
-                                    onClick = {},
-                                ),
+                                .width(224.dp)
+                                .height(sampleBarH)
+                                .zIndex(if (samplePressed || draggingSample) 1f else 0f)
+                                .graphicsLayer {
+                                    scaleX = barPressScale
+                                    scaleY = barPressScale
+                                },
                             tier = LiquidGlassTier.Navigation,
-                            shape = RoundedCornerShape(29.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            refractionHeight = 12.dp,
-                            refractionAmount = 16.dp,
-                            dispersionAmount = 3.2.dp,
+                            shape = RoundedCornerShape(sampleBarH / 2),
+                            contentPadding = PaddingValues(sampleInnerPad),
+                            refractionHeight = 11.dp,
+                            refractionAmount = 15.dp,
+                            dispersionAmount = 3.0.dp,
                             shadowElevation = 8.dp,
+                            clipContent = false,
                         ) {
-                            Row(
-                                Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically,
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(sampleIcons.size) {
+                                        val count = sampleIcons.size
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            val slotW = size.width.toFloat() / count.coerceAtLeast(1)
+                                            if (slotW <= 1f) return@awaitEachGesture
+                                            samplePressed = true
+                                            val startIdx = (down.position.x / slotW).toInt().coerceIn(0, count - 1)
+                                            lastHapticTab = startIdx
+                                            var lastX = down.position.x
+                                            var lastTime = down.uptimeMillis
+                                            var dragged = false
+                                            val touchSlop = viewConfiguration.touchSlop
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                if (!change.pressed) {
+                                                    val targetIdx = if (dragged) previewLensPos.value.roundToInt().coerceIn(0, count - 1) else startIdx
+                                                    samplePressed = false
+                                                    draggingSample = false
+                                                    dragVelocity = 0f
+                                                    previewTab = targetIdx
+                                                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    scope.launch {
+                                                        previewLensPos.animateTo(
+                                                            targetIdx.toFloat(),
+                                                            spring(dampingRatio = 0.62f, stiffness = 420f),
+                                                        )
+                                                    }
+                                                    break
+                                                }
+                                                val dx = change.position.x - down.position.x
+                                                if (!dragged && abs(dx) > touchSlop * 0.55f) {
+                                                    dragged = true
+                                                    draggingSample = true
+                                                }
+                                                if (dragged) {
+                                                    change.consume()
+                                                    val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L).toFloat()
+                                                    val vx = (change.position.x - lastX) / dt
+                                                    dragVelocity = (vx * 2.2f).coerceIn(-6f, 6f)
+                                                    lastX = change.position.x
+                                                    lastTime = change.uptimeMillis
+                                                    val clamped = ((change.position.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
+                                                    scope.launch { previewLensPos.snapTo(clamped) }
+                                                    val hoverIdx = clamped.roundToInt().coerceIn(0, count - 1)
+                                                    if (hoverIdx != lastHapticTab) {
+                                                        lastHapticTab = hoverIdx
+                                                        if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
                             ) {
-                                Icon(HeikaIcons.Home, null, tint = if (dark) Color.White else HeikaAppleGlass.LightInk, modifier = Modifier.size(21.dp))
-                                Icon(HeikaIcons.Discovery, null, tint = accentBlue, modifier = Modifier.size(22.dp))
-                                Icon(HeikaIcons.Messages, null, tint = if (dark) HeikaAppleGlass.InactiveGray else Color(0xFF636366), modifier = Modifier.size(21.dp))
-                                Icon(HeikaIcons.Profile, null, tint = if (dark) HeikaAppleGlass.InactiveGray else Color(0xFF636366), modifier = Modifier.size(21.dp))
+                                val slotW = maxWidth / sampleIcons.size
+                                val slotPx = with(density) { slotW.toPx() }
+                                val lensX = (previewLensPos.value * slotPx).roundToInt()
+                                val lensFill = if (previewDark) {
+                                    Color(0xFFEBEBF0).copy(alpha = if (samplePressed || draggingSample) 0.92f else 0.82f)
+                                } else {
+                                    Color.White.copy(alpha = if (samplePressed || draggingSample) 0.96f else 0.88f)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .offset { IntOffset(lensX, 0) }
+                                        .width(slotW)
+                                        .height(sampleBarH - sampleInnerPad * 2)
+                                        .graphicsLayer {
+                                            scaleX = stretchX
+                                            scaleY = squishY
+                                        }
+                                        .shadow(
+                                            elevation = previewLensElevation,
+                                            shape = sampleLensShape,
+                                            clip = false,
+                                            ambientColor = Color.Black.copy(alpha = if (previewDark) 0.34f else 0.14f),
+                                            spotColor = Color.Black.copy(alpha = if (previewDark) 0.42f else 0.18f),
+                                        )
+                                        .clip(sampleLensShape)
+                                        .background(lensFill, sampleLensShape)
+                                        .kyantLiquidSpecularRim(
+                                            shape = sampleLensShape,
+                                            dark = false,
+                                            rimWidth = 0.75.dp,
+                                            rimIntensity = if (samplePressed || draggingSample) 1.25f else 0.9f,
+                                            drawMeniscusSheen = true,
+                                            enabled = true,
+                                        ),
+                                )
+                                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                    sampleIcons.forEachIndexed { idx, icon ->
+                                        val distance = abs(previewLensPos.value - idx)
+                                        val proximity = (1f - distance).coerceIn(0f, 1f)
+                                        val active = idx == previewTab || proximity > 0.55f
+                                        val s = 0.96f + (0.14f + previewIconBoost) * proximity
+                                        Box(
+                                            Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .graphicsLayer {
+                                                    scaleX = s
+                                                    scaleY = s
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                icon,
+                                                contentDescription = null,
+                                                tint = if (active) HeikaAppleGlass.LightInk else HeikaAppleGlass.InactiveGray,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
+
+                        // 单按钮膨大实时测试圆球
+                        HeikaLiquidGlassBox(
+                            hazeState = previewHaze,
+                            modifier = Modifier
+                                .size(sampleBarH)
+                                .heikaElasticPress(orbPressed, glowShape = CircleShape, inflateAmount = 0.14f)
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = orbInteraction,
+                                    indication = null,
+                                    onClick = {
+                                        if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                ),
+                            tier = LiquidGlassTier.Navigation,
+                            shape = CircleShape,
+                            contentAlignment = Alignment.Center,
+                            glassColor = if (previewDark) HeikaAppleGlass.DarkOrbSurface else HeikaAppleGlass.LightOrbSurface,
+                            tintAlpha = if (previewDark) 0.46f else 0.62f,
+                            refractionHeight = 10.dp,
+                            refractionAmount = 13.dp,
+                            dispersionAmount = 2.6.dp,
+                            shadowElevation = 8.dp,
+                        ) {
+                            Icon(
+                                HeikaIcons.Add,
+                                contentDescription = "单按钮膨大测试",
+                                tint = if (previewDark) Color.White else HeikaAppleGlass.LightInk,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
+
                     HeikaLiquidGlassBox(
                         hazeState = previewHaze,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(10.dp)
+                            .heikaElasticPress(modePressed, glowShape = CircleShape, inflateAmount = 0.11f)
                             .clip(CircleShape)
-                            .clickable { previewDark = !previewDark },
+                            .clickable(
+                                interactionSource = modeInteraction,
+                                indication = null,
+                                onClick = { previewDark = !previewDark },
+                            ),
                         tier = LiquidGlassTier.Navigation,
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
@@ -383,8 +545,8 @@ fun LiquidGlassSettingsScreen(
                         )
                     }
                     Text(
-                        "左右拖动体验折射",
-                        color = Color.White.copy(alpha = 0.72f),
+                        "按住或拖动水滴 · 点按右侧圆钮体验膨大",
+                        color = Color.White.copy(alpha = 0.78f),
                         fontSize = 10.sp,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

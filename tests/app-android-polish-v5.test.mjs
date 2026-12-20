@@ -56,8 +56,8 @@ test("安卓端设置全量搜索、顶栏玻璃胶囊与网页容器加载优�
   assert.match(profile, /val full = core\.copy\(/);
 
   assert.match(read("package.json"), /"version": "2\.78\.99"/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 190/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2.40.55"/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 192/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2.40.57"/);
   assert.match(read("lib/release-notes.ts"), /version: "2\.78\.99"/);
   assert.match(read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt"), /NativeRelease\(153/);
 });
