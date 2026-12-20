@@ -261,6 +261,14 @@
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
+.platformBlock {
+  margin-top: 6px;
+}
+
+.platformBlock .sectionTitle {
+  margin-top: 20px;
+}
+
 .steps {
   margin: 0;
   padding-left: 18px;

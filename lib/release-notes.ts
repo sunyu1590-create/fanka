@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.96",
+    date: "2026.12.20",
+    notes: [
+      { category: "新功能", text: "下载中心新增 Windows 电脑客户端独立分区" },
+      { category: "新功能", text: "下载出口支持 Windows 安装包流式分发" },
+      { category: "体验优化", text: "下载页按访问设备智能置顶对应客户端" },
+    ],
+  },
+  {
     version: "2.78.95",
     date: "2026.12.20",
     notes: [

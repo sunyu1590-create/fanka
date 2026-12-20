@@ -17,6 +17,7 @@ export const dynamic = "force-dynamic";
 
 const ROOT = "/srv/dl";
 const APK_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.apk$/;
+const DESKTOP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(exe|msi)$/;
 /** 允许透传的静态清单文件（不受 apk 功能开关控制） */
 const MANIFEST_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(json|webmanifest)$/;
 
@@ -48,16 +49,20 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ fil
     if (res) return res;
     return new NextResponse("文件不存在", { status: 404 });
   }
-  if (!APK_NAME.test(name)) return new NextResponse("安装包不存在", { status: 404 });
+  const isApk = APK_NAME.test(name);
+  const isDesktop = DESKTOP_NAME.test(name);
+  if (!isApk && !isDesktop) return new NextResponse("安装包不存在", { status: 404 });
 
-  try {
-    await requireFeature("apk");
-  } catch (error) {
-    const message = error instanceof ApiError ? error.message : "APK 下载当前已暂停";
-    return new NextResponse(message, {
-      status: 503,
-      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
-    });
+  if (isApk) {
+    try {
+      await requireFeature("apk");
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "APK 下载当前已暂停";
+      return new NextResponse(message, {
+        status: 503,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
   }
 
   const path = `${ROOT}/${name}`;
@@ -73,10 +78,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ fil
   const stream = Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>;
   return new NextResponse(stream, {
     headers: {
-      "content-type": "application/vnd.android.package-archive",
+      "content-type": isDesktop ? "application/octet-stream" : "application/vnd.android.package-archive",
       "content-length": String(size),
       "content-disposition": `attachment; filename="${name}"`,
-      // APK 大小会变，交给客户端按需校验，不做长缓存。
+      // 安装包大小会变，交给客户端按需校验，不做长缓存。
       "cache-control": "public, max-age=0, must-revalidate",
       "x-content-type-options": "nosniff",
     },
@@ -102,15 +107,17 @@ export async function HEAD(_req: NextRequest, { params }: { params: Promise<{ fi
       return new NextResponse(null, { status: 404 });
     }
   }
-  if (!APK_NAME.test(name)) return new NextResponse(null, { status: 404 });
+  const isApk = APK_NAME.test(name);
+  const isDesktop = DESKTOP_NAME.test(name);
+  if (!isApk && !isDesktop) return new NextResponse(null, { status: 404 });
   try {
-    await requireFeature("apk");
+    if (isApk) await requireFeature("apk");
     const stat = statSync(`${ROOT}/${name}`);
     if (!stat.isFile()) return new NextResponse(null, { status: 404 });
     return new NextResponse(null, {
       status: 200,
       headers: {
-        "content-type": "application/vnd.android.package-archive",
+        "content-type": isDesktop ? "application/octet-stream" : "application/vnd.android.package-archive",
         "content-length": String(stat.size),
       },
     });
