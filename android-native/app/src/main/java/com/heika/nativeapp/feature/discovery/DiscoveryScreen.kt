@@ -127,6 +127,7 @@ fun DiscoveryScreen(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onOpenBackground: () -> Unit = {},
+    onOpenTopicsHub: (String) -> Unit = {},
     onAiResources: () -> Unit,
     onOpenMall: () -> Unit,
     onOpenSeries: (String) -> Unit,
@@ -276,6 +277,7 @@ fun DiscoveryScreen(
                             onCategoryExpandedChange = { categoryExpanded = it },
                             onExtraFiltersExpandedChange = { extraFiltersExpanded = it },
                             onSearch = onSearch,
+                            onOpenTopicsHub = onOpenTopicsHub,
                             badgeHazeState = hazeState,
                         )
                     },
@@ -642,6 +644,7 @@ internal fun DiscoveryFilterPanel(
     onCategoryExpandedChange: (Boolean) -> Unit,
     onExtraFiltersExpandedChange: (Boolean) -> Unit,
     onSearch: () -> Unit,
+    onOpenTopicsHub: (String) -> Unit = {},
     badgeHazeState: HazeState,
 ) {
     // 筛选区不再吸顶、不做方向判断显隐：它作为信息流首项固定在列表最上方，
@@ -761,6 +764,12 @@ internal fun DiscoveryFilterPanel(
                                         HeikaNoticeBus.showSelection("已重置筛选条件")
                                     }
                                 }
+                            }
+                            item(key = "topics-hub") {
+                                CompactFilter("话题广场", false) { onOpenTopicsHub("hot") }
+                            }
+                            item(key = "topics-followed") {
+                                CompactFilter("已订阅话题", false) { onOpenTopicsHub("followed") }
                             }
                             item(key = "all-tags") { CompactFilter("全部话题", filter.topic == null) {
                                 viewModel.selectTopic(null)

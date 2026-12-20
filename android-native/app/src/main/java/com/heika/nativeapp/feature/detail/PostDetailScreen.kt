@@ -697,6 +697,7 @@ fun PostDetailScreen(
                                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                                     }
                                 },
+                                onTopicClick = onOpenTopic,
                                 onHeadingPositioned = { ordinal, y -> headingOffsets[ordinal] = y },
                             )
                         }

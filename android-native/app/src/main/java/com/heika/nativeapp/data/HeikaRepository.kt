@@ -1145,6 +1145,72 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/topics$params") as? JSONArray ?: JSONArray()
     }
 
+    /** 话题广场：支持搜索、排序（default/hot/followers/latest）、精选与已订阅筛选。 */
+    suspend fun fetchTopics(
+        query: String? = null,
+        sort: String = "default",
+        featured: Boolean = false,
+        followed: Boolean = false,
+    ): List<TopicSummary> = withContext(Dispatchers.IO) {
+        val params = buildList {
+            query?.trim()?.takeIf(String::isNotBlank)?.let { add("q=${encode(it.take(60))}") }
+            if (sort.isNotBlank() && sort != "default") add("sort=${encode(sort)}")
+            if (featured) add("featured=1")
+            if (followed) add("followed=1")
+        }.joinToString("&").takeIf(String::isNotBlank)?.let { "?$it" }.orEmpty()
+        val arr = request("/api/v1/topics$params", includeSession = true) as? JSONArray ?: JSONArray()
+        arr.jsonObjects().map(TopicSummary::from)
+    }
+
+    /** 登录态创建自定义话题（2–24 字）。 */
+    suspend fun createTopic(name: String): TopicSummary = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("name", name.trim()).toString()
+        val res = request("/api/v1/topics", method = "POST", body = payload, authenticated = true) as? JSONObject
+            ?: throw IOException("创建话题失败")
+        val topicObj = res.optJSONObject("topic") ?: res
+        TopicSummary.from(topicObj)
+    }
+
+    /** 获取专属话题详情、作品列表、共创活动、活跃创作者与相关话题。 */
+    suspend fun fetchTopicDetail(
+        key: String,
+        sort: String = "latest",
+        channel: String = "all",
+        page: Int = 1,
+        limit: Int = 12,
+    ): TopicDetailData = withContext(Dispatchers.IO) {
+        val encoded = encode(key.trim())
+        val path = "/api/v1/topics/$encoded?sort=${encode(sort)}&channel=${encode(channel)}&page=$page&limit=$limit"
+        val res = request(path, includeSession = true) as? JSONObject
+            ?: throw IOException("话题加载失败")
+        TopicDetailData.from(res)
+    }
+
+    /** 订阅 / 取消订阅话题（服务端自动触发新内容通知）。 */
+    suspend fun toggleTopicFollow(topicId: Int, follow: Boolean): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("topicId", topicId).put("follow", follow).toString()
+        request("/api/v1/topic-follows", method = "POST", body = payload, authenticated = true) as? JSONObject
+            ?: JSONObject().put("following", follow)
+    }
+
+    /** 获取当前用户已订阅的话题列表。 */
+    suspend fun fetchFollowedTopics(): List<TopicSummary> = withContext(Dispatchers.IO) {
+        val raw = request("/api/v1/topic-follows", authenticated = true)
+        val arr = when (raw) {
+            is JSONArray -> raw
+            is JSONObject -> raw.optJSONArray("items") ?: raw.optJSONArray("topics") ?: JSONArray()
+            else -> JSONArray()
+        }
+        arr.jsonObjects().map(TopicSummary::from)
+    }
+
+    /** 一键加入 / 退出话题共创活动。 */
+    suspend fun toggleTopicEvent(eventId: String): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("eventId", eventId).toString()
+        request("/api/v1/topic-events", method = "POST", body = payload, authenticated = true) as? JSONObject
+            ?: JSONObject()
+    }
+
     suspend fun inbox(): JSONObject = withContext(Dispatchers.IO) {
         request(NativeMessagesApi.PATH, authenticated = true) as? JSONObject ?: JSONObject()
     }

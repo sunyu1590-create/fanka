@@ -204,10 +204,11 @@ private fun AnnotatedString.Builder.appendRichText(
     text: String,
     linkColor: Color,
     onLinkClick: (String) -> Unit,
+    onTopicClick: ((String) -> Unit)? = null,
 ) {
     var cursor = 0
     for (match in bareUrlPattern.findAll(text)) {
-        if (match.range.first > cursor) appendTopics(text.substring(cursor, match.range.first), linkColor)
+        if (match.range.first > cursor) appendTopics(text.substring(cursor, match.range.first), linkColor, onTopicClick)
         val raw = match.value
         val shown = raw.trimEnd(*trailingPunctuation)
         if (shown.isEmpty()) {
@@ -227,19 +228,33 @@ private fun AnnotatedString.Builder.appendRichText(
         }
         cursor = match.range.last + 1
     }
-    if (cursor < text.length) appendTopics(text.substring(cursor), linkColor)
+    if (cursor < text.length) appendTopics(text.substring(cursor), linkColor, onTopicClick)
 }
 
-private fun AnnotatedString.Builder.appendTopics(text: String, linkColor: Color) {
+private fun AnnotatedString.Builder.appendTopics(
+    text: String,
+    linkColor: Color,
+    onTopicClick: ((String) -> Unit)? = null,
+) {
     if (text.isEmpty()) return
     var cursor = 0
     for (match in topicPattern.findAll(text)) {
         val prefix = match.groupValues[1]
         val tag = match.groupValues[2]
+        val cleanName = tag.removePrefix("#").trim()
         val start = match.range.first + prefix.length
         if (start > cursor) append(text.substring(cursor, start))
-        withStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.SemiBold, background = linkColor.copy(alpha = .10f))) {
-            append(tag)
+        val spanStyle = SpanStyle(color = linkColor, fontWeight = FontWeight.SemiBold, background = linkColor.copy(alpha = .10f))
+        if (onTopicClick != null && cleanName.isNotEmpty()) {
+            withLink(
+                LinkAnnotation.Clickable(
+                    tag = "topic:$cleanName",
+                    styles = TextLinkStyles(style = spanStyle),
+                    linkInteractionListener = { onTopicClick(cleanName) },
+                ),
+            ) { append(tag) }
+        } else {
+            withStyle(spanStyle) { append(tag) }
         }
         cursor = start + tag.length
     }
@@ -253,10 +268,11 @@ private fun buildInline(
     linkColor: Color,
     codeColor: Color,
     onLinkClick: (String) -> Unit,
+    onTopicClick: ((String) -> Unit)? = null,
 ): AnnotatedString = buildAnnotatedString {
     var cursor = 0
     for (match in inlinePattern.findAll(text)) {
-        if (match.range.first > cursor) appendRichText(text.substring(cursor, match.range.first), linkColor, onLinkClick)
+        if (match.range.first > cursor) appendRichText(text.substring(cursor, match.range.first), linkColor, onLinkClick, onTopicClick)
         val token = match.value
         when {
             token.startsWith("`") -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor)) {
@@ -306,7 +322,7 @@ private fun buildInline(
         }
         cursor = match.range.last + 1
     }
-    if (cursor < text.length) appendRichText(text.substring(cursor), linkColor, onLinkClick)
+    if (cursor < text.length) appendRichText(text.substring(cursor), linkColor, onLinkClick, onTopicClick)
 }
 
 /** 目录条目：只保留可导航的 H1–H3，附带它在正文里的序号，供滚动定位使用。 */
@@ -326,6 +342,7 @@ fun HeikaMarkdown(
     lineHeightScale: Float = 1f,
     palette: HeikaReadingPalette = heikaReadingPalette(),
     onLinkClick: (String) -> Unit = {},
+    onTopicClick: ((String) -> Unit)? = null,
     /** 标题落位回调：ordinal 与 [markdownHeadings] 的顺序一致，offset 是相对正文顶部的像素。 */
     onHeadingPositioned: ((ordinal: Int, offsetY: Float) -> Unit)? = null,
 ) {
@@ -380,7 +397,7 @@ fun HeikaMarkdown(
                         else -> palette.heading3
                     }
                     Text(
-                        text = buildInline(block.text, linkColor, codeColor, onLinkClick),
+                        text = buildInline(block.text, linkColor, codeColor, onLinkClick, onTopicClick),
                         color = color,
                         fontSize = baseSize * HeikaReadingType.heading(block.level),
                         fontWeight = if (block.level <= 2) FontWeight.SemiBold else FontWeight.Medium,
@@ -395,7 +412,7 @@ fun HeikaMarkdown(
                     )
                 }
                 is MdBlock.Paragraph -> Text(
-                    text = buildInline(block.text, linkColor, codeColor, onLinkClick),
+                    text = buildInline(block.text, linkColor, codeColor, onLinkClick, onTopicClick),
                     color = bodyColor,
                     fontSize = baseSize,
                     lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
@@ -414,7 +431,7 @@ fun HeikaMarkdown(
                     )
                     Spacer(Modifier.width(11.dp))
                     Text(
-                        text = buildInline(block.lines.joinToString("\n"), linkColor, codeColor, onLinkClick),
+                        text = buildInline(block.lines.joinToString("\n"), linkColor, codeColor, onLinkClick, onTopicClick),
                         color = palette.body,
                         fontSize = baseSize * .96f,
                         lineHeight = (baseSize.value * 1.72f * lineScale).sp,
@@ -430,7 +447,7 @@ fun HeikaMarkdown(
                         modifier = Modifier.width(if (block.ordered) 26.dp else 16.dp),
                     )
                     Text(
-                        text = buildInline(block.text, linkColor, codeColor, onLinkClick),
+                        text = buildInline(block.text, linkColor, codeColor, onLinkClick, onTopicClick),
                         color = bodyColor,
                         fontSize = baseSize,
                         lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
@@ -453,7 +470,7 @@ fun HeikaMarkdown(
                         modifier = Modifier.width(24.dp),
                     )
                     Text(
-                        text = buildInline(block.text, linkColor, codeColor, onLinkClick),
+                        text = buildInline(block.text, linkColor, codeColor, onLinkClick, onTopicClick),
                         color = if (block.checked) palette.secondary else bodyColor,
                         fontSize = baseSize,
                         lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,

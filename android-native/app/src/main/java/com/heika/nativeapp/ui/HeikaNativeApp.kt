@@ -491,6 +491,7 @@ fun HeikaNativeApp(
                         onSearch = { openDestination(HeikaDestination.Search) },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
                         onOpenBackground = { nav.navigate("discover-bg") },
+                        onOpenTopicsHub = { tab -> nav.navigate("topics?tab=$tab") },
                         onAiResources = { nav.navigate("ai-resources") },
                         onOpenMall = { nav.navigate("mall") },
                         onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
@@ -561,6 +562,8 @@ fun HeikaNativeApp(
                         onSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
                         onOpenApps = { navigateToAppsWithTransition() },
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onOpenTopic = { name -> nav.navigate("topic/${Uri.encode(name)}") },
+                        onOpenTopicsHub = { nav.navigate("topics?tab=hot") },
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled,
@@ -817,8 +820,7 @@ fun HeikaNativeApp(
                         onOpenChapter = { key -> nav.navigate("post/${Uri.encode(key)}") },
                         onOpenPostById = { id -> nav.navigate("post/${Uri.encode(id)}") },
                         onOpenTopic = { name ->
-                            com.heika.nativeapp.feature.search.SearchIntent.send(name)
-                            nav.navigate("search")
+                            nav.navigate("topic/${Uri.encode(name)}")
                         },
                         onOpenAppLink = { link -> openSharedContent(link) },
                     )
@@ -977,6 +979,7 @@ fun HeikaNativeApp(
                             "decor-discover-bg" -> nav.navigate("discover-bg")
                             "decor-reading-bg" -> nav.navigate("reading-bg")
                             "decor-chat-bg" -> nav.navigate("chat-bg")
+                            "topics-followed" -> nav.navigate("topics?tab=followed")
                             else -> {
                                 val suffix = focus?.takeIf { it.isNotBlank() }?.let { "?focus=${Uri.encode(it)}" }.orEmpty()
                                 nav.navigate("settings/$section$suffix")
@@ -987,6 +990,33 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                         onSection = { section -> openSettingsSection(section, null) },
                         onSearchResult = { section, focus -> openSettingsSection(section, focus) },
+                    )
+                }
+                composable(
+                    route = "topics?tab={tab}",
+                    arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "hot" }),
+                ) { entry ->
+                    val tab = entry.arguments?.getString("tab").orEmpty().ifBlank { "hot" }
+                    com.heika.nativeapp.feature.topics.TopicsHubScreen(
+                        initialTab = tab,
+                        onBack = { nav.popBackStack() },
+                        onOpenTopic = { name -> nav.navigate("topic/${Uri.encode(name)}") },
+                    )
+                }
+                composable(
+                    route = "topic/{name}",
+                    arguments = listOf(navArgument("name") { type = NavType.StringType }),
+                ) { entry ->
+                    val topicName = Uri.decode(entry.arguments?.getString("name").orEmpty())
+                    com.heika.nativeapp.feature.topics.TopicDetailScreen(
+                        topicName = topicName,
+                        onBack = { nav.popBackStack() },
+                        onOpenPost = openPost,
+                        onOpenUser = { id -> openDestination(HeikaDestination.UserProfile(id)) },
+                        onOpenTopic = { next -> nav.navigate("topic/${Uri.encode(next)}") },
+                        onPublishWithTopic = {
+                            nav.navigate("publish") { launchSingleTop = true }
+                        },
                     )
                 }
                 composable("network-diagnostic") {

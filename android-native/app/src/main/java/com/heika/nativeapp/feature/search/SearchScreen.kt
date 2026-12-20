@@ -101,6 +101,8 @@ fun SearchScreen(
     onSeries: (String) -> Unit,
     onOpenApps: () -> Unit = {},
     onOpenAppDetail: (String) -> Unit = {},
+    onOpenTopic: (String) -> Unit = {},
+    onOpenTopicsHub: () -> Unit = {},
     sharedTransitionScope: androidx.compose.animation.SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     sharedElementsEnabled: Boolean = false,
@@ -274,8 +276,9 @@ fun SearchScreen(
         if (state.submittedQuery.isBlank()) {
             SearchLanding(
                 state = state,
-                onTopic = viewModel::submitRecentSearch,
+                onTopic = { name -> onOpenTopic(name) },
                 onRecent = viewModel::submitRecentSearch,
+                onOpenTopicsHub = onOpenTopicsHub,
                 onDeleteRecent = viewModel::deleteRecentSearch,
                 onClearRecent = viewModel::clearRecentSearches,
                 onRetryTopics = viewModel::loadHotTopics,
@@ -288,7 +291,7 @@ fun SearchScreen(
         } else if (state.kind == "apps") {
             SearchAppsTabContent(query = state.submittedQuery, apps = state.apps, onOpenApps = onOpenApps, onOpenAppDetail = onOpenAppDetail)
         } else {
-            SearchResults(state, onPost, onProfile, onSeries, viewModel::setKind, viewModel::submitTopicSearch, viewModel::loadMore, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled)
+            SearchResults(state, onPost, onProfile, onSeries, viewModel::setKind, onOpenTopic, viewModel::loadMore, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled)
         }
     }
 }
@@ -325,6 +328,7 @@ private fun SearchLanding(
     state: SearchState,
     onTopic: (String) -> Unit,
     onRecent: (String) -> Unit,
+    onOpenTopicsHub: () -> Unit = {},
     onDeleteRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
     onRetryTopics: () -> Unit,
@@ -454,6 +458,13 @@ private fun SearchLanding(
             item(key = "topics-heading") {
                 HomeSectionHead(title = "热门话题", icon = HeikaIcons.Tag, meta = "精选") {
                     if (state.loadingHotTopics) HeikaPulseDot(size = 14.dp)
+                    else Text(
+                        "话题广场",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable(onClick = onOpenTopicsHub).padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
                 }
             }
             item(key = "topics-chips") {
@@ -463,17 +474,27 @@ private fun SearchLanding(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     state.hotTopics.take(10).forEach { topic ->
-                        Text(
-                            "#${topic.name}",
+                        Row(
                             Modifier.clip(RoundedCornerShape(50))
                                 .background(MaterialTheme.colorScheme.surface)
                                 .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), RoundedCornerShape(50))
                                 .clickable { onTopic(topic.name) }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                        )
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            com.heika.nativeapp.ui.HeikaTopicIcon(
+                                name = topic.name,
+                                size = com.heika.nativeapp.ui.TopicIconSize.Xs,
+                                variant = com.heika.nativeapp.ui.TopicIconVariant.Inline,
+                            )
+                            Text(
+                                topic.name,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -599,11 +620,15 @@ private fun HotTopicRow(rank: Int, topic: SearchTopic, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(13.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(rank.toString().padStart(2, '0'), Modifier.width(22.dp), color = rankColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("#${topic.name}", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        com.heika.nativeapp.ui.HeikaTopicIcon(
+            name = topic.name,
+            size = com.heika.nativeapp.ui.TopicIconSize.Sm,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(topic.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${topic.postCount} 篇内容 · ${topic.participantCount} 人参与", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
         }
         Text("热度 ${topic.activity}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)

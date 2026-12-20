@@ -822,6 +822,7 @@ fun SettingsDetailScreen(
                         SettingsRow("动效与材质", if (motionSettings.turboPerformance) "极速性能" else motionModeLabel(motionSettings.mode), HeikaIconRes.Magic) { onSection("motion") }
                         SettingsDivider()
                         SettingsRow("字体", if (fontChoice == "oppo_sans") "OPPO Sans 4.0" else "系统默认", HeikaIconRes.Font) { onSection("font") }
+                        SettingsRow("已订阅话题", "查看与管理你订阅的话题", HeikaIconRes.Tag) { onSection("topics-followed") }
                     }
                 }
                 "theme" -> {
