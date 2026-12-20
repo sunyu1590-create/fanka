@@ -970,36 +970,21 @@ fun PostDetailScreen(
         customPalette = reading,
         hazeState = dockHaze,
         trailing = { glassEnabled ->
-            val triggerAlpha by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (moreOpen) 0f else 1f,
-                animationSpec = tween(100),
-                label = "detail-more-trigger-alpha",
-            )
-            val triggerScale by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (moreOpen) 0.72f else 1f,
-                animationSpec = tween(120),
-                label = "detail-more-trigger-scale",
-            )
             com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
                 onClick = { moreOpen = !moreOpen },
                 hazeState = dockHaze,
                 size = 40.dp,
                 glassEnabled = glassEnabled,
-                modifier = Modifier.graphicsLayer {
-                    alpha = triggerAlpha
-                    scaleX = triggerScale
-                    scaleY = triggerScale
-                },
             ) {
                 Icon(HeikaIcons.More, "更多操作", tint = reading.title, modifier = Modifier.size(19.dp))
             }
         },
     )
-    // 同窗口二级液态玻璃右上角菜单：直接从右上角「•••」按钮位置水滴一体展开（无间隙、无旧 menuMounted 竞态）。
+    // 同窗口二级液态玻璃右上角菜单：位于顶栏正下方不遮挡「黑卡 HEIKA」胶囊与目录按钮，平滑克制过渡。
     BackHandler(enabled = moreOpen) { moreOpen = false }
     val menuDimAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (moreOpen) 0.20f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(160),
+        animationSpec = androidx.compose.animation.core.tween(180),
         label = "reading-menu-dim",
     )
     if (moreOpen || menuDimAlpha > 0.004f) {
@@ -1021,15 +1006,9 @@ fun PostDetailScreen(
             Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 9.dp, end = 12.dp),
+                .padding(top = 60.dp, end = 12.dp),
         ) {
-            HeikaJellyExpandMenu(
-                visible = moreOpen,
-                collapsedCornerRadius = 28.dp,
-                expandedCornerRadius = HeikaGlassTokens.menuRadius,
-                collapsedScaleX = 0.20f,
-                collapsedScaleY = 0.14f,
-            ) {
+            HeikaJellyExpandMenu(visible = moreOpen) {
                 val menuShape = RoundedCornerShape(HeikaGlassTokens.menuRadius)
                 val darkMenu = com.heika.nativeapp.ui.LocalHeikaDark.current
                 HeikaGlassSurface(

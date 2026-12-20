@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.Velocity
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.feature.discovery.FeedCard
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import androidx.compose.ui.zIndex
 import com.heika.nativeapp.feature.collection.AuthorCollectionsSection
 import com.heika.nativeapp.ui.HeikaRadii
@@ -587,6 +588,13 @@ fun ProfileScreen(
         // 旧实现把它塞进 Column 当占位项，导致列表高度少了一个顶栏，
         // 底栏那一段永远没有内容经过，玻璃自然看起来像一块实心板。
         val glassActive = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
+        val profileScrolled = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 40
+        HeikaProgressiveTopBackdrop(
+            hazeState = profileHaze,
+            visible = profileScrolled,
+            height = statusBarTop + 98.dp,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1.5f),
+        )
         val headerModifier = Modifier.zIndex(2f)
         if (userId == null && !stuckTabs) {
             ProfileBrandHeader(

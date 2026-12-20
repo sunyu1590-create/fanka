@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,6 +65,7 @@ import com.heika.nativeapp.core.data.BuildConfig
 import com.heika.nativeapp.data.HeikaNotification
 import com.heika.nativeapp.data.toWebUrl
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaIcons
@@ -247,24 +249,23 @@ fun NotificationsScreen(
     }
     LaunchedEffect(Unit) { viewModel.load() }
     val hazeState = rememberHazeState()
+    val listState = rememberLazyListState()
+    val notifScrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 28
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().hazeSource(hazeState)) {
-        BackHeader("通知中心", onBack, hazeState = hazeState) {
-            HeikaLiquidGlassIconButton(onClick = { if (!state.refreshing) viewModel.load(force = true) }, hazeState = hazeState, size = 38.dp) {
-                Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
-        }
-        when {
-            state.loading && state.items.isEmpty() -> HeikaPulsePage(cards = 4, cardHeight = 78.dp, horizontalPadding = 18.dp)
-            !state.signedIn -> Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("登录后查看评论、回复和官方通知。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                Text("登录 / 注册", Modifier.clickable(onClick = onLogin).padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-            else -> LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 40.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+            when {
+                state.loading && state.items.isEmpty() -> HeikaPulsePage(Modifier.padding(top = 96.dp), cards = 4, cardHeight = 78.dp, horizontalPadding = 18.dp)
+                !state.signedIn -> Column(Modifier.fillMaxWidth().padding(top = 112.dp, start = 30.dp, end = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("登录后查看评论、回复和官方通知。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text("登录 / 注册", Modifier.clickable(onClick = onLogin).padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                else -> LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 96.dp, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                 item(key = "summary") {
                     Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -390,6 +391,23 @@ fun NotificationsScreen(
                         }
                     }
                 }
+            }
+        }
+        }
+        HeikaProgressiveTopBackdrop(
+            hazeState = hazeState,
+            visible = notifScrolled,
+            height = 132.dp,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+        BackHeader(
+            "通知中心",
+            onBack,
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+        ) {
+            HeikaLiquidGlassIconButton(onClick = { if (!state.refreshing) viewModel.load(force = true) }, hazeState = hazeState, size = 38.dp) {
+                Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
     }

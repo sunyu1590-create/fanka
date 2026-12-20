@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +38,7 @@ import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.DeveloperProfileData
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -82,6 +84,8 @@ fun AppsDeveloperProfileScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val p = rememberAppsPalette()
     val hazeState = remember { HazeState() }
+    val devListState = rememberLazyListState()
+    val devScrolled = devListState.firstVisibleItemIndex > 0 || devListState.firstVisibleItemScrollOffset > 36
 
     LaunchedEffect(slug) { viewModel.load(slug) }
 
@@ -99,6 +103,7 @@ fun AppsDeveloperProfileScreen(
                     val dev = data.developer
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
+                        state = devListState,
                         contentPadding = PaddingValues(top = 82.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -153,6 +158,14 @@ fun AppsDeveloperProfileScreen(
                 }
             }
         }
+
+        HeikaProgressiveTopBackdrop(
+            hazeState = hazeState,
+            visible = devScrolled,
+            baseColor = p.bg,
+            height = 128.dp,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         BackHeader(
             title = state.data?.developer?.name ?: "开发者主页",

@@ -182,21 +182,32 @@ fun AppDetailScreen(
             .fillMaxSize()
             .background(p.bg),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(520.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to heroTint.copy(alpha = if (isDark) 0.74f else 0.48f),
-                            0.46f to heroTint.copy(alpha = if (isDark) 0.36f else 0.20f),
-                            0.78f to heroTint.copy(alpha = if (isDark) 0.12f else 0.06f),
-                            1.0f to Color.Transparent,
+        // 顶部图标氛围光随滚动同步上移并平滑淡出至纯黑底色，避免滑入评价区后青色背景依然残留
+        val heroScrollFade = if (detailListState.firstVisibleItemIndex > 0) 0f
+        else (1f - detailListState.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f)
+        val heroShiftPx = if (detailListState.firstVisibleItemIndex > 0) 420f
+        else detailListState.firstVisibleItemScrollOffset.toFloat().coerceAtMost(420f)
+        if (heroScrollFade > 0.004f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(520.dp)
+                    .graphicsLayer {
+                        alpha = heroScrollFade
+                        translationY = -heroShiftPx * 0.55f
+                    }
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to heroTint.copy(alpha = if (isDark) 0.74f else 0.48f),
+                                0.46f to heroTint.copy(alpha = if (isDark) 0.36f else 0.20f),
+                                0.78f to heroTint.copy(alpha = if (isDark) 0.12f else 0.06f),
+                                1.0f to Color.Transparent,
+                            ),
                         ),
                     ),
-                ),
-        )
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -964,14 +975,11 @@ fun AppDetailScreen(
                         Icon(HeikaIcons.Share, contentDescription = "分享应用", tint = p.ink, modifier = Modifier.size(17.dp))
                     }
                 }
-                val appMoreAlpha by androidx.compose.animation.core.animateFloatAsState(if (state.moreMenuOpen) 0f else 1f, tween(100), label = "app-more-alpha")
-                val appMoreScale by androidx.compose.animation.core.animateFloatAsState(if (state.moreMenuOpen) 0.72f else 1f, tween(120), label = "app-more-scale")
                 HeikaLiquidGlassIconButton(
                     onClick = { viewModel.setMoreMenuOpen(!state.moreMenuOpen) },
                     hazeState = hazeState,
                     size = 38.dp,
                     glassEnabled = glassEnabled,
-                    modifier = Modifier.graphicsLayer { alpha = appMoreAlpha; scaleX = appMoreScale; scaleY = appMoreScale },
                 ) {
                     Icon(HeikaIcons.More, contentDescription = "更多", tint = p.ink, modifier = Modifier.size(17.dp))
                 }
@@ -1048,17 +1056,13 @@ fun AppDetailScreen(
             }
         }
 
-        // 同窗口二级液态玻璃三点菜单（从右上角「•••」按钮位置水滴一体展开）
+        // 同窗口二级液态玻璃三点菜单：位于顶栏正下方不遮挡标题胶囊与按钮，平滑克制过渡
         HeikaJellyExpandMenu(
             visible = state.moreMenuOpen,
-            collapsedCornerRadius = 26.dp,
-            expandedCornerRadius = 18.dp,
-            collapsedScaleX = 0.20f,
-            collapsedScaleY = 0.16f,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 10.dp, end = 10.dp),
+                .padding(top = 56.dp, end = 12.dp),
         ) {
             HeikaGlassSurface(hazeState = hazeState, modifier = Modifier.width(190.dp), shape = RoundedCornerShape(16.dp)) {
                 Column(modifier = Modifier.padding(6.dp)) {

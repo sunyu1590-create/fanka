@@ -954,7 +954,7 @@ fun HeikaLiquidSwitch(
     val trackH = 28.dp
     val pad = 3.dp
     val knobH = trackH - pad * 2
-    // 切换瞬间产生真实水滴横向拉长（flightStretch），再 Q 弹收拢为正圆，避免生硬平移
+    // 克制沉稳的苹果式开关阻尼：轻微水滴滑行过渡，不再过度 Q 弹或过快
     val flightStretch = remember { Animatable(0f) }
     var lastChecked by remember { mutableStateOf(checked) }
     LaunchedEffect(checked, reduced) {
@@ -964,51 +964,50 @@ fun HeikaLiquidSwitch(
                 flightStretch.snapTo(1f)
                 flightStretch.animateTo(
                     targetValue = 0f,
-                    animationSpec = spring(dampingRatio = (0.58f - 0.08f * jelly).coerceIn(0.42f, 0.72f), stiffness = 360f),
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                 )
             } else {
                 flightStretch.snapTo(0f)
             }
         }
     }
-    val stretchedW = (knobH.value + 7.5f * (0.4f + 0.6f * jelly)).dp
-    val flightExtraW = (flightStretch.value * 9.5f * (0.55f + 0.45f * jelly)).dp
-    val damping = (0.72f - 0.16f * jelly).coerceIn(0.44f, 0.82f)
+    val stretchedW = (knobH.value + 3.0f * (0.4f + 0.6f * jelly.coerceAtMost(1.2f))).dp
+    val flightExtraW = (flightStretch.value * 2.2f).dp
+    val damping = (0.86f - 0.06f * jelly.coerceAtMost(1.2f)).coerceIn(0.76f, 0.90f)
     val knobW by animateDpAsState(
         targetValue = (if (pressed && enabled && !reduced) stretchedW else knobH) + flightExtraW,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 440f),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 320f),
         label = "lswitch-kw",
     )
     val knobOffsetX by animateDpAsState(
         targetValue = if (checked) trackW - knobW - pad else pad,
-        animationSpec = if (reduced) tween(90) else spring(dampingRatio = damping, stiffness = 410f),
+        animationSpec = if (reduced) tween(90) else spring(dampingRatio = damping, stiffness = 300f),
         label = "lswitch-ox",
     )
-    // 按住时轨道轻微增大，水滴滑块膨大突破轨道上下框外（对齐底栏液态玻璃手感）
     val trackScale by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.048f * (0.35f + 0.65f * bloom)).coerceIn(1f, 1.075f)
+            (1f + 0.025f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.035f)
         } else 1f,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = (0.76f - 0.12f * jelly).coerceIn(0.52f, 0.86f), stiffness = 430f),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.86f, stiffness = 320f),
         label = "lswitch-track-scale",
     )
     val knobScaleY by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.24f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.32f)
-        } else (1f - flightStretch.value * 0.08f),
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 410f),
+            (1f + 0.10f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.13f)
+        } else 1f,
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 310f),
         label = "lswitch-knob-sy",
     )
     val knobScaleX by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.12f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.22f)
+            (1f + 0.06f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.09f)
         } else 1f,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 410f),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 310f),
         label = "lswitch-knob-sx",
     )
     val knobElevation by animateDpAsState(
-        targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) 7.dp else 2.5.dp,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.78f, stiffness = 420f),
+        targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) 5.dp else 2.5.dp,
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.86f, stiffness = 320f),
         label = "lswitch-knob-elev",
     )
     val trackColor by animateColorAsState(
@@ -1086,33 +1085,28 @@ fun HeikaLiquidSwitch(
 }
 
 /**
- * 苹果联动摄像机 / 液态玻璃式「一体化果冻水滴展开」容器。
+ * 液态玻璃菜单平滑过渡容器（克制、沉稳、无四角裁切伪影）。
  *
- * 修复与升级：
- * 1. **永远从收起态起跳**：无论外层是否包了 `if (...)` 条件挂载，进入组合树时一律从
- *    圆形水滴收起态（scale 0.22 / 0.18, cornerRadius 42dp）弹簧弹开到 1f，彻底杜绝
- *    “打开没动画、只有关闭有动画”的旧 bug。
- * 2. **圆角 + 非对称弹簧形变（Circle → Card）**：同步插值圆角与宽高比例，配合轻微
- *    纵横拉扯与过冲回弹，让菜单像是直接从按钮圆钮里长出来的水滴，不再有分层割裂感。
- * 3. **内容轻盈解耦**：可选 [contentDelayMs] 让内部文字稍后柔和显现，不随外壳扭曲。
- * 4. **兜底机制**：极速性能模式、极简档或系统减少动态效果时自动退化为轻快淡入淡出。
+ * - 永远从收起态起跳，确保哪怕父级刚挂载且 visible==true，打开过渡也 100% 必播；
+ * - **不再**在外层叠加 `graphicsLayer { shape = ...; clip = true }`，避免与内层
+ *   `HeikaGlassSurface` 的圆角、阴影与高光边框冲突导致四角发毛；
+ * - 采用高阻尼平滑过渡（0.88 → 1.0 + 轻微位移），对齐原生 iOS 菜单手感。
  */
 @Composable
 fun HeikaJellyExpandMenu(
     visible: Boolean,
     modifier: Modifier = Modifier,
     transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
-    collapsedCornerRadius: Dp = 44.dp,
+    collapsedCornerRadius: Dp = 18.dp,
     expandedCornerRadius: Dp = 18.dp,
-    collapsedScaleX: Float = 0.22f,
-    collapsedScaleY: Float = 0.18f,
-    dropOffsetDp: Float = 0f,
+    collapsedScaleX: Float = 0.88f,
+    collapsedScaleY: Float = 0.86f,
+    dropOffsetDp: Float = -6f,
     hapticOnExpand: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val motion = LocalHeikaMotion.current
     val reduced = rememberMotionReduced()
-    val config = LocalHeikaGlassConfig.current
     val haptics = LocalHapticFeedback.current
     var wasVisible by remember { mutableStateOf(false) }
 
@@ -1127,26 +1121,23 @@ fun HeikaJellyExpandMenu(
         AnimatedVisibility(
             visible = visible,
             modifier = modifier,
-            enter = fadeIn(tween(90)),
-            exit = fadeOut(tween(75)),
+            enter = fadeIn(tween(95)),
+            exit = fadeOut(tween(80)),
         ) {
             content()
         }
         return
     }
 
-    val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
     val speedScale = HeikaMotion.speedScale(motion.speed)
-    val expandStiffnessY = (370f / speedScale).coerceIn(220f, 680f)
-    val expandStiffnessX = (320f / speedScale).coerceIn(190f, 620f)
-    val dampingY = (0.58f - 0.12f * jelly).coerceIn(0.40f, 0.74f)
-    val dampingX = (0.64f - 0.10f * jelly).coerceIn(0.44f, 0.78f)
+    val openMs = (230 * speedScale).toInt().coerceIn(140, 340)
+    val closeMs = (165 * speedScale).toInt().coerceIn(110, 240)
+    val openStiffness = (340f / speedScale).coerceIn(220f, 540f)
 
-    // 永远从收起态初始化，确保哪怕父级刚挂载且 visible==true，展开动画也 100% 必播！
+    // 永远从收起态初始化，确保父级条件挂载时打开过渡 100% 必播
     var mounted by remember { mutableStateOf(visible) }
     val scaleX = remember { Animatable(collapsedScaleX) }
     val scaleY = remember { Animatable(collapsedScaleY) }
-    val morph = remember { Animatable(0f) }
     val dropY = remember { Animatable(dropOffsetDp) }
     val shellAlpha = remember { Animatable(0f) }
 
@@ -1154,19 +1145,17 @@ fun HeikaJellyExpandMenu(
         if (visible) {
             mounted = true
             coroutineScope {
-                launch { shellAlpha.animateTo(1f, tween(85, easing = FastOutSlowInEasing)) }
-                launch { morph.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = expandStiffnessY)) }
-                launch { dropY.animateTo(0f, spring(dampingRatio = 0.66f, stiffness = expandStiffnessY)) }
-                launch { scaleY.animateTo(1f, spring(dampingRatio = dampingY, stiffness = expandStiffnessY)) }
-                launch { scaleX.animateTo(1f, spring(dampingRatio = dampingX, stiffness = expandStiffnessX)) }
+                launch { shellAlpha.animateTo(1f, tween(openMs, easing = FastOutSlowInEasing)) }
+                launch { dropY.animateTo(0f, spring(dampingRatio = 0.84f, stiffness = openStiffness)) }
+                launch { scaleY.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = openStiffness)) }
+                launch { scaleX.animateTo(1f, spring(dampingRatio = 0.84f, stiffness = openStiffness)) }
             }
         } else {
             coroutineScope {
-                launch { shellAlpha.animateTo(0f, tween(135, easing = FastOutSlowInEasing)) }
-                launch { morph.animateTo(0f, tween(135, easing = HeikaMotion.closeEasing)) }
-                launch { dropY.animateTo(dropOffsetDp, tween(135, easing = HeikaMotion.closeEasing)) }
-                launch { scaleX.animateTo(collapsedScaleX, tween(135, easing = HeikaMotion.closeEasing)) }
-                launch { scaleY.animateTo(collapsedScaleY, tween(135, easing = HeikaMotion.closeEasing)) }
+                launch { shellAlpha.animateTo(0f, tween(closeMs, easing = FastOutSlowInEasing)) }
+                launch { dropY.animateTo(dropOffsetDp, tween(closeMs, easing = HeikaMotion.closeEasing)) }
+                launch { scaleX.animateTo(collapsedScaleX, tween(closeMs, easing = HeikaMotion.closeEasing)) }
+                launch { scaleY.animateTo(collapsedScaleY, tween(closeMs, easing = HeikaMotion.closeEasing)) }
             }
             mounted = false
         }
@@ -1174,7 +1163,6 @@ fun HeikaJellyExpandMenu(
 
     if (!mounted) return
 
-    val currentRadiusDp = collapsedCornerRadius + (expandedCornerRadius - collapsedCornerRadius) * morph.value.coerceIn(0f, 1.25f)
     Box(
         modifier = modifier.graphicsLayer {
             this.transformOrigin = transformOrigin
@@ -1182,8 +1170,6 @@ fun HeikaJellyExpandMenu(
             this.scaleY = scaleY.value
             this.translationY = dropY.value * density
             this.alpha = shellAlpha.value
-            this.shape = RoundedCornerShape(currentRadiusDp.coerceAtLeast(8.dp))
-            this.clip = true
         },
     ) {
         content()

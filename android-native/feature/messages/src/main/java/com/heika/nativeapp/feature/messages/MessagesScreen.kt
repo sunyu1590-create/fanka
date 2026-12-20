@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.heika.nativeapp.ui.HeikaJellyExpandMenu
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -378,20 +379,22 @@ fun MessagesScreen(
                     }
                 }
 
-                // 顶层悬浮液态玻璃顶栏：去掉「私信与官方通知」副标题，为「消息」胶囊与搜索/分段条启用实时液态玻璃。
+                // 顶层悬浮液态玻璃顶栏：去掉「私信与官方通知」副标题，为「消息」胶囊与搜索/分段条启用实时液态玻璃与滚动感知渐进模糊。
+                val inboxScrolled = if (peopleMode && state.query.length >= 2) {
+                    peopleListState.firstVisibleItemIndex > 0 || peopleListState.firstVisibleItemScrollOffset > 36
+                } else {
+                    inboxListState.firstVisibleItemIndex > 0 || inboxListState.firstVisibleItemScrollOffset > 36
+                }
+                HeikaProgressiveTopBackdrop(
+                    hazeState = inboxHazeState,
+                    visible = inboxScrolled,
+                    height = floatingHeaderHeight + 40.dp,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
                 Column(
                     Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.42f),
-                                    Color.Transparent,
-                                ),
-                            ),
-                        )
                         .padding(bottom = 6.dp),
                 ) {
                     Row(
@@ -1013,6 +1016,13 @@ fun MessagesScreen(
                 }
             }
             } // closes floating bottom overlay Column
+            val chatScrolled = conversationListState.firstVisibleItemIndex > 0 || conversationListState.firstVisibleItemScrollOffset > 28
+            HeikaProgressiveTopBackdrop(
+                hazeState = chatHaze,
+                visible = chatScrolled,
+                height = 128.dp,
+                modifier = Modifier.align(Alignment.TopCenter).zIndex(1.5f),
+            )
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(2f)) {
                 Box(
                     Modifier

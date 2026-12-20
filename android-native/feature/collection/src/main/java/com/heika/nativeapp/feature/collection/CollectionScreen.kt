@@ -311,13 +311,10 @@ fun CollectionScreen(
                             Icon(HeikaIcons.Share, contentDescription = "分享合集", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                         }
                         if (value.isOwner) {
-                            val colMoreAlpha by androidx.compose.animation.core.animateFloatAsState(if (moreOpen) 0f else 1f, androidx.compose.animation.core.tween(100), label = "col-more-alpha")
-                            val colMoreScale by androidx.compose.animation.core.animateFloatAsState(if (moreOpen) 0.72f else 1f, androidx.compose.animation.core.tween(120), label = "col-more-scale")
                             HeikaLiquidGlassIconButton(
                                 onClick = { moreOpen = !moreOpen },
                                 hazeState = hazeState,
                                 size = 38.dp,
-                                modifier = Modifier.graphicsLayer { alpha = colMoreAlpha; scaleX = colMoreScale; scaleY = colMoreScale },
                             ) {
                                 Icon(HeikaIcons.More, contentDescription = "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                             }
@@ -342,15 +339,11 @@ fun CollectionScreen(
         }
         HeikaJellyExpandMenu(
             visible = moreOpen && collection != null,
-            collapsedCornerRadius = 26.dp,
-            expandedCornerRadius = 18.dp,
-            collapsedScaleX = 0.22f,
-            collapsedScaleY = 0.18f,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .zIndex(4f)
                 .statusBarsPadding()
-                .padding(top = 10.dp, end = 12.dp),
+                .padding(top = 56.dp, end = 12.dp),
         ) {
             HeikaGlassSurface(hazeState = hazeState, modifier = Modifier.width(176.dp), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(6.dp)) {

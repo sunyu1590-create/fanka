@@ -632,18 +632,14 @@ fun MediaPreviewOverlay(
             )
         }
 
-        // 顶部 ⓘ 紧凑液态玻璃信息卡（从右上角 ⓘ 按钮水滴一体展开）
+        // 顶部 ⓘ 紧凑液态玻璃信息卡：位于按钮正下方不遮挡 ⓘ 图标
         HeikaJellyExpandMenu(
             visible = infoOpen,
             transformOrigin = TransformOrigin(1f, 0f),
-            collapsedCornerRadius = 26.dp,
-            expandedCornerRadius = 18.dp,
-            collapsedScaleX = 0.22f,
-            collapsedScaleY = 0.16f,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 12.dp, end = 12.dp),
+                .padding(top = 56.dp, end = 12.dp),
         ) {
             HeikaLiquidGlassBox(
                 hazeState = viewerHaze,
