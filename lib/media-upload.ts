@@ -22,6 +22,10 @@ export type MediaUploadResult = {
   retina_thumbnail_path?: string | null;
   width?: number | null;
   height?: number | null;
+  byte_size?: number | null;
+  original_byte_size?: number | null;
+  compressed?: boolean;
+  mime_type?: string | null;
   staged?: boolean;
 };
 
@@ -110,6 +114,10 @@ export function uploadMediaFile(input: {
           retina_thumbnail_path: typeof data.retina_thumbnail_path === "string" ? data.retina_thumbnail_path : null,
           width: typeof data.width === "number" ? data.width : null,
           height: typeof data.height === "number" ? data.height : null,
+          byte_size: typeof data.byte_size === "number" ? data.byte_size : null,
+          original_byte_size: typeof data.original_byte_size === "number" ? data.original_byte_size : null,
+          compressed: data.compressed === true,
+          mime_type: typeof data.mime_type === "string" ? data.mime_type : null,
           staged: data.staged === true,
         }));
         return;

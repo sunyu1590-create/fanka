@@ -56,6 +56,7 @@ export default function ProgressiveImage({
 }: Props) {
   const [lowReady, setLowReady] = useState(false);
   const [highReady, setHighReady] = useState(false);
+  const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [, setWaiting] = useState(false);
@@ -65,7 +66,16 @@ export default function ProgressiveImage({
   // 没有独立缩略图时不要拿原图冒充低清：那会绕过高清的重试与失败提示，
   // 一旦原图 500，占位会永远停在「正在加载」。此时直接走高清单级路径。
   const lowSource = useMemo(() => (lowSrc && lowSrc !== src ? withRetry(lowSrc, 0) : ""), [lowSrc, src]);
-  const ratio = displayRatio || (width && height && width > 0 && height > 0 ? width / height : fallbackRatio);
+  const explicitRatio = displayRatio || (width && height && width > 0 && height > 0 ? width / height : null);
+  // 若实际加载图片的纵横比与传入元数据偏差过大（如旧数据宽高写错），以真实图片比例为准，彻底消除大片留白。
+  const effectiveRatio = (() => {
+    if (displayRatio) return displayRatio;
+    if (naturalRatio && explicitRatio) {
+      return Math.abs(naturalRatio - explicitRatio) / Math.max(explicitRatio, 0.01) > 0.08 ? naturalRatio : explicitRatio;
+    }
+    return naturalRatio || explicitRatio || fallbackRatio;
+  })();
+  const ratio = effectiveRatio;
   const highSource = useMemo(() => withRetry(src, attempt), [src, attempt]);
 
   useEffect(() => {
@@ -79,6 +89,7 @@ export default function ProgressiveImage({
   // 地址换了就是另一张图：占位与失败态必须重置，否则会闪上一张的结论。
   useEffect(() => {
     setHighReady(false);
+    setNaturalRatio(null);
     setFailed(false);
     setWaiting(false);
     setAttempt(0);
@@ -94,7 +105,11 @@ export default function ProgressiveImage({
     if (!alive.current) return;
     setHighReady(true);
     setFailed(false);
-    if (element.naturalWidth > 0 && element.naturalHeight > 0) onHighDimensions?.(element.naturalWidth, element.naturalHeight);
+    if (element.naturalWidth > 0 && element.naturalHeight > 0) {
+      // 未传入明确宽高元数据且未强制裁切比例时，自动吸附到图片真实纵横比，消除上下/左右多余留白。
+      setNaturalRatio(element.naturalWidth / element.naturalHeight);
+      onHighDimensions?.(element.naturalWidth, element.naturalHeight);
+    }
     onHighReady?.();
   }, [onHighDimensions, onHighReady]);
 

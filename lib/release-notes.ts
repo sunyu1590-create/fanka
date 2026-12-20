@@ -7,6 +7,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.92",
+    date: "2026.12.20",
+    notes: [
+      { category: "新功能", text: "统一自研图文与视频查看器" },
+      { category: "新功能", text: "应用发布图片 ≤1MB 压缩与服务端视频高效压制" },
+      { category: "体验优化", text: "应用中心桌面端四页与详情页浅色分层重构" },
+      { category: "体验优化", text: "详情页封面自适应真实高度" },
+      { category: "问题修复", text: "桌面端翻卡弹窗层叠截断" },
+      { category: "问题修复", text: "右侧简报/流行栏浅色主题适配" },
+    ],
+  },
+  {
     version: "2.78.91",
     date: "2026.12.19",
     notes: [

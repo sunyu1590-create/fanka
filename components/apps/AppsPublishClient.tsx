@@ -7,6 +7,12 @@ import { browserDb } from "@/lib/browser-db";
 import { cloudRequest } from "@/lib/cloud";
 import { runAppPrecheck } from "@/lib/apps-precheck";
 import { uploadMediaWithRetry } from "@/lib/media-upload";
+import {
+  compressAppCenterImage,
+  extractVideoMetaAndPoster,
+  formatFileSize,
+  type AppImagePreset,
+} from "@/lib/image-compression";
 import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
 import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
@@ -235,9 +241,9 @@ const CHANNEL_CONFIGS = [
 ] as const;
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024;
 const ALLOWED_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
-const MAX_VIDEO_BYTES = 30 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 60 * 1024 * 1024;
 
 function computeVersionSuggestions(baseVersion: string): { label: string; value: string }[] {
   const match = String(baseVersion || "").trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
@@ -654,13 +660,18 @@ export default function AppsPublishClient() {
     }
   };
 
-  const uploadLocalImage = useCallback(async (file: File, slot: string, sortOrder: number): Promise<string | null> => {
+  const uploadLocalImage = useCallback(async (
+    file: File,
+    slot: string,
+    sortOrder: number,
+    preset: AppImagePreset = "screenshot",
+  ): Promise<{ url: string; summary: string } | null> => {
     if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
       setErrorMsg("仅支持 PNG、JPG、WebP 格式图片");
       return null;
     }
-    if (!file.size || file.size > MAX_IMAGE_BYTES) {
-      setErrorMsg("单张图片不能超过 4 MB");
+    if (!file.size || file.size > MAX_RAW_IMAGE_BYTES) {
+      setErrorMsg("原始图片不能超过 20 MB");
       return null;
     }
     setErrorMsg("");
@@ -668,19 +679,26 @@ export default function AppsPublishClient() {
     setUploadingSlot(slot);
     setUploadPercent(0);
     try {
+      const { file: readyFile, originalBytes, compressedBytes, didCompress } = await compressAppCenterImage(file, preset);
       const db = await browserDb();
       const { data } = await db.auth.getSession();
       const token = data.session?.access_token;
       if (!token) throw new Error("请先登录账号后再上传图片");
       const uploaded = await uploadMediaWithRetry({
-        file,
+        file: readyFile,
         token,
         uploadId: makeUploadId(),
         sortOrder: Math.max(0, Math.min(8, sortOrder)),
         target: { kind: "staging" },
         onProgress: (p) => setUploadPercent(p.percent),
       });
-      return `/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`;
+      const summary = didCompress
+        ? `原 ${formatFileSize(originalBytes)} → 已压缩至 ${formatFileSize(compressedBytes)}`
+        : formatFileSize(compressedBytes);
+      return {
+        url: `/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`,
+        summary,
+      };
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "图片上传失败，请重试");
       return null;
@@ -693,20 +711,20 @@ export default function AppsPublishClient() {
   const handleIconFileChange = async (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
-    const url = await uploadLocalImage(file, "icon", 0);
-    if (url) {
-      setAppIconUrl(url);
-      setFeedback("应用图标已上传");
+    const res = await uploadLocalImage(file, "icon", 0, "icon");
+    if (res) {
+      setAppIconUrl(res.url);
+      setFeedback(`应用图标已上传（${res.summary}）`);
     }
   };
 
   const handleCoverFileChange = async (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
-    const url = await uploadLocalImage(file, "cover", 0);
-    if (url) {
-      setAppCoverUrl(url);
-      setFeedback("封面图已上传");
+    const res = await uploadLocalImage(file, "cover", 0, "cover");
+    if (res) {
+      setAppCoverUrl(res.url);
+      setFeedback(`封面图已上传（${res.summary}）`);
     }
   };
 
@@ -718,14 +736,15 @@ export default function AppsPublishClient() {
       return;
     }
     if (!file.size || file.size > MAX_VIDEO_BYTES) {
-      setErrorMsg("演示视频不能超过 30 MB");
+      setErrorMsg("演示视频原始文件不能超过 60 MB");
       return;
     }
     setErrorMsg("");
-    setFeedback("");
+    setFeedback("正在预检视频信息与截取封面…");
     setUploadingSlot("video");
     setUploadPercent(0);
     try {
+      const meta = await extractVideoMetaAndPoster(file);
       const db = await browserDb();
       const { data } = await db.auth.getSession();
       const token = data.session?.access_token;
@@ -739,7 +758,28 @@ export default function AppsPublishClient() {
         onProgress: (p) => setUploadPercent(p.percent),
       });
       setAppVideoUrl(`/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`);
-      setFeedback("演示视频已上传");
+
+      let posterNote = "";
+      if (!appCoverUrl && meta.posterFile) {
+        const posterUp = await uploadMediaWithRetry({
+          file: meta.posterFile,
+          token,
+          uploadId: makeUploadId(),
+          sortOrder: 0,
+          target: { kind: "staging" },
+        }).catch(() => null);
+        if (posterUp?.path) {
+          setAppCoverUrl(`/api/v1/media?path=${encodeURIComponent(posterUp.path)}&redirect=1`);
+          posterNote = "，已自动生成封面";
+        }
+      }
+
+      const orig = uploaded.original_byte_size ?? file.size;
+      const finalSize = uploaded.byte_size ?? file.size;
+      const sizeNote = uploaded.compressed && finalSize < orig
+        ? `（原 ${formatFileSize(orig)} → 压制后 ${formatFileSize(finalSize)}）`
+        : `（${formatFileSize(finalSize)}）`;
+      setFeedback(`演示视频已上传${sizeNote}${posterNote}`);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "视频上传失败，请重试");
     } finally {
@@ -758,12 +798,12 @@ export default function AppsPublishClient() {
     const picked = Array.from(files).slice(0, remaining);
     const uploadedUrls: string[] = [];
     for (let i = 0; i < picked.length; i += 1) {
-      const url = await uploadLocalImage(picked[i], "shots", Math.min(8, screenshots.length + i));
-      if (url) uploadedUrls.push(url);
+      const res = await uploadLocalImage(picked[i], "shots", Math.min(8, screenshots.length + i), "screenshot");
+      if (res) uploadedUrls.push(res.url);
     }
     if (uploadedUrls.length) {
       setScreenshots((prev) => [...prev, ...uploadedUrls].slice(0, 8));
-      setFeedback(`已上传 ${uploadedUrls.length} 张展示图`);
+      setFeedback(`已上传 ${uploadedUrls.length} 张展示图（均已压缩至 ≤ 1 MB）`);
     }
   };
 
@@ -772,10 +812,10 @@ export default function AppsPublishClient() {
     const idx = replaceShotIdxRef.current;
     replaceShotIdxRef.current = null;
     if (!file || idx === null) return;
-    const url = await uploadLocalImage(file, `shot-${idx}`, Math.min(8, idx));
-    if (url) {
-      setScreenshots((prev) => prev.map((item, i) => (i === idx ? url : item)));
-      setFeedback(`第 ${idx + 1} 张展示图已替换`);
+    const res = await uploadLocalImage(file, `shot-${idx}`, Math.min(8, idx), "screenshot");
+    if (res) {
+      setScreenshots((prev) => prev.map((item, i) => (i === idx ? res.url : item)));
+      setFeedback(`第 ${idx + 1} 张展示图已替换（${res.summary}）`);
     }
   };
 

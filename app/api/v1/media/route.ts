@@ -7,10 +7,11 @@ import { verifyStoredMedia, upsertMediaAsset, sha256Hex } from "@/lib/server/med
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { adminClient } from "@/lib/server/admin-client";
+import { compressUploadedVideo } from "@/lib/server/video-compression";
 
 export const runtime = "nodejs";
 
-const MAX_VIDEO_BYTES = 30 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 60 * 1024 * 1024;
 
 const validImage = async (file: File) => {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 4 * 1024 * 1024 || !file.size) throw new ApiError(400, "仅支持不超过 4 MB 的 JPG、PNG、WebP 图片");
@@ -24,7 +25,7 @@ const validImage = async (file: File) => {
 
 const validVideo = async (file: File) => {
   if (!["video/mp4", "video/webm"].includes(file.type) || file.size > MAX_VIDEO_BYTES || !file.size) {
-    throw new ApiError(400, "仅支持不超过 30 MB 的 MP4、WebM 演示视频");
+    throw new ApiError(400, "仅支持不超过 60 MB 的 MP4、WebM 演示视频");
   }
   const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const mp4 = bytes.length >= 8 && String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]) === "ftyp";
@@ -244,13 +245,15 @@ export async function POST(req: NextRequest) {
     if (isVideoUpload) {
       if (!stagingMode) throw new ApiError(400, "演示视频仅支持应用发布暂存上传");
       await validVideo(file);
-      const ext = file.type === "video/webm" ? "webm" : "mp4";
-      const videoPath = `${user!.id}/${uploadId}.${ext}`;
+      const inputExt: "mp4" | "webm" = file.type === "video/webm" ? "webm" : "mp4";
+      const rawSource = Buffer.from(await file.arrayBuffer());
+      const optimized = await compressUploadedVideo(rawSource, inputExt);
+      const videoPath = `${user!.id}/${uploadId}.${optimized.ext}`;
       const bucket = mediaBucketForPath(videoPath);
-      const source = Buffer.from(await file.arrayBuffer());
+      const source = optimized.buffer;
       const checksum = sha256Hex(source);
       const { error: upErr } = await db.storage.from(bucket).upload(videoPath, source, {
-        contentType: file.type,
+        contentType: optimized.mimeType,
         upsert: true,
         cacheControl: "31536000",
       });
@@ -263,7 +266,7 @@ export async function POST(req: NextRequest) {
       if (!verify.ok) {
         await db.from("upload_tasks").upsert({
           user_id: user!.id, task_key: taskKey, media_upload_id: uploadId, post_id: null,
-          file_name: file.name || null, file_size: file.size, mime_type: file.type,
+          file_name: file.name || null, file_size: optimized.finalBytes, mime_type: optimized.mimeType,
           client_type: clientType, client_version: clientVersion,
           status: "failed", progress: 100, bytes_sent: file.size, attempts: 1,
           error_code: "verify_failed", error_message: `存储对象缺失: ${verify.missing.join(", ")}`,
@@ -275,14 +278,14 @@ export async function POST(req: NextRequest) {
       const { error: assetError } = await upsertMediaAsset(db, {
         userId: user!.id, uploadId, storagePath: videoPath,
         thumbnailPath: null, retinaPath: null,
-        width: null, height: null,
-        byteSize: file.size, mimeType: file.type, checksum,
+        width: optimized.width, height: optimized.height,
+        byteSize: optimized.finalBytes, mimeType: optimized.mimeType, checksum,
         clientType, clientVersion,
       });
       dbError(assetError);
       await db.from("upload_tasks").upsert({
         user_id: user!.id, task_key: taskKey, media_upload_id: uploadId, post_id: null,
-        file_name: file.name || null, file_size: file.size, mime_type: file.type,
+        file_name: file.name || null, file_size: optimized.finalBytes, mime_type: optimized.mimeType,
         client_type: clientType, client_version: clientVersion,
         status: "ready", progress: 100, bytes_sent: file.size, attempts: 1,
         storage_path: videoPath, checksum_sha256: checksum, verify_result: "ok",
@@ -291,8 +294,12 @@ export async function POST(req: NextRequest) {
       return {
         path: videoPath,
         url: `/api/v1/media?path=${encodeURIComponent(videoPath)}&redirect=1`,
-        mime_type: file.type,
-        byte_size: file.size,
+        mime_type: optimized.mimeType,
+        byte_size: optimized.finalBytes,
+        original_byte_size: optimized.originalBytes,
+        compressed: optimized.compressed,
+        width: optimized.width,
+        height: optimized.height,
         checksum_sha256: checksum,
         verified: true,
         staged: true,

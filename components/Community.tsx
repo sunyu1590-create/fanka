@@ -62,6 +62,7 @@ import NetworkAccessNotice from "./NetworkAccessNotice";
 import ProgressiveImage from "./ProgressiveImage";
 import PostAISummary from "./PostAISummary";
 import ChoiceSelect from "./ChoiceSelect";
+import { openMediaViewer } from "@/lib/media-viewer";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import { announcementCategory, ANNOUNCEMENT_CATEGORY_LABELS, type AnnouncementCategory } from "@/lib/announcement";
 import { ensureReauth } from "@/lib/reauth-client";
@@ -7392,7 +7393,15 @@ export default function Community({
                       }} onPointerCancel={() => { imageTouchStart.current = null; imageSwipeTriggered.current = false; }}>
                       <button className={`detail-image-button detail-image-frame transition-${detailTransition} is-${detailImageDirection}`} onClick={(event) => {
                         if (imageSwipeTriggered.current) { event.preventDefault(); imageSwipeTriggered.current = false; return; }
-                        setPreviewImage(true);
+                        openMediaViewer({
+                          items: detailImages.map((url, idx) => ({
+                            url: (post.isPartial ? detailRetinaImages[idx] : null) || url,
+                            type: "image" as const,
+                            title: `${post.title}（${idx + 1}/${detailImages.length}）`,
+                          })),
+                          index: displayedImageIndex,
+                          group: `post-detail-${post.id}`,
+                        });
                       }} aria-label="查看大图">
                         {(() => {
                           const index = displayedImageIndex;
@@ -7421,7 +7430,32 @@ export default function Community({
                       </div>}
                       </div>
                     )}
-                    {detailImages.length === 0 && detailVideo && <div className="detail-video"><video src={detailVideo} controls playsInline preload="metadata" aria-label={`${post.title} 视频`} /></div>}
+                    {detailImages.length === 0 && detailVideo && (
+                      <div className="detail-video">
+                        <video
+                          src={detailVideo}
+                          playsInline
+                          preload="metadata"
+                          controls={false}
+                          data-heika-viewer
+                          data-heika-viewer-type="video"
+                          data-heika-viewer-group={`post-detail-${post.id}`}
+                          data-heika-viewer-title={post.title}
+                          aria-label={`${post.title} 视频`}
+                        />
+                        <button
+                          type="button"
+                          className="detail-video-open-btn"
+                          onClick={() => openMediaViewer({
+                            items: [{ url: detailVideo, type: "video", title: post.title }],
+                            index: 0,
+                            group: `post-detail-${post.id}`,
+                          })}
+                        >
+                          播放视频
+                        </button>
+                      </div>
+                    )}
                     {detailImages.length === 0 && !detailVideo ? <section className="detail-text-cover" aria-label="文字作品标题区域">
                       <span>{post.tag || "社区作品"}</span>
                       <h1>{post.title}</h1>

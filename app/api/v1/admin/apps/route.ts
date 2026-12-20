@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
-import { normalizeCampaignConfig } from "@/app/api/v1/apps/monthly-report/route";
+import { normalizeCampaignConfig } from "@/lib/apps-monthly-campaign";
 import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
 import { getAppPlatformSettings } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";

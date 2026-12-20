@@ -1,5 +1,49 @@
 /* ===== Phase 2: 桌面三栏布局 + 简报/趋势面板 + 详情七模块推荐 ===== */
 
+/* 语义变量桥接：确保侧栏/简报/流行/推荐模块严格跟随深浅色主题，禁止回退到写死深色。 */
+.desktop-layout,
+.desktop-left,
+.desktop-right,
+.desktop-left-toggle,
+.desktop-right-toggle,
+.briefing-panel,
+.trending-panel,
+.detail-recommend-panel,
+.membership-enhanced {
+  --bg-elevated: var(--surface, #14161b);
+  --bg-surface: var(--card, var(--surface, #181a22));
+  --bg-hover: color-mix(in srgb, var(--ink, #f2f3f5) 8%, var(--surface, #181a22));
+  --bg-subtle: color-mix(in srgb, var(--ink, #f2f3f5) 5%, var(--bg, #0b0c0f));
+  --border-subtle: var(--line, rgba(255, 255, 255, 0.1));
+  --border-hover: color-mix(in srgb, var(--ink, #f2f3f5) 22%, transparent);
+  --text-primary: var(--ink, #f2f3f5);
+  --text-secondary: var(--muted, #a8adb8);
+  --text-muted: var(--muted, #8e94a0);
+  --accent: var(--action, #c5a665);
+  --accent-soft: color-mix(in srgb, var(--action, #c5a665) 14%, transparent);
+}
+:root[data-theme="light"] .desktop-layout,
+:root[data-theme="light"] .desktop-left,
+:root[data-theme="light"] .desktop-right,
+:root[data-theme="light"] .desktop-left-toggle,
+:root[data-theme="light"] .desktop-right-toggle,
+:root[data-theme="light"] .briefing-panel,
+:root[data-theme="light"] .trending-panel,
+:root[data-theme="light"] .detail-recommend-panel,
+:root[data-theme="light"] .membership-enhanced {
+  --bg-elevated: var(--surface, #ffffff);
+  --bg-surface: #ffffff;
+  --bg-hover: color-mix(in srgb, var(--ink, #1a1d23) 6%, #ffffff);
+  --bg-subtle: color-mix(in srgb, var(--ink, #1a1d23) 4%, var(--bg, #f7f8fa));
+  --border-subtle: var(--line, rgba(26, 29, 35, 0.1));
+  --border-hover: rgba(26, 29, 35, 0.22);
+  --text-primary: var(--ink, #1a1d23);
+  --text-secondary: color-mix(in srgb, var(--ink, #1a1d23) 70%, transparent);
+  --text-muted: color-mix(in srgb, var(--ink, #1a1d23) 50%, transparent);
+  --accent: var(--action, #1a1d23);
+  --accent-soft: color-mix(in srgb, var(--action, #1a1d23) 10%, transparent);
+}
+
 /* --- Desktop Layout --- */
 .desktop-layout {
   display: grid;

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Minimize2, Pause, Play, RefreshCw, Volume2, VolumeX } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
+import { openMediaViewer, type MediaViewerItem } from "@/lib/media-viewer";
 import {
   networkProfile,
   preloadMedia,
@@ -616,13 +617,39 @@ export default function HomeBannerCarousel({
     else onOpenSeries?.(target.targetId);
   };
 
+  // 统一使用黑卡自研图文/视频查看器（禁止调用浏览器原生 requestFullscreen / 系统播放器）。
+  const openInViewer = useCallback(() => {
+    const viewerItems: MediaViewerItem[] = items
+      .map((entry): MediaViewerItem | null => {
+        if (entry.mediaType === "video" && entry.videoUrl) {
+          return {
+            url: mediaUrls[entry.videoUrl] || entry.videoUrl,
+            type: "video",
+            poster: entry.posterUrl ? mediaUrls[entry.posterUrl] || entry.posterUrl : undefined,
+            title: entry.title || entry.alt || "首页推荐视频",
+          };
+        }
+        if (entry.imageUrl) {
+          return {
+            url: mediaUrls[entry.imageUrl] || entry.imageUrl,
+            type: "image",
+            title: entry.title || entry.alt || "首页推荐",
+          };
+        }
+        return null;
+      })
+      .filter((entry): entry is MediaViewerItem => Boolean(entry));
+    if (!viewerItems.length) return;
+    if (videoRef.current) videoRef.current.pause();
+    openMediaViewer({
+      items: viewerItems,
+      index: Math.min(index, viewerItems.length - 1),
+      group: "home-banners",
+    });
+  }, [items, mediaUrls, index]);
+
   const toggleFullscreen = async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await shellRef.current?.requestFullscreen?.();
-    } catch {
-      flash("当前浏览器不支持全屏");
-    }
+    openInViewer();
   };
 
   const retry = () => {
@@ -802,7 +829,7 @@ export default function HomeBannerCarousel({
               {userPaused ? <Play size={13} /> : <Pause size={13} />}
             </button>
           ) : null}
-          <button type="button" className="hb-mute" aria-label={fullscreen ? "退出全屏" : "全屏查看"} onClick={() => void toggleFullscreen()}>
+          <button type="button" className="hb-mute" aria-label="在查看器中查看" onClick={() => void toggleFullscreen()}>
             {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </button>
         </div>

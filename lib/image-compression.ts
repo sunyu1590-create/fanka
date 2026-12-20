@@ -1,9 +1,33 @@
 export const MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_APP_IMAGE_BYTES = 1024 * 1024; // 应用中心硬上限：单图压缩后严格 ≤ 1 MB
 
 const SUPPORTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 /** 已足够小的文件不再重压（保留 PNG 透明通道与原始字节）。 */
 const SKIP_RECOMPRESS_BYTES = 600 * 1024;
+
+export type CompressImageOptions = {
+  maxBytes?: number;
+  maxSide?: number;
+  skipBelowBytes?: number;
+  allowGif?: boolean;
+  outputType?: "image/webp" | "image/jpeg";
+};
+
+export const APP_IMAGE_PRESETS = {
+  icon: { maxBytes: MAX_APP_IMAGE_BYTES, maxSide: 512, skipBelowBytes: 180 * 1024, allowGif: false, outputType: "image/webp" as const },
+  cover: { maxBytes: MAX_APP_IMAGE_BYTES, maxSide: 1600, skipBelowBytes: 240 * 1024, allowGif: false, outputType: "image/webp" as const },
+  screenshot: { maxBytes: MAX_APP_IMAGE_BYTES, maxSide: 1920, skipBelowBytes: 280 * 1024, allowGif: false, outputType: "image/webp" as const },
+} satisfies Record<string, CompressImageOptions>;
+
+export type AppImagePreset = keyof typeof APP_IMAGE_PRESETS;
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 type LoadedImage = { image: CanvasImageSource; width: number; height: number; release: () => void };
 
@@ -76,50 +100,138 @@ function detectScreenshot(source: CanvasImageSource, width: number, height: numb
   }
 }
 
-export async function compressUploadImage(file: File): Promise<File> {
+export async function compressUploadImage(file: File, options?: CompressImageOptions): Promise<File> {
+  const maxBytes = options?.maxBytes ?? MAX_UPLOAD_IMAGE_BYTES;
+  const skipBelowBytes = options?.skipBelowBytes ?? SKIP_RECOMPRESS_BYTES;
+  const allowGif = options?.allowGif ?? true;
+  const outputType = options?.outputType ?? "image/webp";
+
   if (!SUPPORTED_IMAGE_TYPES.has(file.type) || file.size === 0) throw new Error("仅支持有效的 JPG、PNG、WebP、GIF 图片");
-  // GIF 动图整文件透传：canvas 重编码只保留首帧，动画是内容本体不能丢。
-  // 服务端缩略图管线只取首帧生成 -480/-960 变体，原图仍为动图。
   if (file.type === "image/gif") {
-    if (file.size > MAX_UPLOAD_IMAGE_BYTES) throw new Error("GIF 超过 4 MB，请压缩后再上传");
+    if (!allowGif) throw new Error("该位置不支持 GIF 动图，请选择 PNG、JPG 或 WebP");
+    if (file.size > maxBytes) throw new Error(`GIF 超过 ${formatFileSize(maxBytes)}，请压缩后再上传`);
     return file;
   }
-  if (file.size <= SKIP_RECOMPRESS_BYTES) return file;
+  if (file.size <= skipBelowBytes && !options?.maxSide) return file;
 
   const { image, width, height, release } = await loadImage(file);
   try {
     if (!width || !height) throw new Error("图片尺寸无效");
-    // 长图（教程长截图）保分辨率：只降质量优先于降尺寸，否则文字不可读。
     const aspect = Math.max(width, height) / Math.min(width, height);
     const isLongImage = aspect >= 3;
+    const requestedMaxSide = options?.maxSide ?? (isLongImage ? 3200 : 2400);
+    // 尺寸与体积都已达标时直接透传，避免无意义的重复有损压缩。
+    if (file.size <= skipBelowBytes && Math.max(width, height) <= requestedMaxSide) return file;
+
     const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d", { alpha: true });
+    const context = canvas.getContext("2d", { alpha: outputType !== "image/jpeg" });
     if (!context) throw new Error("当前设备无法处理图片");
 
-    let scale = Math.min(1, (isLongImage ? 3200 : 2400) / Math.max(width, height));
-    // 统一输出 WebP（保留 alpha 通道，PNG 透明不丢）。
-    const outputType = "image/webp";
+    let scale = Math.min(1, requestedMaxSide / Math.max(width, height));
     let blob: Blob | null = null;
     const screenshot = detectScreenshot(image, width, height);
     const ladder = screenshot
-      ? [0.92, 0.88, 0.84, 0.80, 0.76, 0.72, 0.68]
-      : [0.88, 0.82, 0.76, 0.70, 0.64, 0.58, 0.52];
-    for (let attempt = 0; attempt < 7; attempt += 1) {
+      ? [0.9, 0.84, 0.78, 0.72, 0.66, 0.6, 0.54, 0.48, 0.42]
+      : [0.86, 0.78, 0.72, 0.66, 0.58, 0.52, 0.46, 0.4, 0.34];
+    for (let attempt = 0; attempt < ladder.length; attempt += 1) {
       canvas.width = Math.max(1, Math.round(width * scale));
       canvas.height = Math.max(1, Math.round(height * scale));
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       blob = await canvasBlob(canvas, ladder[attempt], outputType);
-      if (blob.size <= MAX_UPLOAD_IMAGE_BYTES) break;
-      if (isLongImage && attempt < 3) continue; // 长图先只降质量
-      scale *= 0.82;
+      if (blob.size <= maxBytes) break;
+      if (isLongImage && attempt < 3) continue;
+      scale *= 0.8;
     }
-    if (blob && blob.size > MAX_UPLOAD_IMAGE_BYTES && file.size <= MAX_UPLOAD_IMAGE_BYTES) return file;
-    if (!blob || blob.size > MAX_UPLOAD_IMAGE_BYTES) throw new Error("压缩后图片仍超过 4 MB，请选择更小的图片");
-    if (file.size <= blob.size) return file;
+    if (blob && blob.size > maxBytes && file.size <= maxBytes) return file;
+    if (!blob || blob.size > maxBytes) {
+      throw new Error(`压缩后图片仍超过 ${formatFileSize(maxBytes)}，请裁剪或选择更小的图片`);
+    }
+    if (file.size <= blob.size && file.size <= maxBytes && Math.max(width, height) <= requestedMaxSide) return file;
+    const ext = outputType === "image/jpeg" ? "jpg" : "webp";
     const stem = file.name.replace(/\.[^.]+$/, "") || "image";
-    return new File([blob], `${stem}.webp`, { type: outputType, lastModified: file.lastModified });
+    return new File([blob], `${stem}.${ext}`, { type: outputType, lastModified: file.lastModified });
   } finally {
     release();
+  }
+}
+
+/**
+ * 应用中心专用分场景压缩（图标 / 封面 / 截图），保证单张图片严格 ≤ 1 MB。
+ */
+export async function compressAppCenterImage(file: File, preset: AppImagePreset): Promise<{
+  file: File;
+  originalBytes: number;
+  compressedBytes: number;
+  didCompress: boolean;
+}> {
+  const originalBytes = file.size;
+  const compressed = await compressUploadImage(file, APP_IMAGE_PRESETS[preset]);
+  return {
+    file: compressed,
+    originalBytes,
+    compressedBytes: compressed.size,
+    didCompress: compressed !== file && compressed.size < originalBytes,
+  };
+}
+
+/**
+ * 前端轻量视频预检：毫秒级读取时长与分辨率，并自动抓取首帧生成 ≤ 1 MB WebP 封面图。
+ */
+export async function extractVideoMetaAndPoster(file: File): Promise<{
+  durationSec: number;
+  width: number;
+  height: number;
+  posterFile: File | null;
+}> {
+  if (typeof document === "undefined") {
+    return { durationSec: 0, width: 0, height: 0, posterFile: null };
+  }
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error("video probe timeout")), 6000);
+      video.onloadedmetadata = () => { window.clearTimeout(timer); resolve(); };
+      video.onerror = () => { window.clearTimeout(timer); reject(new Error("video probe error")); };
+      video.src = objectUrl;
+    });
+    const width = video.videoWidth || 0;
+    const height = video.videoHeight || 0;
+    const durationSec = Number.isFinite(video.duration) ? video.duration : 0;
+    let posterFile: File | null = null;
+    if (width > 0 && height > 0) {
+      const targetTime = durationSec > 0.6 ? Math.min(0.6, durationSec * 0.25) : 0;
+      if (targetTime > 0) {
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(() => resolve(), 2500);
+          video.onseeked = () => { window.clearTimeout(timer); resolve(); };
+          video.currentTime = targetTime;
+        });
+      }
+      const scale = Math.min(1, 1280 / Math.max(width, height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const rawBlob = await canvasBlob(canvas, 0.82, "image/webp").catch(() => null);
+        if (rawBlob) {
+          const rawFile = new File([rawBlob], `${(file.name || "video").replace(/\.[^.]+$/, "")}-poster.webp`, { type: "image/webp" });
+          const compressed = await compressAppCenterImage(rawFile, "cover").catch(() => null);
+          posterFile = compressed?.file || (rawFile.size <= MAX_APP_IMAGE_BYTES ? rawFile : null);
+        }
+      }
+    }
+    return { durationSec, width, height, posterFile };
+  } catch {
+    return { durationSec: 0, width: 0, height: 0, posterFile: null };
+  } finally {
+    video.src = "";
+    URL.revokeObjectURL(objectUrl);
   }
 }

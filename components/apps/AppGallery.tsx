@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { openMediaViewer, type MediaViewerItem } from "@/lib/media-viewer";
 import { AppImage } from "./AppImage";
-import { IpChevronLeft, IpChevronRight, IpClose, IpLayers, IpPreviewOpen, IpSparkles } from "./IconParkIcons";
+import { IpChevronLeft, IpChevronRight, IpLayers, IpPreviewOpen, IpSparkles } from "./IconParkIcons";
 
 export type GallerySlide = {
   id: string;
@@ -116,10 +117,7 @@ export function AppGallery({
   const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
   const [portrait, setPortrait] = useState<Record<string, boolean>>({});
   const [activeIdx, setActiveIdx] = useState(0);
-  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  const [videoPlaying, setVideoPlaying] = useState(false);
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const touchStartX = useRef<number | null>(null);
 
   const cleanVideoUrl = useMemo(() => (videoUrl && /^https?:\/\//i.test(videoUrl.trim()) ? videoUrl.trim() : null), [videoUrl]);
 
@@ -149,16 +147,29 @@ export function AppGallery({
     return [...videoSlide, ...imgSlides];
   }, [appName, tagline, coverUrl, screenshots, features, cleanVideoUrl]);
 
-  useEffect(() => {
-    if (lightboxIdx === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLightboxIdx(null);
-      else if (e.key === "ArrowLeft") setLightboxIdx((i) => (i === null ? null : (i - 1 + slides.length) % slides.length));
-      else if (e.key === "ArrowRight") setLightboxIdx((i) => (i === null ? null : (i + 1) % slides.length));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [lightboxIdx, slides.length]);
+  const openSlideInViewer = (slideIndex: number) => {
+    const viewerEntries: { slideIdx: number; item: MediaViewerItem }[] = [];
+    slides.forEach((s, idx) => {
+      if (s.videoUrl && s.isDirectVideo) {
+        viewerEntries.push({
+          slideIdx: idx,
+          item: { url: s.videoUrl, type: "video", poster: s.src || undefined, title: s.caption },
+        });
+      } else if (s.src && !brokenIds[s.id]) {
+        viewerEntries.push({
+          slideIdx: idx,
+          item: { url: s.src, type: "image", title: s.caption },
+        });
+      }
+    });
+    if (!viewerEntries.length) return;
+    const found = viewerEntries.findIndex((e) => e.slideIdx === slideIndex);
+    openMediaViewer({
+      items: viewerEntries.map((e) => e.item),
+      index: found >= 0 ? found : 0,
+      group: `app-gallery-${appName}`,
+    });
+  };
 
   const scrollToSlide = (idx: number) => {
     const clamped = Math.max(0, Math.min(slides.length - 1, idx));
@@ -211,54 +222,42 @@ export function AppGallery({
                 className="apps-gallery-slide is-video"
                 aria-label={slide.caption}
               >
-                {slide.isDirectVideo && videoPlaying ? (
-                  <video
-                    src={slide.videoUrl}
-                    poster={slide.src || undefined}
-                    controls
-                    autoPlay
-                    playsInline
-                    preload="metadata"
-                    className="apps-gallery-video"
-                  />
-                ) : (
-                  <div
-                    className="apps-gallery-video-poster"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      if (slide.isDirectVideo) setVideoPlaying(true);
+                <div
+                  className="apps-gallery-video-poster"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (slide.isDirectVideo) openSlideInViewer(idx);
+                    else window.open(slide.videoUrl!, "_blank", "noopener,noreferrer");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      if (slide.isDirectVideo) openSlideInViewer(idx);
                       else window.open(slide.videoUrl!, "_blank", "noopener,noreferrer");
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        if (slide.isDirectVideo) setVideoPlaying(true);
-                        else window.open(slide.videoUrl!, "_blank", "noopener,noreferrer");
-                      }
-                    }}
-                  >
-                    {slide.src ? (
-                      <AppImage
-                        src={slide.src}
-                        alt={slide.caption}
-                        className="apps-gallery-img"
-                        fallbackSize={26}
-                        artboardTitle={appName}
-                      />
-                    ) : (
-                      <DefaultArtboardSlide slide={slide} appName={appName} />
-                    )}
-                    <span className="apps-gallery-play-badge" aria-hidden="true">
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.8-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
-                      </svg>
-                    </span>
-                    <span className="apps-gallery-video-tag">
-                      {slide.isDirectVideo ? "演示" : "视频"}
-                    </span>
-                  </div>
-                )}
+                    }
+                  }}
+                >
+                  {slide.src ? (
+                    <AppImage
+                      src={slide.src}
+                      alt={slide.caption}
+                      className="apps-gallery-img"
+                      fallbackSize={26}
+                      artboardTitle={appName}
+                    />
+                  ) : (
+                    <DefaultArtboardSlide slide={slide} appName={appName} />
+                  )}
+                  <span className="apps-gallery-play-badge" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.8-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+                    </svg>
+                  </span>
+                  <span className="apps-gallery-video-tag">
+                    {slide.isDirectVideo ? "演示" : "视频"}
+                  </span>
+                </div>
                 <span className="apps-gallery-zoom-hint">
                   <IpPreviewOpen size={12} /> {idx + 1} / {slides.length}
                 </span>
@@ -270,7 +269,15 @@ export function AppGallery({
             <div
               key={slide.id}
               className={`apps-gallery-slide${portrait[slide.id] ? " is-portrait" : ""}`}
-              onClick={showImg ? undefined : () => setLightboxIdx(idx)}
+              role="button"
+              tabIndex={0}
+              onClick={() => openSlideInViewer(idx)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  openSlideInViewer(idx);
+                }
+              }}
               aria-label={`放大查看 ${slide.caption}`}
             >
               {showImg ? (
@@ -280,7 +287,6 @@ export function AppGallery({
                   className="apps-gallery-img"
                   fallbackSize={26}
                   artboardTitle={appName}
-                  viewerGroup={`app-gallery-${appName}`}
                 />
               ) : (
                 <DefaultArtboardSlide slide={slide} appName={appName} />
@@ -343,72 +349,6 @@ export function AppGallery({
           </button>
         </div>
       </div>
-
-      {lightboxIdx !== null && slides[lightboxIdx] && (
-        <div
-          className="apps-lightbox-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="全屏看图"
-          onClick={() => setLightboxIdx(null)}
-        >
-          <div
-            className="apps-lightbox-box"
-            onClick={(e) => e.stopPropagation()}
-            onTouchStart={(e) => { touchStartX.current = e.touches[0]?.clientX ?? null; }}
-            onTouchEnd={(e) => {
-              if (touchStartX.current === null) return;
-              const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
-              const delta = endX - touchStartX.current;
-              touchStartX.current = null;
-              if (delta > 48) setLightboxIdx((i) => (i === null ? 0 : (i - 1 + slides.length) % slides.length));
-              else if (delta < -48) setLightboxIdx((i) => (i === null ? 0 : (i + 1) % slides.length));
-            }}
-          >
-            <div className="apps-lightbox-bar">
-              <span style={{ fontSize: 13, fontWeight: 500 }}>{slides[lightboxIdx].caption}</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
-                  {lightboxIdx + 1} / {slides.length}
-                </span>
-                <button type="button" className="apps-icon-btn" onClick={() => setLightboxIdx(null)} aria-label="关闭全屏预览">
-                  <IpClose size={15} />
-                </button>
-              </div>
-            </div>
-            <div className="apps-lightbox-stage">
-              <button
-                type="button"
-                className="apps-icon-btn"
-                onClick={() => setLightboxIdx((i) => (i === null ? 0 : (i - 1 + slides.length) % slides.length))}
-                aria-label="上一张"
-              >
-                <IpChevronLeft size={16} />
-              </button>
-              <div style={{ flex: 1, minWidth: 0, height: "min(62vh, 420px)", borderRadius: 14, overflow: "hidden", background: "var(--apps-bg)" }}>
-                {slides[lightboxIdx].src && !brokenIds[slides[lightboxIdx].id] ? (
-                  <AppImage
-                    src={slides[lightboxIdx].src!}
-                    alt={slides[lightboxIdx].caption}
-                    fallbackSize={28}
-                    style={{ width: "100%", height: "100%", objectFit: "contain", background: "var(--apps-bg)" }}
-                  />
-                ) : (
-                  <DefaultArtboardSlide slide={slides[lightboxIdx]} appName={appName} />
-                )}
-              </div>
-              <button
-                type="button"
-                className="apps-icon-btn"
-                onClick={() => setLightboxIdx((i) => (i === null ? 0 : (i + 1) % slides.length))}
-                aria-label="下一张"
-              >
-                <IpChevronRight size={16} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

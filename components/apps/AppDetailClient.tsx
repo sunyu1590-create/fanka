@@ -867,7 +867,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             <aside className="apps-detail-aside">
               <section className="apps-panel apps-detail-hero-card" style={{ gap: 14 }}>
               <div className="apps-detail-hero-top">
-                <AppImage src={app.iconUrl} alt={app.name} squircle fallbackSize={28} style={{ width: 68, height: 68, objectFit: "cover" }} />
+                <AppImage src={app.iconUrl} alt={app.name} squircle fallbackSize={28} viewerGroup={`app-icon-${app.slug}`} style={{ width: 68, height: 68, objectFit: "cover" }} />
                 <div style={{ flex: 1, minWidth: 190, display: "grid", gap: 4 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <h1 style={{ margin: 0, fontSize: 21, fontWeight: 600, letterSpacing: "-0.02em" }}>{app.name}</h1>
