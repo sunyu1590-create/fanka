@@ -327,6 +327,7 @@ export default function AppsPublishClient() {
   const [ghUseAi, setGhUseAi] = useState(true);
   const [ghRiskHints, setGhRiskHints] = useState<string[]>([]);
   const [ghDupHint, setGhDupHint] = useState<string>("");
+  const [iconCandidates, setIconCandidates] = useState<string[]>([]);
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchText, setBatchText] = useState("");
   const [batchBusy, setBatchBusy] = useState(false);
@@ -1575,7 +1576,7 @@ export default function AppsPublishClient() {
                   )}
                   <div className="apps-field" style={{ padding: "12px", borderRadius: 12, background: "rgba(212, 175, 55, 0.06)", border: "1px solid rgba(212, 175, 55, 0.24)", display: "grid", gap: 8 }}>
                     <div className="apps-label-row" style={{ flexWrap: "wrap", gap: 6 }}>
-                      <span className="apps-label" style={{ color: "var(--apps-gold)" }}>GitHub 链接一键导入</span>
+                      <span className="apps-label" style={{ color: "var(--apps-gold)" }}>智能粘贴识别（GitHub / 官网链接）</span>
                       <button
                         type="button"
                         className="apps-choice-chip"
@@ -1590,7 +1591,7 @@ export default function AppsPublishClient() {
                         className="apps-input"
                         value={githubSyncUrl}
                         onChange={(e) => setGithubSyncUrl(e.target.value)}
-                        placeholder="粘贴 GitHub 仓库链接，如 https://github.com/owner/repo"
+                        placeholder="粘贴 GitHub 仓库或任意官网链接，如 https://example.com"
                         style={{ flex: 1, minWidth: 190 }}
                       />
                       <button
@@ -1598,70 +1599,137 @@ export default function AppsPublishClient() {
                         className="apps-btn-primary"
                         disabled={githubSyncBusy || !githubSyncUrl.trim()}
                         onClick={async () => {
+                          const rawUrl = githubSyncUrl.trim();
+                          const isGithubRepo = /^https?:\/\/(www\.)?github\.com\/[^/\s]+\/[^/\s]+/i.test(rawUrl);
                           setGithubSyncBusy(true);
                           setErrorMsg("");
                           setGhRiskHints([]);
                           setGhDupHint("");
+                          setIconCandidates([]);
                           try {
-                            const res = (await cloudRequest("/api/v1/apps/developer", {
-                              action: "ai_repost_github",
-                              repoUrl: githubSyncUrl.trim(),
-                              useAi: ghUseAi,
-                              mirrorImages: false,
-                            })) as {
-                              name?: string;
-                              tagline?: string;
-                              description?: string;
-                              categoryId?: string;
-                              privacySummary?: string;
-                              license?: string;
-                              tags?: string[];
-                              iconUrl?: string;
-                              coverUrl?: string;
-                              screenshots?: string[];
-                              features?: string[];
-                              channels?: ChannelDraft[];
-                              versionName?: string;
-                              changelog?: string;
-                              aiEnriched?: boolean;
-                              mirroredImages?: number;
-                              riskHints?: string[];
-                              duplicate?: { slug?: string; status?: string } | null;
-                            } | null;
-                            if (!res) throw new Error("未获取到仓库信息");
-                            if (res.name) setAppName(res.name);
-                            if (res.tagline) setAppTagline(res.tagline);
-                            if (res.description) setAppDesc(res.description);
-                            if (res.categoryId) setAppCategoryId(res.categoryId);
-                            if (res.privacySummary) setPrivacySummary(res.privacySummary);
-                            if (res.license) {
-                              const presetLicenses = ["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause"];
-                              setLicenseMode(presetLicenses.includes(res.license) ? "oss_preset" : "oss_custom");
-                              setAppLicense(res.license);
+                            if (isGithubRepo) {
+                              const res = (await cloudRequest("/api/v1/apps/developer", {
+                                action: "ai_repost_github",
+                                repoUrl: rawUrl,
+                                useAi: ghUseAi,
+                                mirrorImages: false,
+                              })) as {
+                                name?: string;
+                                tagline?: string;
+                                description?: string;
+                                categoryId?: string;
+                                privacySummary?: string;
+                                license?: string;
+                                tags?: string[];
+                                iconUrl?: string;
+                                coverUrl?: string;
+                                screenshots?: string[];
+                                features?: string[];
+                                channels?: ChannelDraft[];
+                                versionName?: string;
+                                changelog?: string;
+                                aiEnriched?: boolean;
+                                mirroredImages?: number;
+                                riskHints?: string[];
+                                duplicate?: { slug?: string; status?: string } | null;
+                              } | null;
+                              if (!res) throw new Error("未获取到仓库信息");
+                              if (res.name) setAppName(res.name);
+                              if (res.tagline) setAppTagline(res.tagline);
+                              if (res.description) setAppDesc(res.description);
+                              if (res.categoryId) setAppCategoryId(res.categoryId);
+                              if (res.privacySummary) setPrivacySummary(res.privacySummary);
+                              if (res.license) {
+                                const presetLicenses = ["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause"];
+                                setLicenseMode(presetLicenses.includes(res.license) ? "oss_preset" : "oss_custom");
+                                setAppLicense(res.license);
+                              }
+                              if (Array.isArray(res.tags) && res.tags.length) setAppTags(res.tags.slice(0, 8));
+                              if (res.iconUrl) setAppIconUrl(res.iconUrl);
+                              if (res.coverUrl) setAppCoverUrl(res.coverUrl);
+                              if (Array.isArray(res.screenshots) && res.screenshots.length) setScreenshots(res.screenshots.slice(0, 8));
+                              if (Array.isArray(res.features) && res.features.length) setFeatureItems(res.features.slice(0, 8));
+                              if (Array.isArray(res.channels) && res.channels.length) setChannelsList(res.channels);
+                              if (res.versionName) setVersionName(res.versionName);
+                              if (res.changelog) setVersionChangelog(res.changelog);
+                              if (Array.isArray(res.riskHints)) setGhRiskHints(res.riskHints);
+                              if (res.duplicate?.slug) setGhDupHint(`检测到疑似已收录应用：${res.duplicate.slug}（${res.duplicate.status || "existing"}）`);
+                              const aiTag = res.aiEnriched ? " · DeepSeek 已精编" : "";
+                              const mirTag = res.mirroredImages ? ` · 已转存 ${res.mirroredImages} 张图` : "";
+                              setFeedback(`已导入 ${res.name || "仓库"} v${res.versionName || "1.0.0"}${aiTag}${mirTag}`);
+                            } else {
+                              const res = (await cloudRequest("/api/v1/apps/inspect-url", {
+                                url: rawUrl,
+                              })) as {
+                                kind?: "github" | "web";
+                                name?: string;
+                                tagline?: string;
+                                license?: string;
+                                versionName?: string;
+                                tags?: string[];
+                                iconCandidates?: string[];
+                                coverUrl?: string;
+                                channels?: ChannelDraft[];
+                              } | null;
+                              if (!res) throw new Error("未识别到网页信息");
+                              if (res.name) setAppName((prev) => prev || res.name || "");
+                              if (res.tagline) setAppTagline((prev) => prev || res.tagline || "");
+                              if (res.coverUrl) setAppCoverUrl((prev) => prev || res.coverUrl || "");
+                              if (Array.isArray(res.iconCandidates) && res.iconCandidates.length) {
+                                setIconCandidates(res.iconCandidates);
+                                setAppIconUrl((prev) => prev || res.iconCandidates?.[0] || "");
+                              }
+                              if (res.versionName) setVersionName(res.versionName);
+                              if (Array.isArray(res.tags) && res.tags.length) setAppTags((prev) => (prev.length ? prev : res.tags!.slice(0, 6)));
+                              if (res.license) {
+                                const presetLicenses = ["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause"];
+                                setLicenseMode(presetLicenses.includes(res.license) ? "oss_preset" : "oss_custom");
+                                setAppLicense(res.license);
+                              }
+                              if (Array.isArray(res.channels) && res.channels.length) {
+                                setChannelsList((prev) => {
+                                  const hasFilled = prev.some((c) => c.url && c.url.trim());
+                                  return hasFilled ? prev : res.channels!;
+                                });
+                              }
+                              setFeedback(`已识别官网「${res.name || rawUrl}」，请核对并补充细节`);
                             }
-                            if (Array.isArray(res.tags) && res.tags.length) setAppTags(res.tags.slice(0, 8));
-                            if (res.iconUrl) setAppIconUrl(res.iconUrl);
-                            if (res.coverUrl) setAppCoverUrl(res.coverUrl);
-                            if (Array.isArray(res.screenshots) && res.screenshots.length) setScreenshots(res.screenshots.slice(0, 8));
-                            if (Array.isArray(res.features) && res.features.length) setFeatureItems(res.features.slice(0, 8));
-                            if (Array.isArray(res.channels) && res.channels.length) setChannelsList(res.channels);
-                            if (res.versionName) setVersionName(res.versionName);
-                            if (res.changelog) setVersionChangelog(res.changelog);
-                            if (Array.isArray(res.riskHints)) setGhRiskHints(res.riskHints);
-                            if (res.duplicate?.slug) setGhDupHint(`检测到疑似已收录应用：${res.duplicate.slug}（${res.duplicate.status || "existing"}）`);
-                            const aiTag = res.aiEnriched ? " · DeepSeek 已精编" : "";
-                            const mirTag = res.mirroredImages ? ` · 已转存 ${res.mirroredImages} 张图` : "";
-                            setFeedback(`已导入 ${res.name || "仓库"} v${res.versionName || "1.0.0"}${aiTag}${mirTag}`);
                           } catch (e) {
-                            setErrorMsg(e instanceof Error ? e.message : "GitHub 一键导入失败");
+                            setErrorMsg(e instanceof Error ? e.message : "链接识别失败");
                           } finally {
                             setGithubSyncBusy(false);
                           }
                         }}
                       >
-                        {githubSyncBusy ? "导入中…" : ghUseAi ? "AI 一键导入" : "一键导入"}
+                        {githubSyncBusy ? "识别中…" : /^https?:\/\/(www\.)?github\.com\/[^/\s]+\/[^/\s]+/i.test(githubSyncUrl.trim()) && ghUseAi ? "AI 一键导入" : "识别填表"}
                       </button>
                     </div>
+                    {iconCandidates.length > 0 && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 11.5, color: "var(--apps-ink-3)" }}>候选图标（点击应用）：</span>
+                        {iconCandidates.map((cand) => (
+                          <button
+                            key={cand}
+                            type="button"
+                            onClick={() => { setAppIconUrl(cand); setFeedback("已选用候选图标"); }}
+                            style={{
+                              width: 32,
+                              height: 32,
+                              padding: 2,
+                              borderRadius: 8,
+                              border: appIconUrl === cand ? "1.5px solid var(--apps-gold)" : "1px solid var(--apps-line-soft)",
+                              background: "var(--apps-surface-2)",
+                              cursor: "pointer",
+                              overflow: "hidden",
+                            }}
+                            title={cand}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={cand} alt="候选图标" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 5 }} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <div className="apps-chip-row" style={{ gap: 6 }}>
                       <button
                         type="button"

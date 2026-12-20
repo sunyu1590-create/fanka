@@ -67,8 +67,14 @@ html[data-motion-refresh="high"] {
 .post-card,
 .masonry-card,
 .feed-card,
+.discovery-card,
+.comment-item,
 .apps-media-card,
-.apps-card {
+.apps-card,
+.apps-list-row,
+.apc-flat-row,
+.apc-feature-card,
+.apc-spotlight-card {
   content-visibility: auto;
   contain-intrinsic-size: auto 240px;
 }
@@ -156,6 +162,29 @@ html[data-motion-mode="lite"] .apps-bottom-bar {
 .more-menu {
   backdrop-filter: blur(var(--glass-blur-sheet)) saturate(var(--glass-saturate));
   -webkit-backdrop-filter: blur(var(--glass-blur-sheet)) saturate(var(--glass-saturate));
+}
+
+/* 治理非悬浮内容卡片的过度合成层模糊：保留顶栏/底栏/弹窗模糊，静态卡片改用高可读半透明实底 */
+.heika-apps-shell .apps-card,
+.heika-apps-shell .apps-panel,
+.heika-apps-shell .apps-media-card,
+.heika-apps-shell .apps-rank-board,
+.heika-apps-shell .apps-spotlight-banner,
+.heika-apps-shell .apc-flat-row,
+.heika-apps-shell .apc-feature-card,
+.heika-apps-shell .apc-spotlight-card,
+.post-card,
+.masonry-card,
+.feed-card,
+.discovery-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 避免长驻 will-change 占用显存：仅在交互悬停/按压时临时激活合成层 */
+:where(button, .soft-button, .primary-button, .icon-button, .post-card, .masonry-card, .apc-feature-card, .apc-spotlight-card):hover,
+:where(button, .soft-button, .primary-button, .icon-button):active {
+  will-change: transform;
 }
 
 /* ---- 高频按钮：仅使用 GPU 合成层 transform + opacity ---- */

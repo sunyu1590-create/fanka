@@ -85,6 +85,15 @@ export function AppImage({
   const mergedClass = [squircle ? "apps-squircle" : "", className || ""].filter(Boolean).join(" ") || undefined;
 
   const effectiveSrc = resolved || src;
+  // 非查看器场景下对站内 /api/v1/media 图片自动请求轻量 WebP 缩略图（跳过动图与已指定 variant）。
+  const renderSrc = (() => {
+    if (!effectiveSrc || viewerGroup) return effectiveSrc;
+    if (!effectiveSrc.includes("/api/v1/media?") || !effectiveSrc.includes("redirect=1") || effectiveSrc.includes("variant=")) {
+      return effectiveSrc;
+    }
+    if (/\.gif(\b|&|$)/i.test(effectiveSrc)) return effectiveSrc;
+    return `${effectiveSrc}&variant=feed`;
+  })();
   if (!effectiveSrc || broken) {
     const meta = monogramMeta(artboardTitle || alt);
     const fontSize = squircle
@@ -114,14 +123,21 @@ export function AppImage({
 
   return (
     <img
-      src={effectiveSrc}
+      src={renderSrc || effectiveSrc}
       alt={alt}
       className={mergedClass}
       style={style}
       loading="lazy"
       decoding="async"
       {...(viewerGroup ? { "data-heika-viewer": "", "data-heika-viewer-group": viewerGroup } : {})}
-      onError={() => retryWithSignature(effectiveSrc)}
+      onError={() => {
+        // 缩略图失败时先退回原图地址，再走签名重试。
+        if (renderSrc && renderSrc !== effectiveSrc && !resolved) {
+          setResolved(effectiveSrc);
+          return;
+        }
+        retryWithSignature(effectiveSrc);
+      }}
     />
   );
 }

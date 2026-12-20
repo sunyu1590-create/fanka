@@ -4,6 +4,11 @@ export type MediaViewerItem = {
   poster?: string;
   title?: string;
   alt?: string;
+  width?: number;
+  height?: number;
+  byteSize?: number;
+  originalByteSize?: number;
+  compressed?: boolean;
 };
 
 export type OpenMediaViewerPayload = {

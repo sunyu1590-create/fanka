@@ -745,6 +745,7 @@ export default function HomeBannerCarousel({
                   src={entryImage}
                   alt={entry.alt || entry.title || ""}
                   loading={active ? "eager" : "lazy"}
+                  fetchPriority={active ? "high" : "low"}
                   decoding="async"
                   draggable={false}
                   style={{ objectFit: entryFit, objectPosition: entryPosition }}
@@ -757,6 +758,7 @@ export default function HomeBannerCarousel({
                   alt={entry.alt || entry.title || ""}
                   className="hb-poster"
                   loading={active ? "eager" : "lazy"}
+                  fetchPriority={active ? "high" : "low"}
                   decoding="async"
                   draggable={false}
                   style={{ objectFit: entry.posterFit, objectPosition: entryPosition, opacity: active && showVideo ? 0 : 1 }}

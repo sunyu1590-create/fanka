@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play, Repeat, Volume2, VolumeX } from "lucide-react";
-import ImageEditor from "./ImageEditor";
+import dynamic from "next/dynamic";
+import { Camera, Info, Maximize2, Pause, PictureInPicture2, Play, Repeat, Volume2, VolumeX, X } from "lucide-react";
 import {
   OPEN_MEDIA_VIEWER_EVENT,
   type MediaViewerItem,
   type OpenMediaViewerPayload,
 } from "@/lib/media-viewer";
+import { formatFileSize } from "@/lib/image-compression";
+
+const ImageEditor = dynamic(() => import("./ImageEditor"), { ssr: false });
 
 type ViewerState = { items: MediaViewerItem[]; index: number; group: string } | null;
 
@@ -42,6 +45,16 @@ export default function ImageViewerHost() {
   const [displaySrc, setDisplaySrc] = useState("");
   const [loadPct, setLoadPct] = useState<number | null>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
+  const [fetchedBytes, setFetchedBytes] = useState<number | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState("");
+  const toastTimer = useRef<number | null>(null);
+
+  // 桌面端悬浮小窗（自定义画中画，非浏览器原生 PiP）
+  const [pipMode, setPipMode] = useState(false);
+  const [pipPos, setPipPos] = useState<{ x: number; y: number } | null>(null);
+  const pipDragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number } | null>(null);
 
   // 视频专属自定义播放器状态
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -104,7 +117,16 @@ export default function ImageViewerHost() {
     }
   }, [clearHideTimer, videoPlaying]);
 
-  useEffect(() => () => clearHideTimer(), [clearHideTimer]);
+  useEffect(() => () => {
+    clearHideTimer();
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+  }, [clearHideTimer]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToastMsg(""), 2200);
+  }, []);
 
   // 切换条目时重置视频状态并尝试自动播放（浏览器策略阻止时保持暂停态显示播放钮）。
   useEffect(() => {
@@ -115,6 +137,10 @@ export default function ImageViewerHost() {
     setVideoWaiting(false);
     setVideoError(null);
     setControlsVisible(true);
+    setNaturalSize(null);
+    setFetchedBytes(null);
+    setInfoOpen(false);
+    if (!isVideo) setPipMode(false);
     if (!isVideo || !currentUrl) return;
     const node = videoRef.current;
     if (!node) return;
@@ -164,7 +190,9 @@ export default function ImageViewerHost() {
       xhr.onload = () => {
         if (cancelled) return;
         if (xhr && xhr.status >= 200 && xhr.status < 300 && xhr.response) {
-          objectUrl = URL.createObjectURL(xhr.response as Blob);
+          const blob = xhr.response as Blob;
+          objectUrl = URL.createObjectURL(blob);
+          setFetchedBytes(blob.size || null);
           setLoadPct(100);
           setDisplaySrc(objectUrl);
           setImageLoaded(true);
@@ -199,8 +227,10 @@ export default function ImageViewerHost() {
       videoRef.current?.pause();
     } catch { /* ignore */ }
     setViewer(null);
+    setPipMode(false);
     setEditing(false);
     setActionsOpen(false);
+    setInfoOpen(false);
     reset();
   }, [reset]);
 
@@ -269,6 +299,8 @@ export default function ImageViewerHost() {
       reset();
       setEditing(false);
       setActionsOpen(false);
+      setPipMode(false);
+      setInfoOpen(false);
       setViewer({
         items,
         index: clamp(detail.index ?? 0, 0, items.length - 1),
@@ -322,14 +354,15 @@ export default function ImageViewerHost() {
     return () => document.removeEventListener("click", onClick, true);
   }, [reset]);
 
-  // 键盘操作 + 锁滚动
+  // 键盘操作 + 锁滚动（小窗模式下释放页面滚动，允许边看视频边浏览内容）
   useEffect(() => {
-    if (!viewer || editing) return;
+    if (!viewer || editing || pipMode) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (actionsOpen) setActionsOpen(false);
+        else if (infoOpen) setInfoOpen(false);
         else close();
       } else if (actionsOpen) return;
       else if (event.key === "ArrowLeft") step(-1);
@@ -340,6 +373,10 @@ export default function ImageViewerHost() {
       } else if (isVideo && (event.key === "m" || event.key === "M")) {
         setVideoMuted((prev) => !prev);
         revealControls(true);
+      } else if (isVideo && (event.key === "p" || event.key === "P")) {
+        setPipMode(true);
+      } else if (!isVideo && (event.key === "i" || event.key === "I")) {
+        setInfoOpen((prev) => !prev);
       } else if (!isVideo && (event.key === "+" || event.key === "=")) zoomBy(1.25);
       else if (!isVideo && event.key === "-") zoomBy(0.8);
       else if (!isVideo && event.key === "0") reset();
@@ -349,12 +386,37 @@ export default function ImageViewerHost() {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [viewer, editing, actionsOpen, isVideo, close, step, zoomBy, reset, toggleVideoPlay, revealControls]);
+  }, [viewer, editing, pipMode, actionsOpen, infoOpen, isVideo, close, step, zoomBy, reset, toggleVideoPlay, revealControls]);
 
+  // 滚轮围绕鼠标光标所在位置平滑缩放（而非仅居中缩放）
   const onWheel = (event: React.WheelEvent) => {
-    if (isVideo) return;
+    if (isVideo || pipMode) return;
     event.preventDefault();
-    zoomBy(event.deltaY < 0 ? 1.15 : 0.87);
+    const factor = event.deltaY < 0 ? 1.15 : 0.87;
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) {
+      zoomBy(factor);
+      return;
+    }
+    const localX = event.clientX - (rect.left + rect.width / 2);
+    const localY = event.clientY - (rect.top + rect.height / 2);
+    setScale((prev) => {
+      const next = clamp(prev * factor, MIN_SCALE, MAX_SCALE);
+      if (next <= 1.01) {
+        setOffset({ x: 0, y: 0 });
+        return 1;
+      }
+      const ratio = next / prev;
+      setOffset((cur) => {
+        const maxX = (rect.width * (next - 1)) / 2;
+        const maxY = (rect.height * (next - 1)) / 2;
+        return {
+          x: clamp((cur.x - localX) * ratio + localX, -maxX, maxX),
+          y: clamp((cur.y - localY) * ratio + localY, -maxY, maxY),
+        };
+      });
+      return next;
+    });
   };
 
   const onPointerDown = (event: React.PointerEvent) => {
@@ -508,6 +570,61 @@ export default function ImageViewerHost() {
     if (currentUrl) window.open(currentUrl, "_blank", "noopener,noreferrer");
   }, [currentUrl]);
 
+  // 视频当前帧一键截取为 PNG 保存
+  const captureVideoFrame = useCallback(() => {
+    const node = videoRef.current;
+    if (!node || !node.videoWidth || !node.videoHeight) {
+      showToast("视频尚未就绪，暂无法截帧");
+      return;
+    }
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = node.videoWidth;
+      canvas.height = node.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("canvas unavailable");
+      ctx.drawImage(node, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL("image/png");
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `heika-frame-${Math.round(node.currentTime || 0)}s-${Date.now()}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast("已保存当前视频帧");
+    } catch {
+      showToast("跨域视频限制，无法直接截帧");
+    }
+  }, [showToast]);
+
+  const onPipPointerDown = (event: React.PointerEvent) => {
+    if (!pipMode) return;
+    if ((event.target as HTMLElement)?.closest?.("button")) return;
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    pipDragRef.current = {
+      active: true,
+      startX: event.clientX,
+      startY: event.clientY,
+      origX: rect.left,
+      origY: rect.top,
+    };
+    try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); } catch { /* ignore */ }
+  };
+  const onPipPointerMove = (event: React.PointerEvent) => {
+    const drag = pipDragRef.current;
+    if (!pipMode || !drag?.active) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    const w = 340;
+    const h = 216;
+    const x = clamp(drag.origX + dx, 12, Math.max(12, window.innerWidth - w - 12));
+    const y = clamp(drag.origY + dy, 12, Math.max(12, window.innerHeight - h - 12));
+    setPipPos({ x, y });
+  };
+  const onPipPointerUp = () => {
+    if (pipDragRef.current) pipDragRef.current.active = false;
+  };
+
   const transform = useMemo(
     () => `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
     [offset.x, offset.y, scale],
@@ -534,31 +651,58 @@ export default function ImageViewerHost() {
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(originalUrl);
+      showToast("已复制媒体链接");
     } catch {
-      /* ignore */
+      showToast("复制失败，请手动新窗口打开");
     }
     setActionsOpen(false);
   };
   const progressPct = videoDuration > 0 ? clamp((videoTime / videoDuration) * 100, 0, 100) : 0;
   const bufferedPct = videoDuration > 0 ? clamp((videoBuffered / videoDuration) * 100, 0, 100) : 0;
+  const metaWidth = currentItem.width || naturalSize?.width || 0;
+  const metaHeight = currentItem.height || naturalSize?.height || 0;
+  const metaBytes = currentItem.byteSize || fetchedBytes || 0;
+  const savedPct = currentItem.originalByteSize && metaBytes && currentItem.originalByteSize > metaBytes
+    ? Math.round((1 - metaBytes / currentItem.originalByteSize) * 100)
+    : 0;
+  const inPip = isVideo && pipMode;
 
   return (
     <div
-      className={`hiv-root${isVideo ? " is-video" : ""}`}
-      role="dialog"
-      aria-modal="true"
-      aria-label={isVideo ? "视频查看器" : "图片查看器"}
-      onMouseMove={() => { if (isVideo) revealControls(true); }}
+      className={`hiv-root${isVideo ? " is-video" : ""}${inPip ? " is-pip" : ""}`}
+      role={inPip ? "region" : "dialog"}
+      aria-modal={inPip ? undefined : "true"}
+      aria-label={inPip ? "悬浮小窗播放器" : isVideo ? "视频查看器" : "图片查看器"}
+      style={inPip && pipPos ? { left: pipPos.x, top: pipPos.y, right: "auto", bottom: "auto" } : undefined}
+      onMouseMove={() => { if (isVideo && !inPip) revealControls(true); }}
+      onPointerDown={onPipPointerDown}
+      onPointerMove={onPipPointerMove}
+      onPointerUp={onPipPointerUp}
+      onPointerCancel={onPipPointerUp}
     >
+      {inPip && (
+        <div className="hiv-pip-head">
+          <span className="hiv-pip-title">{currentItem.title || "小窗播放"}</span>
+          <div className="hiv-pip-actions">
+            <button type="button" className="hiv-pip-btn" aria-label="展开大图" onClick={() => setPipMode(false)}>
+              <Maximize2 size={14} />
+            </button>
+            <button type="button" className="hiv-pip-btn" aria-label="关闭小窗" onClick={close}>
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
       <div
         ref={stageRef}
         className="hiv-stage"
         onWheel={onWheel}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerCancel}
+        onPointerDown={inPip ? undefined : onPointerDown}
+        onPointerMove={inPip ? undefined : onPointerMove}
+        onPointerUp={inPip ? undefined : onPointerEnd}
+        onPointerCancel={inPip ? undefined : onPointerCancel}
         onClick={(event) => {
+          if (inPip) return;
           if (isVideo) {
             if (event.target === stageRef.current) close();
             return;
@@ -581,13 +725,24 @@ export default function ImageViewerHost() {
             src={displaySrc}
             alt={currentItem.alt || currentItem.title || ""}
             draggable={false}
-            onLoad={() => setImageLoaded(true)}
+            onLoad={(event) => {
+              setImageLoaded(true);
+              if (event.currentTarget.naturalWidth > 0 && event.currentTarget.naturalHeight > 0) {
+                setNaturalSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight });
+              }
+            }}
             style={{ transform, transition: pointers.current.size ? "none" : "transform .18s ease" }}
             onDoubleClick={() => {
               if (scale > 1.05) reset();
               else setScale(2.4);
             }}
           />
+        )}
+
+        {!isVideo && scale > 1.05 && (
+          <button type="button" className="hiv-zoom-pill" onClick={(event) => { event.stopPropagation(); reset(); }}>
+            {Math.round(scale * 100)}% · 复位
+          </button>
         )}
 
         {isVideo && (
@@ -598,6 +753,7 @@ export default function ImageViewerHost() {
               className="hiv-video"
               src={currentUrl}
               poster={currentItem.poster}
+              crossOrigin={currentUrl.startsWith("/") || (typeof window !== "undefined" && currentUrl.startsWith(window.location.origin)) ? "anonymous" : undefined}
               playsInline
               loop={videoLoop}
               muted={videoMuted}
@@ -612,6 +768,9 @@ export default function ImageViewerHost() {
               onCanPlay={() => setVideoWaiting(false)}
               onLoadedMetadata={(event) => {
                 setVideoDuration(event.currentTarget.duration || 0);
+                if (event.currentTarget.videoWidth > 0 && event.currentTarget.videoHeight > 0) {
+                  setNaturalSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight });
+                }
                 setVideoError(null);
               }}
               onTimeUpdate={(event) => {
@@ -640,20 +799,69 @@ export default function ImageViewerHost() {
                 aria-label="播放视频"
                 onClick={(event) => { event.stopPropagation(); toggleVideoPlay(); }}
               >
-                <Play size={28} fill="currentColor" />
+                <Play size={inPip ? 20 : 28} fill="currentColor" />
               </button>
             )}
           </div>
         )}
       </div>
 
-      <div className={`hiv-top${isVideo && !controlsVisible && videoPlaying ? " is-hidden" : ""}`}>
-        <button type="button" className="hiv-icon-btn" onClick={close} aria-label="关闭查看器">关闭</button>
-        {currentItem.title ? <span className="hiv-title">{currentItem.title}</span> : null}
-        <span className="hiv-counter">{viewer.index + 1} / {viewer.items.length}</span>
-      </div>
+      {!inPip && (
+        <div className={`hiv-top${isVideo && !controlsVisible && videoPlaying ? " is-hidden" : ""}`}>
+          <button type="button" className="hiv-icon-btn" onClick={close} aria-label="关闭查看器">关闭</button>
+          {currentItem.title ? <span className="hiv-title">{currentItem.title}</span> : null}
+          <div className="hiv-top-right">
+            <button
+              type="button"
+              className={`hiv-icon-btn hiv-mini-btn${infoOpen ? " is-active" : ""}`}
+              onClick={() => setInfoOpen((prev) => !prev)}
+              aria-label="媒体信息"
+              title="查看分辨率与文件信息"
+            >
+              <Info size={15} />
+            </button>
+            {isVideo && (
+              <button
+                type="button"
+                className="hiv-icon-btn hiv-mini-btn"
+                onClick={() => { setActionsOpen(false); setInfoOpen(false); setPipMode(true); }}
+                aria-label="小窗播放"
+                title="收起为桌面悬浮小窗"
+              >
+                <PictureInPicture2 size={15} />
+              </button>
+            )}
+            <span className="hiv-counter">{viewer.index + 1} / {viewer.items.length}</span>
+          </div>
+        </div>
+      )}
 
-      {canNavigate && (
+      {!inPip && infoOpen && (
+        <div className="hiv-info-card" role="status" onClick={(event) => event.stopPropagation()}>
+          <div><strong>类型</strong><span>{isVideo ? "视频" : "图片"}</span></div>
+          {metaWidth > 0 && metaHeight > 0 && (
+            <div><strong>分辨率</strong><span>{metaWidth} × {metaHeight}</span></div>
+          )}
+          {isVideo && videoDuration > 0 && (
+            <div><strong>时长</strong><span>{formatTime(videoDuration)}</span></div>
+          )}
+          {metaBytes > 0 && (
+            <div>
+              <strong>体积</strong>
+              <span>
+                {formatFileSize(metaBytes)}
+                {savedPct > 0 ? `（已省 ${savedPct}%）` : ""}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {toastMsg && (
+        <div className="hiv-toast" role="status" aria-live="polite">{toastMsg}</div>
+      )}
+
+      {canNavigate && !inPip && (
         <>
           <button
             type="button"
@@ -735,14 +943,36 @@ export default function ImageViewerHost() {
           >
             {videoMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
+          {!inPip && (
+            <>
+              <button
+                type="button"
+                className="hiv-vbtn"
+                aria-label="截取当前画面"
+                title="截帧保存"
+                onClick={captureVideoFrame}
+              >
+                <Camera size={15} />
+              </button>
+              <button
+                type="button"
+                className="hiv-vbtn"
+                aria-label="小窗播放"
+                title="收起为悬浮小窗"
+                onClick={() => { setActionsOpen(false); setInfoOpen(false); setPipMode(true); }}
+              >
+                <PictureInPicture2 size={15} />
+              </button>
+            </>
+          )}
         </div>
       )}
 
-      {actionsOpen && (
+      {!inPip && actionsOpen && (
         <div className="hiv-actions-backdrop" onClick={() => setActionsOpen(false)} />
       )}
 
-      {!actionsOpen && (
+      {!inPip && !actionsOpen && (
         <button
           type="button"
           className="hiv-more"
@@ -757,7 +987,7 @@ export default function ImageViewerHost() {
         </button>
       )}
 
-      {actionsOpen && (
+      {!inPip && actionsOpen && (
         <div className="hiv-actions" onPointerDown={(event) => event.stopPropagation()}>
           <div className="hiv-actions-row">
             {!isVideo && (
@@ -766,6 +996,14 @@ export default function ImageViewerHost() {
                   <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
                 </span>
                 <span>编辑</span>
+              </button>
+            )}
+            {isVideo && (
+              <button type="button" className="hiv-action" onClick={() => { setActionsOpen(false); captureVideoFrame(); }}>
+                <span className="hiv-action-icon" aria-hidden="true">
+                  <Camera size={18} />
+                </span>
+                <span>截帧</span>
               </button>
             )}
             <button type="button" className="hiv-action" onClick={() => { setActionsOpen(false); void download(); }}>

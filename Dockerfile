@@ -33,7 +33,7 @@ ENV NODE_ENV=production
 # 官方 slim 镜像不带任何 CJK 字体，缺失时所有中文都会渲染成方块，
 # 所以在运行镜像里显式安装 Noto Sans CJK（同时提供 Regular 与 Bold 两档字重）。
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends fonts-noto-cjk fontconfig \
+  && apt-get install -y --no-install-recommends fonts-noto-cjk fontconfig ffmpeg \
   && fc-cache -f \
   && rm -rf /var/lib/apt/lists/*
 ENV HOSTNAME=0.0.0.0

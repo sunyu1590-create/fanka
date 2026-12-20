@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs, type SearchCuratedModuleKey } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
-import AppCollectionsPanel from "./AppCollectionsDrawer";
-import AppCompareModal, { type CompareAppItem } from "./AppCompareModal";
+import type { CompareAppItem } from "./AppCompareModal";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
+const AppCollectionsPanel = dynamic(() => import("./AppCollectionsDrawer"), { ssr: false });
+const AppCompareModal = dynamic(() => import("./AppCompareModal"), { ssr: false });
 import { AppImage } from "./AppImage";
 import { IosSwitch } from "./IosSwitch";
 import {

@@ -41,7 +41,7 @@ test("双端图片查看器默认只留液态玻璃更多按钮，点开后再�
 test("网页端图片编辑器具备裁剪、旋转、滤镜、调节与标注", async () => {
   const editor = await read("components/ImageEditor.tsx");
   const host = await read("components/ImageViewerHost.tsx");
-  assert.match(host, /import ImageEditor from "\.\/ImageEditor"/);
+  assert.match(host, /import\("\.\/ImageEditor"\)/);
   assert.match(editor, /type EditMode = "crop" \| "rotate" \| "filter" \| "adjust" \| "mark"/);
   for (const word of ["裁剪", "旋转", "滤镜", "调节", "标注", "复古", "黑白", "亮度", "色温", "撤销", "清空"]) {
     assert.ok(editor.includes(word), `缺少字段 ${word}`);
@@ -49,10 +49,10 @@ test("网页端图片编辑器具备裁剪、旋转、滤镜、调节与标注",
   assert.match(editor, /ctx\.filter = filterString/);
 });
 
-test("版本号已同步到 2.78.92 / 2.40.52", async () => {
-  assert.match(await read("package.json"), /"version": "2\.78\.92"/);
+test("版本号已同步到 2.78.93 / 2.40.52", async () => {
+  assert.match(await read("package.json"), /"version": "2\.78\.93"/);
   const gradle = await read("android-native/app/build.gradle.kts");
   assert.match(gradle, /versionCode = 187/);
   assert.match(gradle, /versionName = "2.40.52"/);
-  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.92"/);
+  assert.match(await read("lib/release-notes.ts"), /version: "2\.78\.93"/);
 });

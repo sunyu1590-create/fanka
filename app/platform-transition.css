@@ -76,9 +76,9 @@ html[data-platform-transition="to-heika-enter"] body > :not(.heika-pt-overlay) {
   padding: 24px;
   pointer-events: all;
   background: rgba(9, 10, 13, 0.56);
-  -webkit-backdrop-filter: blur(18px) saturate(1.08);
-  backdrop-filter: blur(18px) saturate(1.08);
-  will-change: opacity, backdrop-filter;
+  -webkit-backdrop-filter: blur(16px) saturate(1.08);
+  backdrop-filter: blur(16px) saturate(1.08);
+  will-change: opacity;
 }
 
 .heika-pt-overlay.is-to-apps.is-entering {
@@ -106,40 +106,18 @@ html[data-platform-transition="to-heika-enter"] body > :not(.heika-pt-overlay) {
 }
 
 @keyframes heika-pt-veil-in {
-  from {
-    opacity: 0;
-    -webkit-backdrop-filter: blur(0px);
-    backdrop-filter: blur(0px);
-  }
-  to {
-    opacity: 1;
-    -webkit-backdrop-filter: blur(18px) saturate(1.08);
-    backdrop-filter: blur(18px) saturate(1.08);
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes heika-pt-veil-in-fast {
-  from {
-    opacity: 0;
-    -webkit-backdrop-filter: blur(0px);
-    backdrop-filter: blur(0px);
-  }
-  to {
-    opacity: 1;
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes heika-pt-veil-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-    -webkit-backdrop-filter: blur(0px);
-    backdrop-filter: blur(0px);
-  }
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 /* Subtle radial edge vignette focusing attention to screen center */

@@ -7,6 +7,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.93",
+    date: "2026.12.20",
+    notes: [
+      { category: "新功能", text: "自定义视频查看器桌面悬浮小窗播放" },
+      { category: "新功能", text: "媒体查看器缩放、视频截帧与分辨率信息" },
+      { category: "新功能", text: "应用发布页智能粘贴链接自动填表" },
+      { category: "体验优化", text: "全站模糊合成层治理与 GPU 过渡优化" },
+      { category: "体验优化", text: "悬停意图预加载、SW 图片缓存与缩略图加速" },
+      { category: "体验优化", text: "开启服务端 ffmpeg 视频压制支持" },
+    ],
+  },
+  {
     version: "2.78.92",
     date: "2026.12.20",
     notes: [

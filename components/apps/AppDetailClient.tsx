@@ -4,18 +4,19 @@ import { closeNativeWebView, isAtAppEmbedEntry, triggerNativeHaptic } from "@/li
 import { pushPrefsToCloud } from "@/lib/user-prefs-sync";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { ThumbsUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cloudRequest, publicRequest } from "@/lib/cloud";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import AppsShell from "./AppsShell";
-import AppGuideModal from "./AppGuideModal";
-import SharePanel from "../SharePanel";
 import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
 import { AppGallery } from "./AppGallery";
-import AppCollectionsPanel from "./AppCollectionsDrawer";
+const AppGuideModal = dynamic(() => import("./AppGuideModal"), { ssr: false });
+const SharePanel = dynamic(() => import("../SharePanel"), { ssr: false });
+const AppCollectionsPanel = dynamic(() => import("./AppCollectionsDrawer"), { ssr: false });
 import { RECENT_VIEWED_APPS_KEY, type RecentViewedApp } from "@/lib/apps-continuity";
 import {
   IpArrowLeft,
@@ -479,11 +480,17 @@ export default function AppDetailClient({ slug }: { slug: string }) {
 
   const toggleFavorite = async () => {
     if (!app || busy) return;
+    const prevFavorited = favorited;
+    const prevCount = app.favoriteCount;
+    const nextFavorited = !prevFavorited;
+    // 乐观更新：点击瞬间响应收藏态与计数，失败自动回滚。
+    setFavorited(nextFavorited);
+    setApp((prev) => (prev ? { ...prev, favoriteCount: Math.max(0, prev.favoriteCount + (nextFavorited ? 1 : -1)) } : prev));
     setBusy(true);
     try {
       const res = await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
         action: "favorite",
-        value: !favorited,
+        value: nextFavorited,
       }) as { favorited: boolean; favoriteCount: number; subscribed?: boolean } | null;
       if (res) {
         setFavorited(res.favorited);
@@ -496,6 +503,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         }
       }
     } catch (e) {
+      setFavorited(prevFavorited);
+      setApp((prev) => (prev ? { ...prev, favoriteCount: prevCount } : prev));
       setError(e instanceof Error ? e.message : "请先登录后收藏");
     } finally {
       setBusy(false);

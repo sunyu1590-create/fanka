@@ -6,6 +6,7 @@ import NativeSessionBridge from '../components/NativeSessionBridge';
 import LiteRuntimeBridge from '../components/LiteRuntimeBridge';
 import PlatformTransitionOverlay from '../components/PlatformTransitionOverlay';
 import ImageViewerHost from '../components/ImageViewerHost';
+import IntentPrefetchBridge from '../components/IntentPrefetchBridge';
 import './tokens.css';
 import './style.css';
 import './design-system.css';
@@ -69,8 +70,24 @@ export const viewport: Viewport = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
+  let supabaseOrigin = '';
+  try {
+    const raw = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (raw) supabaseOrigin = new URL(raw).origin;
+  } catch {
+    supabaseOrigin = '';
+  }
+
   return (
     <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        {supabaseOrigin ? (
+          <>
+            <link rel="dns-prefetch" href={supabaseOrigin} />
+            <link rel="preconnect" href={supabaseOrigin} crossOrigin="anonymous" />
+          </>
+        ) : null}
+      </head>
       <body>
         <Script id="heika-preference-bootstrap" strategy="beforeInteractive">{`try {
           const stored = localStorage.getItem('heika-theme');
@@ -106,6 +123,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <LiteRuntimeBridge />
         <InAppDialogHost />
         <ImageViewerHost />
+        <IntentPrefetchBridge />
         <PlatformTransitionOverlay />
         <ServiceWorkerRegistration />
       </body>

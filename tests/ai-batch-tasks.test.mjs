@@ -40,5 +40,5 @@ test("批量任务页支持范围切换、预计数量与运行中自动刷新",
   assert.match(repo, /"classification"/);
   const notes = read("lib/release-notes.ts");
   assert.match(notes, /version: "2\.78\.40"/);
-  assert.match(read("package.json"), /"version": "2\.78\.92"/);
+  assert.match(read("package.json"), /"version": "2\.78\.93"/);
 });
