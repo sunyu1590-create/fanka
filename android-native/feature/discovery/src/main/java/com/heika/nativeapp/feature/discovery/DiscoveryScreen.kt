@@ -111,8 +111,14 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.util.Locale
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
+import com.heika.nativeapp.ui.HeikaSpacing
 import com.heika.nativeapp.ui.HeikaFeedSkeletonGrid
 import com.heika.nativeapp.ui.HeikaImageShimmerPlaceholder
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
@@ -172,53 +178,26 @@ fun DiscoveryScreen(
     val tags = if (filter.channel == "community") state.communityTags else state.aiTags
     var extraFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var categoryExpanded by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        BrandHeader(
-            onSearch = onSearch,
-            onNotifications = onNotifications,
-            hazeState = null,
-            trailing = {
-                val channelIndex = when {
-                    seriesActive -> 2
-                    filter.channel == "ai" -> 1
-                    else -> 0
-                }
-                com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
-                    labels = listOf("精选", "AI", "合集", "商城"),
-                    selectedIndex = channelIndex,
-                    onSelect = { idx ->
-                        when (idx) {
-                            0 -> {
-                                viewModel.selectChannel("community")
-                                HeikaNoticeBus.showSelection("已切换到精选")
-                            }
-                            1 -> {
-                                viewModel.selectChannel("ai")
-                                HeikaNoticeBus.showSelection("已切换到 AI")
-                            }
-                            2 -> {
-                                viewModel.selectChannel("series")
-                                HeikaNoticeBus.showSelection("已切换到合集")
-                            }
-                            else -> onOpenMall()
-                        }
-                    },
-                    hazeState = null,
-                    height = 34.dp,
-                    innerPad = 3.dp,
-                    fontSize = 10.5.sp,
-                    leadingIcons = listOf(null, HeikaIcons.Sparkles, null, null),
-                    modifier = Modifier.padding(start = 8.dp).width(214.dp),
-                )
-            },
-            showSearch = false,
-        )
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+    val localHaze = rememberHazeState()
+    var seriesScrolled by remember { mutableStateOf(false) }
+    val activeGridState = if (filter.channel == "community") communityGrid else aiGrid
+    val headerScrolled by remember(seriesActive, activeGridState) {
+        derivedStateOf {
+            if (seriesActive) seriesScrolled
+            else activeGridState.firstVisibleItemIndex > 0 || activeGridState.firstVisibleItemScrollOffset > 36
+        }
+    }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val headerTopOffset = statusBarTop + HeikaSpacing.headerHeight
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().hazeSource(localHaze)) {
         if (seriesActive) {
             SeriesChannelPane(
                 onOpenSeries = onOpenSeries,
                 onLogin = onLogin,
                 modifier = Modifier.fillMaxSize(),
+                topContentPadding = headerTopOffset,
+                onScrolledChange = { seriesScrolled = it },
             )
         } else {
             val gridState = if (filter.channel == "community") communityGrid else aiGrid
@@ -239,7 +218,7 @@ fun DiscoveryScreen(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     sharedElementsEnabled = sharedElementsEnabled,
-                    topContentPadding = 0.dp,
+                    topContentPadding = headerTopOffset,
                     ad = if (filter.channel == "community") adState.ad else null,
                     adUnavailable = filter.channel == "community" && adState.unavailable,
                     aiEntry = if (filter.channel == "ai") {
@@ -285,6 +264,53 @@ fun DiscoveryScreen(
             }
         }
         }
+        HeikaProgressiveTopBackdrop(
+            hazeState = localHaze,
+            visible = headerScrolled,
+            height = headerTopOffset + 22.dp,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+        BrandHeader(
+            onSearch = onSearch,
+            onNotifications = onNotifications,
+            hazeState = null,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+            trailing = {
+                val channelIndex = when {
+                    seriesActive -> 2
+                    filter.channel == "ai" -> 1
+                    else -> 0
+                }
+                com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
+                    labels = listOf("精选", "AI", "合集", "商城"),
+                    selectedIndex = channelIndex,
+                    onSelect = { idx ->
+                        when (idx) {
+                            0 -> {
+                                viewModel.selectChannel("community")
+                                HeikaNoticeBus.showSelection("已切换到精选")
+                            }
+                            1 -> {
+                                viewModel.selectChannel("ai")
+                                HeikaNoticeBus.showSelection("已切换到 AI")
+                            }
+                            2 -> {
+                                viewModel.selectChannel("series")
+                                HeikaNoticeBus.showSelection("已切换到合集")
+                            }
+                            else -> onOpenMall()
+                        }
+                    },
+                    hazeState = if (headerScrolled) localHaze else null,
+                    height = 34.dp,
+                    innerPad = 3.dp,
+                    fontSize = 10.5.sp,
+                    leadingIcons = listOf(null, HeikaIcons.Sparkles, null, null),
+                    modifier = Modifier.padding(start = 8.dp).width(214.dp),
+                )
+            },
+            showSearch = false,
+        )
     }
 }
 

@@ -1121,7 +1121,7 @@ private fun NoticeLine(text: String, isError: Boolean, onRetry: (() -> Unit)? = 
 private fun imageRequest(uri: String, id: String, index: Int): coil3.request.ImageRequest {
     val context = LocalContext.current
     val motion = LocalHeikaMotion.current
-    val crossfadeMs = if (motion.mode == "reduce" || motion.mode == "lite") 0 else 160
+    val crossfadeMs = if (motion.turboPerformance || motion.mode == "reduce") 0 else 160
     return remember(uri, id, index, context, crossfadeMs) {
         heikaThumbnailRequest(context, uri, id, "daily-thumb-$index", crossfadeMs = crossfadeMs)
     }

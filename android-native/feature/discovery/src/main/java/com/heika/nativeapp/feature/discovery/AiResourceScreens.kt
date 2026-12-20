@@ -67,6 +67,9 @@ import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.NativePreferences
+import androidx.compose.runtime.derivedStateOf
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
+import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 import com.heika.nativeapp.ui.HeikaPulsePage
@@ -190,23 +193,35 @@ fun AiResourceResultsScreen(
                 AiScenarioChip(label, filter.usageScenario == key) { scope.launch(HeikaCoroutineGuard) { viewModel.setScenario(if (filter.usageScenario == key) null else key); feedState.scrollToItem(0) } }
             }
         }
-        PullToRefreshBox(
-            isRefreshing = posts.itemCount > 0 && posts.loadState.refresh is LoadState.Loading,
-            onRefresh = posts::refresh,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) {
-            FeedGrid(
-                posts = posts,
-                state = feedState,
-                onPost = onPost,
-                columns = if (feedLayout == "single") 1 else 2,
-                modifier = Modifier.fillMaxSize(),
-                filter = filter,
-                onSortChange = viewModel::setSort,
-                hazeState = rememberHazeState(),
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                sharedElementsEnabled = sharedElementsEnabled,
+        val aiHaze = rememberHazeState()
+        val aiScrolled by remember(feedState) {
+            derivedStateOf { feedState.firstVisibleItemIndex > 0 || feedState.firstVisibleItemScrollOffset > 28 }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            PullToRefreshBox(
+                isRefreshing = posts.itemCount > 0 && posts.loadState.refresh is LoadState.Loading,
+                onRefresh = posts::refresh,
+                modifier = Modifier.fillMaxSize().hazeSource(aiHaze),
+            ) {
+                FeedGrid(
+                    posts = posts,
+                    state = feedState,
+                    onPost = onPost,
+                    columns = if (feedLayout == "single") 1 else 2,
+                    modifier = Modifier.fillMaxSize(),
+                    filter = filter,
+                    onSortChange = viewModel::setSort,
+                    hazeState = aiHaze,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharedElementsEnabled = sharedElementsEnabled,
+                )
+            }
+            HeikaProgressiveTopBackdrop(
+                hazeState = aiHaze,
+                visible = aiScrolled,
+                height = 36.dp,
+                modifier = Modifier.align(Alignment.TopCenter),
             )
         }
     }

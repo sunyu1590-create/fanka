@@ -52,9 +52,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
 import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaGlassSurface
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import com.heika.nativeapp.ui.HeikaJellyExpandMenu
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaLiquidSwitch
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.HeikaSpacing
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
@@ -144,6 +148,8 @@ fun CollectionScreen(
 
     val hazeState = rememberHazeState()
     val dark = LocalHeikaDark.current
+    var headerScrolled by remember { mutableStateOf(false) }
+    LaunchedEffect(manageMode) { if (manageMode) headerScrolled = false }
     val topInsetPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HeikaSpacing.headerHeight + 6.dp
     val bottomInsetPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
 
@@ -198,6 +204,7 @@ fun CollectionScreen(
                             HeikaNoticeBus.show("本章还在审核中，通过后才会公开", HeikaNoticeKind.WARNING)
                         }
                     },
+                    onScrolledChange = { headerScrolled = it },
                 )
             }
         }
@@ -284,6 +291,13 @@ fun CollectionScreen(
             }
         }
 
+        HeikaProgressiveTopBackdrop(
+            hazeState = hazeState,
+            visible = headerScrolled,
+            height = 104.dp,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1.5f),
+        )
+
         BackHeader(
             title = if (manageMode) "管理合集" else collection?.let { "${it.kindLabel}合集" } ?: "合集",
             onBack = { if (manageMode) manageMode = false else onBack() },
@@ -318,10 +332,8 @@ fun CollectionScreen(
                     ),
             )
         }
-        AnimatedVisibility(
+        HeikaJellyExpandMenu(
             visible = moreOpen && collection != null,
-            enter = fadeIn() + scaleIn(initialScale = 0.94f),
-            exit = fadeOut() + scaleOut(targetScale = 0.94f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .zIndex(4f)
@@ -456,7 +468,13 @@ private fun ReadBody(
     onToggleFollow: () -> Unit,
     onToggleNotify: (Boolean) -> Unit,
     onOpenChapter: (HeikaChapter) -> Unit,
+    onScrolledChange: (Boolean) -> Unit = {},
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
+            .collect(onScrolledChange)
+    }
     // 目录顺序与展开量只影响展示：服务端返回的章节顺序永远是真实阅读顺序。
     var descending by rememberSaveable(collection.id) { mutableStateOf(false) }
     var tocLimit by rememberSaveable(collection.id) { mutableIntStateOf(12) }
@@ -466,6 +484,7 @@ private fun ReadBody(
     val visible = ordered.take(tocLimit)
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(bottom = bottomPadding),
     ) {
         item { CollectionSummary(collection, imageLoader, topPadding, onAuthor) }

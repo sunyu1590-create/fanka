@@ -85,9 +85,11 @@ import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaJellyExpandMenu
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 import dev.chrisbanes.haze.HazeState
@@ -889,6 +891,16 @@ fun AppDetailScreen(
             }
         }
 
+        // 顶部固定渐进模糊背景（仅在内容上滑穿过顶栏时显现，停留在顶部/下拉时保持干净底色）
+        val headerScrolled = detailListState.firstVisibleItemIndex > 0 || detailListState.firstVisibleItemScrollOffset > 36
+        HeikaProgressiveTopBackdrop(
+            hazeState = hazeState,
+            visible = headerScrolled,
+            baseColor = p.bg,
+            height = 108.dp,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
         // 顶部悬浮液态玻璃操作栏（统一组件库，随液态玻璃设置联动）
         Box(
             modifier = Modifier
@@ -1026,11 +1038,9 @@ fun AppDetailScreen(
             }
         }
 
-        // 同窗口二级液态玻璃三点菜单
-        AnimatedVisibility(
+        // 同窗口二级液态玻璃三点菜单（果冻水滴弹簧展开，极速模式自动退化为淡入淡出）
+        HeikaJellyExpandMenu(
             visible = state.moreMenuOpen,
-            enter = fadeIn() + scaleIn(initialScale = 0.94f),
-            exit = fadeOut() + scaleOut(targetScale = 0.94f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()

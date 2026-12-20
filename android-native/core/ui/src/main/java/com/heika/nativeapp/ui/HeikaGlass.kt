@@ -1,26 +1,35 @@
 package com.heika.nativeapp.ui
 
+import android.os.Build
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -179,40 +188,138 @@ fun HeikaLiquidGlassSurface(
 ) = HeikaSolidNavSurface(hazeState, modifier, shape, contentPadding, drawTopHighlight, content)
 
 /**
+ * 固定顶栏专用「滚动感知渐进模糊」背景层（须放置在 hazeSource 之外的顶层 Box 中）。
+ *
+ * - 停留在顶部 / 下拉（[visible] == false）时完全透明，让页面顶部保持干净底色（如纯黑）。
+ * - 向上滑动内容经过顶栏（[visible] == true）时，平滑显现由上至下的渐进式高斯模糊：
+ *   - Android 12+ 且未开启极速性能/极简模式：使用 Haze 原生 `HazeProgressive.verticalGradient`。
+ *   - 低版本安卓、极速性能模式或无 HazeState：自动退化为轻量半透明纯色渐变遮罩，零模糊开销。
+ */
+@Composable
+fun HeikaProgressiveTopBackdrop(
+    hazeState: HazeState?,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    baseColor: Color? = null,
+    height: Dp = 96.dp,
+    blurRadius: Dp = 24.dp,
+) {
+    val dark = LocalHeikaDark.current
+    val motion = LocalHeikaMotion.current
+    val reduced = rememberMotionReduced()
+    val resolvedBase = baseColor ?: if (dark) Color(0xFF0A0B0F) else Color(0xFFFDFCF9)
+    val targetAlpha = if (visible) 1f else 0f
+    val fadeMs = if (reduced) 0 else HeikaMotion.scaled(HeikaMotion.control, motion.mode, motion.speed)
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = fadeMs, easing = FastOutSlowInEasing),
+        label = "heika-progressive-top-alpha",
+    )
+    if (alpha <= 0.004f) return
+
+    val useRealProgressiveBlur = !reduced &&
+        motion.glass &&
+        hazeState != null &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val scrimBrush = Brush.verticalGradient(
+        0.0f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.72f else 0.78f) else (if (dark) 0.94f else 0.95f)),
+        0.58f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.34f else 0.42f) else (if (dark) 0.62f else 0.68f)),
+        1.0f to Color.Transparent,
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .graphicsLayer { this.alpha = alpha }
+            .then(
+                if (useRealProgressiveBlur) {
+                    Modifier.hazeEffect(
+                        state = hazeState,
+                        style = HazeStyle(
+                            backgroundColor = resolvedBase,
+                            tint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.42f else 0.50f)),
+                            blurRadius = blurRadius,
+                            noiseFactor = 0f,
+                            fallbackTint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.92f else 0.94f)),
+                        ),
+                    ) {
+                        blurEnabled = true
+                        progressive = HazeProgressive.verticalGradient(
+                            easing = FastOutSlowInEasing,
+                            startIntensity = 1f,
+                            endIntensity = 0f,
+                            preferPerformance = true,
+                        )
+                    }
+                } else Modifier,
+            )
+            .background(scrimBrush),
+    )
+}
+
+/**
  * 顶部导航专用的横向玻璃条：只在下沿画一条细线，不再给整块加边框。
+ * 支持可选 [progressive] 与 [scrolled]，在启用极速性能或低版本安卓时自动退化为轻量渐变底板。
  */
 @Composable
 fun HeikaGlassTopBar(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
+    progressive: Boolean = false,
+    scrolled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = LocalHeikaDark.current
+    val motion = LocalHeikaMotion.current
+    val reduced = rememberMotionReduced()
     val base = if (dark) Color(0xFF1F2128) else Color(0xFFFDFCF9)
-    val alpha = if (hazeState != null) (if (dark) .66f else .74f) else (if (dark) .94f else .95f)
-    val border = if (dark) Color.White.copy(alpha = .09f) else Color(0xFF3A362B).copy(alpha = .10f)
+    val useBlur = !reduced && motion.glass && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val alpha = if (useBlur) (if (dark) .66f else .74f) else (if (dark) .94f else .95f)
+    val border = if (dark) Color.White.copy(alpha = if (scrolled) .09f else 0f) else Color(0xFF3A362B).copy(alpha = if (scrolled) .10f else 0f)
     Box(
         modifier
             .fillMaxWidth()
             .then(
-                if (hazeState != null) Modifier.hazeEffect(
-                    state = hazeState,
-                    style = HazeStyle(
-                        backgroundColor = base,
-                        tints = listOf(
-                            HazeTint(base.copy(alpha = alpha)),
-                            HazeTint(if (dark) Color.White.copy(alpha = .06f) else Color.White.copy(alpha = .20f)),
+                when {
+                    !scrolled && progressive -> Modifier
+                    useBlur -> Modifier.hazeEffect(
+                        state = hazeState,
+                        style = HazeStyle(
+                            backgroundColor = base,
+                            tints = listOf(
+                                HazeTint(base.copy(alpha = alpha)),
+                                HazeTint(if (dark) Color.White.copy(alpha = .06f) else Color.White.copy(alpha = .20f)),
+                            ),
+                            blurRadius = if (progressive) 26.dp else 36.dp,
+                            noiseFactor = 0f,
+                            fallbackTint = HazeTint(base.copy(alpha = if (dark) .95f else .96f)),
                         ),
-                        blurRadius = 36.dp,
-                        noiseFactor = 0f,
-                        fallbackTint = HazeTint(base.copy(alpha = if (dark) .95f else .96f)),
-                    ),
-                ) {
-                    blurEnabled = true
-                } else Modifier.background(base.copy(alpha = alpha)),
+                    ) {
+                        blurEnabled = true
+                        if (progressive) {
+                            this.progressive = HazeProgressive.verticalGradient(
+                                easing = FastOutSlowInEasing,
+                                startIntensity = 1f,
+                                endIntensity = 0f,
+                                preferPerformance = true,
+                            )
+                        }
+                    }
+                    progressive -> Modifier.background(
+                        Brush.verticalGradient(
+                            0.0f to base.copy(alpha = alpha),
+                            1.0f to Color.Transparent,
+                        ),
+                    )
+                    else -> Modifier.background(base.copy(alpha = alpha))
+                },
             )
             .drawBehind {
-                drawLine(border, Offset(0f, size.height), Offset(size.width, size.height), 1f)
+                if (border.alpha > 0f) {
+                    drawLine(border, Offset(0f, size.height), Offset(size.width, size.height), 1f)
+                }
             },
         content = content,
     )

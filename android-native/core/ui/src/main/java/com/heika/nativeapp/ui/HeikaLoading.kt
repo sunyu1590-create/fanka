@@ -39,13 +39,44 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 呼吸脉冲骨架。
+ * 统一扫光 / 呼吸脉冲骨架占位。
  *
- * 系统转圈只能表达"在等"，看不出等待的是一片什么内容；骨架先画出页面结构，
- * 再用缓慢的明暗呼吸提示进度，页面加载完成时视觉落点不会跳。
+ * - 标准 / 增强模式：使用轻量的斜向扫光（Shimmer）体现加载流向；
+ * - 极速性能模式、极简动效或系统减少动态效果：自动退化为静态色块，零动画开销。
  */
 @Composable
+fun rememberHeikaShimmerBrush(baseColor: Color = MaterialTheme.colorScheme.surfaceVariant): Brush {
+    val reduced = rememberMotionReduced()
+    if (reduced) {
+        return Brush.linearGradient(listOf(baseColor, baseColor))
+    }
+    val dark = LocalHeikaDark.current
+    val transition = rememberInfiniteTransition(label = "heika-skeleton-shimmer")
+    val shift by transition.animateFloat(
+        initialValue = -0.55f,
+        targetValue = 1.55f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "heika-skeleton-shift",
+    )
+    val base = baseColor.copy(alpha = if (dark) 0.56f else 0.78f)
+    val highlight = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.58f)
+    return Brush.linearGradient(
+        colorStops = arrayOf(
+            0.0f to base,
+            0.48f to highlight,
+            1.0f to base,
+        ),
+        start = Offset(shift * 520f - 220f, 0f),
+        end = Offset(shift * 520f + 220f, 360f),
+    )
+}
+
+@Composable
 fun pulseAlpha(): Float {
+    if (rememberMotionReduced()) return 0.52f
     val transition = rememberInfiniteTransition(label = "heika-pulse")
     val alpha by transition.animateFloat(
         initialValue = 0.34f,
@@ -65,7 +96,12 @@ fun HeikaPulseBlock(
     shape: Shape = RoundedCornerShape(10.dp),
     color: Color = MaterialTheme.colorScheme.surfaceVariant,
 ) {
-    Box(modifier.clip(shape).background(color.copy(alpha = pulseAlpha())))
+    val reduced = rememberMotionReduced()
+    if (reduced) {
+        Box(modifier.clip(shape).background(color.copy(alpha = 0.48f)))
+    } else {
+        Box(modifier.clip(shape).background(rememberHeikaShimmerBrush(color)))
+    }
 }
 
 /** 一行文字占位。宽度用比例控制，避免每行等长显得呆板。 */
@@ -191,9 +227,9 @@ fun HeikaImageShimmerPlaceholder(
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
-    val motion = LocalHeikaMotion.current
+    val reduced = rememberMotionReduced()
     val base = MaterialTheme.colorScheme.surfaceVariant
-    if (motion.mode == "reduce" || motion.mode == "lite") {
+    if (reduced) {
         Box(modifier.background(base))
         return
     }

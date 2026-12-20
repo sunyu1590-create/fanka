@@ -957,7 +957,7 @@ fun SettingsDetailScreen(
                         }
                     }
                     item { SettingsGroupTitle("动效模式") }
-                    item { ChoiceList(SettingIconKey.TRANSITION, listOf("enhanced" to "增强", "standard" to "标准", "lite" to "精简", "reduce" to "减少动态效果"), motionSettings.mode, viewModel::setMotionMode) }
+                    item { ChoiceList(SettingIconKey.TRANSITION, listOf("enhanced" to "增强", "standard" to "标准", "reduce" to "极简"), motionSettings.mode, viewModel::setMotionMode) }
                     item { SettingsGroupTitle("动画速度") }
                     item { ChoiceList(SettingIconKey.TRANSITION, listOf("fast" to "快速", "standard" to "标准", "calm" to "舒缓"), motionSettings.speed, viewModel::setMotionSpeed) }
                     item { SettingsGroupTitle("材质与反馈") }
@@ -1696,7 +1696,7 @@ private fun transitionLabel(value: String) = when (value) {
 private fun themeLabel(value: String) = when (value) { "light" -> "浅色"; "dark" -> "深色"; else -> "跟随系统" }
 private fun layoutLabel(value: String) = if (value == "single") "卡片单排" else "信息流 · 双列瀑布流"
 private fun readingLabel(value: String) = when (value) { "focus" -> "专注"; "night" -> "夜读"; else -> "标准" }
-private fun motionModeLabel(value: String) = when (value) { "enhanced" -> "增强"; "lite" -> "精简"; "reduce" -> "减少动态效果"; else -> "标准" }
+private fun motionModeLabel(value: String) = when (value) { "enhanced" -> "增强"; "reduce" -> "极简"; else -> "标准" }
 private fun textSizeLabel(value: Float) = "${(value * 100).toInt()}%"
 
 /** 无级字号：滑块即时生效，预览跟随，恢复默认不离开当前页。 */

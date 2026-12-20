@@ -130,6 +130,8 @@ import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.LocalHeikaBodyTextScale
 import com.heika.nativeapp.ui.LocalHeikaTitleTextScale
 import com.heika.nativeapp.ui.HeikaGlassSurface
+import com.heika.nativeapp.ui.HeikaJellyExpandMenu
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.NativeShareSheet
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.heika.nativeapp.ui.HeikaGlassTokens
@@ -949,8 +951,17 @@ fun PostDetailScreen(
             hazeState = dockHaze,
         )
     }
-    // 顶栏：实心页面色 + 1.5dp 进度线，不再用「从顶部往下淡出」的大渐变，
-    // 模糊层过去会一路盖到封面和正文顶部，滚动时正文还会透色。
+    // 顶栏固定渐进模糊背景：停留在顶部时保持干净底色，上滑阅读时在顶栏下方显现平滑渐进模糊。
+    val readingTopScrolled by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
+    }
+    HeikaProgressiveTopBackdrop(
+        hazeState = dockHaze,
+        visible = readingTopScrolled,
+        baseColor = reading.page,
+        height = 104.dp,
+        modifier = Modifier.align(Alignment.TopCenter),
+    )
     ReadingTopBar(
         brand = if (visiblePost?.channel == "ai") "AI · HEIKA" else "黑卡 HEIKA",
         progress = { if (readable) computeProgress() else 0f },
@@ -997,7 +1008,7 @@ fun PostDetailScreen(
                 .statusBarsPadding()
                 .padding(top = 64.dp, end = 14.dp),
         ) {
-            HeikaDropdownFade(visible = moreOpen) {
+            HeikaJellyExpandMenu(visible = moreOpen) {
                 val menuShape = RoundedCornerShape(HeikaGlassTokens.menuRadius)
                 val darkMenu = com.heika.nativeapp.ui.LocalHeikaDark.current
                 HeikaGlassSurface(

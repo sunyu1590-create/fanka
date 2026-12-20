@@ -72,7 +72,7 @@ fun PlatformTransitionOverlay(
     }
 
     LaunchedEffect(direction) {
-        if (motion.mode == "lite" || motion.mode == "reduce") {
+        if (motion.turboPerformance || motion.mode == "reduce") {
             onContentTransform(1f, 0f)
             onMidpoint()
             onFinished()

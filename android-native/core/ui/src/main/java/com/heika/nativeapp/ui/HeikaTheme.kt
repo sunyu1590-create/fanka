@@ -148,13 +148,18 @@ object HeikaMotion {
     val expandEasing = CubicBezierEasing(0.25f, 0.80f, 0.25f, 1f)
 
     /**
-     * Motion 2.0：四档模式 + 三档速度，统一作用于所有动效时长。
+     * Motion 2.0：三档模式 + 三档速度，统一作用于所有动效时长。
      * 保留上面的常量作为基准值（共享元素 morph 仍走 spatialEasing），
      * 新增组件统一用 scaled(base) 取时长，避免各页面硬编码。
+     * 旧版 "lite" 配置会在 normalizeMode 中平滑映射到 "standard"。
      */
-    val modes = listOf("enhanced", "standard", "lite", "reduce")
+    val modes = listOf("enhanced", "standard", "reduce")
     val speeds = listOf("fast", "standard", "calm")
-    fun normalizeMode(value: String): String = value.takeIf { it in modes } ?: "standard"
+    fun normalizeMode(value: String): String = when (value) {
+        "lite" -> "standard"
+        in modes -> value
+        else -> "standard"
+    }
     fun normalizeSpeed(value: String): String = value.takeIf { it in speeds } ?: "standard"
 
     /** 速度系数：与网页端保持一致。 */
@@ -165,11 +170,10 @@ object HeikaMotion {
     }
 
     /**
-     * 模式上限：精简模式压到 0.85，减少动态效果压到接近瞬时（保留 60ms 状态反馈）。
+     * 模式上限：增强/标准保留完整时长，极简（reduce）压到接近瞬时（保留 0ms/60ms 状态反馈）。
      * 共享元素连续开关在 reduce 模式下由调用方直接用 0ms，不在 base 上叠加。
      */
     fun modeScale(mode: String): Float = when (normalizeMode(mode)) {
-        "lite" -> 0.85f
         "reduce" -> 0.12f
         else -> 1f
     }

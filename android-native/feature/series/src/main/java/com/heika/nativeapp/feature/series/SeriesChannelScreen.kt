@@ -42,6 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,18 +74,24 @@ fun SeriesChannelPane(
     onOpenSeries: (String) -> Unit,
     onLogin: () -> Unit,
     modifier: Modifier = Modifier,
+    topContentPadding: Dp = 0.dp,
+    onScrolledChange: (Boolean) -> Unit = {},
     viewModel: SeriesChannelViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
+            .collect(onScrolledChange)
+    }
     val data = state.data
 
     if (state.loading && data == null) {
-        SeriesChannelSkeleton(modifier)
+        SeriesChannelSkeleton(modifier.padding(top = topContentPadding))
         return
     }
     if (state.error != null && data == null) {
-        SeriesChannelError(state.error ?: "合集加载失败", onRetry = viewModel::refresh, modifier = modifier)
+        SeriesChannelError(state.error ?: "合集加载失败", onRetry = viewModel::refresh, modifier = modifier.padding(top = topContentPadding))
         return
     }
 
@@ -96,7 +105,7 @@ fun SeriesChannelPane(
     LazyColumn(
         modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(bottom = 120.dp),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = 120.dp),
     ) {
         if (data == null) return@LazyColumn
 

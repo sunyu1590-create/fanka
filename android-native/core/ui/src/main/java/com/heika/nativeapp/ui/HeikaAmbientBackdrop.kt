@@ -29,7 +29,7 @@ fun Modifier.heikaAuroraAmbientBackground(): Modifier {
     val dark = LocalHeikaDark.current
     val base = if (dark) Color.Black else Color.White
     val motion = LocalHeikaMotion.current
-    if (motion.mode == "lite" || motion.mode == "reduce") {
+    if (motion.turboPerformance || motion.mode == "reduce") {
         return this.background(base)
     }
     val bottomAmber = if (dark) Color(0xFFD6AE62).copy(alpha = 0.145f) else Color(0xFFD6AE60).copy(alpha = 0.130f)

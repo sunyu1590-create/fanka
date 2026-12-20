@@ -83,6 +83,8 @@ import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.heikaSharedPostImage
 import com.heika.nativeapp.ui.sharedImageKey
 import com.heika.nativeapp.ui.HeikaMotion
+import com.heika.nativeapp.ui.HeikaPulseBlock
+import com.heika.nativeapp.ui.HeikaPulseLine
 import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import java.time.YearMonth
@@ -1102,7 +1104,22 @@ private fun CandidatePostRow(post: HeikaPost, selected: Boolean, enabled: Boolea
 @Composable
 private fun MissionSkeleton() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        repeat(3) { Box(Modifier.fillMaxWidth().height(66.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surface)) }
+        repeat(3) {
+            Row(
+                Modifier.fillMaxWidth().height(66.dp).clip(RoundedCornerShape(11.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HeikaPulseBlock(Modifier.size(34.dp), RoundedCornerShape(10.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HeikaPulseLine(height = 12.dp, widthFraction = 0.56f)
+                    HeikaPulseLine(height = 9.dp, widthFraction = 0.82f)
+                }
+                HeikaPulseBlock(Modifier.width(44.dp).height(24.dp), RoundedCornerShape(50))
+            }
+        }
     }
 }
 

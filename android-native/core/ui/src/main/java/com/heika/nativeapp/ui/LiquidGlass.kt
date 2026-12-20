@@ -21,7 +21,15 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.TransformOrigin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -347,7 +355,7 @@ val LocalHeikaGlassConfig = staticCompositionLocalOf { LiquidGlassPreset.Vision.
 fun rememberHeikaLiquidGlassEnabled(): Boolean {
     val motion = LocalHeikaMotion.current
     val config = LocalHeikaGlassConfig.current
-    return motion.glass && !motion.turboPerformance && motion.mode != "lite" && config.shadersEnabled && config.presetId != "lite"
+    return motion.glass && !motion.turboPerformance && motion.mode != "reduce" && config.shadersEnabled && config.presetId != "lite"
 }
 
 private const val KYANT_ROUNDED_RECT_SDF = """
@@ -456,7 +464,7 @@ fun rememberLiquidGlassShaderEnabled(): Boolean {
     val config = LocalHeikaGlassConfig.current
     return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         motion.glass &&
-        motion.mode != "lite" &&
+        !motion.turboPerformance &&
         motion.mode != "reduce" &&
         config.shadersEnabled &&
         config.presetId != "lite"
@@ -728,7 +736,7 @@ fun HeikaLiquidGlassBox(
     val motion = LocalHeikaMotion.current
     val config = LocalHeikaGlassConfig.current
     val isMenuTier = tier == LiquidGlassTier.Menu
-    val glassOn = motion.glass && !motion.turboPerformance && motion.mode != "lite" && config.shadersEnabled && config.presetId != "lite"
+    val glassOn = motion.glass && !motion.turboPerformance && motion.mode != "reduce" && config.shadersEnabled && config.presetId != "lite"
     val blurOnlyMode = !glassOn && motion.glass && hazeState != null
     val shaderActive = rememberLiquidGlassShaderEnabled() && !isMenuTier && hazeState != null && glassOn
 
@@ -1055,5 +1063,95 @@ fun HeikaLiquidSwitch(
                     enabled = true,
                 ),
         )
+    }
+}
+
+/**
+ * 苹果联动摄像机 / 液态玻璃式「果冻水滴展开」菜单容器。
+ *
+ * 物理特征：
+ * 1. 容器从 [transformOrigin]（按钮锚点）以非对称低阻尼弹簧展开：纵向（scaleY）先像水滴落下拉长，
+ *    横向（scaleX）略滞后舒展并伴随轻微过冲回弹，告别简单的淡入淡出。
+ * 2. 外壳形变与内部文字内容解耦：内部菜单项采用轻微延迟的淡入，保证展开过程文字不发虚、不拉扯。
+ * 3. 兜底机制：开启极速性能模式、极简动效或系统减少动态效果时，自动退化为轻快淡入淡出，零弹簧/重绘开销。
+ */
+@Composable
+fun HeikaJellyExpandMenu(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
+    hapticOnExpand: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val motion = LocalHeikaMotion.current
+    val reduced = rememberMotionReduced()
+    val config = LocalHeikaGlassConfig.current
+    val haptics = LocalHapticFeedback.current
+    var wasVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible) {
+        if (visible && !wasVisible && hapticOnExpand && motion.haptics) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        wasVisible = visible
+    }
+
+    if (reduced) {
+        AnimatedVisibility(
+            visible = visible,
+            modifier = modifier,
+            enter = fadeIn(tween(90)),
+            exit = fadeOut(tween(75)),
+        ) {
+            content()
+        }
+        return
+    }
+
+    val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
+    val speedScale = HeikaMotion.speedScale(motion.speed)
+    val expandStiffnessY = (380f / speedScale).coerceIn(220f, 680f)
+    val expandStiffnessX = (330f / speedScale).coerceIn(190f, 600f)
+    val dampingY = (0.60f - 0.12f * jelly).coerceIn(0.42f, 0.78f)
+    val dampingX = (0.66f - 0.10f * jelly).coerceIn(0.46f, 0.82f)
+
+    var mounted by remember { mutableStateOf(visible) }
+    val scaleX = remember { Animatable(if (visible) 1f else 0.18f) }
+    val scaleY = remember { Animatable(if (visible) 1f else 0.12f) }
+    val dropY = remember { Animatable(if (visible) 0f else -14f) }
+    val shellAlpha = remember { Animatable(if (visible) 1f else 0f) }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            mounted = true
+            coroutineScope {
+                launch { shellAlpha.animateTo(1f, tween(95, easing = FastOutSlowInEasing)) }
+                launch { dropY.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = expandStiffnessY)) }
+                launch { scaleY.animateTo(1f, spring(dampingRatio = dampingY, stiffness = expandStiffnessY)) }
+                launch { scaleX.animateTo(1f, spring(dampingRatio = dampingX, stiffness = expandStiffnessX)) }
+            }
+        } else {
+            coroutineScope {
+                launch { shellAlpha.animateTo(0f, tween(120, easing = FastOutSlowInEasing)) }
+                launch { dropY.animateTo(-10f, tween(120, easing = FastOutSlowInEasing)) }
+                launch { scaleX.animateTo(0.24f, tween(120, easing = HeikaMotion.closeEasing)) }
+                launch { scaleY.animateTo(0.18f, tween(120, easing = HeikaMotion.closeEasing)) }
+            }
+            mounted = false
+        }
+    }
+
+    if (!mounted) return
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            this.transformOrigin = transformOrigin
+            this.scaleX = scaleX.value
+            this.scaleY = scaleY.value
+            this.translationY = dropY.value * density
+            this.alpha = shellAlpha.value
+        },
+    ) {
+        content()
     }
 }

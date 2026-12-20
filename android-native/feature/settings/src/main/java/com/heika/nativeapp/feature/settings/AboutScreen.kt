@@ -677,10 +677,40 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
     val checkingUpdate by updateViewModel.checking.collectAsStateWithLifecycle()
     val updateMessage by updateViewModel.manualMessage.collectAsStateWithLifecycle()
     val licenses = remember(context) {
-        listOf("OPPO Sans 4.0 字体许可" to R.raw.oppo_sans_4_0_license,
+        val coreAcknowledgements = """
+核心开源组件与致谢
+
+• Haze (dev.chrisbanes.haze) — Apache License 2.0
+  作者：Chris Banes · https://github.com/chrisbanes/haze
+  用于实时背景模糊与顶部渐进式模糊（Progressive Blur）。
+
+• AndroidLiquidGlass (AGSL SDF 算法参考) — Apache License 2.0
+  作者：Kyant0 · https://github.com/Kyant0/AndroidLiquidGlass
+  圆角矩形 SDF 折射、色散与液态高光数学模型参考。
+
+• Jetpack Compose / Material 3 / AndroidX — Apache License 2.0
+  https://developer.android.com/jetpack/compose
+  声明式 UI、SharedTransitionLayout 共享元素转场与弹簧物理动效引擎。
+
+• Coil 3 — Apache License 2.0
+  https://github.com/coil-kt/coil
+  异步图片解码、多级缓存与加载占位支持。
+
+• AndroidX Media3 / ExoPlayer — Apache License 2.0
+  https://github.com/androidx/media
+  视频播放、磁盘缓存与媒体管线支持。
+
+• Dagger Hilt / Room / Paging 3 / Retrofit / OkHttp / Kotlin Coroutines — Apache License 2.0
+  依赖注入、本地数据库缓存、分页与网络通信基础组件。
+        """.trimIndent()
+        val bundled = listOf(
+            "OPPO Sans 4.0 字体许可" to R.raw.oppo_sans_4_0_license,
             "Lucide 图标许可" to R.raw.lucide_license,
-            "IconPark 图标资源许可" to R.raw.iconpark_license)
-            .joinToString("\n\n") { (title, resource) -> "$title\n${context.resources.openRawResource(resource).bufferedReader().use { it.readText() }}" }
+            "IconPark 图标资源许可" to R.raw.iconpark_license,
+        ).joinToString("\n\n") { (title, resource) ->
+            "$title\n${context.resources.openRawResource(resource).bufferedReader().use { it.readText() }}"
+        }
+        "$coreAcknowledgements\n\n$bundled"
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
         BackHeader("关于黑卡", onBack)
@@ -754,7 +784,7 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
                     FeatureDivider()
                     AboutAction(HeikaIcons.OpenInNew, "GitHub 项目", "查看黑卡公开项目", { openExternal(context, BuildConfig.GITHUB_URL, notice = { notice = it }) })
                     FeatureDivider()
-                    AboutAction(HeikaIcons.Info, "第三方许可与开源声明", "OPPO Sans 4.0、Lucide 与 IconPark", { licensesOpen = true })
+                    AboutAction(HeikaIcons.Info, "第三方许可与开源声明", "Haze、AndroidLiquidGlass、Compose、Coil、Media3、OPPO Sans 4.0 等", { licensesOpen = true })
                 }
             }
         }
