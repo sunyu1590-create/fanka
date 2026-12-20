@@ -5,10 +5,12 @@ import {
   DEFAULT_MOTION,
   MOTION_MODES,
   MOTION_SPEEDS,
+  PRESS_BLOOM_PRESETS,
   applyMotionSettings,
   resetMotionSettings,
   type MotionSettings,
 } from "@/lib/motion";
+import { Compass, Home, MessageSquare, Plus, User } from "lucide-react";
 import { usePrefsSyncStatus } from "@/lib/user-prefs-sync";
 
 type Props = {
@@ -20,7 +22,8 @@ type Props = {
 /** 动效与材质设置：内置实时预览台，所有选项全局作用于主站、应用中心与 APP 内嵌页。 */
 export default function MotionSettings({ settings, onChange, onNotice }: Props) {
   const [busy, setBusy] = useState(false);
-  const [pulseCount, setPulseCount] = useState(0);
+  const [previewTab, setPreviewTab] = useState(1);
+  const [previewSwitchOn, setPreviewSwitchOn] = useState(true);
   const { status: syncStatus, syncNow } = usePrefsSyncStatus();
 
   const update = (patch: Partial<MotionSettings>) => {
@@ -35,6 +38,7 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
       speed: "fast",
       glass: false,
       highRefresh: false,
+      pressBloom: 0.55,
     };
     onChange(next);
     applyMotionSettings(next);
@@ -56,6 +60,14 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
 
   const activeModeLabel = MOTION_MODES.find((m) => m.value === settings.mode)?.label || "标准";
   const activeSpeed = MOTION_SPEEDS.find((s) => s.value === settings.speed) || MOTION_SPEEDS[1];
+  const bloomValue = settings.pressBloom ?? DEFAULT_MOTION.pressBloom;
+  const bloomPercent = Math.round(bloomValue * 100);
+  const previewIcons = [
+    { label: "首页", Icon: Home },
+    { label: "发现", Icon: Compass },
+    { label: "消息", Icon: MessageSquare },
+    { label: "我的", Icon: User },
+  ];
 
   return (
     <div className="motion-settings">
@@ -67,24 +79,81 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
         <div className={`motion-preview-glass${settings.glass && settings.mode !== "lite" ? " is-glass" : " is-solid"}`}>
           <div className="motion-preview-head">
             <div className="motion-preview-copy">
-              <strong>实时材质与动效预览</strong>
+              <strong>实时按压膨大与动效预览</strong>
               <span>
-                {activeModeLabel} · {activeSpeed.scale}× · {settings.glass && settings.mode !== "lite" ? "玻璃开启" : "轻量实色"}
-                {settings.highRefresh ? " · 高刷曲线" : ""}
+                {activeModeLabel} · {activeSpeed.scale}× · 膨大 {bloomPercent}%
+                {settings.highRefresh ? " · 高刷" : ""}
               </span>
             </div>
             <button
               type="button"
-              className="motion-preview-trigger"
-              onClick={() => setPulseCount((c) => c + 1)}
+              className={`toggle-switch${previewSwitchOn ? " on" : ""}`}
+              aria-label="预览开关"
+              aria-pressed={previewSwitchOn}
+              onClick={() => setPreviewSwitchOn((v) => !v)}
             >
-              点按体验
+              <i />
             </button>
           </div>
-          <div className="motion-preview-track" aria-hidden="true">
-            <span key={pulseCount} className="motion-preview-bar" />
+          <div className="motion-preview-dock">
+            <div className="motion-preview-bar-pill" role="tablist" aria-label="预览底栏">
+              {previewIcons.map(({ label, Icon }, idx) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="tab"
+                  aria-selected={previewTab === idx}
+                  aria-label={label}
+                  className={`motion-preview-tab${previewTab === idx ? " is-active" : ""}`}
+                  onClick={() => setPreviewTab(idx)}
+                >
+                  <Icon size={17} strokeWidth={1.9} />
+                </button>
+              ))}
+            </div>
+            <button type="button" className="motion-preview-orb-btn" aria-label="单按钮膨大测试">
+              <Plus size={18} strokeWidth={2.2} />
+            </button>
           </div>
         </div>
+      </section>
+
+      <section className="motion-group">
+        <div className="motion-group-head">
+          <h3>按压膨大强度</h3>
+          <span className="motion-group-meta">{bloomPercent}%</span>
+        </div>
+        <div className="motion-bloom-presets" role="radiogroup" aria-label="按压膨大预设">
+          {PRESS_BLOOM_PRESETS.map((preset) => {
+            const selected = Math.abs(bloomValue - preset.value) < 0.06;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className={`motion-speed-card${selected ? " selected" : ""}`}
+                onClick={() => update({ pressBloom: preset.value })}
+              >
+                <strong>{preset.label}</strong>
+                <small>{Math.round(preset.value * 100)}%</small>
+              </button>
+            );
+          })}
+        </div>
+        <label className="motion-bloom-slider-row">
+          <span>自定义幅度</span>
+          <input
+            type="range"
+            min={0}
+            max={1.6}
+            step={0.05}
+            value={bloomValue}
+            aria-label="自定义按压膨大强度"
+            onChange={(e) => update({ pressBloom: Number(e.target.value) })}
+          />
+          <b>{bloomPercent}%</b>
+        </label>
       </section>
 
       <section className="motion-group">

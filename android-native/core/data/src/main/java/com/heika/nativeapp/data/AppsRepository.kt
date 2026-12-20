@@ -1,0 +1,1063 @@
+package com.heika.nativeapp.data
+
+import com.heika.nativeapp.core.data.BuildConfig
+import com.heika.nativeapp.auth.AuthRepository
+import java.io.IOException
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.BufferedSink
+import okio.ForwardingSink
+import okio.buffer
+import org.json.JSONArray
+import org.json.JSONObject
+import retrofit2.Response
+
+/** HEIKA APPS 应用中心数据层，复用网页端 /api/v1/apps 系列接口。 */
+data class AppCategory(val id: String, val slug: String, val name: String)
+
+data class AppDeveloper(
+    val id: String,
+    val slug: String,
+    val name: String,
+    val bio: String = "",
+    val avatarUrl: String? = null,
+    val websiteUrl: String? = null,
+    val verified: Boolean = false,
+)
+
+data class AppChannel(
+    val id: String,
+    val type: String,
+    val label: String,
+    val url: String?,
+    val fileId: String? = null,
+    val platforms: List<String> = emptyList(),
+    val requiresEntitlementKey: String? = null,
+    val available: Boolean = true,
+    val fileName: String? = null,
+    val sizeBytes: Long = 0L,
+    val sha256: String? = null,
+)
+
+data class AppVersion(
+    val id: String,
+    val name: String,
+    val code: Int,
+    val changelog: String,
+    val minOs: String = "",
+    val architectures: List<String> = emptyList(),
+    val status: String = "active",
+    val latest: Boolean = false,
+    val createdAt: String = "",
+)
+
+data class HeikaAppItem(
+    val id: String,
+    val slug: String,
+    val name: String,
+    val tagline: String,
+    val description: String,
+    val iconUrl: String?,
+    val coverUrl: String?,
+    val screenshots: List<String>,
+    val videoUrl: String? = null,
+    val features: List<String>,
+    val privacySummary: String = "",
+    val permissions: List<String>,
+    val sourceType: String = "original",
+    val originalAuthor: String? = null,
+    val originalUrl: String? = null,
+    val license: String? = null,
+    val pricingType: String,
+    val priceCoins: Int,
+    val openSource: Boolean,
+    val featured: Boolean,
+    val rating: Double,
+    val ratingCount: Int,
+    val viewCount: Int = 0,
+    val acquisitions: Int,
+    val favorites: Int,
+    val category: AppCategory?,
+    val developer: AppDeveloper?,
+    val channels: List<AppChannel>,
+    val versions: List<AppVersion>,
+    val updatedAt: String = "",
+)
+
+data class AppSection(val key: String, val title: String, val subtitle: String, val items: List<HeikaAppItem>)
+
+data class AppsHome(
+    val enabled: Boolean = true,
+    val categories: List<AppCategory>,
+    val sections: List<AppSection>,
+    val items: List<HeikaAppItem>,
+    val total: Int,
+)
+
+data class AppReview(
+    val id: String,
+    val userId: String,
+    val rating: Int,
+    val body: String,
+    val version: String,
+    val nickname: String,
+    val createdAt: String,
+    val smoothness: Int? = null,
+    val design: Int? = null,
+    val value: Int? = null,
+    val updatedAt: String = "",
+    val likeCount: Int = 0,
+    val likedByMe: Boolean = false,
+)
+
+data class AppSubScores(
+    val smoothness: Double? = null,
+    val design: Double? = null,
+    val value: Double? = null,
+    val count: Int = 0,
+)
+
+data class LinkedPostBrief(
+    val id: String,
+    val clientId: String,
+    val title: String,
+    val channel: String,
+    val createdAt: String,
+)
+
+data class LinkedAppStripItem(
+    val appId: String,
+    val available: Boolean,
+    val slug: String,
+    val name: String,
+    val tagline: String,
+    val iconUrl: String?,
+    val priceCoins: Int,
+)
+
+data class AppDetail(
+    val app: HeikaAppItem,
+    val reviews: List<AppReview>,
+    val ratingBreakdown: Map<Int, Int>,
+    val related: List<HeikaAppItem>,
+    val linkedPosts: List<LinkedPostBrief> = emptyList(),
+    val myReview: AppReview?,
+    val favorited: Boolean,
+    val isTeam: Boolean = false,
+    val subscoreAverages: AppSubScores? = null,
+)
+
+data class AppAcquireResult(
+    val mode: String,
+    val url: String,
+    val fileName: String? = null,
+    val sizeBytes: Long = 0L,
+    val sha256: String? = null,
+    val channelType: String = "",
+)
+
+data class AppCollectionItem(
+    val id: String,
+    val title: String,
+    val description: String,
+    val isPublic: Boolean,
+    val appSlugs: List<String>,
+    val updatedAt: String,
+)
+
+data class MonthlyTaskItem(
+    val id: String,
+    val title: String,
+    val rewardCoins: Int,
+    val progress: Int,
+    val target: Int,
+    val completed: Boolean,
+    val href: String,
+)
+
+data class MonthlyReportData(
+    val enabled: Boolean = true,
+    val campaignId: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val monthLabel: String,
+    val monthlyAcquisitions: Int,
+    val monthlyReviews: Int,
+    val earnedPotentialCoins: Int,
+    val totalRewardCoins: Int,
+    val tasks: List<MonthlyTaskItem>,
+)
+
+data class AcquisitionRecordItem(
+    val id: String,
+    val appId: String,
+    val appName: String,
+    val appSlug: String,
+    val appIconUrl: String?,
+    val channelType: String,
+    val createdAt: String,
+)
+
+data class FavoriteAppRecord(
+    val appId: String,
+    val appName: String,
+    val appSlug: String,
+    val appIconUrl: String?,
+    val tagline: String,
+    val createdAt: String,
+)
+
+data class AcquisitionsData(
+    val acquisitions: List<AcquisitionRecordItem>,
+    val favorites: List<FavoriteAppRecord>,
+    val entitlementsCount: Int,
+)
+
+data class DevAppRevision(
+    val id: String,
+    val revisionNumber: Int,
+    val status: String,
+    val name: String,
+    val tagline: String,
+    val description: String,
+    val iconUrl: String?,
+    val coverUrl: String?,
+    val reviewNote: String?,
+)
+
+data class DevAppItem(
+    val id: String,
+    val slug: String,
+    val status: String,
+    val categoryId: String?,
+    val pricingType: String,
+    val isOpenSource: Boolean,
+    val license: String?,
+    val sourceType: String,
+    val viewCount: Int,
+    val acquisitionCount: Int,
+    val favoriteCount: Int,
+    val ratingAverage: Double,
+    val latestRevision: DevAppRevision?,
+    val versions: List<AppVersion>,
+    val channels: List<AppChannel>,
+    val originalUrl: String? = null,
+)
+
+data class DevTransferItem(
+    val id: String,
+    val appId: String,
+    val appName: String,
+    val appSlug: String,
+    val direction: String,
+    val status: String,
+    val fromUserId: String,
+    val fromNickname: String,
+    val toUserId: String,
+    val toNickname: String,
+    val reason: String,
+    val createdAt: String,
+)
+
+data class DevReviewNotification(
+    val appId: String,
+    val appName: String,
+    val revisionNumber: Int,
+    val status: String,
+    val reviewNote: String?,
+    val reviewedAt: String,
+)
+
+data class DevAnalyticsPoint(val date: String, val views: Int, val acquisitions: Int)
+
+data class DevUserProfile(
+    val id: String = "",
+    val nickname: String = "",
+    val bio: String = "",
+    val avatarUrl: String? = null,
+    val coverUrl: String? = null,
+    val blackCoins: Int = 0,
+    val favoriteCount: Int = 0,
+)
+
+data class DeveloperWorkspaceData(
+    val registered: Boolean,
+    val developer: AppDeveloper? = null,
+    val userProfile: DevUserProfile? = null,
+    val role: String = "owner",
+    val categories: List<AppCategory> = emptyList(),
+    val apps: List<DevAppItem> = emptyList(),
+    val transfers: List<DevTransferItem> = emptyList(),
+    val reviewNotifications: List<DevReviewNotification> = emptyList(),
+    val series7d: List<DevAnalyticsPoint> = emptyList(),
+    val series30d: List<DevAnalyticsPoint> = emptyList(),
+    val storageUsedBytes: Long = 0L,
+    val storageQuotaBytes: Long = 2L * 1024L * 1024L * 1024L,
+    val totalViews: Int = 0,
+    val totalAcquisitions: Int = 0,
+    val verificationStatus: String? = null,
+)
+
+data class DeveloperProfileData(
+    val developer: AppDeveloper,
+    val apps: List<HeikaAppItem>,
+)
+
+data class BetaCodeItem(
+    val code: String,
+    val appName: String,
+    val maxUses: Int,
+    val usedCount: Int,
+    val active: Boolean,
+    val createdAt: String,
+)
+
+data class UnifiedAppSearchData(
+    val apps: List<HeikaAppItem>,
+    val developers: List<AppDeveloper>,
+)
+
+@Singleton
+class AppsRepository @Inject constructor(
+    private val api: HeikaApi,
+    private val auth: AuthRepository,
+) {
+    suspend fun list(
+        view: String = "home",
+        query: String = "",
+        category: String = "",
+        pricing: String = "",
+        openSource: Boolean = false,
+        platforms: List<String> = emptyList(),
+        channels: List<String> = emptyList(),
+        sort: String = "latest",
+        page: Int = 1,
+    ): AppsHome = withContext(Dispatchers.IO) {
+        val path = buildString {
+            append("/api/v1/apps?view=").append(view).append("&page=").append(page).append("&limit=24")
+            append("&sort=").append(encode(sort))
+            if (query.isNotBlank()) append("&q=").append(encode(query))
+            if (category.isNotBlank() && category != "all") append("&category=").append(encode(category))
+            if (pricing.isNotBlank() && pricing != "all") append("&pricing=").append(encode(pricing))
+            if (openSource) append("&openSource=1")
+            if (platforms.isNotEmpty()) append("&platform=").append(encode(platforms.joinToString(",")))
+            if (channels.isNotEmpty()) append("&channel=").append(encode(channels.joinToString(",")))
+        }
+        val data = request(path) ?: JSONObject()
+        AppsHome(
+            enabled = data.optBoolean("enabled", true),
+            categories = data.optJSONArray("categories").jsonObjects().map(::category),
+            sections = data.optJSONArray("sections").jsonObjects().map { row ->
+                AppSection(
+                    key = row.optString("section_key"),
+                    title = row.optString("title"),
+                    subtitle = row.optString("subtitle"),
+                    items = row.optJSONArray("items").jsonObjects().map(::app),
+                )
+            },
+            items = data.optJSONArray("items").jsonObjects().map(::app),
+            total = data.optInt("total"),
+        )
+    }
+
+    suspend fun detail(slug: String): AppDetail = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/${encode(slug)}") ?: JSONObject()
+        val app = data.optJSONObject("app")?.let(::app) ?: throw IOException("应用不存在")
+        val breakdown = data.optJSONObject("ratingBreakdown")
+        val subscoreJson = data.optJSONObject("subscoreAverages")
+        AppDetail(
+            app = app,
+            reviews = data.optJSONArray("reviews").jsonObjects().map(::review),
+            ratingBreakdown = (1..5).associateWith { breakdown?.optInt(it.toString()) ?: 0 },
+            related = data.optJSONArray("relatedApps").jsonObjects().map(::app),
+            linkedPosts = data.optJSONArray("linkedPosts").jsonObjects().map {
+                LinkedPostBrief(
+                    id = it.optString("id"),
+                    clientId = it.optString("client_id"),
+                    title = it.optString("title"),
+                    channel = it.optString("channel"),
+                    createdAt = it.optString("created_at"),
+                )
+            },
+            myReview = data.optJSONObject("myReview")?.let(::review),
+            favorited = data.optBoolean("favorited"),
+            isTeam = data.optBoolean("isTeam"),
+            subscoreAverages = subscoreJson?.let {
+                AppSubScores(
+                    smoothness = it.optDoubleOrNull("smoothness"),
+                    design = it.optDoubleOrNull("design"),
+                    value = it.optDoubleOrNull("value"),
+                    count = it.optInt("count", 0),
+                )
+            },
+        )
+    }
+
+    suspend fun favorite(slug: String, value: Boolean) {
+        post(slug, JSONObject().put("action", "favorite").put("value", value))
+    }
+
+    suspend fun review(
+        slug: String,
+        rating: Int,
+        body: String,
+        versionName: String = "",
+        smoothness: Int? = null,
+        design: Int? = null,
+        value: Int? = null,
+    ) {
+        val payload = JSONObject()
+            .put("action", "review")
+            .put("rating", rating)
+            .put("body", body)
+            .put("versionName", versionName)
+        smoothness?.let { payload.put("smoothness", it) }
+        design?.let { payload.put("design", it) }
+        value?.let { payload.put("value", it) }
+        post(slug, payload)
+    }
+
+    suspend fun deleteReview(slug: String) {
+        post(slug, JSONObject().put("action", "delete_review"))
+    }
+
+    suspend fun toggleReviewLike(slug: String, reviewId: String): Pair<Boolean, Int> {
+        val data = post(slug, JSONObject().put("action", "like_review").put("reviewId", reviewId))
+        return data.optBoolean("liked") to data.optInt("likeCount")
+    }
+
+    suspend fun report(slug: String, reason: String) {
+        post(slug, JSONObject().put("action", "report").put("reason", reason))
+    }
+
+    suspend fun claimOwnership(slug: String, reason: String, proofUrl: String) {
+        post(slug, JSONObject().put("action", "claim_ownership").put("reason", reason).put("proofUrl", proofUrl))
+    }
+
+    suspend fun acquire(slug: String, channelId: String, platform: String = "android"): AppAcquireResult {
+        val data = post(slug, JSONObject().put("action", "acquire").put("channelId", channelId).put("platform", platform))
+        return AppAcquireResult(
+            mode = data.optString("mode"),
+            url = data.optString("url"),
+            fileName = data.optString("fileName").takeIf { it.isNotBlank() && it != "null" },
+            sizeBytes = data.optLong("sizeBytes"),
+            sha256 = data.optString("sha256").takeIf { it.isNotBlank() && it != "null" },
+            channelType = data.optString("channelType"),
+        )
+    }
+
+    suspend fun linkedApps(postId: String): List<LinkedAppStripItem> = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) return@withContext emptyList()
+        val data = request("/api/v1/apps/linked?postId=${encode(postId)}") ?: JSONObject()
+        data.optJSONArray("items").jsonObjects().map {
+            LinkedAppStripItem(
+                appId = it.optString("appId"),
+                available = it.optBoolean("available", true),
+                slug = it.optString("slug"),
+                name = it.optString("name"),
+                tagline = it.optString("tagline"),
+                iconUrl = resolveAppMediaUrl(it.optString("iconUrl")),
+                priceCoins = it.optInt("priceCoins"),
+            )
+        }
+    }
+
+    suspend fun searchUnified(query: String): UnifiedAppSearchData = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/search-unified?q=${encode(query)}") ?: JSONObject()
+        UnifiedAppSearchData(
+            apps = data.optJSONArray("apps").jsonObjects().map(::app),
+            developers = data.optJSONArray("developers").jsonObjects().map {
+                AppDeveloper(
+                    id = it.optString("id"),
+                    slug = it.optString("slug"),
+                    name = it.optString("displayName").ifBlank { it.optString("display_name") },
+                    bio = it.optString("bio"),
+                    avatarUrl = it.optString("avatarUrl").ifBlank { it.optString("avatar_url") }.takeIf { s -> s.isNotBlank() && s != "null" },
+                    verified = it.optBoolean("verified"),
+                )
+            },
+        )
+    }
+
+    suspend fun developerProfile(slug: String): DeveloperProfileData = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/developers/${encode(slug)}") ?: JSONObject()
+        val devObj = data.optJSONObject("developer") ?: throw IOException("开发者主页不存在")
+        DeveloperProfileData(
+            developer = AppDeveloper(
+                id = devObj.optString("id"),
+                slug = devObj.optString("slug"),
+                name = devObj.optString("displayName"),
+                bio = devObj.optString("bio"),
+                avatarUrl = devObj.optString("avatarUrl").takeIf { it.isNotBlank() && it != "null" },
+                websiteUrl = devObj.optString("websiteUrl").takeIf { it.isNotBlank() && it != "null" },
+                verified = devObj.optBoolean("verified"),
+            ),
+            apps = data.optJSONArray("apps").jsonObjects().map(::app),
+        )
+    }
+
+    suspend fun collections(): List<AppCollectionItem> = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/collections") ?: JSONObject()
+        data.optJSONArray("items").jsonObjects().map(::collectionItem)
+    }
+
+    suspend fun createCollection(title: String, description: String = "", appSlug: String? = null): List<AppCollectionItem> = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("action", "create").put("title", title).put("description", description)
+        if (!appSlug.isNullOrBlank()) body.put("appSlugs", JSONArray().put(appSlug))
+        val data = request("/api/v1/apps/collections", "POST", body) ?: JSONObject()
+        data.optJSONArray("items").jsonObjects().map(::collectionItem)
+    }
+
+    suspend fun toggleCollectionApp(collectionId: String, appSlug: String): List<AppCollectionItem> = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("action", "toggle_app").put("collectionId", collectionId).put("appSlug", appSlug)
+        val data = request("/api/v1/apps/collections", "POST", body) ?: JSONObject()
+        data.optJSONArray("items").jsonObjects().map(::collectionItem)
+    }
+
+    suspend fun deleteCollection(collectionId: String): List<AppCollectionItem> = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("action", "delete").put("collectionId", collectionId)
+        val data = request("/api/v1/apps/collections", "POST", body) ?: JSONObject()
+        data.optJSONArray("items").jsonObjects().map(::collectionItem)
+    }
+
+    suspend fun subscriptions(): Pair<Set<String>, Set<String>> = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/subscriptions") ?: JSONObject()
+        strings(data.optJSONArray("slugs")).toSet() to strings(data.optJSONArray("scheduledReminders")).toSet()
+    }
+
+    suspend fun toggleSubscription(slug: String, kind: String = "slugs"): Boolean = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/subscriptions", "POST", JSONObject().put("slug", slug).put("kind", kind)) ?: JSONObject()
+        data.optBoolean("subscribed")
+    }
+
+    suspend fun monthlyReport(): MonthlyReportData = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/monthly-report") ?: JSONObject()
+        MonthlyReportData(
+            enabled = data.optBoolean("enabled", true),
+            campaignId = data.optString("campaignId"),
+            title = data.optString("title"),
+            subtitle = data.optString("subtitle"),
+            monthLabel = data.optString("monthLabel"),
+            monthlyAcquisitions = data.optInt("monthlyAcquisitions"),
+            monthlyReviews = data.optInt("monthlyReviews"),
+            earnedPotentialCoins = data.optInt("earnedPotentialCoins"),
+            totalRewardCoins = data.optInt("totalRewardCoins"),
+            tasks = data.optJSONArray("tasks").jsonObjects().map {
+                MonthlyTaskItem(
+                    id = it.optString("id"),
+                    title = it.optString("title"),
+                    rewardCoins = it.optInt("rewardCoins"),
+                    progress = it.optInt("progress"),
+                    target = it.optInt("target", 1),
+                    completed = it.optBoolean("completed"),
+                    href = it.optString("href"),
+                )
+            },
+        )
+    }
+
+    suspend fun acquisitionsData(): AcquisitionsData = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/developer?view=acquisitions") ?: JSONObject()
+        val acq = data.optJSONArray("acquisitions").jsonObjects().map {
+            AcquisitionRecordItem(
+                id = it.optString("id"),
+                appId = it.optString("app_id"),
+                appName = it.optString("appName").ifBlank { "应用" },
+                appSlug = it.optString("appSlug"),
+                appIconUrl = resolveAppMediaUrl(it.optString("appIconUrl")),
+                channelType = it.optString("channel_type"),
+                createdAt = it.optString("created_at"),
+            )
+        }
+        val fav = data.optJSONArray("favorites").jsonObjects().map {
+            FavoriteAppRecord(
+                appId = it.optString("app_id"),
+                appName = it.optString("appName").ifBlank { "应用" },
+                appSlug = it.optString("appSlug"),
+                appIconUrl = resolveAppMediaUrl(it.optString("appIconUrl")),
+                tagline = it.optString("tagline"),
+                createdAt = it.optString("created_at"),
+            )
+        }
+        AcquisitionsData(
+            acquisitions = acq,
+            favorites = fav,
+            entitlementsCount = data.optJSONArray("entitlements")?.length() ?: 0,
+        )
+    }
+
+    suspend fun workspaceData(): DeveloperWorkspaceData = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/developer?view=workspace") ?: JSONObject()
+        val profileObj = data.optJSONObject("userProfile")
+        val parsedProfile = profileObj?.let { up ->
+            val rawAvatar = up.optString("avatarUrl").ifBlank { up.optString("avatar_url") }
+            val rawCover = up.optString("coverUrl").ifBlank { up.optString("cover_url") }
+            val coins = if (up.has("blackCoins")) up.optInt("blackCoins", 0) else up.optInt("black_coins", 0)
+            val favs = if (up.has("favoriteCount")) up.optInt("favoriteCount", 0) else up.optInt("favorite_count", 0)
+            DevUserProfile(
+                id = up.optString("id"),
+                nickname = up.optString("nickname"),
+                bio = up.optString("bio"),
+                avatarUrl = resolveAppMediaUrl(rawAvatar),
+                coverUrl = resolveAppMediaUrl(rawCover),
+                blackCoins = coins,
+                favoriteCount = favs,
+            )
+        }
+        val devObj = data.optJSONObject("developer")
+        if (devObj == null) {
+            return@withContext DeveloperWorkspaceData(
+                registered = false,
+                userProfile = parsedProfile,
+                categories = data.optJSONArray("categories").jsonObjects().map(::category),
+            )
+        }
+        val stats = data.optJSONObject("stats")
+        val analytics = data.optJSONObject("analytics")
+        val apps = data.optJSONArray("apps").jsonObjects().map { row ->
+            val revObj = row.optJSONObject("latestRevision") ?: row.optJSONArray("revisions")?.optJSONObject(0)
+            DevAppItem(
+                id = row.optString("id"),
+                slug = row.optString("slug"),
+                status = row.optString("status"),
+                categoryId = row.optString("category_id").takeIf { it.isNotBlank() && it != "null" },
+                pricingType = row.optString("pricing_type", "free"),
+                isOpenSource = row.optBoolean("is_open_source"),
+                license = row.optString("license").takeIf { it.isNotBlank() && it != "null" },
+                sourceType = row.optString("source_type", "original"),
+                viewCount = row.optInt("view_count"),
+                acquisitionCount = row.optInt("acquisition_count"),
+                favoriteCount = row.optInt("favorite_count"),
+                ratingAverage = row.optDouble("rating_average"),
+                originalUrl = row.optString("original_url").takeIf { it.isNotBlank() && it != "null" },
+                latestRevision = revObj?.let { r ->
+                    DevAppRevision(
+                        id = r.optString("id"),
+                        revisionNumber = r.optInt("revision_number", 1),
+                        status = r.optString("status"),
+                        name = r.optString("name"),
+                        tagline = r.optString("tagline"),
+                        description = r.optString("description"),
+                        iconUrl = resolveAppMediaUrl(r.optString("icon_url")),
+                        coverUrl = resolveAppMediaUrl(r.optString("cover_url")),
+                        reviewNote = r.optString("review_note").takeIf { s -> s.isNotBlank() && s != "null" },
+                    )
+                },
+                versions = row.optJSONArray("versions").jsonObjects().map { v ->
+                    AppVersion(
+                        id = v.optString("id"),
+                        name = v.optString("version_name"),
+                        code = v.optInt("version_code"),
+                        changelog = v.optString("changelog"),
+                        status = v.optString("status", "active"),
+                        latest = v.optBoolean("is_latest"),
+                        createdAt = v.optString("created_at"),
+                    )
+                },
+                channels = row.optJSONArray("channels").jsonObjects().map { c ->
+                    AppChannel(
+                        id = c.optString("id"),
+                        type = c.optString("channel_type"),
+                        label = c.optString("label"),
+                        url = c.optString("url").takeIf { s -> s.isNotBlank() && s != "null" },
+                        available = c.optBoolean("is_available", true),
+                    )
+                },
+            )
+        }
+        DeveloperWorkspaceData(
+            registered = true,
+            userProfile = parsedProfile,
+            developer = AppDeveloper(
+                id = devObj.optString("id"),
+                slug = devObj.optString("slug"),
+                name = devObj.optString("display_name"),
+                bio = devObj.optString("bio"),
+                avatarUrl = devObj.optString("avatar_url").takeIf { it.isNotBlank() && it != "null" },
+                websiteUrl = devObj.optString("website_url").takeIf { it.isNotBlank() && it != "null" },
+                verified = devObj.optBoolean("verified"),
+            ),
+            role = data.optString("role", "owner"),
+            categories = data.optJSONArray("categories").jsonObjects().map(::category),
+            apps = apps,
+            transfers = data.optJSONArray("transfers").jsonObjects().map { t ->
+                DevTransferItem(
+                    id = t.optString("id"),
+                    appId = t.optString("app_id"),
+                    appName = t.optString("appName"),
+                    appSlug = t.optString("appSlug"),
+                    direction = t.optString("direction"),
+                    status = t.optString("status"),
+                    fromUserId = t.optString("from_user_id"),
+                    fromNickname = t.optString("fromNickname"),
+                    toUserId = t.optString("to_user_id"),
+                    toNickname = t.optString("toNickname"),
+                    reason = t.optString("reason"),
+                    createdAt = t.optString("created_at"),
+                )
+            },
+            reviewNotifications = data.optJSONArray("reviewNotifications").jsonObjects().map { n ->
+                DevReviewNotification(
+                    appId = n.optString("appId"),
+                    appName = n.optString("appName"),
+                    revisionNumber = n.optInt("revisionNumber", 1),
+                    status = n.optString("status"),
+                    reviewNote = n.optString("reviewNote").takeIf { s -> s.isNotBlank() && s != "null" },
+                    reviewedAt = n.optString("reviewedAt"),
+                )
+            },
+            series7d = analytics?.optJSONArray("series7d").jsonObjects().map {
+                DevAnalyticsPoint(it.optString("date"), it.optInt("views"), it.optInt("acquisitions"))
+            },
+            series30d = analytics?.optJSONArray("series30d").jsonObjects().map {
+                DevAnalyticsPoint(it.optString("date"), it.optInt("views"), it.optInt("acquisitions"))
+            },
+            storageUsedBytes = devObj.optLong("storage_used_bytes"),
+            storageQuotaBytes = devObj.optLong("storage_quota_bytes", 2L * 1024L * 1024L * 1024L),
+            totalViews = stats?.optInt("totalViews") ?: 0,
+            totalAcquisitions = stats?.optInt("totalAcquisitions") ?: 0,
+            verificationStatus = data.optJSONObject("verificationRequest")?.optString("status"),
+        )
+    }
+
+    suspend fun searchUsers(query: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/developer?view=search_users&q=${encode(query)}") ?: JSONObject()
+        data.optJSONArray("items").jsonObjects().map { it.optString("id") to it.optString("nickname") }
+    }
+
+    suspend fun developerAction(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/apps/developer", "POST", body) ?: JSONObject()
+    }
+
+    suspend fun getCloudDraft(): JSONObject? {
+        val res = developerAction(JSONObject().put("action", "get_cloud_draft"))
+        val draft = res.optJSONObject("draft") ?: return null
+        val updatedAt = res.optLong("updatedAt", 0L)
+        if (updatedAt > 0L && draft.optLong("updatedAtMs", 0L) <= 0L) {
+            draft.put("updatedAtMs", updatedAt)
+        }
+        return draft
+    }
+
+    suspend fun saveCloudDraft(draft: JSONObject, updatedAt: Long = System.currentTimeMillis()): JSONObject =
+        developerAction(
+            JSONObject()
+                .put("action", "save_cloud_draft")
+                .put("draft", draft)
+                .put("updatedAt", updatedAt),
+        )
+
+    suspend fun clearCloudDraft(): JSONObject =
+        developerAction(JSONObject().put("action", "clear_cloud_draft"))
+
+    suspend fun respondTransfer(transferId: String, decision: String, note: String = ""): JSONObject =
+        developerAction(JSONObject().put("action", "respond_transfer").put("transferId", transferId).put("decision", decision).put("note", note))
+
+    suspend fun initiateTransfer(appId: String, targetUserId: String, reason: String = ""): JSONObject =
+        developerAction(JSONObject().put("action", "initiate_transfer").put("appId", appId).put("targetUserId", targetUserId).put("reason", reason))
+
+    suspend fun syncGithubRelease(repoUrl: String): JSONObject =
+        developerAction(JSONObject().put("action", "sync_github_release").put("repoUrl", repoUrl))
+
+    suspend fun checkChannelsHealth(appId: String? = null): JSONObject {
+        val payload = JSONObject().put("action", "check_channels_health")
+        if (!appId.isNullOrBlank()) payload.put("appId", appId)
+        return developerAction(payload)
+    }
+
+    suspend fun pushUpdateNotice(appId: String, note: String = ""): JSONObject =
+        developerAction(JSONObject().put("action", "push_update_notice").put("appId", appId).put("note", note))
+
+    suspend fun syncGithubRepo(repoUrl: String): JSONObject =
+        developerAction(JSONObject().put("action", "sync_github_repo").put("repoUrl", repoUrl))
+
+    suspend fun aiRepostGithub(repoUrl: String, useAi: Boolean = true, mirrorImages: Boolean = true): JSONObject =
+        developerAction(
+            JSONObject()
+                .put("action", "ai_repost_github")
+                .put("repoUrl", repoUrl)
+                .put("useAi", useAi)
+                .put("mirrorImages", mirrorImages),
+        )
+
+    /** 智能识别官网或 GitHub 链接元数据（服务端已做 SSRF 防护）。 */
+    suspend fun inspectAppUrl(url: String): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/apps/inspect-url", "POST", JSONObject().put("url", url.trim())) ?: JSONObject()
+    }
+
+    suspend fun registerDeveloper(displayName: String, bio: String, websiteUrl: String, contactEmail: String): JSONObject =
+        developerAction(
+            JSONObject()
+                .put("action", "register_developer")
+                .put("displayName", displayName)
+                .put("bio", bio)
+                .put("websiteUrl", websiteUrl)
+                .put("contactEmail", contactEmail),
+        )
+
+    suspend fun betaCodes(appId: String): List<BetaCodeItem> = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/apps/beta?appId=${encode(appId)}") ?: JSONObject()
+        data.optJSONArray("items").jsonObjects().map {
+            BetaCodeItem(
+                code = it.optString("code"),
+                appName = it.optString("appName"),
+                maxUses = it.optInt("maxUses", 20),
+                usedCount = it.optJSONArray("usedBy")?.length() ?: 0,
+                active = it.optBoolean("active", true),
+                createdAt = it.optString("createdAt"),
+            )
+        }
+    }
+
+    suspend fun redeemBetaCode(appId: String, code: String): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/apps/beta", "POST", JSONObject().put("action", "redeem").put("appId", appId).put("code", code)) ?: JSONObject()
+    }
+
+    suspend fun preferences(): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/apps/preferences") ?: JSONObject()
+    }
+
+    suspend fun savePreferences(payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/apps/preferences", "PUT", payload) ?: JSONObject()
+    }
+
+    suspend fun uploadAppImage(fileName: String, mimeType: String, bytes: ByteArray, onProgress: (Int) -> Unit = {}): String =
+        withContext(Dispatchers.IO) {
+            require(bytes.size in 1..(4 * 1024 * 1024)) { "单张图片须小于 4 MB" }
+            val uploadId = UUID.randomUUID().toString()
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("file", fileName, bytes.toRequestBody(mimeType.toMediaType()))
+                .addFormDataPart("upload_id", uploadId)
+                .addFormDataPart("sort_order", "0")
+                .addFormDataPart("staging", "1")
+                .addFormDataPart("client_type", "android")
+                .addFormDataPart("client_version", BuildConfig.VERSION_NAME)
+                .build()
+            val data = uploadMultipart("/api/v1/media", body, onProgress)
+            val direct = data.optString("url").ifBlank { data.optString("publicUrl") }
+            val objectPath = data.optString("path")
+            when {
+                direct.isNotBlank() -> direct
+                objectPath.isNotBlank() -> "/api/v1/media?path=" +
+                    java.net.URLEncoder.encode(objectPath, "UTF-8") + "&redirect=1"
+                else -> throw IOException("未返回图片地址")
+            }
+        }
+
+    suspend fun uploadAppPackage(appId: String, versionId: String?, fileName: String, mimeType: String, bytes: ByteArray, onProgress: (Int) -> Unit = {}): JSONObject =
+        withContext(Dispatchers.IO) {
+            val builder = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("file", fileName, bytes.toRequestBody(mimeType.toMediaType()))
+                .addFormDataPart("appId", appId)
+            if (!versionId.isNullOrBlank()) builder.addFormDataPart("versionId", versionId)
+            uploadMultipart("/api/v1/apps/upload", builder.build(), onProgress)
+        }
+
+    private suspend fun uploadMultipart(path: String, requestBody: RequestBody, onProgress: (Int) -> Unit): JSONObject {
+        val progressBody = object : RequestBody() {
+            override fun contentType() = requestBody.contentType()
+            override fun contentLength() = requestBody.contentLength()
+            override fun writeTo(sink: BufferedSink) {
+                val total = contentLength()
+                var written = 0L
+                val counting = object : ForwardingSink(sink) {
+                    override fun write(source: Buffer, byteCount: Long) {
+                        super.write(source, byteCount)
+                        written += byteCount
+                        if (total > 0) onProgress(((written * 100L) / total).toInt().coerceIn(0, 100))
+                    }
+                }.buffer()
+                requestBody.writeTo(counting)
+                counting.flush()
+            }
+        }
+        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val response = api.post("${BuildConfig.API_BASE_URL}$path", "Bearer $token", progressBody)
+        val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
+        val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
+        if (!response.isSuccessful || root.has("error")) {
+            throw IOException(root.optString("error").ifBlank { "上传失败（HTTP ${response.code()}）" })
+        }
+        return (root.opt("data") as? JSONObject) ?: root
+    }
+
+    private suspend fun post(slug: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/apps/${encode(slug)}", "POST", body) ?: JSONObject()
+    }
+
+    // ---------- 解析 ----------
+
+    private fun category(row: JSONObject) = AppCategory(row.optString("id"), row.optString("slug"), row.optString("name"))
+
+    private fun collectionItem(row: JSONObject) = AppCollectionItem(
+        id = row.optString("id"),
+        title = row.optString("title"),
+        description = row.optString("description"),
+        isPublic = row.optBoolean("isPublic", true),
+        appSlugs = strings(row.optJSONArray("appSlugs")),
+        updatedAt = row.optString("updatedAt"),
+    )
+
+    private fun resolveAppMediaUrl(raw: String?): String? {
+        val v = raw?.trim().orEmpty()
+        if (v.isBlank() || v == "null") return null
+        if (v.startsWith("http://") || v.startsWith("https://")) return v
+        val base = BuildConfig.API_BASE_URL.trimEnd('/')
+        return if (v.startsWith("/")) "$base$v" else "$base/$v"
+    }
+
+    private fun strings(array: JSONArray?): List<String> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optString(it).takeIf { s -> s.isNotBlank() && s != "null" } }
+
+    private fun app(row: JSONObject): HeikaAppItem = HeikaAppItem(
+        id = row.optString("id"),
+        slug = row.optString("slug"),
+        name = row.optString("name"),
+        tagline = row.optString("tagline"),
+        description = row.optString("description"),
+        iconUrl = resolveAppMediaUrl(row.optString("iconUrl")),
+        coverUrl = resolveAppMediaUrl(row.optString("coverUrl")),
+        screenshots = strings(row.optJSONArray("screenshots")).mapNotNull(::resolveAppMediaUrl),
+        videoUrl = resolveAppMediaUrl(row.optString("videoUrl")),
+        features = strings(row.optJSONArray("features")),
+        privacySummary = row.optString("privacySummary"),
+        permissions = strings(row.optJSONArray("permissionsSummary")),
+        sourceType = row.optString("sourceType", "original"),
+        originalAuthor = row.optString("originalAuthor").takeIf { it.isNotBlank() && it != "null" },
+        originalUrl = row.optString("originalUrl").takeIf { it.isNotBlank() && it != "null" },
+        license = row.optString("license").takeIf { it.isNotBlank() && it != "null" },
+        pricingType = row.optString("pricingType", "free"),
+        priceCoins = row.optInt("priceCoins"),
+        openSource = row.optBoolean("isOpenSource"),
+        featured = row.optBoolean("featured"),
+        rating = row.optDouble("ratingAverage", 0.0),
+        ratingCount = row.optInt("ratingCount"),
+        viewCount = row.optInt("viewCount"),
+        acquisitions = row.optInt("acquisitionCount"),
+        favorites = row.optInt("favoriteCount"),
+        category = row.optJSONObject("category")?.let(::category),
+        developer = row.optJSONObject("developer")?.let {
+            AppDeveloper(
+                id = it.optString("id"),
+                slug = it.optString("slug"),
+                name = it.optString("displayName"),
+                bio = it.optString("bio"),
+                avatarUrl = it.optString("avatarUrl").takeIf { s -> s.isNotBlank() && s != "null" },
+                websiteUrl = it.optString("websiteUrl").takeIf { s -> s.isNotBlank() && s != "null" },
+                verified = it.optBoolean("verified"),
+            )
+        },
+        channels = row.optJSONArray("channels").jsonObjects().map {
+            AppChannel(
+                id = it.optString("id"),
+                type = it.optString("channelType"),
+                label = it.optString("label"),
+                url = it.optString("url").takeIf { s -> s.isNotBlank() && s != "null" },
+                fileId = it.optString("fileId").takeIf { s -> s.isNotBlank() && s != "null" },
+                platforms = strings(it.optJSONArray("targetPlatforms")),
+                requiresEntitlementKey = it.optString("requiresEntitlementKey").takeIf { s -> s.isNotBlank() && s != "null" },
+                available = it.optBoolean("isAvailable", true),
+                fileName = it.optString("fileName").takeIf { s -> s.isNotBlank() && s != "null" },
+                sizeBytes = it.optLong("fileSizeBytes"),
+                sha256 = it.optString("fileSha256").takeIf { s -> s.isNotBlank() && s != "null" },
+            )
+        },
+        versions = row.optJSONArray("versions").jsonObjects().map {
+            AppVersion(
+                id = it.optString("id"),
+                name = it.optString("versionName"),
+                code = it.optInt("versionCode"),
+                changelog = it.optString("changelog"),
+                minOs = it.optString("minOs"),
+                architectures = strings(it.optJSONArray("architectures")),
+                status = it.optString("status", "active"),
+                latest = it.optBoolean("isLatest"),
+                createdAt = it.optString("createdAt"),
+            )
+        },
+        updatedAt = row.optString("updatedAt"),
+    )
+
+    private fun review(row: JSONObject): AppReview {
+        var body = row.optString("body")
+        var smoothness = row.optIntOrNull("smoothness")
+        var design = row.optIntOrNull("design")
+        var value = row.optIntOrNull("value")
+        var version = row.optString("version_name")
+        // 兼容旧数据：正文前缀 [v1.0.0 · 流畅5 / 颜值5 / 性价比5]
+        val legacy = Regex("^\\[v([^\\]]*?)\\s*·\\s*流畅(\\d)\\s*/\\s*颜值(\\d)\\s*/\\s*性价比(\\d)\\]\\s*").find(body)
+        if (legacy != null) {
+            body = body.removeRange(legacy.range).trimStart()
+            if (version.isBlank()) version = "v" + legacy.groupValues[1].trim().trimStart('v', 'V')
+            if (smoothness == null) smoothness = legacy.groupValues[2].toIntOrNull()
+            if (design == null) design = legacy.groupValues[3].toIntOrNull()
+            if (value == null) value = legacy.groupValues[4].toIntOrNull()
+        }
+        return AppReview(
+            id = row.optString("id"),
+            userId = row.optString("user_id"),
+            rating = row.optInt("rating"),
+            body = body,
+            version = version,
+            nickname = row.optJSONObject("profiles")?.optString("nickname").orEmpty(),
+            createdAt = row.optString("created_at"),
+            smoothness = smoothness,
+            design = design,
+            value = value,
+            updatedAt = row.optString("updated_at"),
+            likeCount = row.optInt("like_count", row.optInt("likeCount", 0)),
+            likedByMe = row.optBoolean("liked_by_me", row.optBoolean("likedByMe", false)),
+        )
+    }
+
+    private fun JSONObject.optIntOrNull(key: String): Int? =
+        if (isNull(key)) null else optInt(key).takeIf { it in 1..5 }
+
+    private fun JSONObject.optDoubleOrNull(key: String): Double? =
+        if (isNull(key)) null else optDouble(key).takeUnless { it.isNaN() }
+
+    // ---------- 请求 ----------
+
+    private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject? {
+        val url = BuildConfig.API_BASE_URL + path
+        var token = auth.currentToken()
+        var response = send(url, method, body, token)
+        if (response.code() == 401 && token != null) {
+            response.body()?.close(); response.errorBody()?.close()
+            val refreshed = auth.retryAfterUnauthorized()
+            if (refreshed != null) {
+                token = refreshed
+                response = send(url, method, body, token)
+            }
+        }
+        val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
+        val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
+        if (!response.isSuccessful) {
+            val message = sequenceOf("error", "message", "details").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
+            throw IOException(message ?: "应用中心暂时不可用（HTTP ${response.code()}）")
+        }
+        val data = if (root.has("data") && !root.isNull("data")) root.opt("data") else root
+        return data as? JSONObject
+    }
+
+    private suspend fun send(url: String, method: String, body: JSONObject?, token: String?): Response<ResponseBody> {
+        val authorization = token?.let { "Bearer $it" }
+        val payload = (body ?: JSONObject()).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        return when (method) {
+            "POST" -> api.post(url, authorization, payload)
+            "PUT" -> api.put(url, authorization, payload)
+            else -> api.get(url, authorization)
+        }
+    }
+
+    private fun encode(value: String): String = java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
+}

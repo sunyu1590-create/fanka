@@ -1,0 +1,238 @@
+package com.heika.nativeapp.data
+
+import com.heika.nativeapp.core.data.BuildConfig
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class HeikaPost(
+    val id: Int,
+    val cloudId: String,
+    val channel: String,
+    val tag: String,
+    val title: String,
+    val body: String,
+    val tags: List<String>,
+    val author: String,
+    val authorId: String?,
+    val authorAvatar: String?,
+    val authorBadges: List<HeikaPostBadge> = emptyList(),
+    val date: String,
+    val thumbnails: List<String>,
+    val images: List<String>,
+    val ratingAverage: Double?,
+    val ratingCount: Int,
+    val likeCount: Int,
+    val contentType: String,
+    val viewCount: Int,
+    val saved: Boolean,
+    val rawJson: String,
+    val rarityTier: String = "pending",
+    val resourceData: JSONObject = JSONObject(),
+    val usageScenarios: List<String> = emptyList(),
+    val aiSummary: String? = null,
+    val status: String = "published",
+    /** 所属合集（第一篇最多属于一个作者合集），用于详情页目录入口与卡片徽标。 */
+    val seriesId: String? = null,
+    val seriesTitle: String? = null,
+    val seriesOrder: Int? = null,
+    /** 首图真实宽高比（宽/高），供列表首帧预留比例。 */
+    val imageRatio: Float? = null,
+    /** 求助帖：2 条以上超过 6 个字的不同用户评论即求助成功，成功 24h 删除，否则 72h 删除。 */
+    val postKind: String = "normal",
+    val helpResolvedAt: String? = null,
+    val helpDeleteAt: String? = null,
+    val helpExpiredAt: String? = null,
+    val helpEffectiveComments: Int? = null,
+    val helpStatus: String? = null,
+    /** AI 质量驳回意见与修改范文（仅作者/管理员读取未公开作品时返回）。 */
+    val rejection: HeikaRejection? = null,
+) {
+    val thumbnail: String? get() = thumbnails.firstOrNull() ?: images.firstOrNull()
+    val hasRating: Boolean get() = ratingCount > 0 && ratingAverage != null
+
+    companion object {
+        fun from(json: JSONObject): HeikaPost {
+            val images = json.stringList("images")
+            val thumbnails = json.stringList("thumbnailImages").ifEmpty {
+                listOfNotNull(json.optString("image").takeIf(String::isNotBlank))
+            }
+            val imageSizes = json.optJSONArray("imageSizes") ?: json.optJSONArray("image_sizes")
+            val firstImageSize = imageSizes?.optJSONObject(0)
+            val imageWidth = firstImageSize?.optDouble("width", 0.0) ?: 0.0
+            val imageHeight = firstImageSize?.optDouble("height", 0.0) ?: 0.0
+            val imageRatio = if (imageWidth > 0.0 && imageHeight > 0.0) (imageWidth / imageHeight).toFloat() else null
+            val clientId = PostIdMapping.clientId(json.opt("clientId"), json.opt("client_id"), json.opt("id"))
+            val rejectionJson = json.optJSONObject("rejection")
+            return HeikaPost(
+                // Detail API responses include both the UUID `id` and numeric `client_id`.
+                // The presentation mapper uses numeric `id`, but the raw detail row is spread
+                // after it and therefore restores the UUID. Never coerce that UUID to zero.
+                id = clientId,
+                cloudId = PostIdMapping.cloudId(json.optString("cloudId"), json.optString("id"), json.optString("cloud_id")),
+                channel = json.optString("channel", "community"),
+                tag = json.optString("tag", "生活"),
+                title = json.optString("title", "无标题内容"),
+                body = json.optString("body"),
+                tags = json.stringList("topics"),
+                author = json.optString("author", "黑卡编辑部"),
+                authorId = json.optString("authorId").takeIf(String::isNotBlank),
+                authorAvatar = json.optString("authorAvatar").takeIf(String::isNotBlank)?.toWebUrl(),
+                authorBadges = json.optJSONArray("authorBadges").jsonObjects().map { badge ->
+                    HeikaPostBadge(
+                        id = badge.optString("id"),
+                        label = badge.optString("label"),
+                        description = badge.optString("description"),
+                        color = badge.optString("color"),
+                    )
+                },
+                date = json.optString("date"),
+                thumbnails = thumbnails.map(String::toWebUrl),
+                images = images.map(String::toWebUrl),
+                ratingAverage = if (json.has("ratingAverage") && !json.isNull("ratingAverage")) json.optDouble("ratingAverage") else null,
+                ratingCount = json.optInt("ratingCount"),
+                likeCount = json.optInt("likeCount"),
+                contentType = json.optString("contentType", "community_post"),
+                viewCount = json.optInt("viewCount"),
+                saved = json.optBoolean("saved"),
+                rawJson = json.toString(),
+                rarityTier = json.optString("rarityTier", "pending").takeIf { it in setOf("ordinary", "S", "SS", "SSS", "pending") } ?: "pending",
+                resourceData = json.optJSONObject("resourceData") ?: json.optJSONObject("resource_data") ?: JSONObject(),
+                usageScenarios = json.stringList("usageScenarios").ifEmpty { json.stringList("usage_scenarios") },
+                aiSummary = json.optString("aiSummary").takeIf { it.isNotBlank() && it != "null" },
+                status = json.optString("status", "published"),
+                seriesId = (json.optString("seriesId").takeIf(String::isNotBlank) ?: json.optString("series_id").takeIf(String::isNotBlank)),
+                seriesTitle = json.optString("seriesTitle").takeIf(String::isNotBlank),
+                seriesOrder = json.optInt("seriesOrder").takeIf { it > 0 } ?: json.optInt("series_order").takeIf { it > 0 },
+                imageRatio = imageRatio,
+                postKind = if (json.optString("postKind") == "help") "help" else "normal",
+                helpResolvedAt = json.optString("helpResolvedAt").takeIf(String::isNotBlank),
+                helpDeleteAt = json.optString("helpDeleteAt").takeIf(String::isNotBlank),
+                helpExpiredAt = json.optString("helpExpiredAt").takeIf(String::isNotBlank),
+                helpEffectiveComments = json.optInt("helpEffectiveComments", -1).takeIf { it >= 0 },
+                helpStatus = json.optString("helpStatus").takeIf { it.isNotBlank() },
+                rejection = rejectionJson?.let { r ->
+                    HeikaRejection(
+                        reason = r.optString("reason"),
+                        revisionSample = r.optString("revisionSample"),
+                        issues = r.optJSONArray("issues").jsonObjects().map { issue ->
+                            HeikaRejectionIssue(
+                                quote = issue.optString("quote"),
+                                problem = issue.optString("problem"),
+                                fix = issue.optString("fix"),
+                            )
+                        },
+                        qualityScore = if (r.has("qualityScore") && !r.isNull("qualityScore")) r.optInt("qualityScore") else null,
+                        createdAt = r.optString("createdAt").takeIf(String::isNotBlank),
+                    )
+                },
+            )
+        }
+    }
+}
+
+data class HeikaPostBadge(val id: String, val label: String, val description: String, val color: String)
+
+data class HeikaRejection(
+    val reason: String,
+    val revisionSample: String,
+    val issues: List<HeikaRejectionIssue> = emptyList(),
+    val qualityScore: Int? = null,
+    val createdAt: String? = null,
+)
+
+data class HeikaRejectionIssue(val quote: String, val problem: String, val fix: String)
+
+data class HeikaCategory(val id: Int, val name: String, val parentId: Int? = null)
+
+data class AiResourceType(
+    val id: String,
+    val label: String,
+    val description: String,
+    val publishedCount: Int = 0,
+)
+
+data class FeedFilter(
+    val channel: String = "community",
+    val category: HeikaCategory? = null,
+    val topic: String? = null,
+    val sort: String = "推荐",
+    val contentType: String? = null,
+    val usageScenario: String? = null,
+    val query: String? = null,
+)
+
+data class FeedPage(
+    val posts: List<HeikaPost>,
+    val hasMore: Boolean,
+    val total: Int? = null,
+    val nextCursorCreatedAt: String? = null,
+    val nextCursorPostId: String? = null,
+    val nextPage: Int? = null,
+)
+
+data class HeikaNotification(
+    val id: String,
+    val type: String,
+    val title: String,
+    val createdAt: String,
+    val readAt: String?,
+    val actorName: String,
+    val actorId: String?,
+    val actorAvatar: String?,
+    val postTitle: String?,
+    val postId: String?,
+    val body: String?,
+    val imageUrl: String?,
+    val actionLabel: String?,
+    val actionUrl: String?,
+) {
+    companion object {
+        private fun JSONObject.nullableString(name: String): String? {
+            if (!has(name) || isNull(name)) return null
+            return optString(name).takeIf(String::isNotBlank)
+        }
+
+        fun from(json: JSONObject): HeikaNotification {
+            val actor = json.optJSONObject("actor")
+            val post = json.optJSONObject("post")
+            return HeikaNotification(
+                id = json.optString("id"),
+                type = json.optString("notification_type"),
+                title = json.optString("title"),
+                createdAt = json.optString("created_at"),
+                readAt = json.nullableString("read_at"),
+                actorName = actor.let { if (it == null || it.isNull("nickname")) null else it.optString("nickname").takeIf(String::isNotBlank) } ?: "黑卡 HEIKA",
+                actorId = actor?.nullableString("id"),
+                actorAvatar = actor?.nullableString("avatar_url")?.toWebUrl(),
+                postTitle = post?.nullableString("title"),
+                // The existing website's share/detail route accepts the numeric client id.
+                postId = post?.optInt("id")?.takeIf { it > 0 }?.toString(),
+                body = json.nullableString("body"),
+                imageUrl = json.nullableString("image_url")?.toWebUrl(),
+                actionLabel = json.nullableString("action_label"),
+                actionUrl = json.nullableString("action_url"),
+            )
+        }
+    }
+}
+
+internal fun JSONObject.stringList(name: String): List<String> {
+    val array = optJSONArray(name) ?: return emptyList()
+    return buildList(array.length()) {
+        for (index in 0 until array.length()) {
+            val value = array.optString(index)
+            if (value.isNotBlank()) add(value)
+        }
+    }
+}
+
+internal fun String.toWebUrl(): String = when {
+    startsWith("https://", ignoreCase = true) -> this
+    startsWith("http://", ignoreCase = true) -> this
+    startsWith("/") -> "${BuildConfig.API_BASE_URL}$this"
+    else -> this
+}
+
+internal fun JSONArray?.jsonObjects(): List<JSONObject> = this?.let { array -> buildList(array.length()) {
+    for (index in 0 until array.length()) array.optJSONObject(index)?.let(::add)
+} } ?: emptyList()

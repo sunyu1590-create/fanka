@@ -71,6 +71,7 @@ export function enableLowSpecSmoothMode() {
     speed: "fast",
     glass: false,
     highRefresh: false,
+    pressBloom: 0.55,
   });
   dismissLowSpecHint();
 }

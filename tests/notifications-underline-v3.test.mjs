@@ -71,8 +71,8 @@ test("v3.4 通知中心双端功能修复与 UI 改版", () => {
 });
 
 test("v3.4 版本号同步", () => {
-  assert.match(read("package.json"), /"version": "2\.78\.99"/);
-  assert.match(read("lib/release-notes.ts"), /version: "2\.78\.99"/);
+  assert.match(read("package.json"), /"version": "2\.79\.0"/);
+  assert.match(read("lib/release-notes.ts"), /version: "2\.79\.0"/);
   const gradle = read("android-native/app/build.gradle.kts");
   assert.match(gradle, /versionCode = 192/);
   assert.match(gradle, /versionName = "2.40.57"/);

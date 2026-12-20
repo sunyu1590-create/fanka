@@ -110,12 +110,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             const mode = ['enhanced','standard','lite','reduce'].includes(saved.mode) ? saved.mode : 'standard';
             const speed = ['fast','standard','calm'].includes(saved.speed) ? saved.speed : 'standard';
             const scale = speed === 'fast' ? .78 : speed === 'calm' ? 1.28 : 1;
+            const bloom = typeof saved.pressBloom === 'number' && Number.isFinite(saved.pressBloom) ? Math.max(0, Math.min(1.6, saved.pressBloom)) : 1;
             const root = document.documentElement;
             root.dataset.motionMode = mode;
             root.dataset.motionSpeed = speed;
             root.dataset.motionGlass = saved.glass === false ? 'off' : 'on';
             root.dataset.motionRefresh = saved.highRefresh === true ? 'high' : 'standard';
+            root.dataset.pressBloom = bloom <= 0.01 ? 'off' : 'on';
             root.style.setProperty('--motion-scale', String(mode === 'reduce' ? Math.min(scale, .35) : mode === 'lite' ? Math.min(scale, .85) : scale));
+            root.style.setProperty('--press-bloom', String(bloom));
           } catch {}
         } catch {}`}</Script>
         {children}

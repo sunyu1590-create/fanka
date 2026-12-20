@@ -94,7 +94,7 @@
 }
 
 .search-v3-submit:disabled { opacity: 0.4; cursor: not-allowed; }
-.search-v3-submit:active:not(:disabled) { transform: scale(0.95); }
+.search-v3-submit:active:not(:disabled) { transform: scale(var(--press-scale-btn, 1.075)); }
 
 .search-v3-seg-wrap {
   margin-top: 2px;

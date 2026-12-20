@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.79.0",
+    date: "2026.12.20",
+    notes: [
+      { category: "体验优化", text: "网页端全量同步按压膨大反馈（对齐 Android 液态玻璃手感）" },
+      { category: "体验优化", text: "底栏、分段选择器、开关滑块与单按钮支持按压膨大破框与弹簧回弹" },
+      { category: "新功能", text: "动效与材质设置新增「按压膨大强度」预设、滑块与实时互动预览" },
+    ],
+  },
+  {
     version: "2.78.99",
     date: "2026.12.20",
     notes: [

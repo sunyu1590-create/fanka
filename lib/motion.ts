@@ -21,14 +21,28 @@ export type MotionSettings = {
   speed: MotionSpeed;
   glass: boolean;
   highRefresh: boolean;
+  pressBloom: number;
 };
+
+export const PRESS_BLOOM_PRESETS: ReadonlyArray<{ id: string; label: string; value: number }> = [
+  { id: "off", label: "关闭", value: 0 },
+  { id: "soft", label: "轻盈", value: 0.55 },
+  { id: "standard", label: "标准", value: 1 },
+  { id: "strong", label: "强力果冻", value: 1.45 },
+];
 
 export const DEFAULT_MOTION: MotionSettings = {
   mode: "standard",
   speed: "standard",
   glass: true,
   highRefresh: false,
+  pressBloom: 1,
 };
+
+export function clampPressBloom(value: unknown): number {
+  const num = typeof value === "number" && Number.isFinite(value) ? value : DEFAULT_MOTION.pressBloom;
+  return Math.max(0, Math.min(1.6, Math.round(num * 100) / 100));
+}
 
 const KEY = "heika-motion-v2";
 
@@ -110,6 +124,7 @@ export function readMotionSettings(): MotionSettings {
       speed: isMotionSpeed(parsed.speed) ? parsed.speed : DEFAULT_MOTION.speed,
       glass: typeof parsed.glass === "boolean" ? parsed.glass : DEFAULT_MOTION.glass,
       highRefresh: typeof parsed.highRefresh === "boolean" ? parsed.highRefresh : DEFAULT_MOTION.highRefresh,
+      pressBloom: clampPressBloom(parsed.pressBloom),
     };
   } catch {
     return DEFAULT_MOTION;
@@ -123,11 +138,14 @@ export function readMotionSettings(): MotionSettings {
 export function applyMotionSettings(settings: MotionSettings): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  const bloom = clampPressBloom(settings.pressBloom);
   root.dataset.motionMode = settings.mode;
   root.dataset.motionSpeed = settings.speed;
   root.dataset.motionGlass = settings.glass ? "on" : "off";
   root.dataset.motionRefresh = settings.highRefresh ? "high" : "standard";
+  root.dataset.pressBloom = bloom <= 0.01 ? "off" : "on";
   root.style.setProperty("--motion-scale", String(motionScale(settings)));
+  root.style.setProperty("--press-bloom", String(bloom));
   try {
     window.localStorage.setItem(KEY, JSON.stringify(settings));
   } catch {

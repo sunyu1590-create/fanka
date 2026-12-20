@@ -332,7 +332,8 @@
 }
 
 .apps-fab-plus:active {
-  transform: scale(0.95);
+  transform: scale(var(--press-scale-icon, 1.12));
+  box-shadow: var(--press-shadow-pop);
 }
 
 /* ---------- Icons & Editorial Underline Tabs ---------- */
@@ -4109,19 +4110,14 @@
   transition: transform var(--apps-t-slow) var(--apps-ease);
 }
 
-/* Tactile micro-press feedback (Mobile touch + Desktop click) */
+/* Tactile micro-press feedback for cards; interactive pills/buttons/bottom-bar inflate via global motion tokens */
 .apps-media-card:active,
 .apps-card:active,
 .apps-rank-row:active,
 .apps-list-row:active,
-.apps-channel-pill:active,
-.apps-pill:active,
-.apps-btn-primary:active:not(:disabled),
-.apps-btn-ghost:active:not(:disabled),
 .apps-sidebar-link:active,
-.apps-sidebar-publish:active,
-.apps-bottom-item:active {
-  transform: scale(0.978);
+.apps-sidebar-publish:active {
+  transform: scale(0.982);
 }
 
 /* Enhanced mode: richer hover elevation & cover depth */

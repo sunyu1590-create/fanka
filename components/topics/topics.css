@@ -286,7 +286,8 @@
 }
 
 .hk-topic-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(var(--press-scale-btn, 1.075));
+  z-index: 3;
 }
 
 .hk-topic-btn:disabled {

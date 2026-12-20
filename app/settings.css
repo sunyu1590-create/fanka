@@ -570,9 +570,118 @@
   font-size: 12.5px;
 }
 
+.motion-preview-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 0 2px;
+}
+
+.motion-preview-bar-pill {
+  flex: 1;
+  max-width: 248px;
+  height: 48px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(28, 30, 36, 0.56);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  overflow: visible;
+  transition: transform calc(220ms * var(--motion-scale)) var(--ease-jelly);
+}
+
+:root[data-theme="light"] .motion-preview-bar-pill {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.motion-preview-tab {
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(242, 243, 245, 0.62);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.motion-preview-tab.is-active {
+  background: rgba(235, 235, 240, 0.92);
+  color: #111113;
+}
+
+:root[data-theme="light"] .motion-preview-tab {
+  color: rgba(28, 28, 30, 0.52);
+}
+
+:root[data-theme="light"] .motion-preview-tab.is-active {
+  background: #FFFFFF;
+  color: #111113;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
+.motion-preview-orb-btn {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(28, 30, 36, 0.64);
+  color: #F5F5F7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+:root[data-theme="light"] .motion-preview-orb-btn {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.86);
+  color: #111113;
+}
+
+.motion-bloom-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.motion-bloom-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+  background: var(--surface, #16181D);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.motion-bloom-slider-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+.motion-bloom-slider-row b {
+  min-width: 40px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 480px) {
   .motion-mode-grid {
     grid-template-columns: 1fr;
+  }
+  .motion-bloom-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
