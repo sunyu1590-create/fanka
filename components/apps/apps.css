@@ -5975,9 +5975,9 @@ html[data-theme="light"] .apps-precheck-row.is-fail span { color: #B91C1C; }
     display: none !important;
   }
   .apps-main {
-    max-width: 1220px !important;
+    max-width: 1220px;
     margin: 0 auto;
-    padding: 26px 28px 64px !important;
+    padding: 26px 28px 64px;
   }
 }
 

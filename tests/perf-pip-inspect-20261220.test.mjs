@@ -95,3 +95,11 @@ test("功能：应用发布智能粘贴识别 API 具备 SSRF 防护与前端候
   assert.match(pub, /iconCandidates/);
   assert.match(pub, /智能粘贴识别/);
 });
+
+test("布局：桌面端应用中心主容器与所有子页严格水平居中对齐", async () => {
+  const v3 = await read("app/apps-v3.css");
+  const base = await read("components/apps/apps.css");
+  assert.doesNotMatch(base, /\.apps-main\s*\{[^}]*max-width:\s*1220px\s*!important/);
+  assert.match(v3, /\.heika-apps-shell \.apps-main\s*\{[\s\S]*?margin:\s*0 auto;/);
+  assert.match(v3, /\.heika-apps-shell \.apps-detail-layout\s*\{[\s\S]*?margin-inline:\s*auto;/);
+});

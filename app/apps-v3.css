@@ -11,8 +11,9 @@
 }
 .heika-apps-shell .apps-main {
   background: var(--apps-bg);
+  width: 100%;
   max-width: none;
-  margin: 0;
+  margin: 0 auto;
   padding: 0 0 32px;
 }
 .heika-apps-shell:not(.no-bottom-nav) .apps-main {
@@ -2099,7 +2100,13 @@
   .heika-apps-shell:not(.no-bottom-nav) .apps-main { padding-bottom: 56px; }
   .heika-apps-shell .apc-header-row { max-width: 1240px; height: 60px; margin: 0 auto; padding: 0 24px; }
   .heika-apps-shell .apc-header-search { max-width: 460px; }
-  .heika-apps-shell .apps-main { padding-left: 0; padding-right: 0; }
+  .heika-apps-shell .apps-main {
+    width: 100%;
+    max-width: none;
+    margin: 0 auto;
+    padding-left: 0;
+    padding-right: 0;
+  }
   .heika-apps-shell .apps-home-flow,
   .heika-apps-shell .apc-discover-flow,
   .heika-apps-shell .apc-acq-flow,
@@ -2274,7 +2281,9 @@
 /* === Round 14 Desktop Web Polish (Apps Center) === */
 @media (min-width: 1024px) {
   .heika-apps-shell .apps-detail-layout {
+    width: 100%;
     max-width: 1240px;
+    margin-inline: auto;
     padding: 12px 24px 48px;
     display: grid;
     grid-template-columns: 340px minmax(0, 1fr);
