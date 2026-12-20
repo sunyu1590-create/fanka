@@ -266,7 +266,57 @@
 }
 
 .platformBlock .sectionTitle {
-  margin-top: 20px;
+  margin: 18px 0 10px;
+  padding-top: 14px;
+}
+
+.foldList {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.fold {
+  border-bottom: 1px solid var(--line);
+}
+
+.fold summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 2px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: "+"; color: var(--muted); font-size: 15px; font-weight: 400; }
+.fold[open] summary::after { content: "−"; }
+
+.fold .steps {
+  padding-bottom: 14px;
+  font-size: 12.5px;
+  line-height: 1.85;
+}
+
+.foldText {
+  margin: 0;
+  padding: 0 2px 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+
+.foldHashes {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 14px;
+}
+
+.foldHashes .hash {
+  margin-top: 0;
 }
 
 .steps {

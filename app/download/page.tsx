@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { readFile } from 'node:fs/promises';
 import { headers } from 'next/headers';
-import { AlertTriangle, CheckCircle2, Clock3, Download, Globe, Info, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Globe, Monitor, Smartphone } from 'lucide-react';
 import AdSlot from '@/components/AdSlot';
 import styles from './download.module.css';
 
@@ -25,16 +25,15 @@ type Release = {
 type Manifest = {
   updated_at?: string;
   native?: Release;
-  webview?: Release;
   lite?: Release;
   windows?: Release;
 };
 
-type ReleaseKind = 'native' | 'webview' | 'lite' | 'windows';
+type ReleaseKind = 'native' | 'lite' | 'windows';
 
 export const metadata: Metadata = {
   title: '下载黑卡 HEIKA',
-  description: '黑卡 HEIKA 官方客户端下载：Android 安卓端（原生版、轻量版）与 Windows 电脑客户端安装包。',
+  description: '黑卡 HEIKA 客户端下载：Android 安卓端、Windows 电脑端与网页端。',
 };
 
 const ANDROID_NAMES: Record<number, string> = {
@@ -44,9 +43,13 @@ const ANDROID_NAMES: Record<number, string> = {
 };
 
 const sizeLabel = (bytes: number) =>
-  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  !Number.isFinite(bytes) || bytes <= 0
+    ? ''
+    : bytes >= 1024 * 1024
+      ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-const androidLabel = (sdk?: number) => (sdk ? `Android ${ANDROID_NAMES[sdk] || sdk} 以上` : '安卓设备');
+const androidLabel = (sdk?: number) => (sdk ? `Android ${ANDROID_NAMES[sdk] || sdk}+` : 'Android');
 
 const dateLabel = (value?: string) => {
   if (!value) return '';
@@ -64,27 +67,20 @@ async function loadManifest(): Promise<Manifest | null> {
   }
 }
 
-/** 四类安装包的角标，清晰区分安卓端与电脑端。 */
-function badgeOf(kind: ReleaseKind, release: Release) {
-  if (release.frozen) return { text: '兼容版 · 已停止更新', icon: <Clock3 size={12} /> };
-  if (kind === 'windows') return { text: 'Windows 电脑版 · 推荐', icon: <Monitor size={12} /> };
-  if (kind === 'lite') return { text: '轻量版 · 低配与平板', icon: <Download size={12} /> };
-  if (kind === 'webview') return { text: '兼容版', icon: <Clock3 size={12} /> };
-  return { text: '安卓原生版 · 推荐', icon: <CheckCircle2 size={12} /> };
+function badgeOf(kind: ReleaseKind) {
+  if (kind === 'windows') return { text: 'Windows · 推荐', icon: <Monitor size={12} /> };
+  if (kind === 'lite') return { text: '轻量版', icon: <Download size={12} /> };
+  return { text: '原生版 · 推荐', icon: <CheckCircle2 size={12} /> };
 }
 
 function ReleaseCard({ release, primary, kind }: { release: Release; primary: boolean; kind: ReleaseKind }) {
+  if (!release.file || !release.version) return null;
   const href = `/dl/${release.file}`;
-  const badge = badgeOf(kind, release);
+  const badge = badgeOf(kind);
+  const size = sizeLabel(release.size);
   const requirement = kind === 'windows' ? (release.platform || 'Windows 10 / 11（64 位）') : androidLabel(release.min_sdk);
-  const ctaText =
-    kind === 'windows'
-      ? `下载 Windows 安装包（${sizeLabel(release.size)}）`
-      : kind === 'lite'
-        ? `下载安卓轻量版（${sizeLabel(release.size)}）`
-        : primary
-          ? `下载安卓安装包（${sizeLabel(release.size)}）`
-          : '下载兼容版';
+  const ctaBase =
+    kind === 'windows' ? '下载 Windows 版' : kind === 'lite' ? '下载轻量版' : '下载原生版';
   return (
     <section className={`${styles.card} ${primary ? styles.cardPrimary : ''}`}>
       <div className={styles.cardHead}>
@@ -98,17 +94,17 @@ function ReleaseCard({ release, primary, kind }: { release: Release; primary: bo
         </span>
       </div>
       <div className={styles.meta}>
-        <span><b>{sizeLabel(release.size)}</b></span>
-        {release.updated ? <span>更新于 {dateLabel(release.updated)}</span> : null}
+        {size ? <span><b>{size}</b></span> : null}
+        {release.updated ? <span>{dateLabel(release.updated)}</span> : null}
         <span>{requirement}</span>
       </div>
       <a className={`${styles.download} ${primary ? '' : styles.downloadGhost}`} href={href} download>
         <Download size={17} />
-        {ctaText}
+        {size ? `${ctaBase}（${size}）` : ctaBase}
       </a>
       {release.notes?.length ? (
         <details className={styles.notes}>
-          <summary>本版更新</summary>
+          <summary>更新日志</summary>
           <ul>
             {release.notes.map((note) => <li key={note}>{note}</li>)}
           </ul>
@@ -125,25 +121,45 @@ export default async function DownloadPage() {
   const onIOS = /iPhone|iPad|iPod/i.test(ua);
   const onWindows = /Windows/i.test(ua);
   const native = manifest?.native;
-  const webview = manifest?.webview;
   const lite = manifest?.lite;
   const windows = manifest?.windows;
 
-  const androidGroup = (
+  const androidGroup = native || lite ? (
     <div className={styles.platformBlock}>
-      <div className={styles.sectionTitle}><Smartphone size={13} />安卓端 · ANDROID</div>
+      <div className={styles.sectionTitle}><Smartphone size={13} />安卓端</div>
       {native ? <ReleaseCard release={native} primary={!onWindows} kind="native" /> : null}
       {lite ? <ReleaseCard release={lite} primary={false} kind="lite" /> : null}
-      {webview ? <ReleaseCard release={webview} primary={false} kind="webview" /> : null}
     </div>
-  );
+  ) : null;
 
   const windowsGroup = windows ? (
     <div className={styles.platformBlock}>
-      <div className={styles.sectionTitle}><Monitor size={13} />电脑端 · WINDOWS 客户端</div>
+      <div className={styles.sectionTitle}><Monitor size={13} />电脑端</div>
       <ReleaseCard release={windows} primary={onWindows} kind="windows" />
     </div>
   ) : null;
+
+  const webGroup = (
+    <div className={styles.platformBlock}>
+      <div className={styles.sectionTitle}><Globe size={13} />网页端</div>
+      <section className={styles.card}>
+        <div className={styles.cardHead}>
+          <div className={styles.version}>
+            黑卡网页版
+            <small>免安装</small>
+          </div>
+          <span className={`${styles.badge} ${styles.badgeMuted}`}>
+            <Globe size={12} />
+            beta
+          </span>
+        </div>
+        <Link className={`${styles.download} ${styles.downloadGhost}`} href="/">
+          <Globe size={16} />
+          直接访问
+        </Link>
+      </section>
+    </div>
+  );
 
   return (
     <main className={styles.page}>
@@ -154,37 +170,29 @@ export default async function DownloadPage() {
         </div>
         <div className={styles.hero}>
           <div className={styles.heroText}>
-            {/* 品牌图标 + 标题，严格保持原有黑卡金属冷灰极简风格 */}
             <img className={styles.appIcon} src="/icons/heika-192.png" alt="黑卡应用图标" width={56} height={56} />
             <h1>下载黑卡</h1>
-            <p>翻开未知，遇见新的想法。覆盖 Android 手机与 Windows 电脑，账号与权益多端同步。</p>
+            <p>Android 与 Windows 客户端，账号多端同步。</p>
           </div>
           <figure className={styles.qr}>
-            {/* 二维码由构建时生成，指向本页地址 */}
             <img src="/qr-download.png" alt="扫码打开下载页" width={396} height={396} />
-            <figcaption>扫码在手机打开</figcaption>
+            <figcaption>扫码打开</figcaption>
           </figure>
         </div>
+
         {inWeChat ? (
           <div className={styles.notice}>
             <AlertTriangle size={16} />
-            <span><strong>正在微信内打开。</strong>微信不允许直接下载安装包，请点右上角「···」，选择「在浏览器打开」后再下载。</span>
+            <span>请点右上角「···」在浏览器打开后下载。</span>
           </div>
         ) : null}
         {onIOS ? (
           <div className={styles.notice}>
             <AlertTriangle size={16} />
-            <span><strong>当前是 iPhone / iPad。</strong>iOS 无法安装安卓或 Windows 安装包，直接<Link href="/" style={{ color: 'inherit', textDecoration: 'underline' }}>用网页版</Link>即可，功能一致。</span>
-          </div>
-        ) : null}
-        {!onIOS ? (
-          <div className={styles.notice}>
-            <Info size={16} />
-            <span><strong>网络连接提示。</strong>黑卡服务器位于新加坡。部分地区直连下载可能较慢或中断；如果下载停滞，可以切换到能够稳定连接新加坡地区的网络后重新下载，通常会更顺畅。已下载的部分支持续传。</span>
+            <span>iOS 请直接<Link href="/" style={{ color: 'inherit', textDecoration: 'underline' }}>使用网页版</Link>。</span>
           </div>
         ) : null}
 
-        {/* Windows 访客优先呈现电脑端客户端，其余访客优先呈现安卓端 */}
         {onWindows ? (
           <>
             {windowsGroup}
@@ -197,69 +205,48 @@ export default async function DownloadPage() {
           </>
         )}
 
-        {!native && !webview && !lite && !windows ? (
-          <div className={styles.empty}>
-            安装包暂未发布。请稍后再来，或先<Link href="/" style={{ color: 'inherit' }}>使用网页版</Link>。
-          </div>
-        ) : null}
-
-        <div className={styles.sectionTitle}><ShieldCheck size={13} />版本怎么选</div>
-        <ul className={styles.steps}>
-          <li><b>Windows 电脑版</b>：基于 Tauri 2 + Rust 构建，仅约 3 MB，支持托盘常驻、全局快捷键 Ctrl+Shift+H、原生通知与标题栏深浅色联动。</li>
-          <li><b>安卓原生版</b>：完整原生体验，功能最全，安装包约 30 MB。</li>
-          <li><b>安卓轻量版</b>：安装包很小，适合低性能手机、旧设备与平板；与原生版共用同一账号，可同时安装。</li>
-          <li><b>兼容版</b>：早期设备的备用安装包，已停止更新。</li>
-        </ul>
-
-        <section className={styles.card}>
-          <div className={styles.cardHead}>
-            <div className={styles.version}>
-              黑卡网页端
-              <small>无需安装，浏览器即开即用</small>
-            </div>
-            <span className={`${styles.badge} ${styles.badgeMuted}`}>
-              <Globe size={12} />
-              beta版
-            </span>
-          </div>
-          <Link className={`${styles.download} ${styles.downloadGhost}`} href="/">
-            <Globe size={16} />
-            直接访问网页版（beta版）
-          </Link>
-        </section>
+        {webGroup}
 
         <AdSlot slot="AD-07" surface="web" variant="banner" />
 
-        <div className={styles.sectionTitle}><ShieldCheck size={13} />安装说明</div>
-        <ol className={styles.steps}>
-          <li><b>Windows 电脑端</b>：运行 <b>.exe</b> 安装包完成免管理员安装；如系统提示 SmartScreen 提醒，点击「更多信息 → 仍要运行」即可。</li>
-          <li><b>Android 安卓端</b>：打开下载好的 <b>APK</b>，允许浏览器安装「未知来源」应用。</li>
-          <li>安装完成后打开，用你的<b>邮箱和密码</b>登录，原有的收藏与会员权益全端同步。</li>
-        </ol>
-
-        {windows?.sha256 ? (
-          <div className={styles.hash}>
-            Windows 版 SHA-256 · {windows.sha256}
-          </div>
-        ) : null}
-        {native?.sha256 ? (
-          <div className={styles.hash}>
-            安卓原生版 SHA-256 · {native.sha256}
-          </div>
-        ) : null}
-        {lite?.sha256 ? (
-          <div className={styles.hash}>
-            安卓轻量版 SHA-256 · {lite.sha256}
-          </div>
-        ) : null}
-
-        <div className={styles.notice} style={{ marginTop: 18 }}>
-          <Info size={16} />
-          <span>安装包由 moonclean.shop 直接分发，不经过第三方网盘。若下载中断，重新点击即可从断点继续。</span>
+        <div className={styles.foldList}>
+          <details className={styles.fold}>
+            <summary>版本说明</summary>
+            <ul className={styles.steps}>
+              <li><b>安卓原生版</b>：完整原生体验。</li>
+              <li><b>安卓轻量版</b>：体积小，适合旧设备与平板。</li>
+              <li><b>Windows 版</b>：Tauri 2 + Rust，托盘常驻、Ctrl+Shift+H 唤起。</li>
+            </ul>
+          </details>
+          <details className={styles.fold}>
+            <summary>安装说明</summary>
+            <ol className={styles.steps}>
+              <li><b>Windows</b>：运行 .exe 完成安装；如遇 SmartScreen 提示，选「更多信息 → 仍要运行」。</li>
+              <li><b>Android</b>：打开 APK 并允许安装未知来源应用。</li>
+              <li>使用同一邮箱密码登录即可同步。</li>
+            </ol>
+          </details>
+          {!onIOS ? (
+            <details className={styles.fold}>
+              <summary>网络提示</summary>
+              <p className={styles.foldText}>服务器位于新加坡；直连中断可重新点击续传。</p>
+            </details>
+          ) : null}
+          {windows?.sha256 || native?.sha256 || lite?.sha256 ? (
+            <details className={styles.fold}>
+              <summary>SHA-256 校验码</summary>
+              <div className={styles.foldHashes}>
+                {windows?.sha256 ? <div className={styles.hash}>Windows · {windows.sha256}</div> : null}
+                {native?.sha256 ? <div className={styles.hash}>安卓原生版 · {native.sha256}</div> : null}
+                {lite?.sha256 ? <div className={styles.hash}>安卓轻量版 · {lite.sha256}</div> : null}
+              </div>
+            </details>
+          ) : null}
         </div>
+
         <div className={styles.footer}>
           <span>HEIKA · 黑卡</span>
-          <span>{manifest?.updated_at ? `安装包更新于 ${dateLabel(manifest.updated_at)}` : 'moonclean.shop'}</span>
+          <span>{manifest?.updated_at ? `更新于 ${dateLabel(manifest.updated_at)}` : 'moonclean.shop'}</span>
         </div>
       </div>
     </main>
