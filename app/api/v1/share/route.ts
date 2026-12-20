@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, jsonBody, respond, uuid } from "@/lib/server/api";
-import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalSeriesLink, canonicalProfileLink, parseOfficialLink } from "@/lib/server/trust/links";
+import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalSeriesLink, canonicalProfileLink, canonicalTopicLink, parseOfficialLink } from "@/lib/server/trust/links";
 import { buildShareCard, hideShareSummary, type ShareResourceType } from "@/lib/server/trust/share";
 import { assessMessage, toEventRow } from "@/lib/server/trust/engine";
 import { loadSafetyPrefs } from "@/lib/server/trust/prefs";
@@ -247,7 +247,8 @@ export async function GET(req: NextRequest) {
       : parsed.target.kind === "series" ? "series"
         : parsed.target.kind === "product" ? "product"
           : parsed.target.kind === "app" ? "app"
-            : parsed.target.kind === "developer" ? "developer" : "profile";
+            : parsed.target.kind === "developer" ? "developer"
+              : parsed.target.kind === "topic" ? "topic" : "profile";
 
     if (parsed.target.kind === "post" && !resourceId && parsed.target.clientId) {
       const { data } = await db.from("posts").select("id").eq("client_id", parsed.target.clientId).maybeSingle();
@@ -258,6 +259,9 @@ export async function GET(req: NextRequest) {
     } else if (parsed.target.kind === "developer") {
       const { data } = await db.from("developers").select("id").eq("slug", parsed.target.slug).maybeSingle();
       resourceId = (data as { id?: string } | null)?.id ?? null;
+    } else if (parsed.target.kind === "topic") {
+      const { data } = await db.from("interest_tags").select("id").ilike("name", parsed.target.name).eq("active", true).maybeSingle();
+      resourceId = data ? String((data as { id: number }).id) : null;
     }
     if (!resourceId) return { ok: false, reason: "not_found" };
 
@@ -267,7 +271,8 @@ export async function GET(req: NextRequest) {
       : parsed.target.kind === "profile" ? canonicalProfileLink(resourceId)
         : parsed.target.kind === "product" ? canonicalProductLink(resourceId)
           : parsed.target.kind === "app" ? canonicalAppLink(parsed.target.slug)
-            : parsed.target.kind === "developer" ? canonicalDeveloperLink(parsed.target.slug) : canonicalPostLink(resourceId);
+            : parsed.target.kind === "developer" ? canonicalDeveloperLink(parsed.target.slug)
+              : parsed.target.kind === "topic" ? canonicalTopicLink(parsed.target.name) : canonicalPostLink(resourceId);
     return { ok: true, card: built.card, canonical: parsed.target.canonical || fallback };
   });
 }
@@ -282,8 +287,11 @@ export async function POST(req: NextRequest) {
     if (body.action !== "send") throw new ApiError(400, "未知的分享操作");
 
     const resourceType = String(body.resourceType ?? "");
-    const resourceId = uuid(body.resourceId, "资源");
-    if (!["post", "video", "series", "ai_resource", "profile", "product", "app", "developer"].includes(resourceType)) throw new ApiError(400, "资源类型无效");
+    if (!["post", "video", "series", "ai_resource", "profile", "product", "app", "developer", "topic"].includes(resourceType)) throw new ApiError(400, "资源类型无效");
+    const resourceId = resourceType === "topic"
+      ? String(body.resourceId ?? "").trim().replace(/^#+/, "").slice(0, 64)
+      : uuid(body.resourceId, "资源");
+    if (!resourceId) throw new ApiError(400, "资源无效");
 
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
     const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.slice(0, 64) : "";

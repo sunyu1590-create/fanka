@@ -4839,7 +4839,7 @@ export default function Community({
     try { await navigator.clipboard.writeText(markdownOptimizeOutput); toast("已复制优化结果"); }
     catch { toast("复制失败，请检查剪贴板权限"); }
   };
-  const hideSecondaryHeader = tab === "settings" && settingsDetail === "networkCheck";
+  const hideSecondaryHeader = tab === "search" || (tab === "settings" && settingsDetail === "networkCheck");
   const secondaryTitle = modal === "write"
     ? "取消"
     : tab === "settings"

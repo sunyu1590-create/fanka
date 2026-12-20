@@ -11,15 +11,21 @@ import {
   Check,
   Eye,
   Heart,
+  ImagePlus,
   LayoutGrid,
   List,
   PenSquare,
   Plus,
+  RotateCcw,
   Share2,
+  X,
 } from "lucide-react";
+import SharePanel from "@/components/SharePanel";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import {
   formatTopicCount,
+  getTopicAmbientAccent,
+  TOPIC_COVER_PRESETS,
   topicHref,
   TOPICS_HUB_HREF,
   type TopicChannelFilter,
@@ -61,6 +67,12 @@ export default function TopicDetailClient({
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [toast, setToast] = useState("");
   const [creating, setCreating] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
+  const [coverCandidates, setCoverCandidates] = useState<{ postId: string; title: string; coverUrl: string }[]>([]);
+  const [coverDesc, setCoverDesc] = useState(initialDetail?.topic.description || "");
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverTab, setCoverTab] = useState<"post" | "preset">("post");
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -270,20 +282,112 @@ export default function TopicDetailClient({
     }
   };
 
-  const shareTopic = async () => {
-    const name = detail?.topic.name || topicName;
-    const url = typeof window !== "undefined" ? `${window.location.origin}${topicHref(name)}` : "";
+  const shareTopic = () => {
+    setShareOpen(true);
+  };
+
+  const openCoverEditor = async () => {
+    if (!detail?.topic.canEditCover) return;
+    setCoverDesc(detail.topic.description || "");
+    setCoverOpen(true);
     try {
-      if (typeof navigator !== "undefined" && navigator.share) {
-        await navigator.share({ title: `#${name} · HEIKA`, url });
-        return;
+      const res = await cloudFetch(`/api/v1/topics/${encodeURIComponent(detail.topic.name)}/cover`, { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (Array.isArray(json?.data?.candidates)) {
+        setCoverCandidates(json.data.candidates);
+        if (!json.data.candidates.length) setCoverTab("preset");
       }
-      if (typeof navigator !== "undefined" && navigator.clipboard && url) {
-        await navigator.clipboard.writeText(url);
-        showToast("已复制话题链接");
-      }
-    } catch {
-      if (url) showToast("已取消分享");
+    } catch {}
+  };
+
+  const applyCoverJson = async (body: Record<string, unknown>) => {
+    if (!detail) return;
+    setCoverBusy(true);
+    try {
+      const saved = (await cloudRequest(`/api/v1/topics/${detail.topic.id}/cover`, body)) as {
+        coverUrl?: string | null;
+        accent?: string | null;
+        templateId?: string | null;
+        description?: string | null;
+      };
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              topic: {
+                ...prev.topic,
+                coverUrl: saved.coverUrl ?? null,
+                coverAccent: saved.accent ?? null,
+                coverTemplateId: saved.templateId ?? null,
+                description: saved.description ?? "",
+              },
+            }
+          : prev,
+      );
+      showToast("话题装扮已更新");
+      setCoverOpen(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+
+  const uploadCoverFile = async (file: File) => {
+    if (!detail) return;
+    setCoverBusy(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      if (coverDesc.trim()) form.append("description", coverDesc.trim());
+      const res = await cloudFetch(`/api/v1/topics/${detail.topic.id}/cover`, { method: "POST", body: form });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "上传失败");
+      const saved = json.data || {};
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              topic: {
+                ...prev.topic,
+                coverUrl: saved.coverUrl ?? null,
+                coverAccent: saved.accent ?? null,
+                coverTemplateId: null,
+                description: saved.description ?? prev.topic.description,
+              },
+            }
+          : prev,
+      );
+      showToast("封面已上传");
+      setCoverOpen(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "上传失败");
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+
+  const resetCover = async () => {
+    if (!detail) return;
+    setCoverBusy(true);
+    try {
+      const res = await cloudFetch(`/api/v1/topics/${detail.topic.id}/cover`, { method: "DELETE" });
+      if (!res.ok) throw new Error("重置失败");
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              topic: { ...prev.topic, coverUrl: null, coverAccent: null, coverTemplateId: null, description: "" },
+            }
+          : prev,
+      );
+      showToast("已恢复默认氛围");
+      setCoverOpen(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "重置失败");
+    } finally {
+      setCoverBusy(false);
     }
   };
 
@@ -381,11 +485,21 @@ export default function TopicDetailClient({
             <Link href={TOPICS_HUB_HREF} className="hk-topic-btn">
               广场
             </Link>
+            {topic?.canEditCover && (
+              <button
+                type="button"
+                className="hk-topic-btn hk-topic-btn--icon"
+                aria-label="自定义封面"
+                onClick={() => void openCoverEditor()}
+              >
+                <ImagePlus size={15} />
+              </button>
+            )}
             <button
               type="button"
               className="hk-topic-btn hk-topic-btn--icon"
               aria-label="分享话题"
-              onClick={() => void shareTopic()}
+              onClick={shareTopic}
             >
               <Share2 size={15} />
             </button>
@@ -393,51 +507,76 @@ export default function TopicDetailClient({
         </div>
       </header>
 
-      <main className="hk-topic-container">
-        {topic && (
-          <section className="hk-topic-hero" aria-label="话题信息">
-            <div className="hk-topic-hero-main">
-              <TopicIcon name={topic.name} iconKey={topic.iconKey} size="hero" variant="badge" />
-              <div className="hk-topic-hero-copy">
-                <div className="hk-topic-hero-title-row">
-                  <h1>{topic.name}</h1>
-                  {topic.isCustom && <span className="hk-topic-tag-chip">自定义</span>}
-                </div>
-                {topic.description && !topic.isCustom && (
-                  <p className="hk-topic-hero-desc">{topic.description}</p>
-                )}
-                <div className="hk-topic-stats">
-                  <span>
-                    <strong>{formatTopicCount(topic.postCount)}</strong>篇内容
-                  </span>
-                  <span>
-                    <strong>{formatTopicCount(topic.participantCount)}</strong>位创作者
-                  </span>
-                  <span>
-                    <strong>{formatTopicCount(topic.followerCount)}</strong>人订阅
-                  </span>
-                </div>
-              </div>
+      {topic && (() => {
+        const accentHex = getTopicAmbientAccent(topic.iconKey, topic.coverAccent);
+        const preset = TOPIC_COVER_PRESETS.find((item) => item.id === topic.coverTemplateId);
+        return (
+          <div className="hk-topic-ambient-wrap">
+            <div
+              className="hk-topic-ambient-bg"
+              style={{
+                background: topic.coverUrl
+                  ? undefined
+                  : preset
+                    ? preset.gradient
+                    : `radial-gradient(ellipse 90% 100% at 18% 0%, ${accentHex}38 0%, transparent 62%), radial-gradient(ellipse 75% 90% at 88% 12%, ${accentHex}24 0%, transparent 60%)`,
+              }}
+            >
+              {topic.coverUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={topic.coverUrl} alt="" />
+              )}
             </div>
+            <div className="hk-topic-ambient-scrim" />
+            <div className="hk-topic-container">
+              <section className="hk-topic-hero hk-topic-hero--ambient" aria-label="话题信息">
+                <div className="hk-topic-hero-main">
+                  <TopicIcon name={topic.name} iconKey={topic.iconKey} size="hero" variant="badge" />
+                  <div className="hk-topic-hero-copy">
+                    <div className="hk-topic-hero-title-row">
+                      <h1>{topic.name}</h1>
+                      {topic.isCustom && <span className="hk-topic-tag-chip">自定义</span>}
+                    </div>
+                    {topic.description ? (
+                      <p className="hk-topic-hero-desc">{topic.description}</p>
+                    ) : null}
+                    <div className="hk-topic-stats">
+                      <span>
+                        <strong>{formatTopicCount(topic.postCount)}</strong>篇内容
+                      </span>
+                      <span>
+                        <strong>{formatTopicCount(topic.participantCount)}</strong>位创作者
+                      </span>
+                      <span>
+                        <strong>{formatTopicCount(topic.followerCount)}</strong>人订阅
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-            <div className="hk-topic-hero-actions">
-              <button
-                type="button"
-                className={`hk-topic-btn${topic.following ? "" : " hk-topic-btn--primary"}`}
-                aria-pressed={topic.following}
-                disabled={followBusy}
-                onClick={() => void toggleFollow()}
-              >
-                {topic.following ? <BellRing size={15} /> : <Bell size={15} />}
-                <span>{topic.following ? "已订阅" : "订阅"}</span>
-              </button>
-              <Link href={composeHref} className="hk-topic-btn">
-                <PenSquare size={15} />
-                <span>参与发布</span>
-              </Link>
+                <div className="hk-topic-hero-actions">
+                  <button
+                    type="button"
+                    className={`hk-topic-btn${topic.following ? "" : " hk-topic-btn--primary"}`}
+                    aria-pressed={topic.following}
+                    disabled={followBusy}
+                    onClick={() => void toggleFollow()}
+                  >
+                    {topic.following ? <BellRing size={15} /> : <Bell size={15} />}
+                    <span>{topic.following ? "已订阅" : "订阅"}</span>
+                  </button>
+                  <Link href={composeHref} className="hk-topic-btn">
+                    <PenSquare size={15} />
+                    <span>参与发布</span>
+                  </Link>
+                </div>
+              </section>
             </div>
-          </section>
-        )}
+          </div>
+        );
+      })()}
+
+      <main className="hk-topic-container">
 
         {detail && detail.activeEvents.length > 0 && (
           <section className="hk-topic-events" aria-label="话题共创活动">
@@ -632,6 +771,119 @@ export default function TopicDetailClient({
           </div>
         )}
       </main>
+
+      {topic && (
+        <SharePanel
+          open={shareOpen}
+          target={{ type: "topic", id: String(topic.id) }}
+          payload={{
+            title: `#${topic.name}`,
+            blurb: `${formatTopicCount(topic.postCount)} 篇内容 · ${formatTopicCount(topic.followerCount)} 人订阅`,
+            tag: "话题",
+            url: typeof window !== "undefined" ? `${window.location.origin}${topicHref(topic.name)}` : topicHref(topic.name),
+            text: `来黑卡看看话题 #${topic.name}`,
+            cover: topic.coverUrl || undefined,
+            source: "黑卡 HEIKA · 话题",
+          }}
+          onClose={() => setShareOpen(false)}
+          onNotice={showToast}
+        />
+      )}
+
+      {coverOpen && topic && (
+        <div className="hk-topic-cover-sheet-backdrop" onClick={() => setCoverOpen(false)}>
+          <div className="hk-topic-cover-sheet" onClick={(event) => event.stopPropagation()}>
+            <div className="hk-topic-cover-head">
+              <strong>自定义话题封面</strong>
+              <button type="button" className="hk-topic-btn hk-topic-btn--icon" style={{ height: 30, width: 30 }} onClick={() => setCoverOpen(false)}>
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="hk-topic-tabs" style={{ width: "fit-content" }}>
+              <button type="button" className={`hk-topic-tab${coverTab === "post" ? " is-active" : ""}`} onClick={() => setCoverTab("post")}>作品图</button>
+              <button type="button" className={`hk-topic-tab${coverTab === "preset" ? " is-active" : ""}`} onClick={() => setCoverTab("preset")}>预设氛围</button>
+            </div>
+
+            {coverTab === "post" ? (
+              coverCandidates.length ? (
+                <div className="hk-topic-cover-candidates">
+                  {coverCandidates.map((cand) => (
+                    <button
+                      key={cand.postId}
+                      type="button"
+                      className="hk-topic-cover-cand"
+                      disabled={coverBusy}
+                      onClick={() => void applyCoverJson({ mode: "post", postId: cand.postId, coverUrl: cand.coverUrl, description: coverDesc })}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={cand.coverUrl} alt={cand.title} />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: 12, color: "var(--muted)" }}>话题下暂无可用图片，可直接上传或选预设。</div>
+              )
+            ) : (
+              <div className="hk-topic-cover-presets">
+                {TOPIC_COVER_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="hk-topic-cover-preset"
+                    style={{ background: preset.gradient }}
+                    disabled={coverBusy}
+                    onClick={() => void applyCoverJson({ mode: "preset", templateId: preset.id, accent: preset.accent, description: coverDesc })}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <input
+              type="text"
+              className="hk-topic-cover-input"
+              placeholder="可选：一句话简介（留空不显示）"
+              maxLength={120}
+              value={coverDesc}
+              onChange={(event) => setCoverDesc(event.target.value)}
+            />
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <label className="hk-topic-btn" style={{ cursor: coverBusy ? "not-allowed" : "pointer" }}>
+                <ImagePlus size={14} />
+                <span>上传图片</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  hidden
+                  disabled={coverBusy}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void uploadCoverFile(file);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button type="button" className="hk-topic-btn" disabled={coverBusy} onClick={() => void resetCover()}>
+                  <RotateCcw size={13} />
+                  <span>默认</span>
+                </button>
+                <button
+                  type="button"
+                  className="hk-topic-btn hk-topic-btn--primary"
+                  disabled={coverBusy}
+                  onClick={() => void applyCoverJson({ mode: "meta", description: coverDesc })}
+                >
+                  保存简介
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="hk-topic-toast" role="status" aria-live="polite">

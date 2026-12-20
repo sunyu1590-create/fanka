@@ -19,6 +19,7 @@ export type OfficialTarget =
   | { kind: "product"; id: string; canonical: string }
   | { kind: "app"; slug: string; canonical: string }
   | { kind: "developer"; slug: string; canonical: string }
+  | { kind: "topic"; name: string; canonical: string }
   | { kind: "unknown"; canonical: string };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -143,6 +144,15 @@ export function parseOfficialLink(raw: string): ParsedLink {
     return { ok: true, url, target: { kind: "product", id: storeMatch[1].toLowerCase(), canonical: `${origin}/store/${storeMatch[1].toLowerCase()}` } };
   }
 
+  // /topic/<name>
+  const topicMatch = /^\/topic\/([^/]+)$/.exec(path);
+  if (topicMatch) {
+    const name = topicMatch[1].trim().replace(/^#+/, "");
+    if (name.length >= 1 && name.length <= 48) {
+      return { ok: true, url, target: { kind: "topic", name, canonical: canonicalTopicLink(name) } };
+    }
+  }
+
   // /?post=123  /?series=uuid  /?profile=uuid  /?user=uuid  /?store=uuid
   if (path === "/" || path === "") {
     const post = url.searchParams.get("post");
@@ -193,4 +203,7 @@ export function canonicalAppLink(slug: string): string {
 }
 export function canonicalDeveloperLink(slug: string): string {
   return `${officialOrigin()}/apps/developers/${encodeURIComponent(slug)}`;
+}
+export function canonicalTopicLink(name: string): string {
+  return `${officialOrigin()}/topic/${encodeURIComponent(name.trim().replace(/^#+/, ""))}`;
 }

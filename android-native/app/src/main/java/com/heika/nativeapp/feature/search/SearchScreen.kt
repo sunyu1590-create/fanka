@@ -83,9 +83,16 @@ import coil3.request.crossfade
 import com.heika.nativeapp.ui.HeikaRadii
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
+import com.heika.nativeapp.ui.LocalHeikaDark
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.HorizontalDivider
 
 private val searchKinds = listOf("all" to "综合", "content" to "精选", "ai" to "AI", "series" to "合集", "apps" to "应用中心", "people" to "用户", "topics" to "话题")
 private val searchSorts = listOf(
@@ -111,6 +118,11 @@ fun SearchScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val dark = LocalHeikaDark.current
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+    var gridMode by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -201,25 +213,74 @@ fun SearchScreen(
         }
 
         if (state.submittedQuery.isNotBlank()) {
-            LazyRow(
-                Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
+            // 长条液态玻璃范围分段选择器
+            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                hazeState = null,
+                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(999.dp),
+                contentPadding = PaddingValues(3.dp),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
             ) {
-                items(searchKinds, key = { it.first }) { (key, label) ->
-                    val count = when (key) {
-                        "all" -> state.counts["all"]
-                        "content" -> state.counts["featured"]
-                        "ai" -> state.counts["ai"]
-                        "series" -> state.counts["series"]
-                        "people" -> state.counts["people"]
-                        "topics" -> state.counts["topics"]
-                        else -> null
-                    }
-                    SearchKindTab(label, selected = state.kind == key, count = count) {
-                        if (state.kind != key) {
-                            viewModel.setKind(key)
-                            HeikaNoticeBus.showSelection("搜索范围：$label")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    searchKinds.forEach { (key, label) ->
+                        val count = when (key) {
+                            "all" -> state.counts["all"]
+                            "content" -> state.counts["featured"]
+                            "ai" -> state.counts["ai"]
+                            "series" -> state.counts["series"]
+                            "people" -> state.counts["people"]
+                            "topics" -> state.counts["topics"]
+                            else -> null
+                        }
+                        val selected = state.kind == key
+                        val pillBg by animateColorAsState(
+                            if (selected) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent,
+                            spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "search-seg-bg",
+                        )
+                        val pillFg by animateColorAsState(
+                            if (selected) (if (dark) Color.Black else Color.White) else muted,
+                            spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "search-seg-fg",
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(pillBg)
+                                .clickable {
+                                    if (state.kind != key) {
+                                        viewModel.setKind(key)
+                                        HeikaNoticeBus.showSelection("搜索范围：$label")
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                if (key == "apps") "应用" else label,
+                                color = pillFg,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            if (count != null && count > 0) {
+                                Text(
+                                    if (count > 99) "99+" else "$count",
+                                    color = pillFg.copy(alpha = if (selected) 0.72f else 0.55f),
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -227,23 +288,86 @@ fun SearchScreen(
         }
 
         if (state.submittedQuery.isNotBlank() && state.kind !in setOf("people", "topics", "apps")) {
-            LazyRow(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            // 极简次级工具条：左侧紧凑排序 + 右侧列表/方格切换（默认紧凑列表）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(searchSorts, key = { "sort-${it.first}" }) { (key, label) ->
-                    val selected = state.sort == key
-                    Text(
-                        label,
-                        Modifier.clip(RoundedCornerShape(50))
-                            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .13f) else Color.Transparent)
-                            .border(.8.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .5f) else MaterialTheme.colorScheme.outline.copy(alpha = .4f), RoundedCornerShape(50))
-                            .clickable { viewModel.setSort(key) }
-                            .padding(horizontal = 11.dp, vertical = 5.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.5.sp,
-                    )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    searchSorts.forEach { (key, label) ->
+                        val selected = state.sort == key
+                        Text(
+                            label,
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (selected) {
+                                        if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .border(
+                                    0.6.dp,
+                                    if (selected) hairline else Color.Transparent,
+                                    RoundedCornerShape(999.dp),
+                                )
+                                .clickable { viewModel.setSort(key) }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            color = if (selected) onBg else muted,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (dark) Color(0xFF14161B) else Color(0xFFF3F4F6))
+                        .border(0.6.dp, hairline, RoundedCornerShape(9.dp))
+                        .padding(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 28.dp, height = 24.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (!gridMode) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent)
+                            .clickable { gridMode = false },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            HeikaIcons.List,
+                            contentDescription = "列表视图",
+                            tint = if (!gridMode) (if (dark) Color.Black else Color.White) else muted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(width = 28.dp, height = 24.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (gridMode) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent)
+                            .clickable { gridMode = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            HeikaIcons.Blocks,
+                            contentDescription = "方格视图",
+                            tint = if (gridMode) (if (dark) Color.Black else Color.White) else muted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
             }
         }
@@ -291,7 +415,7 @@ fun SearchScreen(
         } else if (state.kind == "apps") {
             SearchAppsTabContent(query = state.submittedQuery, apps = state.apps, onOpenApps = onOpenApps, onOpenAppDetail = onOpenAppDetail)
         } else {
-            SearchResults(state, onPost, onProfile, onSeries, viewModel::setKind, onOpenTopic, viewModel::loadMore, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled)
+            SearchResults(state, gridMode, onPost, onProfile, onSeries, viewModel::setKind, onOpenTopic, viewModel::loadMore, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled)
         }
     }
 }
@@ -616,28 +740,50 @@ private fun HotPickMiniCard(item: HeikaRankItem, modifier: Modifier = Modifier, 
 
 @Composable
 private fun HotTopicRow(rank: Int, topic: SearchTopic, onClick: () -> Unit) {
-    val rankColor = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val dark = LocalHeikaDark.current
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (dark) Color(0xFF14161B) else Color(0xFFF6F7F9))
+            .border(0.6.dp, hairline, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Text(rank.toString().padStart(2, '0'), Modifier.width(22.dp), color = rankColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            rank.toString().padStart(2, '0'),
+            Modifier.width(18.dp),
+            color = if (rank <= 3) onBg else muted,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
         com.heika.nativeapp.ui.HeikaTopicIcon(
             name = topic.name,
             size = com.heika.nativeapp.ui.TopicIconSize.Sm,
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(topic.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${topic.postCount} 篇内容 · ${topic.participantCount} 人参与", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(topic.name, color = onBg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (topic.postCount > 0) {
+                Text("${topic.postCount} 篇", color = muted, fontSize = 10.5.sp, maxLines = 1)
+            }
         }
-        Text("热度 ${topic.activity}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+        Icon(HeikaIcons.Forward, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
     }
 }
 
 @Composable
 private fun SearchResults(
     state: SearchState,
+    gridMode: Boolean,
     onPost: (HeikaPost) -> Unit,
     onProfile: (String) -> Unit,
     onSeries: (String) -> Unit,
@@ -651,22 +797,44 @@ private fun SearchResults(
     when (state.kind) {
         "content", "ai" -> {
             val posts = if (state.kind == "ai") state.aiPosts else state.posts
-            val gridState = rememberLazyStaggeredGridState()
-            LaunchedEffect(gridState, posts.size, state.hasMore, state.loadingMore) {
-                val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                if (state.hasMore && !state.loadingMore && posts.isNotEmpty() && lastVisible >= posts.size - 4) onLoadMore()
-            }
-            LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(2),
-                state = gridState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 13.dp, bottom = 132.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalItemSpacing = 15.dp,
-            ) {
-                items(posts, key = { "search-${state.kind}-${it.cloudId}" }) { post -> FeedCard(post, onClick = { onPost(post) }, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled) }
-                item(span = StaggeredGridItemSpan.FullLine) {
-                    SearchGridFooter(state, posts.isEmpty(), onLoadMore)
+            val typeLabel = if (state.kind == "ai") "AI" else "作品"
+            if (gridMode) {
+                val listState = rememberLazyListState()
+                LaunchedEffect(listState, posts.size, state.hasMore, state.loadingMore) {
+                    val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    if (state.hasMore && !state.loadingMore && posts.isNotEmpty() && lastVisible >= (posts.size / 2) - 2) onLoadMore()
+                }
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(posts.chunked(2), key = { pair -> "grid-${state.kind}-${pair.joinToString("_") { it.cloudId }}" }) { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEach { post ->
+                                SearchCompactGridCard(post, typeLabel = typeLabel, onClick = { onPost(post) }, modifier = Modifier.weight(1f))
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    item { SearchListFooter(state, posts.isEmpty(), onLoadMore) }
+                }
+            } else {
+                val listState = rememberLazyListState()
+                LaunchedEffect(listState, posts.size, state.hasMore, state.loadingMore) {
+                    val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    if (state.hasMore && !state.loadingMore && posts.isNotEmpty() && lastVisible >= posts.size - 4) onLoadMore()
+                }
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 120.dp),
+                ) {
+                    items(posts, key = { "list-${state.kind}-${it.cloudId}" }) { post ->
+                        SearchPostRow(post, typeLabel = typeLabel, onClick = { onPost(post) })
+                    }
+                    item { SearchListFooter(state, posts.isEmpty(), onLoadMore) }
                 }
             }
         }
@@ -679,8 +847,8 @@ private fun SearchResults(
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 items(state.series, key = { "series-${it.id}" }) { hit ->
                     SeriesResultRow(hit) { onSeries(hit.id) }
@@ -694,39 +862,55 @@ private fun SearchResults(
                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                 if (state.hasMore && !state.loadingMore && state.people.isNotEmpty() && lastVisible >= state.people.size - 4) onLoadMore()
             }
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 19.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(state.people, key = { it.id }) { person -> PersonResultRow(person, onClick = { onProfile(person.id) }) }
                 item { SearchListFooter(state, state.people.isEmpty(), onLoadMore) }
             }
         }
-        "topics" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        "topics" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(state.topics, key = { _, topic -> topic.id }) { index, topic -> HotTopicRow(index + 1, topic) { onTopicSearch(topic.name) } }
             item {
                 if (state.topics.isEmpty()) EmptySearchResult("没有找到相关话题")
             }
         }
         else -> {
-            val communityRows = state.posts.take(8).chunked(2)
-            val aiRows = state.aiPosts.take(8).chunked(2)
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 12.dp, bottom = 132.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 120.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (state.topics.isNotEmpty()) {
                     item(key = "topics-heading") { ResultSectionHeader("话题", state.topics.size) { onKind("topics") } }
-                    itemsIndexed(state.topics.take(4), key = { _, topic -> "all-topic-${topic.id}" }) { index, topic -> HotTopicRow(index + 1, topic) { onTopicSearch(topic.name) } }
+                    itemsIndexed(state.topics.take(3), key = { _, topic -> "all-topic-${topic.id}" }) { index, topic -> HotTopicRow(index + 1, topic) { onTopicSearch(topic.name) } }
                 }
-                if (communityRows.isNotEmpty()) {
+                if (state.posts.isNotEmpty()) {
                     item(key = "content-heading") { ResultSectionHeader("内容", state.posts.size) { onKind("content") } }
-                    items(state.posts, key = { "all-post-${it.cloudId}" }) { post ->
-                        SearchPostRow(post, typeLabel = "作品", onClick = { onPost(post) })
+                    if (gridMode) {
+                        items(state.posts.chunked(2), key = { pair -> "all-post-g-${pair.joinToString("_") { it.cloudId }}" }) { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { post -> SearchCompactGridCard(post, typeLabel = "作品", onClick = { onPost(post) }, modifier = Modifier.weight(1f)) }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        items(state.posts, key = { "all-post-${it.cloudId}" }) { post ->
+                            SearchPostRow(post, typeLabel = "作品", onClick = { onPost(post) })
+                        }
                     }
                 }
-                if (aiRows.isNotEmpty()) {
+                if (state.aiPosts.isNotEmpty()) {
                     item(key = "ai-heading") { ResultSectionHeader("AI 资源", state.aiPosts.size) { onKind("ai") } }
-                    items(state.aiPosts, key = { "all-ai-${it.cloudId}" }) { post ->
-                        SearchPostRow(post, typeLabel = "AI", onClick = { onPost(post) })
+                    if (gridMode) {
+                        items(state.aiPosts.chunked(2), key = { pair -> "all-ai-g-${pair.joinToString("_") { it.cloudId }}" }) { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { post -> SearchCompactGridCard(post, typeLabel = "AI", onClick = { onPost(post) }, modifier = Modifier.weight(1f)) }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        items(state.aiPosts, key = { "all-ai-${it.cloudId}" }) { post ->
+                            SearchPostRow(post, typeLabel = "AI", onClick = { onPost(post) })
+                        }
                     }
                 }
                 if (state.series.isNotEmpty()) {
@@ -754,25 +938,114 @@ private fun SearchResults(
     }
 }
 
-/** 综合结果列表行：缩略图 + 标题 + 摘要 + 作者/类型/时间，与网页端结果行信息一致。 */
+/** 密集紧凑列表行（与网页端 1:1 对齐，一屏可见 6–8 条）。 */
 @Composable
 private fun SearchPostRow(post: HeikaPost, typeLabel: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .3f), shape)
-            .clickable(onClick = onClick)
-            .padding(9.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val dark = LocalHeikaDark.current
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier
+                    .width(72.dp)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (dark) Color(0xFF1A1C22) else Color(0xFFEEEFF2)),
+            ) {
+                val cover = post.thumbnail
+                if (!cover.isNullOrBlank()) {
+                    val context = LocalContext.current
+                    val request = remember(context, cover, post.cloudId) {
+                        heikaSmallCoverRequest(context, cover, post.cloudId, "search-post-thumb")
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = post.title,
+                        imageLoader = LocalHeikaImageLoader.current,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(HeikaIcons.Content, contentDescription = null, tint = muted.copy(alpha = .5f), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    post.title,
+                    color = onBg,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 16.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    listOf(post.author.ifBlank { "创作者" }, post.tag.ifBlank { typeLabel }, relativeTime(post.date))
+                        .filter(String::isNotBlank)
+                        .joinToString(" · "),
+                    color = muted.copy(alpha = 0.85f),
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                typeLabel,
+                Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (dark) Color(0xFF16181D) else Color(0xFFF2F3F5))
+                    .border(0.6.dp, hairline, RoundedCornerShape(5.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                color = muted,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = hairline)
+    }
+}
+
+/** 紧凑方格卡片（16:10 封面不裁字，双列对齐网页端）。 */
+@Composable
+private fun SearchCompactGridCard(
+    post: HeikaPost,
+    typeLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalHeikaDark.current
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (dark) Color(0xFF14161B) else Color(0xFFF6F7F9))
+            .border(0.6.dp, hairline, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
     ) {
-        Box(Modifier.width(62.dp).height(80.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.6f)
+                .background(if (dark) Color(0xFF1C1F26) else Color(0xFFECEEF2)),
+        ) {
             val cover = post.thumbnail
             if (!cover.isNullOrBlank()) {
                 val context = LocalContext.current
                 val request = remember(context, cover, post.cloudId) {
-                    heikaSmallCoverRequest(context, cover, post.cloudId, "search-post-thumb")
+                    heikaSmallCoverRequest(context, cover, post.cloudId, "search-grid-thumb")
                 }
                 AsyncImage(
                     model = request,
@@ -783,41 +1056,39 @@ private fun SearchPostRow(post: HeikaPost, typeLabel: String, onClick: () -> Uni
                 )
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(HeikaIcons.Content, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f), modifier = Modifier.size(18.dp))
+                    Icon(HeikaIcons.Content, contentDescription = null, tint = muted.copy(alpha = 0.45f), modifier = Modifier.size(18.dp))
                 }
             }
             Text(
                 post.tag.ifBlank { typeLabel },
-                Modifier.align(Alignment.BottomStart).padding(4.dp)
-                    .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = .55f))
-                    .padding(horizontal = 4.dp, vertical = 1.5.dp),
                 color = Color.White,
-                fontSize = 7.5.sp,
-                maxLines = 1,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xB8101115))
+                    .padding(horizontal = 5.dp, vertical = 1.5.dp),
             )
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(post.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val excerpt = post.body.replace(Regex("\\s+"), " ").trim()
-            if (excerpt.isNotBlank()) {
-                Text(excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    listOf(post.author.ifBlank { "创作者" }, typeLabel, relativeTime(post.date)).filter(String::isNotBlank).joinToString(" · "),
-                    Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f),
-                    fontSize = 9.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    typeLabel,
-                    Modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .1f)).padding(horizontal = 5.dp, vertical = 1.5.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 8.sp,
-                )
-            }
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                post.title,
+                color = onBg,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 15.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOf(post.author.ifBlank { "创作者" }, relativeTime(post.date)).filter(String::isNotBlank).joinToString(" · "),
+                color = muted,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

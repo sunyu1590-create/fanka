@@ -14,12 +14,17 @@ data class TopicSummary(
     val isCustom: Boolean = false,
     val channel: String = "",
     val iconKey: String = "brand",
+    val coverUrl: String? = null,
+    val coverAccent: String? = null,
+    val coverTemplateId: String? = null,
+    val canEditCover: Boolean = false,
 ) {
     companion object {
         fun from(obj: JSONObject): TopicSummary = TopicSummary(
             id = obj.optInt("id", obj.optInt("topicId", 0)),
             name = obj.optString("name").trim(),
-            description = obj.optString("description").takeIf { it != "null" }.orEmpty(),
+            description = obj.optString("description").takeIf { it != "null" }.orEmpty()
+                .takeIf { it != "围绕这个话题，发现新的内容与观察。" }.orEmpty(),
             postCount = obj.optInt("postCount", obj.optInt("post_count", 0)),
             participantCount = obj.optInt("participantCount", obj.optInt("participant_count", 0)),
             followerCount = obj.optInt("followerCount", obj.optInt("follower_count", 0)),
@@ -27,9 +32,19 @@ data class TopicSummary(
             isCustom = obj.optBoolean("isCustom", obj.optBoolean("is_custom", false)),
             channel = obj.optString("channel").takeIf { it != "null" }.orEmpty(),
             iconKey = obj.optString("iconKey", obj.optString("icon_key", "brand")).ifBlank { "brand" },
+            coverUrl = obj.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
+            coverAccent = obj.optString("coverAccent").takeIf { it.isNotBlank() && it != "null" },
+            coverTemplateId = obj.optString("coverTemplateId").takeIf { it.isNotBlank() && it != "null" },
+            canEditCover = obj.optBoolean("canEditCover", false),
         )
     }
 }
+
+data class TopicCoverCandidate(
+    val postId: String,
+    val title: String,
+    val coverUrl: String,
+)
 
 data class TopicEventItem(
     val id: String,

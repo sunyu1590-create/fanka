@@ -1,7 +1,9 @@
 package com.heika.nativeapp.feature.topics
 
-import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,20 +29,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +56,7 @@ import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
+import com.heika.nativeapp.data.TopicCoverCandidate
 import com.heika.nativeapp.data.TopicCreatorItem
 import com.heika.nativeapp.data.TopicEventItem
 import com.heika.nativeapp.data.TopicRelatedItem
@@ -56,6 +65,8 @@ import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaShareBus
+import com.heika.nativeapp.ui.HeikaSharePayload
 import com.heika.nativeapp.ui.HeikaTopicIcon
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
@@ -71,6 +82,43 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+private data class TopicCoverPreset(
+    val id: String,
+    val label: String,
+    val accentHex: String,
+    val start: Color,
+    val end: Color,
+)
+
+private val topicCoverPresets = listOf(
+    TopicCoverPreset("obsidian", "曜黑冷银", "#8E96A4", Color(0xFF16181D), Color(0xFF282D38)),
+    TopicCoverPreset("glacier", "冰川冷蓝", "#4A7FB5", Color(0xFF101926), Color(0xFF1F3B5C)),
+    TopicCoverPreset("slate-teal", "深海青灰", "#3F8E8B", Color(0xFF0E1A1B), Color(0xFF1D4342)),
+    TopicCoverPreset("mist-violet", "暮烟紫灰", "#7E6BA8", Color(0xFF171422), Color(0xFF342A4F)),
+)
+
+private fun parseAccentColor(hex: String?, iconKey: String?): Color {
+    val safeHex = hex?.trim()?.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }
+    if (safeHex != null) {
+        return runCatching { Color(android.graphics.Color.parseColor(safeHex)) }.getOrElse { Color(0xFF8E96A4) }
+    }
+    return when (iconKey) {
+        "camera" -> Color(0xFF6F88A8)
+        "design" -> Color(0xFF8A7CA8)
+        "tech", "code" -> Color(0xFF4A7FB5)
+        "ai" -> Color(0xFF5E7CE2)
+        "life", "travel" -> Color(0xFF3F8E8B)
+        "art", "music" -> Color(0xFF9A6B8A)
+        "game" -> Color(0xFF5B80B8)
+        "emotion" -> Color(0xFFA86C7E)
+        "knowledge", "book" -> Color(0xFF6B8B7E)
+        "film" -> Color(0xFF7A7E99)
+        "food" -> Color(0xFF9A7D65)
+        else -> Color(0xFF8E96A4)
+    }
+}
 
 data class TopicDetailState(
     val loading: Boolean = true,
@@ -80,11 +128,13 @@ data class TopicDetailState(
     val items: List<HeikaPost> = emptyList(),
     val total: Int = 0,
     val page: Int = 1,
-    val sort: String = "latest", // latest | hot | featured
-    val channel: String = "all", // all | community | ai
+    val sort: String = "latest",
+    val channel: String = "all",
     val activeEvents: List<TopicEventItem> = emptyList(),
     val topCreators: List<TopicCreatorItem> = emptyList(),
     val relatedTopics: List<TopicRelatedItem> = emptyList(),
+    val coverCandidates: List<TopicCoverCandidate> = emptyList(),
+    val coverBusy: Boolean = false,
     val error: String? = null,
 ) {
     val hasMore: Boolean get() = items.size < total
@@ -130,10 +180,111 @@ class TopicDetailViewModel @Inject constructor(
         }
     }
 
+    fun loadCoverCandidates() {
+        val topicId = _state.value.topic?.id ?: return
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.fetchTopicCoverMeta(topicId) }.onSuccess { json ->
+                val arr = json.optJSONArray("candidates") ?: return@onSuccess
+                val list = buildList {
+                    for (i in 0 until arr.length()) {
+                        val row = arr.optJSONObject(i) ?: continue
+                        val url = row.optString("coverUrl").takeIf(String::isNotBlank) ?: continue
+                        add(TopicCoverCandidate(row.optString("postId"), row.optString("title"), url))
+                    }
+                }
+                _state.update { it.copy(coverCandidates = list) }
+            }
+        }
+    }
+
+    fun saveCoverPreset(presetId: String, accentHex: String, description: String, onDone: () -> Unit) {
+        val current = _state.value.topic ?: return
+        _state.update { it.copy(coverBusy = true) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val body = JSONObject()
+                .put("mode", "preset")
+                .put("templateId", presetId)
+                .put("accent", accentHex)
+                .put("description", description.trim())
+            runCatching { repository.saveTopicCover(current.id, body) }
+                .onSuccess { res ->
+                    _state.update {
+                        it.copy(
+                            coverBusy = false,
+                            topic = current.copy(
+                                coverUrl = null,
+                                coverAccent = res.optString("accent", accentHex),
+                                coverTemplateId = res.optString("templateId", presetId),
+                                description = res.optString("description").takeIf { s -> s != "null" }.orEmpty(),
+                            ),
+                        )
+                    }
+                    HeikaNoticeBus.show("已更新话题氛围封面")
+                    onDone()
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(coverBusy = false) }
+                    HeikaNoticeBus.show(err.message ?: "保存失败")
+                }
+        }
+    }
+
+    fun saveCoverPost(cand: TopicCoverCandidate, description: String, onDone: () -> Unit) {
+        val current = _state.value.topic ?: return
+        _state.update { it.copy(coverBusy = true) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val body = JSONObject()
+                .put("mode", "post")
+                .put("postId", cand.postId)
+                .put("coverUrl", cand.coverUrl)
+                .put("description", description.trim())
+            runCatching { repository.saveTopicCover(current.id, body) }
+                .onSuccess { res ->
+                    _state.update {
+                        it.copy(
+                            coverBusy = false,
+                            topic = current.copy(
+                                coverUrl = res.optString("coverUrl", cand.coverUrl),
+                                coverTemplateId = null,
+                                description = res.optString("description").takeIf { s -> s != "null" }.orEmpty(),
+                            ),
+                        )
+                    }
+                    HeikaNoticeBus.show("已更新话题封面")
+                    onDone()
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(coverBusy = false) }
+                    HeikaNoticeBus.show(err.message ?: "保存失败")
+                }
+        }
+    }
+
+    fun resetCover(onDone: () -> Unit) {
+        val current = _state.value.topic ?: return
+        _state.update { it.copy(coverBusy = true) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.resetTopicCover(current.id) }
+                .onSuccess {
+                    _state.update {
+                        it.copy(
+                            coverBusy = false,
+                            topic = current.copy(coverUrl = null, coverAccent = null, coverTemplateId = null, description = ""),
+                        )
+                    }
+                    HeikaNoticeBus.show("已恢复默认氛围")
+                    onDone()
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(coverBusy = false) }
+                    HeikaNoticeBus.show(err.message ?: "重置失败")
+                }
+        }
+    }
+
     fun toggleFollow() {
         val current = _state.value.topic ?: return
         val next = !current.following
-        // 乐观更新
         _state.update { st ->
             st.copy(
                 topic = current.copy(
@@ -148,7 +299,6 @@ class TopicDetailViewModel @Inject constructor(
                     HeikaNoticeBus.show(if (next) "已订阅 #${current.name}，有新内容会通知你" else "已取消订阅")
                 }
                 .onFailure { err ->
-                    // 失败回滚
                     _state.update { it.copy(topic = current) }
                     HeikaNoticeBus.show(err.message ?: "订阅失败，请先登录")
                 }
@@ -193,9 +343,9 @@ fun TopicDetailScreen(
     viewModel: TopicDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val hazeState = rememberHazeState()
     val dark = LocalHeikaDark.current
+    var coverDialogOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(topicName) {
         viewModel.load(topicName)
@@ -208,14 +358,66 @@ fun TopicDetailScreen(
     val cardBg = if (dark) Color(0xFF14161B) else Color(0xFFF6F7F9)
     val topic = state.topic
     val displayTitle = topic?.name?.ifBlank { topicName } ?: topicName
+    val accentColor = parseAccentColor(topic?.coverAccent, topic?.iconKey)
+    val preset = topicCoverPresets.find { it.id == topic?.coverTemplateId }
 
     Box(modifier = Modifier.fillMaxSize().background(bg)) {
+        // 顶部氛围光 / 自定义封面层（自然晕染并融进纯黑或纯白背景）
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(290.dp)
+                .align(Alignment.TopCenter),
+        ) {
+            if (!topic?.coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = topic?.coverUrl,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(18.dp),
+                )
+            } else if (preset != null) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(listOf(preset.end, preset.start, bg))),
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(accentColor.copy(alpha = if (dark) 0.34f else 0.16f), Color.Transparent),
+                                radius = 780f,
+                            ),
+                        ),
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                bg.copy(alpha = if (!topic?.coverUrl.isNullOrBlank()) 0.28f else 0.0f),
+                                bg.copy(alpha = if (!topic?.coverUrl.isNullOrBlank()) 0.72f else 0.35f),
+                                bg,
+                            ),
+                        ),
+                    ),
+            )
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
-            contentPadding = PaddingValues(top = 84.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(top = 86.dp, bottom = 38.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 头部 Hero：HeikaTopicIcon(hero)、话题名、统计、订阅、参与发布
+            // 统一比例的 Hero 头部（无冗余废话、统一圆角胶囊按钮）
             item(key = "hero") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -234,13 +436,13 @@ fun TopicDetailScreen(
                             Text(
                                 text = displayTitle,
                                 color = onBg,
-                                fontSize = 22.sp,
+                                fontSize = 23.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${topic?.postCount ?: 0} 篇内容 · ${topic?.participantCount ?: 0} 位创作者 · ${topic?.followerCount ?: 0} 人订阅",
+                                text = "${topic?.postCount ?: 0} 篇 · ${topic?.participantCount ?: 0} 位创作者 · ${topic?.followerCount ?: 0} 订阅",
                                 color = muted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -252,43 +454,49 @@ fun TopicDetailScreen(
                             text = topic?.description.orEmpty(),
                             color = muted,
                             fontSize = 13.sp,
-                            lineHeight = 19.sp,
+                            lineHeight = 18.sp,
                         )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        HeikaLiquidGlassBox(
-                            hazeState = hazeState,
-                            tier = LiquidGlassTier.Navigation,
-                            shape = RoundedCornerShape(999.dp),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
+                        // 主按钮（冷银克制对比，统一 40.dp 等高全胶囊）
+                        val primaryBg = if (topic?.following == true) (if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)) else (if (dark) Color(0xFFF2F3F5) else Color(0xFF1C1C1E))
+                        val primaryFg = if (topic?.following == true) onBg else (if (dark) Color(0xFF0B0C0F) else Color.White)
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .height(40.dp)
                                 .clip(RoundedCornerShape(999.dp))
+                                .background(primaryBg)
+                                .border(0.6.dp, if (topic?.following == true) hairline else Color.Transparent, RoundedCornerShape(999.dp))
                                 .clickable(enabled = topic != null) { viewModel.toggleFollow() },
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = if (topic?.following == true) "已订阅" else "订阅话题",
-                                color = onBg,
+                                color = primaryFg,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        Box(
+                        HeikaLiquidGlassBox(
+                            hazeState = hazeState,
+                            tier = LiquidGlassTier.Navigation,
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                            shadowElevation = 0.dp,
                             modifier = Modifier
                                 .weight(1f)
+                                .height(40.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (dark) Color.White else Color(0xFF1C1C1E))
-                                .clickable { onPublishWithTopic(displayTitle) }
-                                .padding(horizontal = 18.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
+                                .clickable { onPublishWithTopic(displayTitle) },
                         ) {
                             Text(
                                 text = "参与发布",
-                                color = if (dark) Color.Black else Color.White,
+                                color = onBg,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -304,42 +512,36 @@ fun TopicDetailScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("共创活动", color = onBg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         state.activeEvents.forEach { ev ->
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(cardBg)
-                                    .border(0.6.dp, hairline, RoundedCornerShape(14.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    .border(0.6.dp, hairline, RoundedCornerShape(12.dp))
+                                    .padding(13.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(ev.title, color = onBg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        text = "${ev.participantCount} 人参与",
-                                        color = muted,
-                                        fontSize = 11.sp,
-                                    )
-                                }
-                                if (ev.description.isNotBlank()) {
-                                    Text(ev.description, color = muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(ev.title, color = onBg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${ev.participantCount} 人参与", color = muted, fontSize = 11.sp)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Box(
                                         modifier = Modifier
+                                            .height(30.dp)
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(if (ev.joined) (if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)) else (if (dark) Color.White else Color(0xFF1C1C1E)))
+                                            .background(if (ev.joined) (if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)) else (if (dark) Color(0xFFF2F3F5) else Color(0xFF1C1C1E)))
                                             .clickable { viewModel.toggleEvent(ev) }
-                                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                                            .padding(horizontal = 13.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            if (ev.joined) "已加入" else "一键加入",
+                                            if (ev.joined) "已加入" else "加入共创",
                                             color = if (ev.joined) onBg else (if (dark) Color.Black else Color.White),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -348,12 +550,14 @@ fun TopicDetailScreen(
                                     if (ev.joined) {
                                         Box(
                                             modifier = Modifier
+                                                .height(30.dp)
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .border(0.7.dp, hairline, RoundedCornerShape(999.dp))
                                                 .clickable { onPublishWithTopic(displayTitle) }
-                                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                                .padding(horizontal = 13.dp),
+                                            contentAlignment = Alignment.Center,
                                         ) {
-                                            Text("去发布作品", color = onBg, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                            Text("去创作", color = onBg, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
@@ -363,45 +567,45 @@ fun TopicDetailScreen(
                 }
             }
 
-            // 活跃创作者头像排
+            // 活跃创作者头像排（紧凑单行）
             if (state.topCreators.isNotEmpty()) {
                 item(key = "creators") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "活跃创作者",
-                            color = onBg,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            items(state.topCreators, key = { it.id }) { creator ->
-                                Column(
-                                    modifier = Modifier.width(60.dp).clickable { onOpenUser(creator.id) },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item(key = "creators-label") {
+                            Text("活跃", color = muted, fontSize = 11.5.sp)
+                        }
+                        items(state.topCreators, key = { it.id }) { creator ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(cardBg)
+                                    .border(0.6.dp, hairline, RoundedCornerShape(999.dp))
+                                    .clickable { onOpenUser(creator.id) }
+                                    .padding(start = 3.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(24.dp).clip(CircleShape).background(bg),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(
-                                        modifier = Modifier.size(44.dp).clip(CircleShape).background(cardBg).border(0.6.dp, hairline, CircleShape),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (creator.avatar.isNotBlank()) {
-                                            AsyncImage(
-                                                model = creator.avatar,
-                                                imageLoader = LocalHeikaImageLoader.current,
-                                                contentDescription = creator.nickname,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        } else {
-                                            Text(creator.nickname.take(1), color = onBg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                        }
+                                    if (creator.avatar.isNotBlank()) {
+                                        AsyncImage(
+                                            model = creator.avatar,
+                                            imageLoader = LocalHeikaImageLoader.current,
+                                            contentDescription = creator.nickname,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Text(creator.nickname.take(1), color = onBg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                     }
-                                    Text(creator.nickname, color = muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
+                                Text(creator.nickname, color = onBg, fontSize = 12.sp, maxLines = 1)
                             }
                         }
                     }
@@ -413,72 +617,101 @@ fun TopicDetailScreen(
                 item(key = "related") {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         items(state.relatedTopics, key = { "${it.id}_${it.name}" }) { rel ->
                             Row(
                                 modifier = Modifier
+                                    .height(30.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(cardBg)
                                     .border(0.6.dp, hairline, RoundedCornerShape(999.dp))
                                     .clickable { onOpenTopic(rel.name) }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    .padding(horizontal = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 HeikaTopicIcon(name = rel.name, iconKey = rel.iconKey, size = TopicIconSize.Xs, variant = TopicIconVariant.Inline)
-                                Text(rel.name, color = onBg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(rel.name, color = onBg, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
                 }
             }
 
-            // 排序 Tab（最新/最热/精选）+ 频道筛选（全部/社区/AI）
+            // 统一长条液态玻璃排序分段器 + 同系全胶囊频道筛选（彻底消除方形混用）
             item(key = "filters") {
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("latest" to "最新", "hot" to "最热", "featured" to "精选").forEach { (key, label) ->
-                            val active = state.sort == key
+                    HeikaLiquidGlassBox(
+                        hazeState = hazeState,
+                        tier = LiquidGlassTier.Navigation,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(3.dp),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf("latest" to "最新", "hot" to "最热", "featured" to "精选").forEach { (key, label) ->
+                                val active = state.sort == key
+                                val segBg by animateColorAsState(
+                                    if (active) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent,
+                                    spring(stiffness = Spring.StiffnessMediumLow),
+                                    label = "topic-sort-bg",
+                                )
+                                val segFg by animateColorAsState(
+                                    if (active) (if (dark) Color.Black else Color.White) else muted,
+                                    spring(stiffness = Spring.StiffnessMediumLow),
+                                    label = "topic-sort-fg",
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(segBg)
+                                        .clickable { viewModel.load(topicName, sort = key, channel = state.channel) }
+                                        .padding(horizontal = 11.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        label,
+                                        color = segFg,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf("all" to "全部", "community" to "社区", "ai" to "AI").forEach { (key, label) ->
+                            val active = state.channel == key
                             Box(
                                 modifier = Modifier
+                                    .height(28.dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (active) (if (dark) Color.White else Color(0xFF1C1C1E)) else cardBg)
-                                    .clickable { viewModel.load(topicName, sort = key, channel = state.channel) }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    .background(if (active) (if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)) else Color.Transparent)
+                                    .border(0.6.dp, if (active) hairline else Color.Transparent, RoundedCornerShape(999.dp))
+                                    .clickable { viewModel.load(topicName, sort = state.sort, channel = key) }
+                                    .padding(horizontal = 9.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    label,
-                                    color = if (active) (if (dark) Color.Black else Color.White) else muted,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    text = label,
+                                    color = if (active) onBg else muted,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("all" to "全部", "community" to "社区", "ai" to "AI").forEach { (key, label) ->
-                            val active = state.channel == key
-                            Text(
-                                text = label,
-                                color = if (active) onBg else muted,
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) (if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f)) else Color.Transparent)
-                                    .clickable { viewModel.load(topicName, sort = state.sort, channel = key) }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
                 }
             }
 
-            // 作品双列瀑布流
+            // 作品双列方格（16:10 封面不裁字）
             if (state.loading && state.items.isEmpty()) {
                 item(key = "loading") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
@@ -505,7 +738,7 @@ fun TopicDetailScreen(
             } else if (state.items.isEmpty()) {
                 item(key = "empty") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                        Text("这个话题下暂时还没有内容", color = muted, fontSize = 13.sp)
+                        Text("该话题下暂无公开内容", color = muted, fontSize = 13.sp)
                     }
                 }
             } else {
@@ -536,16 +769,17 @@ fun TopicDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(999.dp))
                                 .background(cardBg)
+                                .border(0.6.dp, hairline, RoundedCornerShape(999.dp))
                                 .clickable(enabled = !state.loadingMore) { viewModel.load(topicName, append = true) }
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = 11.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = if (state.loadingMore) "正在加载更多…" else "加载更多",
+                                text = if (state.loadingMore) "正在加载…" else "加载更多",
                                 color = onBg,
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
@@ -554,7 +788,7 @@ fun TopicDetailScreen(
             }
         }
 
-        // 悬浮顶栏（液态玻璃返回 + 分享）
+        // 悬浮液态玻璃顶栏（返回 + 自定义封面[有权限时] + 站内分享面板）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -572,24 +806,177 @@ fun TopicDetailScreen(
             ) {
                 Icon(HeikaIcons.Back, contentDescription = "返回", tint = onBg, modifier = Modifier.size(18.dp))
             }
-            HeikaLiquidGlassBox(
-                hazeState = hazeState,
-                tier = LiquidGlassTier.Navigation,
-                shape = CircleShape,
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        val shareUrl = "https://moonclean.shop/topic/${Uri.encode(displayTitle)}"
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "#$displayTitle\n$shareUrl")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (topic?.canEditCover == true) {
+                    HeikaLiquidGlassBox(
+                        hazeState = hazeState,
+                        tier = LiquidGlassTier.Navigation,
+                        shape = CircleShape,
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                coverDialogOpen = true
+                                viewModel.loadCoverCandidates()
+                            },
+                    ) {
+                        Icon(HeikaIcons.Image, contentDescription = "自定义封面", tint = onBg, modifier = Modifier.size(17.dp))
+                    }
+                }
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
+                    tier = LiquidGlassTier.Navigation,
+                    shape = CircleShape,
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            val shareUrl = "https://moonclean.shop/topic/${Uri.encode(displayTitle)}"
+                            HeikaShareBus.open(
+                                HeikaSharePayload(
+                                    sheetTitle = "分享话题",
+                                    title = "#$displayTitle",
+                                    subtitle = "${topic?.postCount ?: 0} 篇内容 · ${topic?.followerCount ?: 0} 人订阅",
+                                    badge = "话题",
+                                    thumbUrl = topic?.coverUrl,
+                                    shareUrl = shareUrl,
+                                    shareText = "来黑卡看看话题 #$displayTitle\n$shareUrl",
+                                    resourceType = "topic",
+                                    resourceId = (topic?.id ?: 0).takeIf { it > 0 }?.toString() ?: displayTitle,
+                                ),
+                            )
+                        },
+                ) {
+                    Icon(HeikaIcons.Share, contentDescription = "分享话题", tint = onBg, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+
+    if (coverDialogOpen && topic != null) {
+        TopicCoverDialog(
+            topic = topic,
+            candidates = state.coverCandidates,
+            busy = state.coverBusy,
+            dark = dark,
+            onBg = onBg,
+            muted = muted,
+            hairline = hairline,
+            onDismiss = { coverDialogOpen = false },
+            onSelectPreset = { presetItem, desc ->
+                viewModel.saveCoverPreset(presetItem.id, presetItem.accentHex, desc) { coverDialogOpen = false }
+            },
+            onSelectCandidate = { cand, desc ->
+                viewModel.saveCoverPost(cand, desc) { coverDialogOpen = false }
+            },
+            onReset = {
+                viewModel.resetCover { coverDialogOpen = false }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TopicCoverDialog(
+    topic: TopicSummary,
+    candidates: List<TopicCoverCandidate>,
+    busy: Boolean,
+    dark: Boolean,
+    onBg: Color,
+    muted: Color,
+    hairline: Color,
+    onDismiss: () -> Unit,
+    onSelectPreset: (TopicCoverPreset, String) -> Unit,
+    onSelectCandidate: (TopicCoverCandidate, String) -> Unit,
+    onReset: () -> Unit,
+) {
+    var desc by remember(topic.id) { mutableStateOf(topic.description) }
+    val surface = if (dark) Color(0xFF14161B) else Color.White
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(surface)
+                .border(0.8.dp, hairline, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("自定义话题封面", color = onBg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Icon(HeikaIcons.Close, contentDescription = "关闭", tint = muted, modifier = Modifier.size(18.dp).clickable(onClick = onDismiss))
+            }
+            if (candidates.isNotEmpty()) {
+                Text("选择作品图", color = muted, fontSize = 11.5.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(candidates, key = { it.postId }) { cand ->
+                        AsyncImage(
+                            model = cand.coverUrl,
+                            imageLoader = LocalHeikaImageLoader.current,
+                            contentDescription = cand.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(width = 88.dp, height = 56.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(0.6.dp, hairline, RoundedCornerShape(8.dp))
+                                .clickable(enabled = !busy) { onSelectCandidate(cand, desc) },
+                        )
+                    }
+                }
+            }
+            Text("预设氛围", color = muted, fontSize = 11.5.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                topicCoverPresets.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { preset ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Brush.horizontalGradient(listOf(preset.start, preset.end)))
+                                    .border(0.6.dp, hairline, RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !busy) { onSelectPreset(preset, desc) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(preset.label, color = Color(0xFFF2F3F5), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
                         }
-                        runCatching { context.startActivity(Intent.createChooser(intent, "分享话题")) }
-                    },
-            ) {
-                Icon(HeikaIcons.Share, contentDescription = "分享话题", tint = onBg, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = desc,
+                onValueChange = { if (it.length <= 120) desc = it },
+                placeholder = { Text("可选：一句话简介", fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .border(0.7.dp, hairline, RoundedCornerShape(999.dp))
+                        .clickable(enabled = !busy, onClick = onReset)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("恢复默认", color = muted, fontSize = 12.sp)
+                }
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (dark) Color.White else Color(0xFF1C1C1E))
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("完成", color = if (dark) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -607,14 +994,14 @@ private fun TopicPostGridCard(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(cardBg)
-            .border(0.6.dp, hairline, RoundedCornerShape(14.dp))
+            .border(0.6.dp, hairline, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     ) {
         val cover = post.thumbnails.firstOrNull() ?: post.images.firstOrNull()
         if (!cover.isNullOrBlank()) {
-            Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.1f).background(Color(0xFF1A1C21))) {
+            Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.6f).background(Color(0xFF1A1C21))) {
                 AsyncImage(
                     model = cover,
                     imageLoader = LocalHeikaImageLoader.current,
@@ -622,40 +1009,39 @@ private fun TopicPostGridCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                // 内容层角标保持克制实底（Tier 3）
                 post.tag.takeIf { it.isNotBlank() }?.let { tag ->
                     Text(
                         text = tag,
                         color = Color.White,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(7.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xB314161A))
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xB8101115))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
                     )
                 }
             }
         }
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = post.title.ifBlank { "无标题作品" },
                 color = onBg,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 17.sp,
+                lineHeight = 16.sp,
             )
             Text(
                 text = post.author.ifBlank { "黑卡创作者" },
                 color = muted,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -7,11 +7,11 @@
  */
 
 import { adminClient } from "@/lib/server/admin-client";
-import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalProfileLink, canonicalSeriesLink } from "./links";
+import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalProfileLink, canonicalSeriesLink, canonicalTopicLink } from "./links";
 
 export const SHARE_PROTOCOL_VERSION = 2;
 
-export type ShareResourceType = "post" | "video" | "series" | "ai_resource" | "profile" | "product" | "app" | "developer";
+export type ShareResourceType = "post" | "video" | "series" | "ai_resource" | "profile" | "product" | "app" | "developer" | "topic";
 
 export type ShareSnapshot = {
   title: string;
@@ -332,6 +332,46 @@ async function isBlockedEither(db: ReturnType<typeof adminClient>, a: string | n
   return Boolean(data?.length);
 }
 
+async function resolveTopic(db: ReturnType<typeof adminClient>, key: string): Promise<SharePayload> {
+  const cleaned = decodeURIComponent(key || "").trim().replace(/^#+/, "");
+  if (!cleaned) return { ok: false, reason: "invalid" };
+  const query = /^\d+$/.test(cleaned)
+    ? db.from("interest_tags").select("id,name,active").eq("id", Number(cleaned)).eq("active", true).maybeSingle()
+    : db.from("interest_tags").select("id,name,active").ilike("name", cleaned).eq("active", true).maybeSingle();
+  const { data: tag } = await query;
+  if (!tag) return { ok: false, reason: "not_found" };
+  const topicId = Number((tag as { id: number }).id);
+  const topicName = String((tag as { name: string }).name);
+  const [coverRes, countRes] = await Promise.all([
+    db.from("topic_covers").select("cover_url,description").eq("topic_id", topicId).maybeSingle(),
+    db.from("post_topics").select("post_id,posts!inner(status)", { count: "exact", head: true }).eq("topic_id", topicId).eq("posts.status", "published"),
+  ]);
+  const cover = (!coverRes.error && coverRes.data ? coverRes.data.cover_url : null) as string | null;
+  const description = (!coverRes.error && coverRes.data ? coverRes.data.description : null) as string | null;
+  const postCount = typeof countRes.count === "number" ? countRes.count : 0;
+  return {
+    ok: true,
+    card: {
+      protocolVersion: SHARE_PROTOCOL_VERSION,
+      resourceType: "topic",
+      resourceId: String(topicId),
+      url: canonicalTopicLink(topicName),
+      snapshot: {
+        title: `#${topicName}`,
+        summary: description || null,
+        cover,
+        author: null,
+        authorId: null,
+        badge: "话题",
+        meta: `${postCount} 篇内容`,
+        durationSec: null,
+        count: postCount,
+        verified: false,
+      },
+    },
+  };
+}
+
 /** 构建分享卡片（发送时调用） */
 export async function buildShareCard(
   input: { resourceType: ShareResourceType; resourceId: string },
@@ -354,6 +394,8 @@ export async function buildShareCard(
         return resolveApp(db, input.resourceId);
       case "developer":
         return resolveDeveloper(db, input.resourceId);
+      case "topic":
+        return resolveTopic(db, input.resourceId);
       default:
         return { ok: false, reason: "unsupported" };
     }

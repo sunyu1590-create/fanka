@@ -1211,6 +1211,23 @@ class HeikaRepository @Inject constructor(
             ?: JSONObject()
     }
 
+    /** 读取话题封面候选图与编辑权限。 */
+    suspend fun fetchTopicCoverMeta(topicId: Int): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/topics/$topicId/cover", includeSession = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 保存话题封面（预设模板 / 话题作品图 / 简介）。 */
+    suspend fun saveTopicCover(topicId: Int, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/topics/$topicId/cover", method = "POST", body = body.toString(), authenticated = true) as? JSONObject
+            ?: JSONObject()
+    }
+
+    /** 重置话题封面为默认氛围光。 */
+    suspend fun resetTopicCover(topicId: Int): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/topics/$topicId/cover", method = "DELETE", authenticated = true) as? JSONObject
+            ?: JSONObject()
+    }
+
     suspend fun inbox(): JSONObject = withContext(Dispatchers.IO) {
         request(NativeMessagesApi.PATH, authenticated = true) as? JSONObject ?: JSONObject()
     }

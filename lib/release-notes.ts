@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.99",
+    date: "2026.12.20",
+    notes: [
+      { category: "体验优化", text: "双端搜索页重构为紧凑列表/方格双视图与长条滑块" },
+      { category: "新功能", text: "话题页支持自定义封面与顶部氛围光效" },
+      { category: "新功能", text: "话题页接入站内分享卡片与私信转发" },
+      { category: "问题修复", text: "移除网页搜索重复顶栏与话题页默认冗余文案" },
+    ],
+  },
+  {
     version: "2.78.98",
     date: "2026.12.20",
     notes: [

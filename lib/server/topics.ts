@@ -19,7 +19,17 @@ type TopicRow = {
   name: string;
   channel?: string | null;
   is_custom?: boolean | null;
+  created_by?: string | null;
   active?: boolean;
+};
+
+type TopicCoverRow = {
+  topic_id: number;
+  cover_url?: string | null;
+  storage_path?: string | null;
+  accent?: string | null;
+  template_id?: string | null;
+  description?: string | null;
 };
 
 type TopicStatsRow = {
@@ -30,7 +40,23 @@ type TopicStatsRow = {
 
 type FollowRow = { topic_id: number; user_id?: string };
 
-const DEFAULT_TOPIC_DESC = "围绕这个话题，发现新的内容与观察。";
+const DEFAULT_TOPIC_DESC = "";
+
+export async function canEditTopicCover(
+  db: SupabaseClient,
+  topic: { is_custom?: boolean | null; created_by?: string | null },
+  userId: string | null | undefined,
+): Promise<boolean> {
+  if (!userId) return false;
+  if (topic.is_custom && topic.created_by && topic.created_by === userId) return true;
+  try {
+    const { data } = await db.from("profiles").select("role").eq("id", userId).maybeSingle();
+    const role = (data as { role?: string | null } | null)?.role;
+    return role === "admin" || role === "super_admin";
+  } catch {
+    return false;
+  }
+}
 
 export async function loadTopicsList(
   db: SupabaseClient,
@@ -45,7 +71,7 @@ export async function loadTopicsList(
   const query = (options.query || "").trim().replace(/^#+/, "").toLocaleLowerCase("zh-CN");
   const sort = options.sort || "default";
 
-  const [topicsRes, statsRes, followRes] = await Promise.all([
+  const [topicsRes, statsRes, followRes, coversRes] = await Promise.all([
     db
       .from("interest_tags")
       .select("id,name,channel,is_custom")
@@ -55,10 +81,17 @@ export async function loadTopicsList(
       .order("id"),
     db.rpc("get_topic_stats"),
     db.from("topic_follows").select("topic_id,user_id").limit(5000),
+    db.from("topic_covers").select("topic_id,cover_url,accent,template_id,description"),
   ]);
 
   dbError(topicsRes.error);
   dbError(statsRes.error);
+
+  const coversById = new Map<number, TopicCoverRow>(
+    (!coversRes.error && Array.isArray(coversRes.data) ? (coversRes.data as TopicCoverRow[]) : []).map(
+      (row) => [Number(row.topic_id), row],
+    ),
+  );
 
   const statsById = new Map<number, TopicStatsRow>(
     ((statsRes.data || []) as TopicStatsRow[]).map((row) => [Number(row.topic_id), row]),
@@ -88,13 +121,14 @@ export async function loadTopicsList(
     .filter((topic) => !query || topic.name.toLocaleLowerCase("zh-CN").includes(query))
     .map((topic) => {
       const stat = statsById.get(Number(topic.id));
+      const cover = coversById.get(Number(topic.id));
       const postCount = Number(stat?.post_count || 0);
       const participantCount = Number(stat?.participant_count || 0);
       const followerCount = followerCounts.get(Number(topic.id)) || 0;
       return {
         id: Number(topic.id),
         name: topic.name,
-        description: topicDescriptions[topic.name] || DEFAULT_TOPIC_DESC,
+        description: cover?.description?.trim() || topicDescriptions[topic.name] || DEFAULT_TOPIC_DESC,
         postCount,
         participantCount,
         followerCount,
@@ -102,6 +136,9 @@ export async function loadTopicsList(
         isCustom: Boolean(topic.is_custom),
         channel: topic.channel || "community",
         iconKey: getTopicIconKey(topic.name),
+        coverUrl: cover?.cover_url || null,
+        coverAccent: cover?.accent || null,
+        coverTemplateId: cover?.template_id || null,
       };
     });
 
@@ -152,7 +189,7 @@ export async function resolveTopicRecord(db: SupabaseClient, rawKey: string): Pr
     if (!Number.isSafeInteger(id) || id < 1) return null;
     const res = await db
       .from("interest_tags")
-      .select("id,name,channel,is_custom,active")
+      .select("id,name,channel,is_custom,created_by,active")
       .eq("id", id)
       .eq("active", true)
       .maybeSingle();
@@ -162,7 +199,7 @@ export async function resolveTopicRecord(db: SupabaseClient, rawKey: string): Pr
 
   const exact = await db
     .from("interest_tags")
-    .select("id,name,channel,is_custom,active")
+    .select("id,name,channel,is_custom,created_by,active")
     .ilike("name", cleaned)
     .eq("active", true)
     .is("merged_into_id", null)
@@ -194,7 +231,7 @@ export async function loadTopicDetail(
     options.channel === "community" || options.channel === "ai" ? options.channel : "all";
   const nowIso = new Date().toISOString();
 
-  const [statRowsRes, followCountRes, myFollowRes, linkRowsRes, eventsRes] = await Promise.all([
+  const [statRowsRes, followCountRes, myFollowRes, linkRowsRes, eventsRes, coverRowRes, editable] = await Promise.all([
     db.rpc("get_topic_stats"),
     db.from("topic_follows").select("topic_id", { count: "exact", head: true }).eq("topic_id", topicId),
     options.userId
@@ -221,7 +258,15 @@ export async function loadTopicDetail(
       .lte("starts_at", nowIso)
       .gt("ends_at", nowIso)
       .order("ends_at"),
+    db
+      .from("topic_covers")
+      .select("topic_id,cover_url,storage_path,accent,template_id,description")
+      .eq("topic_id", topicId)
+      .maybeSingle(),
+    canEditTopicCover(db, record, options.userId),
   ]);
+
+  const coverRow = (!coverRowRes.error && coverRowRes.data ? coverRowRes.data : null) as TopicCoverRow | null;
 
   dbError(statRowsRes.error);
   dbError(linkRowsRes.error);
@@ -420,13 +465,17 @@ export async function loadTopicDetail(
     topic: {
       id: topicId,
       name: record.name,
-      description: topicDescriptions[record.name] || DEFAULT_TOPIC_DESC,
+      description: coverRow?.description?.trim() || topicDescriptions[record.name] || DEFAULT_TOPIC_DESC,
       postCount,
       participantCount,
       followerCount,
       following: Boolean(myFollowRes.data),
       isCustom: Boolean(record.is_custom),
       iconKey: getTopicIconKey(record.name),
+      coverUrl: coverRow?.cover_url || null,
+      coverAccent: coverRow?.accent || null,
+      coverTemplateId: coverRow?.template_id || null,
+      canEditCover: editable,
     },
     items,
     total,

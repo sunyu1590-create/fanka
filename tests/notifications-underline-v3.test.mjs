@@ -71,11 +71,11 @@ test("v3.4 通知中心双端功能修复与 UI 改版", () => {
 });
 
 test("v3.4 版本号同步", () => {
-  assert.match(read("package.json"), /"version": "2\.78\.98"/);
-  assert.match(read("lib/release-notes.ts"), /version: "2\.78\.98"/);
+  assert.match(read("package.json"), /"version": "2\.78\.99"/);
+  assert.match(read("lib/release-notes.ts"), /version: "2\.78\.99"/);
   const gradle = read("android-native/app/build.gradle.kts");
-  assert.match(gradle, /versionCode = 189/);
-  assert.match(gradle, /versionName = "2.40.54"/);
+  assert.match(gradle, /versionCode = 190/);
+  assert.match(gradle, /versionName = "2.40.55"/);
   const about = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
   assert.match(about, /NativeRelease\(152, "2026\.12\.16"/);
 });

@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, ChevronRight, Clock3, Flame, Hash, Layers, Loader2, RotateCcw, Search, Sparkles, TrendingUp, UserRound, X } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronRight, Clock3, Flame, Hash, Layers, LayoutGrid, List, Loader2, RotateCcw, Search, Sparkles, TrendingUp, UserRound, X } from "lucide-react";
 import { cloudFetch, publicRequest } from "@/lib/cloud";
 import { trackSearchClick } from "@/lib/track";
-import ChoiceSelect from "./ChoiceSelect";
 import { TopicIcon } from "./TopicIcon";
+import "./search-v3.css";
 
 type PostHit = {
   type: "post"; id: string; clientId: number; title: string; excerpt: string; cover: string | null;
@@ -93,6 +93,17 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
   const [history, setHistory] = useState<string[]>([]);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("all");
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>("relevance");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("heika-search-view");
+      if (saved === "grid" || saved === "list") setViewMode(saved);
+    } catch {}
+  }, []);
+  const changeViewMode = (mode: "list" | "grid") => {
+    setViewMode(mode);
+    try { localStorage.setItem("heika-search-view", mode); } catch {}
+  };
   const [payload, setPayload] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -237,12 +248,12 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
   const counts = payload?.counts;
   const resultItems = payload?.items || [];
 
-  return <section className="page search-page search-page-v2" aria-label="搜索">
-    <div className="search-topline">
-      <button type="button" className="search-back" onClick={onBack} aria-label="返回"><ArrowLeft size={19} /></button>
-      <form className="search-page-form" role="search" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        <label className="search-page-field">
-          <Search size={17} aria-hidden="true" />
+  return <section className="page search-page search-page-v2 search-page-v3" aria-label="搜索">
+    <div className="search-v3-topline">
+      <button type="button" className="search-v3-back" onClick={onBack} aria-label="返回"><ArrowLeft size={18} /></button>
+      <form className="search-v3-form" role="search" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+        <label className="search-v3-field">
+          <Search size={16} aria-hidden="true" />
           <input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -252,9 +263,9 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
             maxLength={60}
             autoComplete="off"
           />
-          {draft && <button type="button" aria-label="清除搜索词" onClick={() => { setDraft(""); setSuggestOpen(false); }}><X size={15} /></button>}
+          {draft && <button type="button" aria-label="清除搜索词" onClick={() => { setDraft(""); setSuggestOpen(false); }}><X size={14} /></button>}
         </label>
-        <button className="search-page-submit" type="submit" disabled={!draft.trim()}>搜索</button>
+        <button className="search-v3-submit" type="submit" disabled={!draft.trim()}>搜索</button>
       </form>
       {suggestOpen && (suggestions.items.length > 0 || suggestions.correction) && <div className="search-suggest-panel">
         {suggestions.correction && <div className="search-suggest-fix"><span>你是不是想找</span><button type="button" onClick={() => { setDraft(suggestions.correction || ""); submit(suggestions.correction || ""); }}>{suggestions.correction}</button></div>}
@@ -325,37 +336,123 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
 
       {homeLoading && <p className="search-hot-mode"><Loader2 size={13} className="spin" /> 正在准备搜索首页…</p>}
     </div> : <>
-      <div className="search-result-toolbar">
-        <div className="search-result-tabs" role="tablist" aria-label="搜索范围">
-          {TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "selected" : ""} onClick={() => rerun(key, sort)}>
+      <div className="search-v3-seg-wrap">
+        <div className="search-v3-seg-track" role="tablist" aria-label="搜索范围">
+          {TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={`search-v3-seg-item${tab === key ? " is-active" : ""}`} onClick={() => rerun(key, sort)}>
             {label}{counts && key !== "all" ? <i>{counts[key as keyof typeof counts] || 0}</i> : null}
           </button>)}
         </div>
-        <div className="search-result-sort">
-          <ChoiceSelect label="排序方式" value={sort} onChange={(value) => rerun(tab, value as typeof sort)} options={SORTS.map(([value, label]) => ({ value, label }))}/>
+      </div>
+
+      <div className="search-v3-toolbar">
+        <div className="search-v3-sorts" role="group" aria-label="排序方式">
+          {SORTS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`search-v3-sort-chip${sort === value ? " is-active" : ""}`}
+              aria-pressed={sort === value}
+              onClick={() => rerun(tab, value as typeof sort)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
+        {tab !== "people" && tab !== "topics" && (
+          <div className="search-v3-view-toggle" role="group" aria-label="视图切换">
+            <button
+              type="button"
+              className={`search-v3-view-btn${viewMode === "list" ? " is-active" : ""}`}
+              aria-label="列表视图"
+              aria-pressed={viewMode === "list"}
+              onClick={() => changeViewMode("list")}
+            >
+              <List size={14} />
+            </button>
+            <button
+              type="button"
+              className={`search-v3-view-btn${viewMode === "grid" ? " is-active" : ""}`}
+              aria-label="方格视图"
+              aria-pressed={viewMode === "grid"}
+              onClick={() => changeViewMode("grid")}
+            >
+              <LayoutGrid size={14} />
+            </button>
+          </div>
+        )}
       </div>
 
       {error && <div className="search-state search-error"><span>{error}</span><button type="button" onClick={() => void load({ page: 1, append: false, tab, sort, term: query })}><RotateCcw size={13} />重试</button></div>}
 
       {loading && !payload && <div className="search-skeleton-list"><i /><i /><i /><i /></div>}
 
+      {payload && tab === "all" && payload.topics.length > 0 && (
+        <div className="search-v3-section">
+          <div className="search-v3-section-head">
+            <strong>话题</strong>
+            <button type="button" onClick={() => rerun("topics", sort)}>{payload.topics.length} 条 · 查看全部</button>
+          </div>
+          <div className="search-v3-topic-list">
+            {payload.topics.slice(0, 3).map((topic) => (
+              <button type="button" key={topic.id} className="search-v3-topic-row" onClick={() => onOpenTopic(topic.name)}>
+                <TopicIcon name={topic.name} size="sm" variant="badge" />
+                <span className="search-v3-topic-copy">
+                  <strong>{topic.name}</strong>
+                  {topic.count > 0 && <small>{topic.count} 篇内容</small>}
+                </span>
+                <ChevronRight size={14} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {payload && tab !== "people" && tab !== "topics" && <>
-        {resultItems.map((item) => item.type === "series"
-          ? <button key={`series-${item.id}`} type="button" className="search-series-row" onClick={() => openSeries(item)}>
-            <span className="search-series-cover"><Cover id={item.id} title={item.title} cover={item.cover} kind={item.kind} /></span>
-            <span className="search-series-copy">
-              <strong>{item.title}</strong>
-              <span>{item.excerpt || "持续更新中"}</span>
-              <small>{KIND[item.kind] || "合集"} · {item.chapters} 篇 · {item.author?.name || "创作者"} · {relative(item.updatedAt)}</small>
-            </span>
-            <span className="search-type-badge">合集</span>
-          </button>
-          : <button key={`post-${item.id}`} type="button" className="search-post-result" onClick={(event) => openPost(item, event.currentTarget)}>
-            <span className="search-post-thumbnail">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <BookOpen size={18} />}<small>{item.tag || (item.channel === "ai" ? "AI" : "作品")}</small></span>
-            <span className="search-post-copy"><strong>{item.title}</strong><span>{item.excerpt}</span><small>{item.author?.name || "创作者"} · {item.channel === "ai" ? "AI 资源" : "作品"} · {relative(item.createdAt)}</small></span>
-            <span className="search-type-badge">{item.channel === "ai" ? "AI" : "作品"}</span>
-          </button>)}
+        {viewMode === "list" ? (
+          <div className="search-v3-list">
+            {resultItems.map((item) => item.type === "series"
+              ? <button key={`series-${item.id}`} type="button" className="search-v3-row" onClick={() => openSeries(item)}>
+                <span className="search-v3-thumb">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" /> : <Layers size={16} />}</span>
+                <span className="search-v3-row-copy">
+                  <strong>{item.title}</strong>
+                  <small>{KIND[item.kind] || "合集"} · {item.chapters} 篇 · {item.author?.name || "创作者"} · {relative(item.updatedAt)}</small>
+                </span>
+                <span className="search-v3-badge">合集</span>
+              </button>
+              : <button key={`post-${item.id}`} type="button" className="search-v3-row" onClick={(event) => openPost(item, event.currentTarget)}>
+                <span className="search-v3-thumb">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <BookOpen size={16} />}</span>
+                <span className="search-v3-row-copy">
+                  <strong>{item.title}</strong>
+                  <small>{item.author?.name || "创作者"} · {item.tag || (item.channel === "ai" ? "AI" : "作品")} · {relative(item.createdAt)}</small>
+                </span>
+                <span className="search-v3-badge">{item.channel === "ai" ? "AI" : "作品"}</span>
+              </button>)}
+          </div>
+        ) : (
+          <div className="search-v3-grid">
+            {resultItems.map((item) => item.type === "series"
+              ? <button key={`series-${item.id}`} type="button" className="search-v3-card" onClick={() => openSeries(item)}>
+                <span className="search-v3-card-media">
+                  {item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" /> : <Layers size={18} />}
+                  <span className="search-v3-card-pill">合集</span>
+                </span>
+                <span className="search-v3-card-body">
+                  <strong>{item.title}</strong>
+                  <small>{item.chapters} 篇 · {item.author?.name || "创作者"}</small>
+                </span>
+              </button>
+              : <button key={`post-${item.id}`} type="button" className="search-v3-card" onClick={(event) => openPost(item, event.currentTarget)}>
+                <span className="search-v3-card-media">
+                  {item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <BookOpen size={18} />}
+                  <span className="search-v3-card-pill">{item.tag || (item.channel === "ai" ? "AI" : "作品")}</span>
+                </span>
+                <span className="search-v3-card-body">
+                  <strong>{item.title}</strong>
+                  <small>{item.author?.name || "创作者"} · {relative(item.createdAt)}</small>
+                </span>
+              </button>)}
+          </div>
+        )}
         {!loading && !resultItems.length && <div className="search-state">
           <span>没有找到「{query}」相关内容。</span>
           <small>试试更短的关键词，或切换到合集 / 用户。</small>

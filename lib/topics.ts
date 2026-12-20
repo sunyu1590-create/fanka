@@ -102,6 +102,36 @@ export type TopicSort = "latest" | "hot" | "featured";
 export type TopicListSort = "default" | "hot" | "followers" | "latest";
 export type TopicChannelFilter = "all" | "community" | "ai";
 
+export const TOPIC_COVER_PRESETS = [
+  { id: "obsidian", label: "曜黑冷银", accent: "#8E96A4", gradient: "linear-gradient(135deg, #16181D 0%, #262A34 55%, #111216 100%)" },
+  { id: "glacier", label: "冰川冷蓝", accent: "#4A7FB5", gradient: "linear-gradient(135deg, #101926 0%, #1B3350 55%, #0D1118 100%)" },
+  { id: "slate-teal", label: "深海青灰", accent: "#3F8E8B", gradient: "linear-gradient(135deg, #0E1A1B 0%, #193A3A 55%, #0D1113 100%)" },
+  { id: "mist-violet", label: "暮烟紫灰", accent: "#7E6BA8", gradient: "linear-gradient(135deg, #171422 0%, #2F2647 55%, #100F16 100%)" },
+  { id: "graphite", label: "石墨雾白", accent: "#9CA3AF", gradient: "linear-gradient(135deg, #1C1E23 0%, #343841 55%, #141519 100%)" },
+] as const;
+
+export function getTopicAmbientAccent(iconKey: TopicIconKey | string | undefined, customAccent?: string | null): string {
+  if (customAccent && /^#[0-9a-f]{6}$/i.test(customAccent.trim())) return customAccent.trim();
+  switch (iconKey) {
+    case "camera": return "#6F88A8";
+    case "design": return "#8A7CA8";
+    case "tech":
+    case "code": return "#4A7FB5";
+    case "ai": return "#5E7CE2";
+    case "life":
+    case "travel": return "#3F8E8B";
+    case "art":
+    case "music": return "#9A6B8A";
+    case "game": return "#5B80B8";
+    case "emotion": return "#A86C7E";
+    case "knowledge":
+    case "book": return "#6B8B7E";
+    case "film": return "#7A7E99";
+    case "food": return "#9A7D65";
+    default: return "#8E96A4";
+  }
+}
+
 export type TopicSummary = {
   id: number;
   name: string;
@@ -113,6 +143,9 @@ export type TopicSummary = {
   isCustom?: boolean;
   channel?: string;
   iconKey?: TopicIconKey;
+  coverUrl?: string | null;
+  coverAccent?: string | null;
+  coverTemplateId?: string | null;
 };
 
 export type TopicEventSummary = {
@@ -167,7 +200,12 @@ export type TopicDetailPost = {
 };
 
 export type TopicDetailPayload = {
-  topic: Required<Pick<TopicSummary, "id" | "name" | "description" | "postCount" | "participantCount" | "followerCount" | "following" | "isCustom" | "iconKey">>;
+  topic: Required<Pick<TopicSummary, "id" | "name" | "description" | "postCount" | "participantCount" | "followerCount" | "following" | "isCustom" | "iconKey">> & {
+    coverUrl?: string | null;
+    coverAccent?: string | null;
+    coverTemplateId?: string | null;
+    canEditCover?: boolean;
+  };
   items: TopicDetailPost[];
   total: number;
   page: number;

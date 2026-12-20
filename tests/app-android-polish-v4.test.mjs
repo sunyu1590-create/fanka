@@ -35,7 +35,7 @@ test("v4 安卓端主流程与体验优化静态校验", async () => {
   assert.match(home, /PullToRefreshBox/);
   assert.match(home, /AppsHomeSkeleton/);
 
-  assert.match(read("package.json"), /"version": "2\.78\.98"/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 189/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2.40.54"/);
+  assert.match(read("package.json"), /"version": "2\.78\.99"/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 190/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2.40.55"/);
 });
