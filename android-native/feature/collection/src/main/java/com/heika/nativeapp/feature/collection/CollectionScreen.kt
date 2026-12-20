@@ -1,6 +1,9 @@
 package com.heika.nativeapp.feature.collection
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -65,6 +68,7 @@ import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.heikaElasticPress
 import com.heika.nativeapp.ui.heikaLikePop
+import com.heika.nativeapp.ui.heikaSharedSeriesCover
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.runtime.Composable
@@ -111,7 +115,7 @@ import com.heika.nativeapp.ui.heikaSmallCoverRequest
  * 阅读态 —— 紧凑竖版封面 + 基础信息 + 开始/继续阅读、收藏、分享 + 章节目录；
  * 管理态 —— 合集资料 / 章节管理 / 发布与审核三个分组，删除收进右上角「更多」。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun CollectionScreen(
     seriesId: String?,
@@ -123,6 +127,9 @@ fun CollectionScreen(
     onOpenCover: () -> Unit = {},
     // 网页保存封面后回来的刷新信号：变化即强制重拉，封面立即换成新的。
     refreshKey: Long = 0L,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     viewModel: CollectionViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -198,6 +205,9 @@ fun CollectionScreen(
                     onResume = { collection.resumeChapter?.let(onOpenChapter) },
                     onToggleFollow = viewModel::toggleFollow,
                     onToggleNotify = viewModel::setNotify,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharedElementsEnabled = sharedElementsEnabled,
                     onOpenChapter = { chapter ->
                         if (chapter.published) {
                             viewModel.recordProgress(chapter.id)
@@ -453,6 +463,7 @@ private fun CollectionGlassMenuRow(label: String, color: Color = MaterialTheme.c
     )
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun ReadBody(
     collection: HeikaCollection,
@@ -467,6 +478,9 @@ private fun ReadBody(
     onToggleNotify: (Boolean) -> Unit,
     onOpenChapter: (HeikaChapter) -> Unit,
     onScrolledChange: (Boolean) -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
@@ -485,7 +499,17 @@ private fun ReadBody(
         state = listState,
         contentPadding = PaddingValues(bottom = bottomPadding),
     ) {
-        item { CollectionSummary(collection, imageLoader, topPadding, onAuthor) }
+        item {
+            CollectionSummary(
+                collection = collection,
+                imageLoader = imageLoader,
+                topPadding = topPadding,
+                onAuthor = onAuthor,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                sharedElementsEnabled = sharedElementsEnabled,
+            )
+        }
         item { CollectionActions(collection, busy, onResume = onResume, onToggleFollow = onToggleFollow, onToggleNotify = onToggleNotify, onManage = onManage) }
         if (collection.publishedCount > 0) item { ReadingProgress(collection) }
         reviewNoteOrState(collection)?.let { note ->
@@ -632,8 +656,17 @@ private fun ReviewStrip(title: String, text: String, tone: String) {
 }
 
 /** 紧凑封面：竖版 3:4 放在左侧，右侧是名称 / 作者 / 类型 / 状态 / 章数，没有封面时用品牌色渐变占位。 */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun CollectionSummary(collection: HeikaCollection, imageLoader: coil3.ImageLoader, topPadding: Dp, onAuthor: () -> Unit) {
+private fun CollectionSummary(
+    collection: HeikaCollection,
+    imageLoader: coil3.ImageLoader,
+    topPadding: Dp,
+    onAuthor: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+) {
     val bgColor = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxWidth()) {
         collection.coverUrl?.let { cover ->
@@ -676,6 +709,14 @@ private fun CollectionSummary(collection: HeikaCollection, imageLoader: coil3.Im
                     Modifier
                         .width(96.dp)
                         .aspectRatio(0.75f)
+                        .heikaSharedSeriesCover(
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            seriesId = collection.id,
+                            isDetail = true,
+                            enabled = sharedElementsEnabled,
+                            sourceCornerRadius = 9.dp,
+                        )
                         .shadow(10.dp, RoundedCornerShape(14.dp))
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)

@@ -99,6 +99,7 @@ import com.heika.nativeapp.ui.HeikaSolidBadgeSurface
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.LocalHeikaTitleTextScale
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.heikaSharedPostImage
 import com.heika.nativeapp.ui.heikaSharedPostMeta
 import com.heika.nativeapp.ui.sharedAuthorKey
@@ -198,6 +199,9 @@ fun DiscoveryScreen(
                 modifier = Modifier.fillMaxSize(),
                 topContentPadding = headerTopOffset,
                 onScrolledChange = { seriesScrolled = it },
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                sharedElementsEnabled = sharedElementsEnabled,
             )
         } else {
             val gridState = if (filter.channel == "community") communityGrid else aiGrid
@@ -224,7 +228,13 @@ fun DiscoveryScreen(
                     aiEntry = if (filter.channel == "ai") {
                         {
                             Column {
-                                AiHotSections(onOpenPost = onOpenPostById, onOpenSeries = onOpenSeries)
+                                AiHotSections(
+                                    onOpenPost = onOpenPostById,
+                                    onOpenSeries = onOpenSeries,
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                    sharedElementsEnabled = sharedElementsEnabled,
+                                )
                                 HorizontalDivider(
                                     modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
                                     thickness = 0.5.dp,
@@ -581,6 +591,7 @@ private fun RecentOpenedCard(
             isDetail = false,
             enabled = true,
             sourceCornerRadius = 9.dp,
+            sourceTag = "recent",
         )
     } else Modifier
     Row(
@@ -588,7 +599,10 @@ private fun RecentOpenedCard(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (dark) .5f else .95f), shape)
-            .clickable(onClick = onClick)
+            .clickable {
+                HeikaSharedSourceTracker.selectPost(item.key, "recent")
+                onClick()
+            }
             .padding(9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -681,6 +695,7 @@ private fun DiscoveryAdCard(
                     isDetail = false,
                     enabled = true,
                     sourceCornerRadius = 10.dp,
+                    sourceTag = "ad",
                 )
             } else Modifier
             Image(
@@ -969,7 +984,10 @@ internal fun FeedGrid(
         if (ad != null) item(key = "discovery-ad", span = StaggeredGridItemSpan.FullLine) {
             DiscoveryAdCard(
                 ad = ad,
-                onClick = { onPost(ad.post) },
+                onClick = {
+                    HeikaSharedSourceTracker.selectPost(ad.post.sharedImageKey(), "ad")
+                    onPost(ad.post)
+                },
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedElementsEnabled = sharedElementsEnabled,
@@ -1020,7 +1038,17 @@ internal fun FeedGrid(
             contentType = { "feed-card" },
         ) { index ->
             val post = posts[index] ?: return@items
-            FeedCard(post, onClick = { onPost(post) }, hazeState = null, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
+            FeedCard(
+                post,
+                onClick = {
+                    HeikaSharedSourceTracker.selectPost(post.sharedImageKey(), "")
+                    onPost(post)
+                },
+                hazeState = null,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                sharedElementsEnabled = sharedElementsEnabled,
+            )
         }
         // 游客探索页只放行前 8 张，后面换成登录墙（与网页端口径一致）。
         if (!loggedIn && posts.itemCount > 0) item(span = StaggeredGridItemSpan.FullLine) {

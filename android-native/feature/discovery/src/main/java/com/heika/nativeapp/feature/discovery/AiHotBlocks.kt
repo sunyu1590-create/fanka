@@ -1,5 +1,8 @@
 package com.heika.nativeapp.feature.discovery
 
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +55,8 @@ import com.heika.nativeapp.data.HeikaSeriesCard
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaPulseBlock
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
+import com.heika.nativeapp.ui.heikaSharedSeriesCover
 import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
@@ -94,11 +99,15 @@ class AiHotViewModel @Inject constructor(private val repository: HeikaRepository
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun AiHotSections(
     onOpenPost: (String) -> Unit,
     onOpenSeries: (String) -> Unit,
     modifier: Modifier = Modifier,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     viewModel: AiHotViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -133,7 +142,15 @@ fun AiHotSections(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.series, key = { "ai-series-${it.id}" }) { card ->
-                        AiSeriesCard(card) { onOpenSeries(card.id) }
+                        AiSeriesCard(
+                            card = card,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            sharedElementsEnabled = sharedElementsEnabled,
+                        ) {
+                            HeikaSharedSourceTracker.selectSeries(card.id, "ai-series")
+                            onOpenSeries(card.id)
+                        }
                     }
                 }
             }
@@ -220,8 +237,15 @@ private fun HotRankRow(item: HeikaRankItem, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun AiSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
+private fun AiSeriesCard(
+    card: HeikaSeriesCard,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+    onClick: () -> Unit,
+) {
     // 统一 3:4 封面 + 统一卡宽 + 标题固定两行高度：
     // 同一行里每张卡的正文起点、统计行位置完全对齐，横向滑动时不会参差。
     Column(
@@ -230,6 +254,15 @@ private fun AiSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(AiSeriesCoverRatio)
+                .heikaSharedSeriesCover(
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    seriesId = card.id,
+                    isDetail = false,
+                    enabled = sharedElementsEnabled,
+                    sourceCornerRadius = 9.dp,
+                    sourceTag = "ai-series",
+                )
                 .clip(RoundedCornerShape(9.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {

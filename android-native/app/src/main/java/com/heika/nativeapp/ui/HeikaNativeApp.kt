@@ -499,7 +499,7 @@ fun HeikaNativeApp(
                         onAiResources = { nav.navigate("ai-resources") },
                         onOpenMall = { nav.navigate("mall") },
                         onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
-                        onOpenPostById = { id -> openDestination(HeikaDestination.CommunityPost(id.toIntOrNull() ?: 0, id)) },
+                        onOpenPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
                         onLogin = { nav.navigate("account") },
                         onPost = openPost,
                         hazeState = hazeState,
@@ -621,6 +621,9 @@ fun HeikaNativeApp(
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
                         onOpenSearch = { nav.navigate("search") },
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = this,
+                        sharedElementsEnabled = sharedEnabled,
                     )
                 }
                 composable(
@@ -661,6 +664,9 @@ fun HeikaNativeApp(
                         onOpenDeveloperProfile = { devSlug -> nav.navigate("apps-developer-profile/${Uri.encode(devSlug)}") },
                         onOpenPost = { postKey -> nav.navigate("post/${Uri.encode(postKey)}") },
                         onShareApp = { app -> shareNativeApp(context, app) },
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = this,
+                        sharedElementsEnabled = sharedEnabled,
                     )
                 }
                 composable("apps-acquisitions") {
@@ -849,6 +855,9 @@ fun HeikaNativeApp(
                             }
                         },
                         refreshKey = coverTick,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = this,
+                        sharedElementsEnabled = sharedEnabled,
                     )
                 }
                 composable(
@@ -1521,8 +1530,8 @@ fun HeikaNativeApp(
                 )
             }
             ForegroundNoticeHost(
-                // 下移至顶栏正下方，避免遮挡频道切换器与顶部按钮。
-                modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(top = 60.dp, start = 16.dp, end = 16.dp),
+                // 下移至顶栏正下方，应用中心首页再额外避让筛选标签行，避免遮挡交互按钮。
+                modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(top = if (appsSelectedTab == "home") 104.dp else 64.dp, start = 16.dp, end = 16.dp),
                 hazeState = hazeState,
                 onOpen = { item ->
                     val action = item.actionUrl.orEmpty()
@@ -1684,6 +1693,7 @@ private fun shareNativeApp(context: android.content.Context, app: HeikaAppItem) 
     )
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun AppsNativePathHost(
     rawPath: String,

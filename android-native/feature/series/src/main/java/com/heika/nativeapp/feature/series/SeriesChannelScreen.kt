@@ -2,6 +2,9 @@ package com.heika.nativeapp.feature.series
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,8 +62,10 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaPulseBlock
 import com.heika.nativeapp.ui.HeikaPulseLine
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaElasticPress
+import com.heika.nativeapp.ui.heikaSharedSeriesCover
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
 
 private val SORTS = listOf("recommended" to "推荐", "hot" to "热门", "updated" to "更新", "new" to "最新", "follows" to "收藏")
@@ -69,6 +74,7 @@ private val SORTS = listOf("recommended" to "推荐", "hot" to "热门", "update
  * 合集频道：分类 → 本周精选 → 继续阅读（无记录隐藏）→ 近期热门 → 最近更新 → 为你推荐 → 全部合集。
  * 每个分区只在有真实数据时渲染，数量不足时整块消失，不做占位假卡片。
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SeriesChannelPane(
     onOpenSeries: (String) -> Unit,
@@ -76,6 +82,9 @@ fun SeriesChannelPane(
     modifier: Modifier = Modifier,
     topContentPadding: Dp = 0.dp,
     onScrolledChange: (Boolean) -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     viewModel: SeriesChannelViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -141,11 +150,28 @@ fun SeriesChannelPane(
                         Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        FeaturedSeriesCard(lead, Modifier.weight(1.35f)) { onOpenSeries(lead.id) }
+                        FeaturedSeriesCard(
+                            lead,
+                            Modifier.weight(1.35f),
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            sharedElementsEnabled = sharedElementsEnabled,
+                        ) {
+                            HeikaSharedSourceTracker.selectSeries(lead.id, "series-featured")
+                            onOpenSeries(lead.id)
+                        }
                         if (rest.isNotEmpty()) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 rest.forEach { card ->
-                                    MiniSeriesRow(card) { onOpenSeries(card.id) }
+                                    MiniSeriesRow(
+                                        card,
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        sharedElementsEnabled = sharedElementsEnabled,
+                                    ) {
+                                        HeikaSharedSourceTracker.selectSeries(card.id, "series-mini")
+                                        onOpenSeries(card.id)
+                                    }
                                 }
                             }
                         }
@@ -164,7 +190,15 @@ fun SeriesChannelPane(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(data.trending, key = { "trend-${it.id}" }) { card ->
-                            TrendingSeriesCard(card) { onOpenSeries(card.id) }
+                            TrendingSeriesCard(
+                                card,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                sharedElementsEnabled = sharedElementsEnabled,
+                            ) {
+                                HeikaSharedSourceTracker.selectSeries(card.id, "series-trending")
+                                onOpenSeries(card.id)
+                            }
                         }
                     }
                 }
@@ -185,7 +219,15 @@ fun SeriesChannelPane(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(visibleContinue, key = { "continue-${it.id}" }) { card ->
-                            ContinueSeriesCard(card) { onOpenSeries(card.id) }
+                            ContinueSeriesCard(
+                                card,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                sharedElementsEnabled = sharedElementsEnabled,
+                            ) {
+                                HeikaSharedSourceTracker.selectSeries(card.id, "series-continue")
+                                onOpenSeries(card.id)
+                            }
                         }
                     }
                     if (data.continueReading.size > 3) {
@@ -220,7 +262,15 @@ fun SeriesChannelPane(
                     Column(Modifier.padding(horizontal = 18.dp)) {
                         val updatedList = data.updated.take(6)
                         updatedList.forEachIndexed { index, card ->
-                            UpdatedSeriesRow(card) { onOpenSeries(card.id) }
+                            UpdatedSeriesRow(
+                                card,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                sharedElementsEnabled = sharedElementsEnabled,
+                            ) {
+                                HeikaSharedSourceTracker.selectSeries(card.id, "series-updated")
+                                onOpenSeries(card.id)
+                            }
                             if (index < updatedList.lastIndex) {
                                 HorizontalDivider(
                                     modifier = Modifier.padding(start = 41.dp, end = 2.dp),
@@ -249,7 +299,15 @@ fun SeriesChannelPane(
                     ) {
                         items(data.recommended, key = { "rec-${it.id}" }) { card ->
                             val resolved = if (card.coverUrl.isNullOrBlank()) card.copy(coverUrl = coverById[card.id]) else card
-                            RecommendSeriesCard(resolved) { onOpenSeries(card.id) }
+                            RecommendSeriesCard(
+                                resolved,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                sharedElementsEnabled = sharedElementsEnabled,
+                            ) {
+                                HeikaSharedSourceTracker.selectSeries(card.id, "series-rec")
+                                onOpenSeries(card.id)
+                            }
                         }
                     }
                 }
@@ -295,7 +353,16 @@ fun SeriesChannelPane(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     row.forEach { card ->
-                        SeriesGridCard(card, Modifier.weight(1f)) { onOpenSeries(card.id) }
+                        SeriesGridCard(
+                            card,
+                            Modifier.weight(1f),
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            sharedElementsEnabled = sharedElementsEnabled,
+                        ) {
+                            HeikaSharedSourceTracker.selectSeries(card.id, "series-all")
+                            onOpenSeries(card.id)
+                        }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -356,11 +423,34 @@ private fun SeriesChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 /** 封面：真实封面优先，缺图时用类型 + 标题的排版封面，不做灰色空块。 */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun SeriesCover(card: HeikaSeriesCard, modifier: Modifier = Modifier, compact: Boolean = false) {
+private fun SeriesCover(
+    card: HeikaSeriesCard,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    sourceTag: String = "",
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+) {
     val context = LocalContext.current
     var failed by remember(card.id) { mutableStateOf(false) }
-    Box(modifier.clip(RoundedCornerShape(if (compact) 6.dp else 9.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    val cornerRadius = if (compact) 6.dp else 9.dp
+    Box(
+        modifier
+            .heikaSharedSeriesCover(
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                seriesId = card.id,
+                isDetail = false,
+                enabled = sharedElementsEnabled,
+                sourceCornerRadius = cornerRadius,
+                sourceTag = sourceTag,
+            )
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
         val cover = card.coverUrl
         if (cover != null && !failed) {
             val request = remember(context, cover, card.id) {
@@ -419,8 +509,16 @@ private fun SeriesCover(card: HeikaSeriesCard, modifier: Modifier = Modifier, co
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun FeaturedSeriesCard(card: HeikaSeriesCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun FeaturedSeriesCard(
+    card: HeikaSeriesCard,
+    modifier: Modifier = Modifier,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+    onClick: () -> Unit,
+) {
     Column(
         modifier.clip(RoundedCornerShape(HeikaRadii.collectionCard))
             .background(MaterialTheme.colorScheme.surface)
@@ -428,7 +526,7 @@ private fun FeaturedSeriesCard(card: HeikaSeriesCard, modifier: Modifier = Modif
             .clickable(onClick = onClick),
     ) {
         Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SeriesCover(card, Modifier.width(74.dp).aspectRatio(.75f))
+            SeriesCover(card, Modifier.width(74.dp).aspectRatio(.75f), sourceTag = "series-featured", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
@@ -462,8 +560,15 @@ private fun FeaturedSeriesCard(card: HeikaSeriesCard, modifier: Modifier = Modif
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun MiniSeriesRow(card: HeikaSeriesCard, onClick: () -> Unit) {
+private fun MiniSeriesRow(
+    card: HeikaSeriesCard,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.chip))
             .background(MaterialTheme.colorScheme.surface)
@@ -473,7 +578,7 @@ private fun MiniSeriesRow(card: HeikaSeriesCard, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SeriesCover(card, Modifier.width(36.dp).aspectRatio(.75f), compact = true)
+        SeriesCover(card, Modifier.width(36.dp).aspectRatio(.75f), compact = true, sourceTag = "series-mini", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 2, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
             Text("${card.chapters} 篇 · ${card.followCount} 收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -481,8 +586,15 @@ private fun MiniSeriesRow(card: HeikaSeriesCard, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun ContinueSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
+private fun ContinueSeriesCard(
+    card: HeikaSeriesCard,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(HeikaRadii.chip))
             .background(MaterialTheme.colorScheme.surface)
@@ -492,7 +604,7 @@ private fun ContinueSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SeriesCover(card, Modifier.width(42.dp).aspectRatio(.75f), compact = true)
+        SeriesCover(card, Modifier.width(42.dp).aspectRatio(.75f), compact = true, sourceTag = "series-continue", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Column(Modifier.widthIn(max = 170.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("已读 ${card.readCount}/${card.chapters} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.5.sp)
@@ -503,11 +615,18 @@ private fun ContinueSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun TrendingSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
+private fun TrendingSeriesCard(
+    card: HeikaSeriesCard,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+    onClick: () -> Unit,
+) {
     Column(Modifier.width(112.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box {
-            SeriesCover(card, Modifier.fillMaxWidth().aspectRatio(.75f))
+            SeriesCover(card, Modifier.fillMaxWidth().aspectRatio(.75f), sourceTag = "series-trending", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
             Text(
                 "${card.rank}".padStart(2, '0'),
                 Modifier.padding(6.dp).clip(RoundedCornerShape(5.dp))
@@ -532,14 +651,21 @@ private fun SeriesSectionDivider() {
     )
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun UpdatedSeriesRow(card: HeikaSeriesCard, onClick: () -> Unit) {
+private fun UpdatedSeriesRow(
+    card: HeikaSeriesCard,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.chip)).clickable(onClick = onClick).padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SeriesCover(card, Modifier.width(30.dp).aspectRatio(.75f), compact = true)
+        SeriesCover(card, Modifier.width(30.dp).aspectRatio(.75f), compact = true, sourceTag = "series-updated", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${card.kindLabel} · ${card.chapters} 篇 · ${card.authorName}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -548,19 +674,34 @@ private fun UpdatedSeriesRow(card: HeikaSeriesCard, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun RecommendSeriesCard(card: HeikaSeriesCard, onClick: () -> Unit) {
+private fun RecommendSeriesCard(
+    card: HeikaSeriesCard,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+    onClick: () -> Unit,
+) {
     Column(Modifier.width(126.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        SeriesCover(card, Modifier.fillMaxWidth().aspectRatio(.75f))
+        SeriesCover(card, Modifier.fillMaxWidth().aspectRatio(.75f), sourceTag = "series-rec", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(card.reason ?: "${card.kindLabel} · ${card.chapters} 篇", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun SeriesGridCard(card: HeikaSeriesCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SeriesGridCard(
+    card: HeikaSeriesCard,
+    modifier: Modifier = Modifier,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
+    onClick: () -> Unit,
+) {
     Column(modifier.clip(RoundedCornerShape(HeikaRadii.collectionCard)).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        SeriesCover(card, Modifier.fillMaxWidth().aspectRatio(.75f))
+        SeriesCover(card, Modifier.fillMaxWidth().aspectRatio(.75f), sourceTag = "series-all", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${card.kindLabel} · ${card.chapters} 篇 · ${card.authorName}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(timeAgo(card.updatedAt), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f), fontSize = 8.sp)

@@ -111,11 +111,12 @@ fun ForegroundNoticeHost(
 
     val motion = LocalHeikaMotion.current
     val reduceMotion = motion.turboPerformance || motion.mode == "reduce"
+    val noticeMs = com.heika.nativeapp.ui.HeikaMotion.scaled(com.heika.nativeapp.ui.HeikaMotion.transition, motion.mode, motion.speed)
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = if (reduceMotion) fadeIn(tween(110)) else slideInVertically(tween(220)) { -it / 2 } + fadeIn(tween(200)),
-        exit = if (reduceMotion) fadeOut(tween(90)) else slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(160)),
+        enter = if (reduceMotion) fadeIn(tween(110)) else slideInVertically(tween(noticeMs, easing = com.heika.nativeapp.ui.HeikaMotion.openEasing)) { -it / 2 } + fadeIn(tween((noticeMs * 0.85f).toInt().coerceAtLeast(100))),
+        exit = if (reduceMotion) fadeOut(tween(90)) else slideOutVertically(tween((noticeMs * 0.8f).toInt().coerceAtLeast(90), easing = com.heika.nativeapp.ui.HeikaMotion.closeEasing)) { -it / 2 } + fadeOut(tween((noticeMs * 0.7f).toInt().coerceAtLeast(80))),
     ) {
         val isDark = LocalHeikaDark.current
         val isSelection = transient?.kind == HeikaNoticeKind.SELECTION

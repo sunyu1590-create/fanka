@@ -69,6 +69,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.Brush
 import coil3.compose.AsyncImage
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -95,11 +98,13 @@ import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.heikaLikePop
+import com.heika.nativeapp.ui.heikaSharedAppIcon
+import com.heika.nativeapp.ui.heikaSharedAppText
 import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun AppDetailScreen(
     slug: String,
@@ -108,6 +113,9 @@ fun AppDetailScreen(
     onOpenDeveloperProfile: (String) -> Unit,
     onOpenPost: (String) -> Unit,
     onShareApp: (HeikaAppItem) -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     viewModel: AppDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -294,6 +302,15 @@ fun AppDetailScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(68.dp)
+                                            .heikaSharedAppIcon(
+                                                sharedTransitionScope = sharedTransitionScope,
+                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                slug = app.slug,
+                                                isDetail = true,
+                                                enabled = sharedElementsEnabled,
+                                                sourceCornerRadius = 10.dp,
+                                                targetCornerRadius = 16.dp,
+                                            )
                                             .clip(RoundedCornerShape(16.dp))
                                             .border(0.6.dp, if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
                                     ) {
@@ -304,12 +321,41 @@ fun AppDetailScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            Text(app.name, color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                app.name,
+                                                modifier = Modifier.heikaSharedAppText(
+                                                    sharedTransitionScope = sharedTransitionScope,
+                                                    animatedVisibilityScope = animatedVisibilityScope,
+                                                    slug = app.slug,
+                                                    part = "title",
+                                                    isDetail = true,
+                                                    enabled = sharedElementsEnabled,
+                                                ),
+                                                color = p.ink,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                             if (app.developer?.verified == true) {
                                                 AppTier3Badge("官方认证", accent = p.gold)
                                             }
                                         }
-                                        Text(app.tagline, color = p.ink2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            app.tagline,
+                                            modifier = Modifier.heikaSharedAppText(
+                                                sharedTransitionScope = sharedTransitionScope,
+                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                slug = app.slug,
+                                                part = "tagline",
+                                                isDetail = true,
+                                                enabled = sharedElementsEnabled,
+                                            ),
+                                            color = p.ink2,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),

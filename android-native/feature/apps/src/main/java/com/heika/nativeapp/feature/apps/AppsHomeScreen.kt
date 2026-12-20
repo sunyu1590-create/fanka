@@ -1,6 +1,9 @@
 package com.heika.nativeapp.feature.apps
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,12 +66,15 @@ import com.heika.nativeapp.data.AppSection
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.heikaElasticPress
+import com.heika.nativeapp.ui.heikaSharedAppIcon
+import com.heika.nativeapp.ui.heikaSharedAppText
 import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun AppsHomeScreen(
     onOpenDiscover: (query: String, category: String, sort: String, openSource: Boolean, channel: String) -> Unit,
@@ -79,6 +85,9 @@ fun AppsHomeScreen(
     onBackToMain: () -> Unit,
     onOpenMall: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     viewModel: AppsHomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -91,12 +100,17 @@ fun AppsHomeScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refreshLocal()
+        val smartPrefs = context.getSharedPreferences("heika_smart_dismissed_v1", android.content.Context.MODE_PRIVATE)
+        val dismissedKeys = smartPrefs.getStringSet("dismissed", emptySet()).orEmpty()
         com.heika.nativeapp.ui.HeikaSmartAdvisor.checkPendingAppDraft(
             context = context,
             smartEnabled = motion.smartPrompts,
-            dismissed = emptySet(),
+            dismissed = dismissedKeys,
             onResumeDraft = onOpenPublish,
-            onDismissForever = {},
+            onDismissForever = { key ->
+                val updated = smartPrefs.getStringSet("dismissed", emptySet()).orEmpty() + key
+                smartPrefs.edit().putStringSet("dismissed", updated).apply()
+            },
         )
     }
 
@@ -265,8 +279,18 @@ fun AppsHomeScreen(
                                                 app = primary,
                                                 acquired = primary.slug in state.acquiredSlugs,
                                                 width = cardWidth,
-                                                onOpen = { onOpenAppDetail(primary.slug) },
-                                                onCta = { viewModel.quickAcquireHint(primary); onOpenAppDetail(primary.slug) },
+                                                sharedTransitionScope = sharedTransitionScope,
+                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                sharedElementsEnabled = sharedElementsEnabled,
+                                                onOpen = {
+                                                    HeikaSharedSourceTracker.selectApp(primary.slug, "apps-hero")
+                                                    onOpenAppDetail(primary.slug)
+                                                },
+                                                onCta = {
+                                                    viewModel.quickAcquireHint(primary)
+                                                    HeikaSharedSourceTracker.selectApp(primary.slug, "apps-hero")
+                                                    onOpenAppDetail(primary.slug)
+                                                },
                                             )
                                         }
                                         item {
@@ -329,12 +353,44 @@ fun AppsHomeScreen(
                                                     Column(
                                                         modifier = Modifier
                                                             .width(68.dp)
-                                                            .clickable { onOpenAppDetail(app.slug) },
+                                                            .clickable {
+                                                                HeikaSharedSourceTracker.selectApp(app.slug, "apps-common")
+                                                                onOpenAppDetail(app.slug)
+                                                            },
                                                         horizontalAlignment = Alignment.CenterHorizontally,
                                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
-                                                        AppSquircleIcon(app.iconUrl, app.name, size = 52.dp, cornerRadius = 10.dp)
-                                                        Text(app.name, color = p.ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                                        Box(
+                                                            Modifier.heikaSharedAppIcon(
+                                                                sharedTransitionScope = sharedTransitionScope,
+                                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                                slug = app.slug,
+                                                                isDetail = false,
+                                                                enabled = sharedElementsEnabled,
+                                                                sourceCornerRadius = 10.dp,
+                                                                targetCornerRadius = 16.dp,
+                                                                sourceTag = "apps-common",
+                                                            ),
+                                                        ) {
+                                                            AppSquircleIcon(app.iconUrl, app.name, size = 52.dp, cornerRadius = 10.dp)
+                                                        }
+                                                        Text(
+                                                            app.name,
+                                                            modifier = Modifier.heikaSharedAppText(
+                                                                sharedTransitionScope = sharedTransitionScope,
+                                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                                slug = app.slug,
+                                                                part = "title",
+                                                                isDetail = false,
+                                                                enabled = sharedElementsEnabled,
+                                                                sourceTag = "apps-common",
+                                                            ),
+                                                            color = p.ink,
+                                                            fontSize = 12.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                        )
                                                     }
                                                 }
                                                 repeat(4 - rowItems.size) { Spacer(Modifier.width(68.dp)) }
@@ -466,11 +522,15 @@ fun AppsHomeScreen(
 }
 
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun FeatureEditorialCard(
     app: HeikaAppItem,
     acquired: Boolean,
     width: androidx.compose.ui.unit.Dp,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     onOpen: () -> Unit,
     onCta: () -> Unit,
 ) {
@@ -509,12 +569,56 @@ private fun FeatureEditorialCard(
             Text("01", color = mutedInk, fontSize = 11.sp)
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(app.name, color = titleInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(app.tagline.ifBlank { "黑卡编辑部本周精选的独立精品应用。" }, color = subInk, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                app.name,
+                modifier = Modifier.heikaSharedAppText(
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    slug = app.slug,
+                    part = "title",
+                    isDetail = false,
+                    enabled = sharedElementsEnabled,
+                    sourceTag = "apps-hero",
+                ),
+                color = titleInk,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                app.tagline.ifBlank { "黑卡编辑部本周精选的独立精品应用。" },
+                modifier = Modifier.heikaSharedAppText(
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    slug = app.slug,
+                    part = "tagline",
+                    isDetail = false,
+                    enabled = sharedElementsEnabled,
+                    sourceTag = "apps-hero",
+                ),
+                color = subInk,
+                fontSize = 12.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppSquircleIcon(app.iconUrl, app.name, size = 40.dp, cornerRadius = 10.dp)
+                Box(
+                    Modifier.heikaSharedAppIcon(
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        slug = app.slug,
+                        isDetail = false,
+                        enabled = sharedElementsEnabled,
+                        sourceCornerRadius = 10.dp,
+                        targetCornerRadius = 16.dp,
+                        sourceTag = "apps-hero",
+                    ),
+                ) {
+                    AppSquircleIcon(app.iconUrl, app.name, size = 40.dp, cornerRadius = 10.dp)
+                }
                 Column(Modifier.weight(1f)) {
                     Text(app.developer?.name ?: "独立开发者", color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(app.tagline.ifBlank { "本周精选" }, color = mutedInk, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
