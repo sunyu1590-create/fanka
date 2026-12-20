@@ -323,10 +323,7 @@ fun PostDetailScreen(
     // pair with the tapped card before the detail request starts or refreshes.
     val visiblePost = if (post != null && state.post?.sharedImageKey() != post.sharedImageKey()) post else state.post ?: post
     val dockHaze = rememberHazeState()
-    var menuMounted by remember { mutableStateOf(false) }
-    LaunchedEffect(moreOpen) {
-        if (moreOpen) menuMounted = true else { kotlinx.coroutines.delay(160); menuMounted = false }
-    }
+    // 同窗口二级液态玻璃右上角菜单：不再用旧的 menuMounted + delay(160) 截断或跳过展开动画，交由 HeikaJellyExpandMenu 统一托管。
     Box(Modifier.fillMaxSize()) {
     // 背景层与正文滚动层共同作为 dockHaze 离屏采样源，供底部评论栏与右上角同窗口三点菜单实时模糊采样。
     Box(Modifier.fillMaxSize().hazeSource(dockHaze)) {
@@ -959,7 +956,7 @@ fun PostDetailScreen(
         hazeState = dockHaze,
         visible = readingTopScrolled,
         baseColor = reading.page,
-        height = 104.dp,
+        height = 148.dp,
         modifier = Modifier.align(Alignment.TopCenter),
     )
     ReadingTopBar(
@@ -973,42 +970,66 @@ fun PostDetailScreen(
         customPalette = reading,
         hazeState = dockHaze,
         trailing = { glassEnabled ->
+            val triggerAlpha by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (moreOpen) 0f else 1f,
+                animationSpec = tween(100),
+                label = "detail-more-trigger-alpha",
+            )
+            val triggerScale by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (moreOpen) 0.72f else 1f,
+                animationSpec = tween(120),
+                label = "detail-more-trigger-scale",
+            )
             com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(
                 onClick = { moreOpen = !moreOpen },
                 hazeState = dockHaze,
                 size = 40.dp,
                 glassEnabled = glassEnabled,
+                modifier = Modifier.graphicsLayer {
+                    alpha = triggerAlpha
+                    scaleX = triggerScale
+                    scaleY = triggerScale
+                },
             ) {
                 Icon(HeikaIcons.More, "更多操作", tint = reading.title, modifier = Modifier.size(19.dp))
             }
         },
     )
-    // 同窗口二级液态玻璃右上角菜单：放弃独立 Window 的 Popup，直接采样文章与封面像素 + 柔和背景遮罩 + 顶栏正下方清晰锚点。
+    // 同窗口二级液态玻璃右上角菜单：直接从右上角「•••」按钮位置水滴一体展开（无间隙、无旧 menuMounted 竞态）。
     BackHandler(enabled = moreOpen) { moreOpen = false }
-    if (menuMounted && state.post != null) {
-        val current = state.post!!
-        val menuDimAlpha by androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (moreOpen) 0.22f else 0f,
-            animationSpec = androidx.compose.animation.core.tween(160),
-            label = "reading-menu-dim",
-        )
+    val menuDimAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (moreOpen) 0.20f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(160),
+        label = "reading-menu-dim",
+    )
+    if (moreOpen || menuDimAlpha > 0.004f) {
         Box(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = menuDimAlpha))
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                    onClick = { moreOpen = false },
+                .then(
+                    if (moreOpen) Modifier.clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = { moreOpen = false },
+                    ) else Modifier,
                 ),
         )
+    }
+    state.post?.let { current ->
         Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 64.dp, end = 14.dp),
+                .padding(top = 9.dp, end = 12.dp),
         ) {
-            HeikaJellyExpandMenu(visible = moreOpen) {
+            HeikaJellyExpandMenu(
+                visible = moreOpen,
+                collapsedCornerRadius = 28.dp,
+                expandedCornerRadius = HeikaGlassTokens.menuRadius,
+                collapsedScaleX = 0.20f,
+                collapsedScaleY = 0.14f,
+            ) {
                 val menuShape = RoundedCornerShape(HeikaGlassTokens.menuRadius)
                 val darkMenu = com.heika.nativeapp.ui.LocalHeikaDark.current
                 HeikaGlassSurface(
@@ -1699,17 +1720,4 @@ private fun Modifier.detailContentReveal(enabled: Boolean, delayMillis: Int = 90
     }
 }
 
-/**
- * 下拉菜单的进出场：淡入并轻微放大，收起时反向播放，锚点在右上角。
- *
- * 单独抽成函数是有原因的：AnimatedVisibility 在 Column/Row 作用域里有同名的带 receiver 扩展，
- * 直接在 Popup 的 lambda 里调用会被解析成扩展版本并编译失败。这里没有 receiver，才会选到顶层函数。
- */
-@Composable
-private fun HeikaDropdownFade(visible: Boolean, content: @Composable () -> Unit) {
-    androidx.compose.animation.AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(130)) + scaleIn(initialScale = .94f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)),
-        exit = fadeOut(tween(110)) + scaleOut(targetScale = .96f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)),
-    ) { content() }
-}
+

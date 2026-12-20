@@ -267,7 +267,7 @@ fun DiscoveryScreen(
         HeikaProgressiveTopBackdrop(
             hazeState = localHaze,
             visible = headerScrolled,
-            height = headerTopOffset + 22.dp,
+            height = headerTopOffset + 60.dp,
             modifier = Modifier.align(Alignment.TopCenter),
         )
         BrandHeader(

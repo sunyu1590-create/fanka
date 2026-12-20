@@ -69,7 +69,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.Brush
 import coil3.compose.AsyncImage
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -897,7 +899,7 @@ fun AppDetailScreen(
             hazeState = hazeState,
             visible = headerScrolled,
             baseColor = p.bg,
-            height = 108.dp,
+            height = 152.dp,
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
@@ -962,7 +964,15 @@ fun AppDetailScreen(
                         Icon(HeikaIcons.Share, contentDescription = "分享应用", tint = p.ink, modifier = Modifier.size(17.dp))
                     }
                 }
-                HeikaLiquidGlassIconButton(onClick = { viewModel.setMoreMenuOpen(!state.moreMenuOpen) }, hazeState = hazeState, size = 38.dp, glassEnabled = glassEnabled) {
+                val appMoreAlpha by androidx.compose.animation.core.animateFloatAsState(if (state.moreMenuOpen) 0f else 1f, tween(100), label = "app-more-alpha")
+                val appMoreScale by androidx.compose.animation.core.animateFloatAsState(if (state.moreMenuOpen) 0.72f else 1f, tween(120), label = "app-more-scale")
+                HeikaLiquidGlassIconButton(
+                    onClick = { viewModel.setMoreMenuOpen(!state.moreMenuOpen) },
+                    hazeState = hazeState,
+                    size = 38.dp,
+                    glassEnabled = glassEnabled,
+                    modifier = Modifier.graphicsLayer { alpha = appMoreAlpha; scaleX = appMoreScale; scaleY = appMoreScale },
+                ) {
                     Icon(HeikaIcons.More, contentDescription = "更多", tint = p.ink, modifier = Modifier.size(17.dp))
                 }
             }
@@ -1038,13 +1048,17 @@ fun AppDetailScreen(
             }
         }
 
-        // 同窗口二级液态玻璃三点菜单（果冻水滴弹簧展开，极速模式自动退化为淡入淡出）
+        // 同窗口二级液态玻璃三点菜单（从右上角「•••」按钮位置水滴一体展开）
         HeikaJellyExpandMenu(
             visible = state.moreMenuOpen,
+            collapsedCornerRadius = 26.dp,
+            expandedCornerRadius = 18.dp,
+            collapsedScaleX = 0.20f,
+            collapsedScaleY = 0.16f,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 58.dp, end = 14.dp),
+                .padding(top = 10.dp, end = 10.dp),
         ) {
             HeikaGlassSurface(hazeState = hazeState, modifier = Modifier.width(190.dp), shape = RoundedCornerShape(16.dp)) {
                 Column(modifier = Modifier.padding(6.dp)) {

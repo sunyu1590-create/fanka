@@ -220,7 +220,7 @@ fun AiResourceResultsScreen(
             HeikaProgressiveTopBackdrop(
                 hazeState = aiHaze,
                 visible = aiScrolled,
-                height = 36.dp,
+                height = 76.dp,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }

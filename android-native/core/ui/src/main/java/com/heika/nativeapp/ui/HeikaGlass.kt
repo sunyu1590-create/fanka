@@ -201,8 +201,8 @@ fun HeikaProgressiveTopBackdrop(
     visible: Boolean,
     modifier: Modifier = Modifier,
     baseColor: Color? = null,
-    height: Dp = 96.dp,
-    blurRadius: Dp = 24.dp,
+    height: Dp = 144.dp,
+    blurRadius: Dp = 28.dp,
 ) {
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
@@ -223,8 +223,9 @@ fun HeikaProgressiveTopBackdrop(
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val scrimBrush = Brush.verticalGradient(
-        0.0f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.72f else 0.78f) else (if (dark) 0.94f else 0.95f)),
-        0.58f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.34f else 0.42f) else (if (dark) 0.62f else 0.68f)),
+        0.0f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.78f else 0.84f) else (if (dark) 0.96f else 0.96f)),
+        0.42f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.56f else 0.62f) else (if (dark) 0.82f else 0.84f)),
+        0.74f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.22f else 0.26f) else (if (dark) 0.38f else 0.42f)),
         1.0f to Color.Transparent,
     )
 
@@ -239,7 +240,7 @@ fun HeikaProgressiveTopBackdrop(
                         state = hazeState,
                         style = HazeStyle(
                             backgroundColor = resolvedBase,
-                            tint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.42f else 0.50f)),
+                            tint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.44f else 0.52f)),
                             blurRadius = blurRadius,
                             noiseFactor = 0f,
                             fallbackTint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.92f else 0.94f)),

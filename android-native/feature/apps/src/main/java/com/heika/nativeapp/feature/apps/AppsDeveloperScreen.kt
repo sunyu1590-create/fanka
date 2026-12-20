@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import com.heika.nativeapp.ui.HeikaJellyExpandMenu
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -864,8 +866,16 @@ fun AppsDeveloperScreen(
                                                         }
                                                     }
 
-                                                    // 展开的更多操作面板（完整补齐网页端全部管理项）
-                                                    if (moreOpen) {
+                                                    // 展开的更多操作面板（果冻水滴弹簧展开，极速模式自动退化为淡入淡出）
+                                                    HeikaJellyExpandMenu(
+                                                        visible = moreOpen,
+                                                        transformOrigin = TransformOrigin(0.94f, 0f),
+                                                        collapsedCornerRadius = 20.dp,
+                                                        expandedCornerRadius = 10.dp,
+                                                        collapsedScaleX = 0.28f,
+                                                        collapsedScaleY = 0.18f,
+                                                        hapticOnExpand = true,
+                                                    ) {
                                                         Column(
                                                             modifier = Modifier
                                                                 .fillMaxWidth()

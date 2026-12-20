@@ -31,6 +31,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.heika.nativeapp.ui.HeikaJellyExpandMenu
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -423,34 +427,64 @@ fun MessagesScreen(
                             }
                         }
                         var moreMenuOpen by remember { mutableStateOf(false) }
+                        var morePopupMounted by remember { mutableStateOf(false) }
+                        LaunchedEffect(moreMenuOpen) {
+                            if (moreMenuOpen) morePopupMounted = true
+                            else {
+                                kotlinx.coroutines.delay(150)
+                                morePopupMounted = false
+                            }
+                        }
                         Box {
-                            HeikaLiquidGlassIconButton(onClick = { moreMenuOpen = true }, hazeState = inboxHazeState, size = 36.dp) {
+                            HeikaLiquidGlassIconButton(onClick = { moreMenuOpen = !moreMenuOpen }, hazeState = inboxHazeState, size = 36.dp) {
                                 Icon(HeikaIcons.More, "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                             }
                             if (state.pendingRequestCount > 0 || state.notificationUnread > 0) {
                                 Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
                             }
-                            androidx.compose.material3.DropdownMenu(
-                                expanded = moreMenuOpen,
-                                onDismissRequest = { moreMenuOpen = false },
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(16.dp),
-                            ) {
-                                @androidx.compose.runtime.Composable
-                                fun menuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-                                    androidx.compose.material3.DropdownMenuItem(
-                                        text = {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                                Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onBackground)
-                                                Text(label, fontSize = 13.sp)
+                            if (morePopupMounted) {
+                                Popup(
+                                    alignment = Alignment.TopEnd,
+                                    offset = androidx.compose.ui.unit.IntOffset(0, 0),
+                                    onDismissRequest = { moreMenuOpen = false },
+                                    properties = PopupProperties(focusable = true),
+                                ) {
+                                    HeikaJellyExpandMenu(
+                                        visible = moreMenuOpen,
+                                        transformOrigin = TransformOrigin(1f, 0f),
+                                        collapsedCornerRadius = 24.dp,
+                                        expandedCornerRadius = 16.dp,
+                                        collapsedScaleX = 0.22f,
+                                        collapsedScaleY = 0.16f,
+                                    ) {
+                                        HeikaLiquidGlassBox(
+                                            hazeState = inboxHazeState,
+                                            tier = com.heika.nativeapp.ui.LiquidGlassTier.Menu,
+                                            shape = RoundedCornerShape(16.dp),
+                                            contentPadding = PaddingValues(vertical = 4.dp),
+                                            shadowElevation = 12.dp,
+                                            modifier = Modifier.width(196.dp),
+                                        ) {
+                                            Column {
+                                                @androidx.compose.runtime.Composable
+                                                fun menuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+                                                    androidx.compose.material3.DropdownMenuItem(
+                                                        text = {
+                                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                                                Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onBackground)
+                                                                Text(label, fontSize = 13.sp)
+                                                            }
+                                                        },
+                                                        onClick = onClick,
+                                                    )
+                                                }
+                                                menuRow(HeikaIcons.UserSearch, "消息请求${if (state.pendingRequestCount > 0) " · ${state.pendingRequestCount} 条待处理" else ""}") { moreMenuOpen = false; overlay = ChatOverlay.Requests }
+                                                menuRow(HeikaIcons.Retry, "刷新消息") { moreMenuOpen = false; viewModel.load() }
+                                                menuRow(HeikaIcons.Settings, "聊天设置") { moreMenuOpen = false; overlay = ChatOverlay.Settings }
                                             }
-                                        },
-                                        onClick = onClick,
-                                    )
+                                        }
+                                    }
                                 }
-                                menuRow(HeikaIcons.UserSearch, "消息请求${if (state.pendingRequestCount > 0) " · ${state.pendingRequestCount} 条待处理" else ""}") { moreMenuOpen = false; overlay = ChatOverlay.Requests }
-                                menuRow(HeikaIcons.Retry, "刷新消息") { moreMenuOpen = false; viewModel.load() }
-                                menuRow(HeikaIcons.Settings, "聊天设置") { moreMenuOpen = false; overlay = ChatOverlay.Settings }
                             }
                         }
                     }

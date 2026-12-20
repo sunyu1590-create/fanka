@@ -134,6 +134,8 @@ import com.heika.nativeapp.ui.FloatingVideoController
 import com.heika.nativeapp.ui.FloatingVideoItem
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLoadingIndicator
+import androidx.compose.ui.graphics.TransformOrigin
+import com.heika.nativeapp.ui.HeikaJellyExpandMenu
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaMediaProgressBar
 import com.heika.nativeapp.ui.LiquidGlassTier
@@ -630,15 +632,18 @@ fun MediaPreviewOverlay(
             )
         }
 
-        // 顶部 ⓘ 紧凑液态玻璃信息卡
-        AnimatedVisibility(
+        // 顶部 ⓘ 紧凑液态玻璃信息卡（从右上角 ⓘ 按钮水滴一体展开）
+        HeikaJellyExpandMenu(
             visible = infoOpen,
-            enter = fadeIn(tween(150)) + scaleIn(tween(170), initialScale = 0.94f),
-            exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.94f),
+            transformOrigin = TransformOrigin(1f, 0f),
+            collapsedCornerRadius = 26.dp,
+            expandedCornerRadius = 18.dp,
+            collapsedScaleX = 0.22f,
+            collapsedScaleY = 0.16f,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 56.dp, end = 12.dp),
+                .padding(top = 12.dp, end = 12.dp),
         ) {
             HeikaLiquidGlassBox(
                 hazeState = viewerHaze,
@@ -714,15 +719,15 @@ fun MediaPreviewOverlay(
                 }
             }
 
-            // 图片模式：保留右下角独立液态玻璃「•••」圆钮
+            // 图片模式：保留右下角独立液态玻璃「•••」圆钮（展开时收拢融入底部操作条，消除双层割裂）
             AnimatedVisibility(
                 visible = !actionsOpen,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
                     .padding(end = 16.dp, bottom = 18.dp),
-                enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.86f),
-                exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.86f),
+                enter = fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.72f),
+                exit = fadeOut(tween(80)) + scaleOut(tween(110), targetScale = 0.68f),
             ) {
                 HeikaLiquidGlassBox(
                     hazeState = viewerHaze,
@@ -753,16 +758,19 @@ fun MediaPreviewOverlay(
                 }
             }
 
-            // 图片模式：操作面板（编辑 / 保存 / 转发 / 删除 / 复制链接 / 缩放复位）
-            AnimatedVisibility(
+            // 图片模式：操作面板（从右下角「•••」水滴圆钮直接弹性拉长展开）
+            HeikaJellyExpandMenu(
                 visible = actionsOpen,
+                transformOrigin = TransformOrigin(0.93f, 0.72f),
+                collapsedCornerRadius = 38.dp,
+                expandedCornerRadius = 28.dp,
+                collapsedScaleX = 0.14f,
+                collapsedScaleY = 0.68f,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 16.dp)
                     .fillMaxWidth(),
-                enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 3 },
-                exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 3 },
             ) {
                 HeikaLiquidGlassBox(
                     hazeState = viewerHaze,
@@ -847,15 +855,19 @@ fun MediaPreviewOverlay(
             }
         } else {
             // 视频模式（方案 A）：取消右下角独立 ••• 圆钮，仅保留一条悬浮液态玻璃控制胶囊。
-            // ••• 操作面板在播放条正上方同窗口弹出（循环播放 / 保存 / 复制链接）。
-            AnimatedVisibility(
+            // ••• 操作面板从播放条右下角「•••」位置水滴一体向上弹开（循环播放 / 保存 / 复制链接）。
+            HeikaJellyExpandMenu(
                 visible = videoMenuOpen && controlsVisible,
-                enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.94f),
-                exit = fadeOut(tween(110)) + scaleOut(tween(130), targetScale = 0.94f),
+                transformOrigin = TransformOrigin(0.90f, 1f),
+                collapsedCornerRadius = 26.dp,
+                expandedCornerRadius = 18.dp,
+                collapsedScaleX = 0.24f,
+                collapsedScaleY = 0.18f,
+                dropOffsetDp = 12f,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 12.dp, bottom = 74.dp),
+                    .padding(end = 12.dp, bottom = 66.dp),
             ) {
                 HeikaLiquidGlassBox(
                     hazeState = viewerHaze,
