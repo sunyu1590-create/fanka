@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Camera, Info, Maximize2, Pause, PictureInPicture2, Play, Repeat, Volume2, VolumeX, X } from "lucide-react";
+import { Info, Maximize2, MoreHorizontal, Pause, PictureInPicture2, Play, Repeat, Volume2, VolumeX, X } from "lucide-react";
 import {
   OPEN_MEDIA_VIEWER_EVENT,
   type MediaViewerItem,
@@ -65,6 +65,8 @@ export default function ImageViewerHost() {
   const [videoTime, setVideoTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [videoBuffered, setVideoBuffered] = useState(0);
+  const [videoReady, setVideoReady] = useState(false);
+  const [videoLoadPct, setVideoLoadPct] = useState<number | null>(null);
   const [videoWaiting, setVideoWaiting] = useState(false);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -134,6 +136,8 @@ export default function ImageViewerHost() {
     setVideoTime(0);
     setVideoDuration(0);
     setVideoBuffered(0);
+    setVideoReady(false);
+    setVideoLoadPct(isVideo ? 0 : null);
     setVideoWaiting(false);
     setVideoError(null);
     setControlsVisible(true);
@@ -570,32 +574,14 @@ export default function ImageViewerHost() {
     if (currentUrl) window.open(currentUrl, "_blank", "noopener,noreferrer");
   }, [currentUrl]);
 
-  // 视频当前帧一键截取为 PNG 保存
-  const captureVideoFrame = useCallback(() => {
-    const node = videoRef.current;
-    if (!node || !node.videoWidth || !node.videoHeight) {
-      showToast("视频尚未就绪，暂无法截帧");
-      return;
+  const syncVideoBuffered = useCallback((node: HTMLVideoElement) => {
+    if (!node.buffered.length) return;
+    const end = node.buffered.end(node.buffered.length - 1);
+    setVideoBuffered(end);
+    if (Number.isFinite(node.duration) && node.duration > 0) {
+      setVideoLoadPct(clamp(Math.round((end / node.duration) * 100), 0, 100));
     }
-    try {
-      const canvas = document.createElement("canvas");
-      canvas.width = node.videoWidth;
-      canvas.height = node.videoHeight;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("canvas unavailable");
-      ctx.drawImage(node, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/png");
-      const a = document.createElement("a");
-      a.href = dataUrl;
-      a.download = `heika-frame-${Math.round(node.currentTime || 0)}s-${Date.now()}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      showToast("已保存当前视频帧");
-    } catch {
-      showToast("跨域视频限制，无法直接截帧");
-    }
-  }, [showToast]);
+  }, []);
 
   const onPipPointerDown = (event: React.PointerEvent) => {
     if (!pipMode) return;
@@ -666,6 +652,18 @@ export default function ImageViewerHost() {
     ? Math.round((1 - metaBytes / currentItem.originalByteSize) * 100)
     : 0;
   const inPip = isVideo && pipMode;
+  const showUnifiedProgress =
+    (!isVideo && loadPct !== null && !imageLoaded) ||
+    (isVideo && !inPip && (!videoReady || videoWaiting) && !videoError);
+  const unifiedProgressPct = isVideo ? (videoLoadPct ?? 0) : (loadPct ?? 0);
+  const unifiedProgressIndeterminate = isVideo && (!videoDuration || unifiedProgressPct <= 0);
+  const unifiedProgressLabel = isVideo
+    ? unifiedProgressIndeterminate
+      ? "正在缓冲视频…"
+      : `正在缓冲视频 ${unifiedProgressPct}%`
+    : unifiedProgressPct >= 100
+      ? "正在呈现…"
+      : `正在加载画面 ${unifiedProgressPct}%`;
 
   return (
     <div
@@ -711,10 +709,18 @@ export default function ImageViewerHost() {
           if (event.target === stageRef.current) close();
         }}
       >
-        {!isVideo && loadPct !== null && !imageLoaded && (
-          <div className="hiv-progress" aria-label="图片加载进度">
-            <div className="hiv-progress-bar"><span style={{ width: `${Math.max(4, loadPct)}%` }} /></div>
-            <span className="hiv-progress-text">{loadPct >= 100 ? "正在呈现…" : `正在加载画面 ${loadPct}%`}</span>
+        {showUnifiedProgress && (
+          <div className="hiv-progress" role="status" aria-live="polite" aria-label={isVideo ? "视频加载进度" : "图片加载进度"}>
+            <div className={`hiv-progress-bar${unifiedProgressIndeterminate ? " is-indeterminate" : ""}`}>
+              <span
+                style={
+                  unifiedProgressIndeterminate
+                    ? undefined
+                    : { transform: `scaleX(${Math.max(0.04, Math.min(1, unifiedProgressPct / 100))})` }
+                }
+              />
+            </div>
+            <span className="hiv-progress-text">{unifiedProgressLabel}</span>
           </div>
         )}
 
@@ -762,12 +768,15 @@ export default function ImageViewerHost() {
               controlsList="nodownload noplaybackrate noremoteplayback"
               preload="metadata"
               onContextMenu={(event) => event.preventDefault()}
-              onPlay={() => { setVideoPlaying(true); setVideoWaiting(false); revealControls(true); }}
+              onLoadStart={() => { setVideoReady(false); setVideoLoadPct(0); }}
+              onProgress={(event) => syncVideoBuffered(event.currentTarget)}
+              onPlay={() => { setVideoPlaying(true); setVideoReady(true); setVideoWaiting(false); revealControls(true); }}
               onPause={() => { setVideoPlaying(false); revealControls(false); }}
               onWaiting={() => setVideoWaiting(true)}
-              onCanPlay={() => setVideoWaiting(false)}
+              onCanPlay={() => { setVideoReady(true); setVideoWaiting(false); }}
               onLoadedMetadata={(event) => {
                 setVideoDuration(event.currentTarget.duration || 0);
+                syncVideoBuffered(event.currentTarget);
                 if (event.currentTarget.videoWidth > 0 && event.currentTarget.videoHeight > 0) {
                   setNaturalSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight });
                 }
@@ -776,23 +785,19 @@ export default function ImageViewerHost() {
               onTimeUpdate={(event) => {
                 const node = event.currentTarget;
                 setVideoTime(node.currentTime || 0);
-                if (node.buffered.length > 0) {
-                  setVideoBuffered(node.buffered.end(node.buffered.length - 1));
-                }
+                syncVideoBuffered(node);
               }}
               onError={() => {
                 setVideoWaiting(false);
+                setVideoReady(false);
                 setVideoPlaying(false);
                 setVideoError("视频加载失败，请稍后重试或新窗口打开");
               }}
             />
-            {videoWaiting && !videoError && (
-              <div className="hiv-video-status" aria-live="polite">正在缓冲…</div>
-            )}
             {videoError && (
               <div className="hiv-video-status is-error" role="alert">{videoError}</div>
             )}
-            {!videoPlaying && !videoError && (
+            {!videoPlaying && !videoError && videoReady && (
               <button
                 type="button"
                 className="hiv-video-bigplay"
@@ -929,7 +934,7 @@ export default function ImageViewerHost() {
           </button>
           <button
             type="button"
-            className={`hiv-vbtn${videoLoop ? " is-active" : ""}`}
+            className={`hiv-vbtn hiv-vloop-inline${videoLoop ? " is-active" : ""}`}
             aria-label={videoLoop ? "关闭循环" : "开启循环"}
             onClick={() => setVideoLoop((prev) => !prev)}
           >
@@ -944,26 +949,18 @@ export default function ImageViewerHost() {
             {videoMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
           {!inPip && (
-            <>
-              <button
-                type="button"
-                className="hiv-vbtn"
-                aria-label="截取当前画面"
-                title="截帧保存"
-                onClick={captureVideoFrame}
-              >
-                <Camera size={15} />
-              </button>
-              <button
-                type="button"
-                className="hiv-vbtn"
-                aria-label="小窗播放"
-                title="收起为悬浮小窗"
-                onClick={() => { setActionsOpen(false); setInfoOpen(false); setPipMode(true); }}
-              >
-                <PictureInPicture2 size={15} />
-              </button>
-            </>
+            <button
+              type="button"
+              className={`hiv-vbtn hiv-vmore-inline${actionsOpen ? " is-active" : ""}`}
+              aria-label="更多操作"
+              onClick={() => {
+                const next = !actionsOpen;
+                setActionsOpen(next);
+                revealControls(!next);
+              }}
+            >
+              <MoreHorizontal size={17} />
+            </button>
           )}
         </div>
       )}
@@ -972,7 +969,7 @@ export default function ImageViewerHost() {
         <div className="hiv-actions-backdrop" onClick={() => setActionsOpen(false)} />
       )}
 
-      {!inPip && !actionsOpen && (
+      {!isVideo && !inPip && !actionsOpen && (
         <button
           type="button"
           className="hiv-more"
@@ -988,7 +985,7 @@ export default function ImageViewerHost() {
       )}
 
       {!inPip && actionsOpen && (
-        <div className="hiv-actions" onPointerDown={(event) => event.stopPropagation()}>
+        <div className={`hiv-actions${isVideo ? " is-video-sheet" : ""}`} onPointerDown={(event) => event.stopPropagation()}>
           <div className="hiv-actions-row">
             {!isVideo && (
               <button type="button" className="hiv-action" onClick={() => setEditing(true)}>
@@ -999,11 +996,19 @@ export default function ImageViewerHost() {
               </button>
             )}
             {isVideo && (
-              <button type="button" className="hiv-action" onClick={() => { setActionsOpen(false); captureVideoFrame(); }}>
+              <button
+                type="button"
+                className={`hiv-action${videoLoop ? " is-active" : ""}`}
+                onClick={() => {
+                  setVideoLoop((prev) => !prev);
+                  setActionsOpen(false);
+                  showToast(videoLoop ? "已关闭循环播放" : "已开启循环播放");
+                }}
+              >
                 <span className="hiv-action-icon" aria-hidden="true">
-                  <Camera size={18} />
+                  <Repeat size={18} />
                 </span>
-                <span>截帧</span>
+                <span>{videoLoop ? "关闭循环" : "循环播放"}</span>
               </button>
             )}
             <button type="button" className="hiv-action" onClick={() => { setActionsOpen(false); void download(); }}>

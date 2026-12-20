@@ -66,11 +66,14 @@ test("性能：非首屏重型弹窗/编辑器已使用 next/dynamic 懒加载�
   assert.match(detail, /setFavorited\(prevFavorited\)/);
 });
 
-test("功能：自定义媒体查看器支持桌面悬浮小窗 PiP、光标缩放、截帧与信息面板", async () => {
+test("功能：自定义媒体查看器支持方案 A 布局、统一加载进度条与桌面悬浮小窗 PiP", async () => {
   const viewer = await read("components/ImageViewerHost.tsx");
   assert.match(viewer, /pipMode/);
   assert.match(viewer, /hiv-pip-head/);
-  assert.match(viewer, /captureVideoFrame/);
+  assert.match(viewer, /hiv-vmore-inline/);
+  assert.match(viewer, /showUnifiedProgress/);
+  assert.match(viewer, /!isVideo && !inPip && !actionsOpen/);
+  assert.doesNotMatch(viewer, /captureVideoFrame/);
   assert.match(viewer, /hiv-info-card/);
   assert.match(viewer, /hiv-zoom-pill/);
   assert.match(viewer, /controls=\{false\}/);
