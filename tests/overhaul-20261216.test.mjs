@@ -38,7 +38,7 @@ test("应用图片上传按 path 拼接媒体地址并压缩超大图片", () =>
   assert.match(repo, /\/api\/v1\/media\?path=/);
   const publish = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppsPublishScreen.kt");
   assert.match(publish, /readUploadImage/);
-  assert.match(publish, /4 \* 1024 \* 1024/);
+  assert.match(publish, /maxBytes = 1024 \* 1024/);
 });
 
 test("会员中心内嵌网页并使用一次性票据同步登录态", () => {

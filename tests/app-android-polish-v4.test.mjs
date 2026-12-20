@@ -36,6 +36,6 @@ test("v4 安卓端主流程与体验优化静态校验", async () => {
   assert.match(home, /AppsHomeSkeleton/);
 
   assert.match(read("package.json"), /"version": "2\.78\.92"/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 187/);
-  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2.40.52"/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionCode = 188/);
+  assert.match(read("android-native/app/build.gradle.kts"), /versionName = "2.40.53"/);
 });
