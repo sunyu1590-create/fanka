@@ -132,7 +132,9 @@ import RelatedContent from "./RelatedContent";
 import PostReadTracker from "./PostReadTracker";
 const InvitationWelcomePage = dynamic(() => import("./InvitationWelcomePage"), { loading: () => <div className="empty">正在加载…</div> });
 import type { InvitationWelcome } from "./InvitationWelcomePage";
-import { FollowedTopicsSettings, TopicFollowButton, PostPoll, PrivateHighlights, RecommendationControls } from "./InteractiveDiscovery";
+import { FollowedTopics, FollowedTopicsSettings, TopicFollowButton, PostPoll, PrivateHighlights, RecommendationControls } from "./InteractiveDiscovery";
+import { TopicIcon } from "./TopicIcon";
+import { topicHref, TOPICS_HUB_HREF } from "@/lib/topics";
 const AccountProfile = dynamic(() => import("./AccountProfile"), { loading: () => <div className="empty">正在加载…</div> });
 import type { ProfileDetails } from "./AccountProfile";
 const PublicProfile = dynamic(() => import("./PublicProfile"), { loading: () => <div className="empty">正在加载…</div> });
@@ -4401,26 +4403,21 @@ export default function Community({
     composerSession.current += 1; composerDraftRef.current = null; composerCloudDrafts.current.delete(`${owner}:${writeChannel}`);
     setComposerImages([]); setTitle(""); setBody(""); setPollQuestion(""); setPollOptions(["", ""]); setEditing(null); setModal(null); toast("草稿已删除");
   };
-  const openTopic = async (name: string) => {
-    setTopicLoading(true);
-    try {
-      const listResponse = await cloudFetch(`/api/v1/topics?q=${encodeURIComponent(name)}`);
-      const listResult = await listResponse.json();
-      if (!listResponse.ok) throw new Error(listResult.error || "话题读取失败");
-      const topic = (listResult.data as TopicSummary[]).find((item) => item.name === name);
-      if (!topic) throw new Error("话题不存在");
-      const response = await cloudFetch(`/api/v1/topics/${topic.id}?page=1&limit=12`);
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "话题内容读取失败");
-      const page = result.data as TopicPageResponse;
-      setTopicSummary(page.topic); setTopicPosts(page.items); setTopicTotal(page.total); setTopicPage(1);
-      setTopicReturnPostId(detail); setTopicReturnTab(detail === null ? tab : detailSource.current);
-      if (detail !== null) { imageSwitchSequence.current += 1; setImageLoading(false); setDetail(null); setDetailReady(false); }
-      scrollPositions.current[tab] = window.scrollY;
-      setTab("topic", { topicReturnTab: detail === null ? tab : detailSource.current, topicReturnPostId: detail, detail: null }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
-    } catch (error) { toast(error instanceof Error ? error.message : "话题读取失败"); }
-    finally { setTopicLoading(false); }
+  const openTopic = (name: string) => {
+    const clean = name.trim().replace(/^#+/, "");
+    if (!clean) return;
+    if (typeof window !== "undefined") {
+      window.location.assign(topicHref(clean));
+    }
   };
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ name?: string }>).detail;
+      if (detail?.name) openTopic(detail.name);
+    };
+    window.addEventListener("heika-open-topic", handler);
+    return () => window.removeEventListener("heika-open-topic", handler);
+  }, []);
   const loadMoreTopicPosts = async () => {
     if (!topicSummary || topicLoading || topicPosts.length >= topicTotal) return;
     const nextPage = topicPage + 1; setTopicLoading(true);
@@ -4702,6 +4699,27 @@ export default function Community({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
+    if (params.get("login") === "1") {
+      params.delete("login");
+      const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
+      window.history.replaceState({}, "", nextUrl);
+      setTab("messages");
+      return;
+    }
+    if (params.get("compose") === "1") {
+      const topicParam = (params.get("topic") || "").trim().replace(/^#+/, "").slice(0, 24);
+      params.delete("compose");
+      params.delete("topic");
+      const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
+      window.history.replaceState({}, "", nextUrl);
+      void openComposer().then(() => {
+        if (topicParam) {
+          setWriteTopics((items) => [...new Set([topicParam, ...items])].slice(0, 5));
+          toast(`已预选话题 #${topicParam}`);
+        }
+      });
+      return;
+    }
     if (params.get("openWorkbench") !== "1") return;
     const wantsMulti = params.get("multiModel") === "1";
     params.delete("openWorkbench");
@@ -5872,11 +5890,11 @@ export default function Community({
   const deepLink = (() => {
     if (typeof window === "undefined") return false;
     const params = new URLSearchParams(window.location.search);
-    if (["admin", "mine", "series", "collection", "room", "chain", "decor", "post", "p", "settings"].some((key) => params.has(key))) return true;
+    if (["admin", "mine", "series", "collection", "room", "chain", "decor", "post", "p", "settings", "compose", "topic", "topics", "login"].some((key) => params.has(key))) return true;
     // 分享链接是路径形式（如 /p/1000160），没有查询参数，这里必须一并识别，
     // 否则新设备打开分享链接会先被兴趣引导整体拦截，正文永远进不去。
     const segment = window.location.pathname.split("/").filter(Boolean)[0] || "";
-    return ["p", "post", "series", "download", "membership", "link-warning", "store"].includes(segment);
+    return ["p", "post", "series", "topic", "topics", "download", "membership", "link-warning", "store"].includes(segment);
   })();
   if (!state.onboardingDone && !deepLink)
     return (
@@ -6346,7 +6364,7 @@ export default function Community({
             <button type="button" className={`topline-action${discoverSettingsOpen ? " selected" : ""}`} aria-label="更多" aria-expanded={discoverSettingsOpen} aria-controls="discover-quick-settings" onClick={() => { setDiscoverSettingsOpen((open) => !open); setDiscoverSearchOpen(false); }}><MoreHorizontal size={21} strokeWidth={1.8}/></button>
             {discoverSettingsOpen && <div className="discover-quick-settings" id="discover-quick-settings" role="group" aria-label="发现页浏览设置">
               <span>话题</span>
-            <div className="discover-quick-topics">{topicChoices.slice(0, 8).map((topic) => <button key={topic.id} type="button" onClick={() => { setDiscoverSettingsOpen(false); void openTopic(topic.name); }}>#{topic.name}<small>{topic.postCount}</small></button>)}</div>
+            <div className="discover-quick-topics">{topicChoices.slice(0, 8).map((topic) => <button key={topic.id} type="button" onClick={() => { setDiscoverSettingsOpen(false); openTopic(topic.name); }}><TopicIcon name={topic.name} size="xs" variant="inline" />{topic.name}<small>{topic.postCount}</small></button>)}<Link href={TOPICS_HUB_HREF} onClick={() => setDiscoverSettingsOpen(false)}>全部话题 →</Link></div>
             <span>浏览方式</span>
               <button type="button" aria-pressed={state.discoverLayout === "waterfall"} className={state.discoverLayout === "waterfall" ? "selected" : ""} onClick={() => { update((current) => ({ ...current, discoverLayout: "waterfall" })); setDiscoverSettingsOpen(false); }}><LayoutGrid size={16}/><span>双列瀑布流</span></button>
               <button type="button" aria-pressed={state.discoverLayout === "single"} className={state.discoverLayout === "single" ? "selected" : ""} onClick={() => { update((current) => ({ ...current, discoverLayout: "single" })); setDiscoverSettingsOpen(false); }}><List size={16}/><span>单列浏览</span></button>
@@ -6388,6 +6406,7 @@ export default function Community({
             </section>
           )}
           
+          <FollowedTopics accountId={accountId} onOpen={(name) => openTopic(name)} />
           {topicEvents.length > 0 && <section className="topic-events-section" aria-labelledby="topic-events-title"><div className="topic-events-heading"><div><h2 id="topic-events-title">本期话题共创</h2></div><span>{topicEvents.length} 个进行中</span></div><div className="topic-event-list">{topicEvents.map((event) => <article className="topic-event-card" key={event.id}><div className="topic-event-mark">#{event.topic}</div><div className="topic-event-copy"><h3>{event.title}</h3><p>{event.description}</p><small>{event.participantCount} 人参与 · {event.postCount} 篇内容 · 截止 {new Date(event.ends_at).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}</small></div><button type="button" className={event.joined ? "joined" : ""} onClick={() => void joinTopicEvent(event)}>{event.joined ? "继续创作" : "加入共创"}</button></article>)}</div></section>}
           <div className="discover-sort" role="group" aria-label="发现排序">
             {["精选", "最新", "高分", "关注"].map((option) => <button key={option} type="button" className={sort === option ? "selected" : ""} aria-pressed={sort === option} onClick={() => { if (sort !== option) { setPublicFeed([]); setFeedPostIds([]); setFeedPage(0); setFeedTotal(0); setFeedHasMore(false); feedCursor.current = null; setFeedLoadedTag(null); setFeedLoadedSort(null); setPage(12); setSort(option); } }}>{option === "精选" ? "为你推荐" : option === "高分" ? "高评分" : option}</button>)}

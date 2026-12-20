@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.78.98",
+    date: "2026.12.20",
+    notes: [
+      { category: "新功能", text: "新增话题广场与专属话题页独立路由" },
+      { category: "新功能", text: "新增黑卡专属话题棱切图标体系" },
+      { category: "新功能", text: "话题支持订阅、共创活动、创作者与排序筛选" },
+      { category: "体验优化", text: "打通正文话题链接与探索面板入口" },
+      { category: "问题修复", text: "修正搜索话题统计为真实内容数" },
+    ],
+  },
+  {
     version: "2.78.97",
     date: "2026.12.20",
     notes: [

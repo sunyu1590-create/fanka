@@ -3917,7 +3917,7 @@ hr, [class*="divider"], .section-head, .editorial-section-head,
 .followed-topics-strip{display:flex;align-items:center;gap:10px;margin:-4px 0 14px;padding:9px 0;border-bottom:1px solid var(--line);min-width:0}
 .followed-topics-strip>span{flex:none;color:var(--muted);font-size:10px;letter-spacing:.04em}
 .followed-topics-strip>div{display:flex;gap:7px;min-width:0;overflow:auto;scrollbar-width:none}.followed-topics-strip>div::-webkit-scrollbar{display:none}
-.followed-topics-strip button{display:inline-flex;align-items:center;gap:4px;flex:none;padding:5px 8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:11px}
+.followed-topics-strip button,.followed-topics-strip a.followed-topics-more{display:inline-flex;align-items:center;gap:4px;flex:none;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:11px;text-decoration:none}
 .recommendation-controls{margin:0 0 12px;border-bottom:1px solid var(--line)}
 .recommendation-controls-toggle{width:100%;min-height:38px;display:flex;align-items:center;gap:7px;padding:0;border:0;background:transparent;color:var(--muted);text-align:left;font-size:11px}
 .recommendation-controls-toggle>span{display:inline-flex;align-items:center;gap:6px;color:var(--ink)}.recommendation-controls-toggle>small{margin-left:auto}.recommendation-controls-body{padding:4px 0 9px;animation:heika-focus-in 200ms ease both}.recommendation-controls-body>p{margin:5px 0;color:var(--muted);font-size:11px}
@@ -6699,8 +6699,12 @@ img, video, canvas, iframe { max-width:100%; }
   background: color-mix(in srgb, var(--action) 12%, transparent);
   color: var(--action);
   font-weight: 600;
+  text-decoration: none;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+}
+.markdown-content a.md-topic:hover {
+  background: color-mix(in srgb, var(--action) 20%, transparent);
 }
 
 /* 发送按钮：圆形实心 + 上箭头，动作方向更明确 */

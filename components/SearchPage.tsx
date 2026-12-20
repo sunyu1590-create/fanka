@@ -5,6 +5,7 @@ import { ArrowLeft, BookOpen, ChevronRight, Clock3, Flame, Hash, Layers, Loader2
 import { cloudFetch, publicRequest } from "@/lib/cloud";
 import { trackSearchClick } from "@/lib/track";
 import ChoiceSelect from "./ChoiceSelect";
+import { TopicIcon } from "./TopicIcon";
 
 type PostHit = {
   type: "post"; id: string; clientId: number; title: string; excerpt: string; cover: string | null;
@@ -309,8 +310,8 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
       </section>}
 
       {!!topics.length && <section className="search-home-section">
-        <div className="search-home-head"><strong><Hash size={14} /> 热门话题</strong><span>精选</span></div>
-        <div className="search-suggestion-chips">{topics.map((topic) => <button key={topic.id} type="button" onClick={() => onOpenTopic(topic.name)}>#{topic.name}</button>)}</div>
+        <div className="search-home-head"><strong><TopicIcon name="" iconKey="brand" size="xs" variant="inline" /> 热门话题</strong><span>精选</span></div>
+        <div className="search-suggestion-chips">{topics.map((topic) => <button key={topic.id} type="button" onClick={() => onOpenTopic(topic.name)}><TopicIcon name={topic.name} size="xs" variant="inline" /> {topic.name}</button>)}</div>
       </section>}
 
       {!!aiPicks.length && <section className="search-home-section">
@@ -373,7 +374,7 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
 
       {payload && tab === "topics" && <div className="search-topic-results">
         {payload.topics.map((topic) => <button type="button" key={topic.id} className="search-topic-row" onClick={() => onOpenTopic(topic.name)}>
-          <Hash size={15} /><span>{topic.name}</span><small>{topic.count ? `${topic.count} 个合集` : ""}</small><ChevronRight size={15} />
+          <TopicIcon name={topic.name} size="sm" variant="badge" /><span>{topic.name}</span><small>{topic.count ? `${topic.count} 篇内容` : ""}</small><ChevronRight size={15} />
         </button>)}
         {!payload.topics.length && <div className="search-state">没有找到相关话题。</div>}
       </div>}

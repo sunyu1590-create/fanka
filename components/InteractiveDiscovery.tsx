@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleHelp, Highlighter, MessageSquareText, Minus, Plus, X } from "lucide-react";
+import Link from "next/link";
+import { Bell, BellRing, BookmarkPlus, Check, ChevronDown, ChevronRight, CircleHelp, Highlighter, MessageSquareText, Minus, Plus, X } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
+import { TOPICS_HUB_HREF } from "@/lib/topics";
+import { TopicIcon } from "./TopicIcon";
 
 type TopicFollow = { topic_id: number; interest_tags: { name: string } | { name: string }[] | null };
 type Highlight = { id: string; post_id: string; excerpt: string; note: string; created_at: string };
@@ -24,11 +27,11 @@ export function TopicFollowButton({ topicId, accountId, onLogin, onNotice }: { t
   const toggle = async () => {
     if (!accountId) return onLogin();
     setBusy(true);
-    try { await cloudRequest("/api/v1/topic-follows", { topicId, follow: !following }); setFollowing(!following); onNotice(following ? "已取消关注话题" : "已关注话题，新内容会出现在通知中"); }
-    catch (error) { onNotice(error instanceof Error ? error.message : "话题关注失败"); }
+    try { await cloudRequest("/api/v1/topic-follows", { topicId, follow: !following }); setFollowing(!following); onNotice(following ? "已取消订阅" : "已订阅话题，新内容会出现在通知中"); }
+    catch (error) { onNotice(error instanceof Error ? error.message : "话题订阅失败"); }
     finally { setBusy(false); }
   };
-  return <button type="button" className={`interactive-follow-button${following ? " is-following" : ""}`} aria-pressed={following} disabled={busy || !loaded} onClick={() => void toggle()}>{following ? <><Check size={15}/>已关注</> : <><Plus size={15}/>关注话题</>}</button>;
+  return <button type="button" className={`interactive-follow-button${following ? " is-following" : ""}`} aria-pressed={following} disabled={busy || !loaded} onClick={() => void toggle()}>{following ? <><BellRing size={15}/>已订阅</> : <><Bell size={15}/>订阅话题</>}</button>;
 }
 
 export function FollowedTopics({ accountId, onOpen }: { accountId: string | null; onOpen: (name: string) => void }) {
@@ -40,7 +43,7 @@ export function FollowedTopics({ accountId, onOpen }: { accountId: string | null
     return () => { alive = false; };
   }, [accountId]);
   if (!accountId || !items.length) return null;
-  return <section className="followed-topics-strip" aria-label="关注的话题"><span>关注的话题</span><div>{items.map((item) => { const topic = relation(item.interest_tags); return topic ? <button type="button" key={item.topic_id} onClick={() => onOpen(topic.name)}>#{topic.name}<ChevronRight size={13}/></button> : null; })}</div></section>;
+  return <section className="followed-topics-strip" aria-label="订阅的话题"><span>已订阅</span><div>{items.map((item) => { const topic = relation(item.interest_tags); return topic ? <button type="button" key={item.topic_id} onClick={() => onOpen(topic.name)}><TopicIcon name={topic.name} size="xs" variant="inline" />{topic.name}<ChevronRight size={13}/></button> : null; })}<Link href={TOPICS_HUB_HREF} className="followed-topics-more">广场<ChevronRight size={13}/></Link></div></section>;
 }
 
 export function FollowedTopicsSettings({ accountId, onOpen, onNotice }: { accountId: string | null; onOpen: (name: string) => void; onNotice: (message: string) => void }) {

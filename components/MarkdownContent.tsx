@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
+import Link from "next/link";
 import { AppInlineCard, extractHeikaAppSlug } from "./apps/AppInlineCard";
 import { ensureClientSafetyPrefs, guardedExternalHref } from "@/lib/safety-prefs-client";
+import { topicHref } from "@/lib/topics";
 
 /** 站外链接默认先过风险提示页；安全中心关闭「站外链接保护」后普通外链直接打开。 */
 export function guardedHref(href: string) {
@@ -78,7 +80,17 @@ function topicNodes(text: string, keyPrefix: string): ReactNode[] {
     const tag = match[2];
     const start = (match.index ?? 0) + prefix.length;
     if (start > cursor) parts.push(text.slice(cursor, start));
-    parts.push(<span key={`${keyPrefix}-h${seq++}`} className="md-topic">{tag}</span>);
+    const cleanName = tag.replace(/^#+/, "");
+    parts.push(
+      <Link
+        key={`${keyPrefix}-h${seq++}`}
+        href={topicHref(cleanName)}
+        className="md-topic"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {tag}
+      </Link>,
+    );
     cursor = start + tag.length;
   }
   if (cursor < text.length) parts.push(text.slice(cursor));

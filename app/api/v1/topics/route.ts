@@ -1,38 +1,32 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, respondCached, textField } from "@/lib/server/api";
-import { topicDescriptions } from "@/lib/topics";
-
-type TopicRow = { id: number; name: string };
-type TopicStats = { topic_id: number; post_count: number | string; participant_count: number | string };
+import { loadTopicsList } from "@/lib/server/topics";
+import { getTopicIconKey, topicDescriptions, type TopicListSort } from "@/lib/topics";
 
 export async function GET(req: NextRequest) {
-  return respondCached(req, async () => {
-    const { db } = await context(req, false);
-    const query = (req.nextUrl.searchParams.get("q") || "").trim().toLocaleLowerCase("zh-CN");
-    const [topics, stats] = await Promise.all([
-      db.from("interest_tags").select("id,name").eq("channel", "community").eq("active", true).is("merged_into_id", null).order("sort_order").order("id"),
-      db.rpc("get_topic_stats"),
-    ]);
-    dbError(topics.error);
-    dbError(stats.error);
-    const counts = new Map((stats.data as TopicStats[]).map((item) => [Number(item.topic_id), item]));
-    const results = (topics.data as TopicRow[])
-      .filter((topic) => !query || topic.name.toLocaleLowerCase("zh-CN").includes(query))
-      .map((topic) => {
-        const count = counts.get(topic.id);
-        return {
-          id: topic.id,
-          name: topic.name,
-          description: topicDescriptions[topic.name] || "围绕这个话题，发现新的内容与观察。",
-          postCount: Number(count?.post_count || 0),
-          participantCount: Number(count?.participant_count || 0),
-        };
-      });
-    if (req.nextUrl.searchParams.get("featured") === "1") {
-      return results.sort((a, b) => b.postCount - a.postCount || b.participantCount - a.participantCount || a.id - b.id).slice(0, 6);
-    }
-    return results;
-  }, { key: `topics:${req.nextUrl.search}`, ttlMs: 30_000, staleMs: 90_000, swr: 90 });
+  const query = (req.nextUrl.searchParams.get("q") || "").trim();
+  const featured = req.nextUrl.searchParams.get("featured") === "1";
+  const followedOnly = req.nextUrl.searchParams.get("followed") === "1";
+  const rawSort = req.nextUrl.searchParams.get("sort");
+  const sort: TopicListSort =
+    rawSort === "hot" || rawSort === "followers" || rawSort === "latest" ? rawSort : "default";
+  const hasAuth = Boolean(req.headers.get("authorization") || req.headers.get("cookie")?.includes("sb-"));
+
+  if (followedOnly || hasAuth) {
+    return respond(async () => {
+      const { db, user } = await context(req, followedOnly);
+      return loadTopicsList(db, { userId: user?.id || null, query, featured, followedOnly, sort });
+    });
+  }
+
+  return respondCached(
+    req,
+    async () => {
+      const { db } = await context(req, false);
+      return loadTopicsList(db, { query, featured, sort });
+    },
+    { key: `topics:${req.nextUrl.search}`, ttlMs: 30_000, staleMs: 90_000, swr: 90 },
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -55,6 +49,10 @@ export async function POST(req: NextRequest) {
       description: topicDescriptions[topicName] || "围绕这个话题，发现新的内容与观察。",
       postCount: 0,
       participantCount: 0,
+      followerCount: 0,
+      following: false,
+      isCustom: true,
+      iconKey: getTopicIconKey(topicName),
       createdBy: user!.id,
     };
   });

@@ -243,19 +243,19 @@ export async function searchAll(db: SupabaseClient, options: {
     .map((row) => ({ type: "topic" as const, id: row.id, name: row.name, count: 0, score: relevanceScore(query, row.name, row.description) }))
     .filter((item) => item.score > 0);
 
-  const topicSeries = new Map<string, string[]>();
+  const topicPosts = new Map<string, string[]>();
   {
-    const { data } = await db.from("post_topics").select("topic_id,posts!inner(status,series_id)").limit(1000);
-    for (const row of (data || []) as { topic_id: number; posts: { status: string; series_id: string | null } | { status: string; series_id: string | null }[] }[]) {
+    const { data } = await db.from("post_topics").select("topic_id,post_id,posts!inner(status)").limit(2000);
+    for (const row of (data || []) as { topic_id: number; post_id: string; posts: { status: string } | { status: string }[] }[]) {
       const post = Array.isArray(row.posts) ? row.posts[0] : row.posts;
-      if (!post || post.status !== "published" || !post.series_id) continue;
-      const list = topicSeries.get(String(row.topic_id)) || [];
-      list.push(post.series_id);
-      topicSeries.set(String(row.topic_id), list);
+      if (!post || post.status !== "published") continue;
+      const list = topicPosts.get(String(row.topic_id)) || [];
+      list.push(row.post_id);
+      topicPosts.set(String(row.topic_id), list);
     }
   }
   for (const topic of topicRows) {
-    topic.count = new Set(topicSeries.get(String(topic.id)) || []).size;
+    topic.count = new Set(topicPosts.get(String(topic.id)) || []).size;
   }
 
   const sortPosts = (list: PostResult[]) => {
