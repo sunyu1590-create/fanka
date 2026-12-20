@@ -100,7 +100,7 @@ test("用户协议与隐私政策：正式文本 + 登录强制勾选", () => {
   assert.match(messages, /\/legal\/privacy/);
 
   // APP 端强制勾选 + 协议页路由
-  const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
+  const screen = read("android-native/core/ui/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   assert.match(screen, /termsAgreed/);
   assert.match(screen, /《用户协议》/);
   assert.match(screen, /《隐私政策》/);
@@ -110,7 +110,7 @@ test("用户协议与隐私政策：正式文本 + 登录强制勾选", () => {
 });
 
 test("APP 端游客限制：发现页登录墙 + 公告受众", () => {
-  const discovery = read("android-native/app/src/main/java/com/heika/nativeapp/feature/discovery/DiscoveryScreen.kt");
+  const discovery = read("android-native/feature/discovery/src/main/java/com/heika/nativeapp/feature/discovery/DiscoveryScreen.kt");
   assert.match(discovery, /GUEST_EXPLORE_LIMIT = 8/);
   assert.match(discovery, /GuestDiscoverWall/);
 

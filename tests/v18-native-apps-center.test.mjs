@@ -26,7 +26,7 @@ test("v21 #1: HeikaNativeApp routes App Center natively without WebView", () => 
 });
 
 test("v21 #2: Native App Center shell & 4-tab Liquid Glass bottom bar match Web UI", () => {
-    const shell = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppsShellComponents.kt");
+    const shell = read("android-native/feature/apps/src/main/java/com/heika/nativeapp/feature/apps/AppsShellComponents.kt");
     assert.match(shell, /data class AppsPalette/);
     assert.match(shell, /fun AppsShellHeader/);
     assert.match(shell, /fun AppsGlassBottomBar/);
@@ -41,7 +41,7 @@ test("v21 #2: Native App Center shell & 4-tab Liquid Glass bottom bar match Web 
 });
 
 test("v21 #3: All 7 App Center screens and AppsRepository exist", () => {
-    const repo = read("android-native/app/src/main/java/com/heika/nativeapp/data/AppsRepository.kt");
+    const repo = read("android-native/core/data/src/main/java/com/heika/nativeapp/data/AppsRepository.kt");
     assert.match(repo, /class AppsRepository/);
     assert.match(repo, /suspend fun list/);
     assert.match(repo, /suspend fun detail/);
@@ -58,39 +58,39 @@ test("v21 #3: All 7 App Center screens and AppsRepository exist", () => {
         "AppsPublishScreen.kt",
         "AppsDeveloperProfileScreen.kt",
     ]) {
-        const full = path.join(root, "android-native/app/src/main/java/com/heika/nativeapp/feature/apps", file);
+        const full = path.join(root, "android-native/feature/apps/src/main/java/com/heika/nativeapp/feature/apps", file);
         assert.ok(fs.existsSync(full), `Missing screen: ${file}`);
     }
 });
 
 test("v21 #4: DM app sharing, app_transfer card, search, notifications & post links wired", () => {
-    const msgVm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
+    const msgVm = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
     assert.match(msgVm, /category\s*==\s*"apps"/);
     assert.match(msgVm, /appsRepository\.list/);
 
-    const msgUi = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
+    const msgUi = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
     assert.match(msgUi, /"app_transfer"/);
     assert.match(msgUi, /"应用"/);
     assert.match(msgUi, /"apps"/);
 
-    const risk = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/RiskNotice.kt");
+    const risk = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/RiskNotice.kt");
     assert.match(risk, /"app"\s+to\s+"应用"/);
     assert.match(risk, /"developer"\s+to\s+"开发者"/);
 
-    const searchVm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/search/SearchViewModel.kt");
+    const searchVm = read("android-native/feature/search/src/main/java/com/heika/nativeapp/feature/search/SearchViewModel.kt");
     assert.match(searchVm, /"apps"/);
     assert.match(searchVm, /appsRepository\.searchUnified/);
 
-    const searchUi = read("android-native/app/src/main/java/com/heika/nativeapp/feature/search/SearchScreen.kt");
+    const searchUi = read("android-native/feature/search/src/main/java/com/heika/nativeapp/feature/search/SearchScreen.kt");
     assert.match(searchUi, /onOpenAppDetail/);
     assert.match(searchUi, /"应用中心"/);
 
-    const notifUi = read("android-native/app/src/main/java/com/heika/nativeapp/feature/notifications/NotificationsScreen.kt");
+    const notifUi = read("android-native/feature/notifications/src/main/java/com/heika/nativeapp/feature/notifications/NotificationsScreen.kt");
     assert.match(notifUi, /onOpenAppPath/);
 
-    const postUi = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
+    const postUi = read("android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
     assert.match(postUi, /onOpenAppLink/);
 
-    const md = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaMarkdown.kt");
+    const md = read("android-native/core/ui/src/main/java/com/heika/nativeapp/ui/HeikaMarkdown.kt");
     assert.match(md, /href\.startsWith\("\/apps\/"\)/);
 });

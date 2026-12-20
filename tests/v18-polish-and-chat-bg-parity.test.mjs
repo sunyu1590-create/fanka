@@ -10,7 +10,13 @@ function read(rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8');
 }
 
+const androidModules = ['app', 'core/data', 'core/ui', ...fs.readdirSync(path.join(root, 'android-native/feature')).map(d => `feature/${d}`)];
+
 function readKt(rel) {
+  for (const m of androidModules) {
+    const p = path.join(root, 'android-native', m, 'src/main/java/com/heika/nativeapp', rel);
+    if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8');
+  }
   return fs.readFileSync(path.join(appSrc, rel), 'utf8');
 }
 

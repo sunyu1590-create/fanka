@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tokens = JSON.parse(readFileSync(join(root, 'design', 'tokens.json'), 'utf8'));
 const cssPath = join(root, 'app', 'tokens.css');
-const ktPath = join(root, 'android-native', 'app', 'src', 'main', 'java', 'com', 'heika', 'nativeapp', 'ui', 'TokenTheme.kt');
+const ktPath = join(root, 'android-native', 'core', 'ui', 'src', 'main', 'java', 'com', 'heika', 'nativeapp', 'ui', 'TokenTheme.kt');
 const css = readFileSync(cssPath, 'utf8');
 const kt = readFileSync(ktPath, 'utf8');
 

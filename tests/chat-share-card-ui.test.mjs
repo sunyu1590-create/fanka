@@ -19,7 +19,7 @@ test("web structured shares do not inherit the text-message bubble or retain an 
 });
 
 test("native shared content uses only its own surface and keeps missing covers text-first", () => {
-  const card = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/RiskNotice.kt");
+  const card = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/RiskNotice.kt");
   assert.match(card, /if \(cover != null && !unavailable && !coverFailed\)/);
   assert.match(card, /knowledge_article.*知识文章/);
   assert.match(card, /plainShareSummary/);

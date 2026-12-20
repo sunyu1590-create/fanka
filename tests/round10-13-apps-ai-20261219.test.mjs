@@ -7,18 +7,18 @@ const root = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
 test("Round 10–13：应用中心媒体鉴权与 Android 客户端修复", () => {
-  const cache = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaImageCache.kt");
+  const cache = read("android-native/core/ui/src/main/java/com/heika/nativeapp/ui/HeikaImageCache.kt");
   assert.match(cache, /req\.url\.toString\(\)/);
   assert.match(cache, /url\.contains\("\/api\/v1\/media"\)/);
   assert.match(cache, /header\("Authorization", "Bearer \$token"\)/);
 
-  const repo = read("android-native/app/src/main/java/com/heika/nativeapp/data/AppsRepository.kt");
+  const repo = read("android-native/core/data/src/main/java/com/heika/nativeapp/data/AppsRepository.kt");
   assert.match(repo, /private fun resolveAppMediaUrl/);
   assert.match(repo, /aiRepostGithub\(/);
 
-  const detail = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppDetailScreen.kt");
+  const detail = read("android-native/feature/apps/src/main/java/com/heika/nativeapp/feature/apps/AppDetailScreen.kt");
   assert.match(detail, /HeikaMarkdown/);
-  const shell = read("android-native/app/src/main/java/com/heika/nativeapp/feature/apps/AppsShellComponents.kt");
+  const shell = read("android-native/feature/apps/src/main/java/com/heika/nativeapp/feature/apps/AppsShellComponents.kt");
   assert.match(shell, /LocalHeikaImageLoader\.current/);
 });
 
@@ -46,12 +46,12 @@ test("Round 10–13：Web 应用中心与发布端接入 GitHub 导入、AI 精�
 });
 
 test("Round 11：Android 液态玻璃扩展为 8 套光学预设与 2×4 色板设置页", () => {
-  const glass = read("android-native/app/src/main/java/com/heika/nativeapp/ui/LiquidGlass.kt");
+  const glass = read("android-native/core/ui/src/main/java/com/heika/nativeapp/ui/LiquidGlass.kt");
   for (const id of ["vision", "clear", "crystal", "amber", "aurora", "obsidian", "frosted", "lite"]) {
     assert.match(glass, new RegExp(`id = "${id}"`));
   }
   const settings = read(
-    "android-native/app/src/main/java/com/heika/nativeapp/feature/settings/LiquidGlassSettingsScreen.kt",
+    "android-native/feature/settings/src/main/java/com/heika/nativeapp/feature/settings/LiquidGlassSettingsScreen.kt",
   );
   assert.match(settings, /BlackGoldPreset|黑卡流金|presetSwatch|2x4|chunked/);
 });

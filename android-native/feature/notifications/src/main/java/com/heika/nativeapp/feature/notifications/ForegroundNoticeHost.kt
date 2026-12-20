@@ -209,9 +209,11 @@ fun ForegroundNoticeHost(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (isSmart && !item.actionLabel.isNullOrBlank() && item.onAction != null) {
+                    val actionLabel = item.actionLabel
+                    val onAction = item.onAction
+                    if (isSmart && !actionLabel.isNullOrBlank() && onAction != null) {
                         Text(
-                            text = item.actionLabel,
+                            text = actionLabel,
                             color = MaterialTheme.colorScheme.primary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -221,7 +223,7 @@ fun ForegroundNoticeHost(
                                 .border(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), CircleShape)
                                 .clickable {
                                     transientQueue.removeAll { it.id == item.id }
-                                    item.onAction.invoke()
+                                    onAction.invoke()
                                 }
                                 .padding(horizontal = 11.dp, vertical = 5.dp),
                         )

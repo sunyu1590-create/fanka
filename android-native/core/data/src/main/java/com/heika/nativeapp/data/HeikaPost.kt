@@ -216,7 +216,7 @@ data class HeikaNotification(
     }
 }
 
-internal fun JSONObject.stringList(name: String): List<String> {
+fun JSONObject.stringList(name: String): List<String> {
     val array = optJSONArray(name) ?: return emptyList()
     return buildList(array.length()) {
         for (index in 0 until array.length()) {
@@ -226,13 +226,13 @@ internal fun JSONObject.stringList(name: String): List<String> {
     }
 }
 
-internal fun String.toWebUrl(): String = when {
+fun String.toWebUrl(): String = when {
     startsWith("https://", ignoreCase = true) -> this
     startsWith("http://", ignoreCase = true) -> this
     startsWith("/") -> "${BuildConfig.API_BASE_URL}$this"
     else -> this
 }
 
-internal fun JSONArray?.jsonObjects(): List<JSONObject> = this?.let { array -> buildList(array.length()) {
+fun JSONArray?.jsonObjects(): List<JSONObject> = this?.let { array -> buildList(array.length()) {
     for (index in 0 until array.length()) array.optJSONObject(index)?.let(::add)
 } } ?: emptyList()

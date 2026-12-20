@@ -1522,11 +1522,13 @@ fun HeikaNativeApp(
                 hazeState = hazeState,
                 onOpen = { item ->
                     val action = item.actionUrl.orEmpty()
+                    val postId = item.postId
+                    val actorId = item.actorId
                     when {
                         action.startsWith("/apps") -> nav.navigate("apps?path=${Uri.encode(action)}")
-                        item.postId != null -> item.postId.toIntOrNull()?.let { openDestination(HeikaDestination.CommunityPost(it)) }
-                            ?: openDestination(HeikaDestination.CommunityPost(0, item.postId))
-                        item.actorId != null -> openDestination(HeikaDestination.UserProfile(item.actorId))
+                        postId != null -> postId.toIntOrNull()?.let { openDestination(HeikaDestination.CommunityPost(it)) }
+                            ?: openDestination(HeikaDestination.CommunityPost(0, postId))
+                        actorId != null -> openDestination(HeikaDestination.UserProfile(actorId))
                     }
                 },
             )

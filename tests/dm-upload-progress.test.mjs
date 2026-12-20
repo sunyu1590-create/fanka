@@ -27,11 +27,11 @@ test("私聊上传进度：上传进度条、速度与剩余时间只在私聊�
 });
 
 test("APP 端私聊上传：进度回调按字节上报并渲染进度气泡", () => {
-  const repo = read("android-native/app/src/main/java/com/heika/nativeapp/data/HeikaRepository.kt");
+  const repo = read("android-native/core/data/src/main/java/com/heika/nativeapp/data/HeikaRepository.kt");
   assert.match(repo, /onProgress: \(written: Long, total: Long\) -> Unit/);
   assert.match(repo, /onProgress\(written, total\)/);
 
-  const vm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
+  const vm = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
   assert.match(vm, /data class PendingUpload/);
   assert.match(vm, /internal class UploadSpeedMeter/);
   assert.match(vm, /formatUploadSpeed/);
@@ -39,7 +39,7 @@ test("APP 端私聊上传：进度回调按字节上报并渲染进度气泡", (
   assert.match(vm, /uploadTasks: List<PendingUpload> = emptyList\(\)/);
   assert.match(vm, /fun retryUpload\(nonce: String\)/);
 
-  const screen = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
+  const screen = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
   assert.match(screen, /private fun UploadTaskBubble\(/);
   assert.match(screen, /state\.uploadTasks/);
   assert.match(screen, /viewModel\.retryUpload\(task\.nonce\)/);

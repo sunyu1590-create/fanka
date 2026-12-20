@@ -8,8 +8,8 @@ const read = (rel) => readFile(path.join(root, rel), "utf8");
 const android = "android-native/app/src/main/java/com/heika/nativeapp";
 
 test("发现页与 AI 页筛选条作为列表首项随内容滚动，不再吸顶或方向显隐", async () => {
-  const discovery = await read(`${android}/feature/discovery/DiscoveryScreen.kt`);
-  const app = await read(`${android}/ui/HeikaNativeApp.kt`);
+  const discovery = await read(`android-native/feature/discovery/src/main/java/com/heika/nativeapp/feature/discovery/DiscoveryScreen.kt`);
+  const app = await read(`android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaNativeApp.kt`);
   assert.doesNotMatch(discovery, /NestedScrollConnection/);
   assert.doesNotMatch(discovery, /collapseConnection/);
   assert.doesNotMatch(discovery, /filtersVisible/);
@@ -24,7 +24,7 @@ test("发现页与 AI 页筛选条作为列表首项随内容滚动，不再吸�
 });
 
 test("双端图片查看器默认只留液态玻璃更多按钮，点开后再展开操作面板", async () => {
-  const preview = await read(`${android}/feature/detail/ImagePreview.kt`);
+  const preview = await read(`android-native/core/ui/src/main/java/com/heika/nativeapp/feature/detail/ImagePreview.kt`);
   const host = await read("components/ImageViewerHost.tsx");
   const css = await read("app/design-system.css");
   assert.match(preview, /HeikaLiquidGlassBox/);

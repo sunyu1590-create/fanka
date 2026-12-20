@@ -63,27 +63,27 @@ test("网页端：聊天链接为微信式整卡并支持 Markdown 链接", () =
 });
 
 test("安卓端：整页登录、微信式链接卡、底栏恢复与海报导出", () => {
-  const account = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
+  const account = read("android-native/core/ui/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   assert.match(account, /AuthTab\("登录"/);
   assert.match(account, /AuthTab\("注册"/);
   assert.doesNotMatch(account, /WELCOME BACK|HEIKA ACCOUNT/);
-  const messages = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
+  const messages = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
   assert.match(messages, /WeChatChatLinkCard/);
   assert.match(messages, /parseMarkdownChatLinks/);
   assert.doesNotMatch(messages, /TelegramStyleLinkPreview/);
-  const chrome = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/ReadingChrome.kt");
+  const chrome = read("android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/ReadingChrome.kt");
   assert.match(chrome, /\.height\(50\.dp\)/);
   assert.match(chrome, /DockAction\(HeikaIcons\.Share/);
-  const detail = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
+  const detail = read("android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
   assert.match(detail, /onShare = \{/);
-  const share = read("android-native/app/src/main/java/com/heika/nativeapp/ui/NativeShareSheet.kt");
+  const share = read("android-native/core/ui/src/main/java/com/heika/nativeapp/ui/NativeShareSheet.kt");
   assert.match(share, /val text = "\$cleanTitle\\n\$blurb\\n\$url"/);
   assert.match(share, /HeikaLiquidGlassBox/);
   assert.match(share, /SharePosterBlock/);
   assert.match(share, /SharePosterRenderer\.render/);
-  const components = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaComponents.kt");
+  const components = read("android-native/core/ui/src/main/java/com/heika/nativeapp/ui/HeikaComponents.kt");
   assert.match(components, /val barHeight = 56\.dp/);
-  const poster = read("android-native/app/src/main/java/com/heika/nativeapp/ui/SharePoster.kt");
+  const poster = read("android-native/core/ui/src/main/java/com/heika/nativeapp/ui/SharePoster.kt");
   assert.match(poster, /StaticLayout/);
   assert.match(poster, /QRCodeWriter/);
   const manifest = read("android-native/app/src/main/AndroidManifest.xml");

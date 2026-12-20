@@ -38,18 +38,18 @@ test("网页端全局图片查看器支持缩放下载并接入 Markdown 与私�
 });
 
 test("安卓应用中心顶栏与筛选固定、仅内容滚动", async () => {
-  const home = await read(`${android}/feature/apps/AppsHomeScreen.kt`);
-  const discover = await read(`${android}/feature/apps/AppsDiscoverScreen.kt`);
+  const home = await read(`android-native/feature/apps/src/main/java/com/heika/nativeapp/feature/apps/AppsHomeScreen.kt`);
+  const discover = await read(`android-native/feature/apps/src/main/java/com/heika/nativeapp/feature/apps/AppsDiscoverScreen.kt`);
   assert.doesNotMatch(home, /modifier = Modifier\.align\(Alignment\.TopCenter\)/);
   assert.match(home, /固定分类 Tab/);
   assert.match(discover, /仅下方内容随滑动滚动/);
 });
 
 test("安卓统一图片查看器具备编辑、本地删除与转发", async () => {
-  const preview = await read(`${android}/feature/detail/ImagePreview.kt`);
-  const hide = await read(`${android}/ui/ImageLocalHide.kt`);
-  const markdown = await read(`${android}/ui/HeikaMarkdown.kt`);
-  const chat = await read(`${android}/feature/messages/MessagesScreen.kt`);
+  const preview = await read(`android-native/core/ui/src/main/java/com/heika/nativeapp/feature/detail/ImagePreview.kt`);
+  const hide = await read(`android-native/core/ui/src/main/java/com/heika/nativeapp/ui/ImageLocalHide.kt`);
+  const markdown = await read(`android-native/core/ui/src/main/java/com/heika/nativeapp/ui/HeikaMarkdown.kt`);
+  const chat = await read(`android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt`);
   assert.match(preview, /裁剪/);
   assert.match(preview, /复古/);
   assert.match(preview, /ImageFilterPreset/);
@@ -63,8 +63,8 @@ test("安卓统一图片查看器具备编辑、本地删除与转发", async ()
 });
 
 test("安卓详情页滚动不触发整页重组，版本号已同步", async () => {
-  const detail = await read(`${android}/feature/detail/PostDetailScreen.kt`);
-  const chrome = await read(`${android}/feature/detail/ReadingChrome.kt`);
+  const detail = await read(`android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt`);
+  const chrome = await read(`android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/ReadingChrome.kt`);
   const gradle = await read("android-native/app/build.gradle.kts");
   assert.match(detail, /computeProgress/);
   assert.match(detail, /snapshotFlow \{ computeProgress\(\) \}/);

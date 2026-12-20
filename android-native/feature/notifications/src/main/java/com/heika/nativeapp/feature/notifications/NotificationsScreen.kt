@@ -61,7 +61,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.heika.nativeapp.core.data.BuildConfig
-import com.heika.nativeapp.HeikaApplication
 import com.heika.nativeapp.data.HeikaNotification
 import com.heika.nativeapp.data.toWebUrl
 import com.heika.nativeapp.ui.BackHeader
@@ -375,13 +374,15 @@ fun NotificationsScreen(
                             NotificationCard(item, onClick = {
                                 if (item.readAt == null) viewModel.markRead(item.id)
                                 val actionTarget = item.actionUrl
+                                val postId = item.postId
+                                val actorId = item.actorId
                                 when {
                                     !actionTarget.isNullOrBlank() && actionTarget.contains("/apps") -> onOpenAppPath(actionTarget.substring(actionTarget.indexOf("/apps")))
                                     item.type == "moderation" && (item.title.contains("应用") || item.title.contains("转让") || item.title.contains("认领")) -> onOpenAppPath("/apps/developer")
                                     item.type == "system_announcement" -> selectedNotice = item.copy(readAt = item.readAt ?: "pending")
-                                    item.type in MODERATION_NOTIFICATION_TYPES && !item.postId.isNullOrBlank() -> onContent(item.postId, true)
-                                    !item.postId.isNullOrBlank() -> onContent(item.postId, true)
-                                    !item.actorId.isNullOrBlank() -> onContent(item.actorId, false)
+                                    item.type in MODERATION_NOTIFICATION_TYPES && !postId.isNullOrBlank() -> onContent(postId, true)
+                                    !postId.isNullOrBlank() -> onContent(postId, true)
+                                    !actorId.isNullOrBlank() -> onContent(actorId, false)
                                     item.type == "system_announcement" -> selectedNotice = item
                                     else -> Unit
                                 }
@@ -448,7 +449,7 @@ fun SystemPermissionNotice(context: Context, refreshKey: Int = 0, onRequest: () 
     val enabled = remember(context, refreshKey) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
     val channelEnabled = remember(context, refreshKey) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.getSystemService(NotificationManager::class.java).getNotificationChannel(HeikaApplication.NOTIFICATION_CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+            context.getSystemService(NotificationManager::class.java).getNotificationChannel("heika-activity")?.importance != NotificationManager.IMPORTANCE_NONE
         } else true
     }
     if (!enabled || !channelEnabled) {

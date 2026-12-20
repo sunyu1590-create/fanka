@@ -2648,7 +2648,7 @@ private fun saveVideoToGallery(context: Context, url: String): Uri? {
     }
 }
 
-internal fun formatMediaDuration(ms: Long): String {
+fun formatMediaDuration(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
     val h = totalSec / 3600L
     val m = (totalSec % 3600L) / 60L
@@ -2657,7 +2657,7 @@ internal fun formatMediaDuration(ms: Long): String {
     else String.format(Locale.US, "%02d:%02d", m, s)
 }
 
-internal fun formatMediaSize(bytes: Long): String = when {
+fun formatMediaSize(bytes: Long): String = when {
     bytes >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024f * 1024f))
     bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024f)
     else -> "$bytes B"

@@ -111,16 +111,16 @@ test("举报走服务端落库并新增回执、总览与修改重提链路", ()
 });
 
 test("安卓端同步支持求助帖、驳回申诉与重提", () => {
-  const post = read("android-native/app/src/main/java/com/heika/nativeapp/data/HeikaPost.kt");
+  const post = read("android-native/core/data/src/main/java/com/heika/nativeapp/data/HeikaPost.kt");
   assert.match(post, /postKind/);
   assert.match(post, /HeikaRejection/);
-  const vm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/PostDetailViewModel.kt");
+  const vm = read("android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailViewModel.kt");
   assert.match(vm, /submitContentAppeal/);
   assert.match(vm, /resubmitPost/);
-  const screen = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
+  const screen = read("android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
   assert.match(screen, /求助已成功/);
   assert.match(screen, /查看修改范文 \/ 重提/);
-  const publish = read("android-native/app/src/main/java/com/heika/nativeapp/feature/publish/PublishViewModel.kt");
+  const publish = read("android-native/feature/publish/src/main/java/com/heika/nativeapp/feature/publish/PublishViewModel.kt");
   assert.match(publish, /helpPost/);
   assert.match(publish, /postKind = if \(current\.helpPost\) "help" else "normal"/);
   const gradle = read("android-native/app/build.gradle.kts");

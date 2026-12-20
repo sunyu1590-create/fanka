@@ -493,12 +493,13 @@ private fun ProductDetailView(
                     product.stock?.let { MetaRow("剩余库存", "$it 份") }
                 }
             }
-            if (!detail.content.isNullOrBlank()) {
+            val contentText = detail.content
+            if (!contentText.isNullOrBlank()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
                         Text("已购内容", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
-                        Text(detail.content, fontSize = 13.sp, lineHeight = 21.sp)
+                        Text(contentText, fontSize = 13.sp, lineHeight = 21.sp)
                     }
                 }
             }
@@ -751,7 +752,8 @@ private fun EntitlementCard(item: StoreEntitlement, viewModel: MallViewModel) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).border(.7.dp, Hairline, RoundedCornerShape(14.dp)).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Paper), contentAlignment = Alignment.Center) {
-                if (!item.product?.coverUrl.isNullOrBlank()) AsyncImage(item.product.coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                val coverUrl = item.product?.coverUrl
+                if (!coverUrl.isNullOrBlank()) AsyncImage(coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else Icon(HeikaIcons.Bag, null, Modifier.size(18.dp), tint = Muted)
             }
             Spacer(Modifier.width(10.dp))
@@ -761,9 +763,10 @@ private fun EntitlementCard(item: StoreEntitlement, viewModel: MallViewModel) {
             }
             if (item.content != null) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起" else "查看", fontSize = 11.sp) }
         }
-        if (expanded && item.content != null) {
+        val itemContent = item.content
+        if (expanded && itemContent != null) {
             Spacer(Modifier.height(8.dp))
-            Text(item.content, fontSize = 12.sp, lineHeight = 19.sp)
+            Text(itemContent, fontSize = 12.sp, lineHeight = 19.sp)
         }
         if (item.files.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))

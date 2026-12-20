@@ -995,7 +995,7 @@ internal fun GuestDiscoverWall(onLogin: () -> Unit) {
 
 @Composable
 @OptIn(ExperimentalSharedTransitionApi::class)
-internal fun FeedCard(
+fun FeedCard(
     post: HeikaPost,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

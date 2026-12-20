@@ -220,7 +220,7 @@ test("APP 端：会员中心与客服中心都跳网页版", () => {
   const app = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaNativeApp.kt");
   assert.match(app, /path = "\/membership\?app=1"/);
   assert.match(app, /path = "\/support\?app=1"/);
-  const settings = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/SettingsScreen.kt");
+  const settings = read("android-native/feature/settings/src/main/java/com/heika/nativeapp/feature/settings/SettingsScreen.kt");
   assert.match(settings, /客服中心/);
   assert.match(settings, /onSupport/);
 });
@@ -303,7 +303,7 @@ test("帮助中心增强：FAQ 反馈 / 智能路由 / 转人工 / 评价 / 自�
 });
 
 test("APP 登录页：协议勾选框必须真实可见可点", () => {
-  const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
+  const screen = read("android-native/core/ui/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   // 勾选框必须被渲染，而不是只有校验状态
   assert.match(screen, /TermsCheckbox\(checked = termsAgreed\)/);
   assert.match(screen, /termsAgreed = !termsAgreed/);

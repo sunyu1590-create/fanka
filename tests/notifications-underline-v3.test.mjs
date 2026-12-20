@@ -51,7 +51,7 @@ test("v3.4 通知中心双端功能修复与 UI 改版", () => {
   const css = read("app/design-system.css");
   assert.match(css, /\.nc-card[\s\S]*border-radius: 18px !important/);
 
-  const app = read("android-native/app/src/main/java/com/heika/nativeapp/feature/notifications/NotificationsScreen.kt");
+  const app = read("android-native/feature/notifications/src/main/java/com/heika/nativeapp/feature/notifications/NotificationsScreen.kt");
   assert.match(app, /openInAppTarget/);
   assert.match(app, /onOpenFeedback/);
   assert.match(app, /onOpenSettingsSection/);
@@ -61,12 +61,12 @@ test("v3.4 通知中心双端功能修复与 UI 改版", () => {
   assert.doesNotMatch(app, /此处同步黑卡账号的站内通知/);
   const nav = read("android-native/app/src/main/java/com/heika/nativeapp/ui/HeikaNativeApp.kt");
   assert.match(nav, /onOpenFeedback = \{ nav\.navigate\("feedback"\) \}/);
-  const model = read("android-native/app/src/main/java/com/heika/nativeapp/data/HeikaPost.kt");
+  const model = read("android-native/core/data/src/main/java/com/heika/nativeapp/data/HeikaPost.kt");
   assert.match(model, /nullableString\("read_at"\)/);
   assert.match(model, /actor\?\.nullableString\("id"\)/);
-  const profile = read("android-native/app/src/main/java/com/heika/nativeapp/feature/profile/ProfileScreen.kt");
+  const profile = read("android-native/feature/profile/src/main/java/com/heika/nativeapp/feature/profile/ProfileScreen.kt");
   assert.match(profile, /bottom = 164\.dp/);
-  const discovery = read("android-native/app/src/main/java/com/heika/nativeapp/feature/discovery/DiscoveryScreen.kt");
+  const discovery = read("android-native/feature/discovery/src/main/java/com/heika/nativeapp/feature/discovery/DiscoveryScreen.kt");
   assert.match(discovery, /fontSize = 8\.5\.sp,[\s\S]*softWrap = false/);
 });
 
@@ -76,6 +76,6 @@ test("v3.4 版本号同步", () => {
   const gradle = read("android-native/app/build.gradle.kts");
   assert.match(gradle, /versionCode = 192/);
   assert.match(gradle, /versionName = "2.40.57"/);
-  const about = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
+  const about = read("android-native/feature/settings/src/main/java/com/heika/nativeapp/feature/settings/AboutScreen.kt");
   assert.match(about, /NativeRelease\(152, "2026\.12\.16"/);
 });

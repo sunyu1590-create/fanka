@@ -17,9 +17,9 @@ test("masonry uses one instant, idle scroll-anchor correction", () => {
 });
 
 test("Android daily flips serialize with refresh and reconcile uncertain results by reading state", () => {
-  const viewModel = read("../android-native/app/src/main/java/com/heika/nativeapp/feature/home/HomeViewModel.kt");
-  const repository = read("../android-native/app/src/main/java/com/heika/nativeapp/data/HeikaRepository.kt");
-  const api = read("../android-native/app/src/main/java/com/heika/nativeapp/data/HeikaApi.kt");
+  const viewModel = read("../android-native/feature/home/src/main/java/com/heika/nativeapp/feature/home/HomeViewModel.kt");
+  const repository = read("../android-native/core/data/src/main/java/com/heika/nativeapp/data/HeikaRepository.kt");
+  const api = read("../android-native/core/data/src/main/java/com/heika/nativeapp/data/HeikaApi.kt");
 
   assert.match(viewModel, /private suspend fun load\(userId: String\) = (?:open|load)Mutex\.withLock/);
   assert.match(viewModel, /flipRequestInFlight\.compareAndSet\(false, true\)/);

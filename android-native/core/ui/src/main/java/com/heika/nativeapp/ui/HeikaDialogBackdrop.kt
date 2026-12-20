@@ -135,7 +135,7 @@ private fun blurPixelsVertical(input: IntArray, output: IntArray, width: Int, he
     }
 }
 
-internal fun Context.findHeikaActivity(): Activity? {
+fun Context.findHeikaActivity(): Activity? {
     var current = this
     while (current is android.content.ContextWrapper) {
         if (current is Activity) return current

@@ -6,7 +6,7 @@ const read = (path) => readFile(path, "utf8");
 const android = "android-native/app/src/main/java/com/heika/nativeapp";
 
 test("发布应用页顶栏补全液态玻璃：采样源含页面底色，顶栏统一玻璃控件", async () => {
-  const src = await read(`${android}/feature/apps/AppsPublishScreen.kt`);
+  const src = await read(`android-native/feature/apps/src/main/java/com/heika/nativeapp/feature/apps/AppsPublishScreen.kt`);
   // 采样源 LazyColumn 自身绘制页面底色，避免顶部留白区域采样为空退化成实底。
   const hazeSources = src.match(/\.background\(p\.bg\)\s*\n\s*\.hazeSource\(hazeState\)/g) ?? [];
   assert.equal(hazeSources.length, 2, "入口页与向导页两条 LazyColumn 都要把底色纳入采样源");
@@ -26,11 +26,11 @@ test("发布应用页顶栏补全液态玻璃：采样源含页面底色，顶�
 });
 
 test("详情页顶部安全区补偿扩大：头图让出状态栏+顶栏行高", async () => {
-  const detail = await read(`${android}/feature/detail/PostDetailScreen.kt`);
+  const detail = await read(`android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt`);
   // 顶栏行高 58dp（ReadingTopBar height(58.dp)），补偿带同步覆盖整个橙框区域。
   assert.match(detail, /val heroGap = statusBarTop \+ 58\.dp/);
   assert.equal(detail.includes("statusBarTop + 10.dp"), false);
-  const chrome = await read(`${android}/feature/detail/ReadingChrome.kt`);
+  const chrome = await read(`android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/ReadingChrome.kt`);
   assert.match(chrome, /\.height\(58\.dp\)/);
   // 同图模糊延伸仍铺满补偿带，并保持下缘渐隐。
   assert.match(detail, /\.fillMaxWidth\(\)\s*\.height\(topGap \+ 20\.dp\)/);
@@ -42,7 +42,7 @@ test("详情页顶部安全区补偿扩大：头图让出状态栏+顶栏行高"
 });
 
 test("私聊更多面板重排：3×3 网格 + 液态玻璃容器", async () => {
-  const screen = await read(`${android}/feature/messages/MessagesScreen.kt`);
+  const screen = await read(`android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt`);
   const panelStart = screen.indexOf("private fun ComposerToolsPanel");
   assert.ok(panelStart > 0);
   const panel = screen.slice(panelStart, panelStart + 6500);

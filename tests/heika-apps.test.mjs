@@ -139,7 +139,7 @@ test("HEIKA APPS full feature wiring: post_app_links, DM share, developer team/r
   assert.match(community, /PostAppLinker/);
   assert.match(community, /LinkedAppsStrip/);
 
-  const webScreen = fs.readFileSync(path.join(root, "android-native/app/src/main/java/com/heika/nativeapp/feature/web/NativeWebScreen.kt"), "utf8");
+  const webScreen = fs.readFileSync(path.join(root, "android-native/feature/web/src/main/java/com/heika/nativeapp/feature/web/NativeWebScreen.kt"), "utf8");
   assert.match(webScreen, /shouldOverrideUrlLoading/);
   assert.match(webScreen, /Intent\.ACTION_VIEW/);
 

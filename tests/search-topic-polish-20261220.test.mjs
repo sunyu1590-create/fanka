@@ -24,8 +24,8 @@ test("双端搜索与话题页统一设计语言验证", async () => {
   const webSearch = await read("components/SearchPage.tsx");
   const community = await read("components/Community.tsx");
   const webTopic = await read("components/topics/TopicDetailClient.tsx");
-  const androidSearch = await read("android-native/app/src/main/java/com/heika/nativeapp/feature/search/SearchScreen.kt");
-  const androidTopic = await read("android-native/app/src/main/java/com/heika/nativeapp/feature/topics/TopicDetailScreen.kt");
+  const androidSearch = await read("android-native/feature/search/src/main/java/com/heika/nativeapp/feature/search/SearchScreen.kt");
+  const androidTopic = await read("android-native/feature/topics/src/main/java/com/heika/nativeapp/feature/topics/TopicDetailScreen.kt");
   assert.match(community, /tab === "search" \|\| \(tab === "settings"/);
   assert.match(webSearch, /search-v3-seg-wrap/);
   assert.match(webSearch, /search-v3-view-toggle/);

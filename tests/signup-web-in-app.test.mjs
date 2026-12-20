@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(p, "utf8");
 
 test("APP 端注册统一走网页版，登录仍用原生页", () => {
-  const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
+  const screen = read("android-native/core/ui/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   // 注册入口直接跳网页版
   assert.match(screen, /onOpenSignupWeb/);
   assert.match(screen, /注册统一走网页版/);
@@ -35,11 +35,11 @@ test("网页注册成功后自动回传 APP 并完成登录", () => {
   assert.match(issue, /context\(req\)/);
 
   // APP：用票据换独立会话并登录
-  const repo = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AuthRepository.kt");
+  const repo = read("android-native/core/data/src/main/java/com/heika/nativeapp/auth/AuthRepository.kt");
   assert.match(repo, /suspend fun signInWithWebTicket/);
   assert.match(repo, /\/api\/v1\/auth\/web-session\/exchange/);
 
-  const vm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/web/SignupWebViewModel.kt");
+  const vm = read("android-native/feature/web/src/main/java/com/heika/nativeapp/feature/web/SignupWebViewModel.kt");
   assert.match(vm, /fun completeSignUp/);
   assert.match(vm, /auth\.signInWithWebTicket/);
 

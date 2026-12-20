@@ -68,7 +68,7 @@ test("v13 底层架构：LRU+TTL+SWR 缓存命中、前缀失效与延迟统计�
 });
 
 test("v13 APP 端 WebView 返回防卡死协议：原生容器与网页设置页均已接入闭环", () => {
-  const kt = fs.readFileSync(path.join(root, "android-native/app/src/main/java/com/heika/nativeapp/feature/web/NativeWebScreen.kt"), "utf8");
+  const kt = fs.readFileSync(path.join(root, "android-native/feature/web/src/main/java/com/heika/nativeapp/feature/web/NativeWebScreen.kt"), "utf8");
   assert.ok(kt.includes("lastBackUrl"), "NativeWebScreen 应包含重定向死循环防卡死检测");
   assert.ok(kt.includes("entryPath"), "NativeWebScreen 应包含入口路径哨兵检测");
   assert.ok(kt.includes("fun close()"), "NativeWebScreen Bridge 应暴露 close() 出口");

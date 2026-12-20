@@ -153,8 +153,10 @@ internal class NativeDiscoveryPagingSource(
             val cursor = params.key?.let(::decodeCursor)
             val result = repository.communityPage(filter, cursor ?: FeedPageKey(), recommendation)
             if (params.key == null) onTotal(result.total)
-            val next = if (result.hasMore && result.nextCursorCreatedAt != null && result.nextCursorPostId != null) {
-                encodeCursor(result.nextCursorCreatedAt, result.nextCursorPostId)
+            val nextCreatedAt = result.nextCursorCreatedAt
+            val nextPostId = result.nextCursorPostId
+            val next = if (result.hasMore && nextCreatedAt != null && nextPostId != null) {
+                encodeCursor(nextCreatedAt, nextPostId)
             } else null
             LoadResult.Page(data = result.posts, prevKey = null, nextKey = next)
         } else {

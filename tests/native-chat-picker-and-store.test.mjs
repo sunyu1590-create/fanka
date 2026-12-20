@@ -13,8 +13,8 @@ test("native store entrance and shared products use the official web store conta
 });
 
 test("resource picker shares selections across resource categories and pins compact actions after a scrollable list", () => {
-  const ui = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
-  const vm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
+  const ui = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
+  const vm = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
   assert.match(ui, /heightIn\(max = listMaxHeight\)/);
   assert.match(ui, /CompactPickerInput/);
   assert.match(ui, /Modifier\.size\(52\.dp\)/);
@@ -29,7 +29,7 @@ test("resource picker shares selections across resource categories and pins comp
 
 test("session safety banner can be dismissed again after a new high-risk event", () => {
   const web = read("components/Messages.tsx");
-  const native = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
+  const native = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
   assert.match(web, /highRiskKey: \[\.\.\.new Set\(high\.map\(\(message\) => message\.risk_event_id \|\| message\.id\)\)\]/);
   assert.match(web, /dismissedSessionRiskKey !== sessionRiskKey/);
   assert.match(web, /setDismissedSessionRiskKey\(sessionRiskKey\)/);

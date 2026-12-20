@@ -19,7 +19,7 @@ test("合集频道分区顺序：继续阅读排在近期热门之后、最近�
   assert.ok(trendingAt < continueAt, "继续阅读必须排在近期热门之后");
   assert.ok(continueAt < updatedAt, "继续阅读必须排在最近更新之前");
 
-  const screen = await read(`${native}/feature/series/SeriesChannelScreen.kt`);
+  const screen = await read(`android-native/feature/series/src/main/java/com/heika/nativeapp/feature/series/SeriesChannelScreen.kt`);
   const ktTrending = screen.indexOf('item(key = "trending")');
   const ktContinue = screen.indexOf('item(key = "continue")');
   const ktUpdated = screen.indexOf('item(key = "updated")');

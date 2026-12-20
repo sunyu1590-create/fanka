@@ -778,7 +778,7 @@ private fun RowScope.NavigationItem(
     ) {
         AnimatedContent(targetState = active, label = "nav-icon-$key") { isSelected ->
             val source = custom?.source(isSelected)
-            val resolvedUrl = source?.let { if (it.startsWith("/")) com.heika.nativeapp.BuildConfig.API_BASE_URL + it else it }
+            val resolvedUrl = source?.let { if (it.startsWith("/")) com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL + it else it }
             var iconFailed by remember(resolvedUrl) { mutableStateOf(false) }
             if (resolvedUrl != null && !iconFailed) {
                 val size = (25f * custom.scale).dp

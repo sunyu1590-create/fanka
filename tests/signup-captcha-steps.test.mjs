@@ -67,7 +67,7 @@ test("分步注册：邮箱 → 验证码 → 设置密码，昵称与手机号�
   assert.match(messages, /auth-steps/);
 
   // 原生端只保留登录，注册走网页版
-  const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
+  const screen = read("android-native/core/ui/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   assert.match(screen, /onOpenSignupWeb/);
   assert.doesNotMatch(screen, /SignUpStep/);
   assert.doesNotMatch(screen, /CaptchaSlider/);

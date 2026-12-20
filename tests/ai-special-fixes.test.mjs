@@ -8,9 +8,9 @@ const native = "android-native/app/src/main/java/com/heika/nativeapp";
 test("发布资源信息已全平台取消，旧必填校验不再阻塞提交", async () => {
   const webRules = await read("lib/ai-resources.ts");
   const webComposer = await read("components/Community.tsx");
-  const publishVm = await read(`${native}/feature/publish/PublishViewModel.kt`);
-  const publishScreen = await read(`${native}/feature/publish/PublishScreen.kt`);
-  const rules = await read(`${native}/feature/publish/AiResourceRules.kt`);
+  const publishVm = await read(`android-native/feature/publish/src/main/java/com/heika/nativeapp/feature/publish/PublishViewModel.kt`);
+  const publishScreen = await read(`android-native/feature/publish/src/main/java/com/heika/nativeapp/feature/publish/PublishScreen.kt`);
+  const rules = await read(`android-native/feature/publish/src/main/java/com/heika/nativeapp/feature/publish/AiResourceRules.kt`);
 
   assert.doesNotMatch(webRules, /resourceRequirements|required fields|请补全此类资源/);
   assert.match(webRules, /发布时不再要求填写任何「资源信息」字段/);
@@ -41,7 +41,7 @@ test("AI 发布检测只在点击发布后触发，并推荐已有话题", async
   assert.match(community, /正在检查内容/);
   assert.match(community, /内容检查暂时失败/);
   // 原生端同样只在点击发布后判断分类
-  const publishScreen = await read(`${native}/feature/publish/PublishScreen.kt`);
+  const publishScreen = await read(`android-native/feature/publish/src/main/java/com/heika/nativeapp/feature/publish/PublishScreen.kt`);
   assert.doesNotMatch(publishScreen, /delay\(1200\)/);
   assert.match(publishScreen, /发布状态/);
   // 话题优先复用 Supabase 已有话题，且不硬凑
@@ -81,9 +81,9 @@ test("网页 AI 分类中心与 APP 端同名同图标，并接入浏览器历�
 });
 
 test("安卓 AI 入口随内容滚动，详情页顶栏实心且无图不占位", async () => {
-  const discovery = await read(`${native}/feature/discovery/DiscoveryScreen.kt`);
-  const detail = await read(`${native}/feature/detail/PostDetailScreen.kt`);
-  const chrome = await read(`${native}/feature/detail/ReadingChrome.kt`);
+  const discovery = await read(`android-native/feature/discovery/src/main/java/com/heika/nativeapp/feature/discovery/DiscoveryScreen.kt`);
+  const detail = await read(`android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt`);
+  const chrome = await read(`android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/ReadingChrome.kt`);
 
   // 探索 AI 资源是内容流首项，不再塞在折叠头部
   assert.match(discovery, /ai-resource-entry/);

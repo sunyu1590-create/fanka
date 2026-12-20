@@ -684,7 +684,7 @@ private suspend fun saveCroppedReadingBitmap(
  * 安全解码相册图片：先按目标分辨率计算 inSampleSize 防止高像素原图 OOM，
  * 再读取 EXIF 方向信息旋转纠偏，确保竖拍照片方向始终正确。
  */
-internal fun decodeSampledOrientedBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? = runCatching {
+fun decodeSampledOrientedBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     val rawW = bounds.outWidth

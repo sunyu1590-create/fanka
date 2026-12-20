@@ -19,11 +19,11 @@ const messagesUi = read("components/Messages.tsx");
 const prefsUi = read("components/MessagingPreferences.tsx");
 const gate = read("components/LinkProtectionGate.tsx");
 const linkPage = read("app/link-warning/page.tsx");
-const androidVm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
-const androidScreen = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
-const androidSettings = read("android-native/app/src/main/java/com/heika/nativeapp/feature/settings/SettingsScreen.kt");
-const androidDetailVm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/PostDetailViewModel.kt");
-const androidDetail = read("android-native/app/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
+const androidVm = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
+const androidScreen = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
+const androidSettings = read("android-native/feature/settings/src/main/java/com/heika/nativeapp/feature/settings/SettingsScreen.kt");
+const androidDetailVm = read("android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailViewModel.kt");
+const androidDetail = read("android-native/feature/detail/src/main/java/com/heika/nativeapp/feature/detail/PostDetailScreen.kt");
 
 test("安全提醒开关与风险类别一一映射，核心类别始终开启", () => {
   assert.match(prefs, /SAFETY_SWITCH_CATEGORIES/);

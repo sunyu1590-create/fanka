@@ -82,11 +82,13 @@ fun RelatedBlocks(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    if (series.prevId != null) {
-                        NavCard("上一篇", series.prevTitle ?: "上一章", Modifier.weight(1f)) { onOpenPost(series.prevId) }
+                    val prevId = series.prevId
+                    if (prevId != null) {
+                        NavCard("上一篇", series.prevTitle ?: "上一章", Modifier.weight(1f)) { onOpenPost(prevId) }
                     }
-                    if (series.nextId != null) {
-                        NavCard("下一篇", series.nextTitle ?: "下一章", Modifier.weight(1f)) { onOpenPost(series.nextId) }
+                    val nextId = series.nextId
+                    if (nextId != null) {
+                        NavCard("下一篇", series.nextTitle ?: "下一章", Modifier.weight(1f)) { onOpenPost(nextId) }
                     }
                 }
                 Text(

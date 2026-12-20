@@ -12,8 +12,8 @@ const engine = read("lib/server/trust/engine.ts");
 const messagesUi = read("components/Messages.tsx");
 const chatApi = read("lib/chat-api.ts");
 const trustCss = read("app/trust.css");
-const androidVm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
-const androidScreen = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
+const androidVm = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
+const androidScreen = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt");
 
 test("风险词库覆盖境外平台、索要证件、刷单等高频表述", () => {
   assert.match(rules, /PLATFORM_NAME/);

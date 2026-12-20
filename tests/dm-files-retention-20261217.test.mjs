@@ -37,24 +37,24 @@ test("双端私聊文件识别、图标与过期占位", async () => {
   assert.match(web, /chat-file-card is-expired/);
   assert.match(web, /DM_IMAGE_EXPIRED_TEXT/);
   assert.match(web, /chat-expiry-badge/);
-  const screen = await read(`${android}/feature/messages/MessagesScreen.kt`);
+  const screen = await read(`android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesScreen.kt`);
   assert.match(screen, /文件已过期并已自动清理/);
   assert.match(screen, /chatRetentionBadge/);
   assert.match(screen, /本机保留/);
-  const keep = await read(`${android}/feature/messages/DmLocalKeep.kt`);
+  const keep = await read(`android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/DmLocalKeep.kt`);
   assert.match(keep, /DEFAULT_LIMIT_MB = 1024/);
   assert.match(keep, /LIMIT_OPTIONS = listOf\(100, 500, 1024, 2048\)/);
 });
 
 test("本地自动保留设置、液态玻璃 Beta 2.3 Vision 与加载进度", async () => {
-  const settings = await read(`${android}/feature/settings/SettingsScreen.kt`);
+  const settings = await read(`android-native/feature/settings/src/main/java/com/heika/nativeapp/feature/settings/SettingsScreen.kt`);
   assert.match(settings, /私聊图片与文件自动保留/);
   assert.match(settings, /Beta 2\.3 Vision/);
   assert.match(settings, /Column\(Modifier\.fillMaxSize\(\)\.statusBarsPadding\(\)\.background\(MaterialTheme\.colorScheme\.background\)\)/);
-  const glass = await read(`${android}/ui/LiquidGlass.kt`);
+  const glass = await read(`android-native/core/ui/src/main/java/com/heika/nativeapp/ui/LiquidGlass.kt`);
   assert.match(glass, /Vision\(/);
   assert.match(glass, /refractionStrength = 1\.35f/);
-  const preview = await read(`${android}/feature/detail/ImagePreview.kt`);
+  const preview = await read(`android-native/core/ui/src/main/java/com/heika/nativeapp/feature/detail/ImagePreview.kt`);
   assert.match(preview, /loadPreviewBitmapWithProgress/);
   assert.match(preview, /正在加载画面/);
   const host = await read("components/ImageViewerHost.tsx");

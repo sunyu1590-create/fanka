@@ -154,7 +154,7 @@ test("网页登录注册：手机号或邮箱登录、邮箱验证码登录、�
 });
 
 test("安卓端：统一登录、邮箱验证码登录与注册手机号校验", () => {
-  const repo = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AuthRepository.kt");
+  const repo = read("android-native/core/data/src/main/java/com/heika/nativeapp/auth/AuthRepository.kt");
   assert.match(repo, /\/api\/v1\/auth\/login/);
   assert.match(repo, /\/api\/v1\/auth\/otp\/request/);
   assert.match(repo, /\/api\/v1\/auth\/otp\/login/);
@@ -169,12 +169,12 @@ test("安卓端：统一登录、邮箱验证码登录与注册手机号校验",
   // 手机号后置为选填（网页版注册第 3 步），原生端只保留登录
   assert.match(repo, /apply \{ phone\.trim\(\)\.takeIf\(String::isNotBlank\)/);
 
-  const vm = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountViewModel.kt");
+  const vm = read("android-native/core/ui/src/main/java/com/heika/nativeapp/auth/AccountViewModel.kt");
   assert.match(vm, /EMAIL_CODE/);
   assert.match(vm, /fun signInWithEmailCode/);
   assert.match(vm, /fun requestLoginCode/);
 
-  const screen = read("android-native/app/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
+  const screen = read("android-native/core/ui/src/main/java/com/heika/nativeapp/auth/AccountScreen.kt");
   assert.match(screen, /邮箱或手机号/);
   // 注册改走网页版：原生页不再有注册表单，只保留登录
   assert.match(screen, /onOpenSignupWeb/);

@@ -36,7 +36,7 @@ test("批量任务页支持范围切换、预计数量与运行中自动刷新",
   assert.match(page, /classification/);
   const css = read("app/admin-bento.css");
   assert.match(css, /\.ab-task-types/);
-  const repo = read("android-native/app/src/main/java/com/heika/nativeapp/data/HeikaRepository.kt");
+  const repo = read("android-native/core/data/src/main/java/com/heika/nativeapp/data/HeikaRepository.kt");
   assert.match(repo, /"classification"/);
   const notes = read("lib/release-notes.ts");
   assert.match(notes, /version: "2\.78\.40"/);

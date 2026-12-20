@@ -93,7 +93,7 @@ test("探索中心三指标、28 天热力图与历史分页双端一致", async
   assert.match(community, /explorationHistoryLimit/);
   assert.match(community, /累计翻卡/);
 
-  const screens = await read(`${native}/feature/exploration/ExplorationScreens.kt`);
+  const screens = await read(`android-native/feature/exploration/src/main/java/com/heika/nativeapp/feature/exploration/ExplorationScreens.kt`);
   assert.match(screens, /累计翻卡/);
   assert.match(screens, /28 天探索轨迹/);
   assert.match(screens, /探索月报/);
@@ -113,13 +113,13 @@ test("发布分类只在提交时触发，服务端用 routeConfirmed 去重", a
     assert.match(route, /routeConfirmed !== true/, `${path} 必须跳过重复分类`);
     assert.match(route, /enqueuePostReview/, `${path} 不能跳过人工复审`);
   }
-  const vm = await read(`${native}/feature/publish/PublishViewModel.kt`);
+  const vm = await read(`android-native/feature/publish/src/main/java/com/heika/nativeapp/feature/publish/PublishViewModel.kt`);
   assert.match(vm, /resolveRoute/);
   assert.match(vm, /routeConfirmed = current\.routeSource == "ai"/);
 });
 
 test("APP 个人中心按网页版式：通栏封面、跨封面头像与下划线标签", async () => {
-  const profile = await read(`${native}/feature/profile/ProfileScreen.kt`);
+  const profile = await read(`android-native/feature/profile/src/main/java/com/heika/nativeapp/feature/profile/ProfileScreen.kt`);
   // 方案 A：封面 260–320dp 区间（网页端移动视口同区间），零圆角、横向铺满。
   // 静止态固定 280dp；下拉时按 coverPull 向下长高（height(280.dp + ...)），两种写法都接受。
   const cover = profile.match(/height\((\d+)\.dp \+ (?:statusBarTop \+ )?coverPullDp\)/) ||
@@ -159,7 +159,7 @@ test("卡片文字只按整行截断：标题不收缩，摘要行数按卡面�
   assert.match(face, /Math\.floor\(available \/ lineHeight\)/);
 
   // 原生端：文字区自适应，图片吃剩余空间
-  const home = await read(`${native}/feature/home/HomeScreen.kt`);
+  const home = await read(`android-native/feature/home/src/main/java/com/heika/nativeapp/feature/home/HomeScreen.kt`);
   assert.match(home, /wrapContentHeight\(\)\.padding\(horizontal = 17\.dp/);
   assert.doesNotMatch(home, /weight\(0\.40f\)/);
 });

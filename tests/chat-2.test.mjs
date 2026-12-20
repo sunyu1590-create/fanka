@@ -14,7 +14,7 @@ const chatApi = read("lib/chat-api.ts");
 const messagesUi = read("components/Messages.tsx");
 const panels = read("components/ChatPanels.tsx");
 const chatCss = read("app/chat2.css");
-const androidVm = read("android-native/app/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
+const androidVm = read("android-native/feature/messages/src/main/java/com/heika/nativeapp/feature/messages/MessagesViewModel.kt");
 
 test("database schema adds all Chat 2.0 message fields", () => {
   for (const field of ["message_type", "client_nonce", "reply_to", "edited_at", "edit_count", "recalled", "safety_flag", "seq", "metadata"]) {
