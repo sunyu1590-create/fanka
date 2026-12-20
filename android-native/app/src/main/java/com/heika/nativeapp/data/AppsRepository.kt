@@ -789,6 +789,11 @@ class AppsRepository @Inject constructor(
                 .put("mirrorImages", mirrorImages),
         )
 
+    /** 智能识别官网或 GitHub 链接元数据（服务端已做 SSRF 防护）。 */
+    suspend fun inspectAppUrl(url: String): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/apps/inspect-url", "POST", JSONObject().put("url", url.trim())) ?: JSONObject()
+    }
+
     suspend fun registerDeveloper(displayName: String, bio: String, websiteUrl: String, contactEmail: String): JSONObject =
         developerAction(
             JSONObject()

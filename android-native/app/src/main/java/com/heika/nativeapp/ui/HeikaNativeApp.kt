@@ -124,10 +124,12 @@ fun HeikaNativeApp(
     val rootSettingsVm: SettingsViewModel = hiltViewModel()
     val glassConfig by rootSettingsVm.liquidGlassConfig.collectAsState()
     val activeGlassPreset = LiquidGlassPreset.fromId(glassConfig.presetId)
+    val floatingVideoController = rememberFloatingVideoController()
     CompositionLocalProvider(
         LocalHeikaImageLoader provides imageLoader,
         LocalHeikaGlassPreset provides activeGlassPreset,
         LocalHeikaGlassConfig provides glassConfig,
+        LocalFloatingVideoController provides floatingVideoController,
     ) {
         val context = LocalContext.current
         // Motion 2.0：减少动态效果模式下把连续开关降级为中速叠化，
@@ -1501,6 +1503,60 @@ fun HeikaNativeApp(
             var activeSharePayload by remember { mutableStateOf<HeikaSharePayload?>(null) }
             LaunchedEffect(Unit) {
                 HeikaShareBus.events.collect { payload -> activeSharePayload = payload }
+            }
+            // 应用内可拖拽悬浮小窗播放（不断流复用根容器 ExoPlayer）
+            FloatingVideoOverlayHost(
+                controller = floatingVideoController,
+                modifier = Modifier.zIndex(38f),
+            )
+            // 悬浮小窗点击「展开」时无缝回到全屏统一媒体查看器
+            var expandedVideoToken by remember { mutableStateOf(0) }
+            var expandedFullscreenOpen by remember { mutableStateOf(false) }
+            LaunchedEffect(floatingVideoController.expandRequestToken) {
+                if (floatingVideoController.expandRequestToken > expandedVideoToken && floatingVideoController.activeItem != null) {
+                    expandedVideoToken = floatingVideoController.expandRequestToken
+                    expandedFullscreenOpen = true
+                }
+            }
+            if (expandedFullscreenOpen) {
+                val activePip = floatingVideoController.activeItem
+                if (activePip != null) {
+                    val items = remember(activePip) {
+                        if (activePip.playlistUrls.isNotEmpty() && activePip.playlistUrls.size == activePip.playlistIsVideo.size) {
+                            activePip.playlistUrls.indices.map { i ->
+                                com.heika.nativeapp.feature.detail.HeikaMediaItem(
+                                    url = activePip.playlistUrls[i],
+                                    isVideo = activePip.playlistIsVideo[i],
+                                    title = activePip.playlistTitles.getOrNull(i).orEmpty(),
+                                    posterUrl = activePip.playlistPosters.getOrNull(i),
+                                    fileSizeBytes = if (activePip.playlistUrls[i] == activePip.url) activePip.fileSizeBytes else null,
+                                    savedPercent = if (activePip.playlistUrls[i] == activePip.url) activePip.savedPercent else null,
+                                )
+                            }
+                        } else {
+                            listOf(
+                                com.heika.nativeapp.feature.detail.HeikaMediaItem(
+                                    url = activePip.url,
+                                    isVideo = true,
+                                    title = activePip.title,
+                                    posterUrl = activePip.posterUrl,
+                                    fileSizeBytes = activePip.fileSizeBytes,
+                                    savedPercent = activePip.savedPercent,
+                                ),
+                            )
+                        }
+                    }
+                    val initIdx = activePip.playlistIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+                    Box(Modifier.fillMaxSize().zIndex(44f)) {
+                        com.heika.nativeapp.feature.detail.MediaPreviewOverlay(
+                            items = items,
+                            initialIndex = initIdx,
+                            onClose = { expandedFullscreenOpen = false },
+                        )
+                    }
+                } else {
+                    expandedFullscreenOpen = false
+                }
             }
             activeSharePayload?.let { payload ->
                 Box(Modifier.fillMaxSize().zIndex(45f)) {

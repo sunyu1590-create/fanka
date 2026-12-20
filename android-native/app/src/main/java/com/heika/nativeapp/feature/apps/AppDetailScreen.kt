@@ -75,7 +75,9 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
 import coil3.size.Precision
+import com.heika.nativeapp.feature.detail.HeikaMediaItem
 import com.heika.nativeapp.feature.detail.ImagePreviewOverlay
+import com.heika.nativeapp.feature.detail.MediaPreviewOverlay
 import com.heika.nativeapp.ui.HeikaMarkdown
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
@@ -380,10 +382,7 @@ fun AppDetailScreen(
                                                         .clip(RoundedCornerShape(12.dp))
                                                         .background(Color(0xEB0E1015))
                                                         .clickable {
-                                                            runCatching {
-                                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(videoUrlClean))
-                                                                context.startActivity(intent)
-                                                            }
+                                                            viewModel.setPreviewImageUrl(videoUrlClean)
                                                         },
                                                 ) {
                                                     if (!posterUrl.isNullOrBlank()) {
@@ -1169,13 +1168,35 @@ fun AppDetailScreen(
             AppGuideDialog(onDismiss = { guideOpen = false })
         }
 
-        // 截图全屏画廊预览（接入全局统一图片查看器）
-        state.previewImageUrl?.let { imgUrl ->
-            val shotUrls = buildList { val c = state.detail?.app?.coverUrl; if (!c.isNullOrBlank()) add(c); state.detail?.app?.screenshots.orEmpty().forEach { if (it.isNotBlank() && !contains(it)) add(it) } }
-            val previewList = if (shotUrls.contains(imgUrl)) shotUrls else listOf(imgUrl)
-            val initIndex = previewList.indexOf(imgUrl).coerceAtLeast(0)
-            ImagePreviewOverlay(
-                urls = previewList,
+        // 演示视频与截图统一全屏画廊预览（Scheme A：混排 + 纯自研控制条 + 应用内小窗）
+        state.previewImageUrl?.let { targetUrl ->
+            val currentApp = state.detail?.app
+            val videoUrlClean = currentApp?.videoUrl?.trim()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            val unifiedItems = buildList {
+                if (videoUrlClean != null) {
+                    add(
+                        HeikaMediaItem(
+                            url = videoUrlClean,
+                            isVideo = true,
+                            title = currentApp.name.ifBlank { "演示视频" },
+                            posterUrl = currentApp.coverUrl ?: currentApp.screenshots.firstOrNull(),
+                        ),
+                    )
+                }
+                val cover = currentApp?.coverUrl
+                if (!cover.isNullOrBlank()) {
+                    add(HeikaMediaItem(url = cover, isVideo = false, title = currentApp.name))
+                }
+                currentApp?.screenshots.orEmpty().forEachIndexed { idx, s ->
+                    if (s.isNotBlank() && none { it.url == s }) {
+                        add(HeikaMediaItem(url = s, isVideo = false, title = "${currentApp?.name.orEmpty()} · 截图 ${idx + 1}"))
+                    }
+                }
+            }
+            val previewList = if (unifiedItems.any { it.url == targetUrl }) unifiedItems else listOf(HeikaMediaItem(url = targetUrl, isVideo = false))
+            val initIndex = previewList.indexOfFirst { it.url == targetUrl }.coerceAtLeast(0)
+            MediaPreviewOverlay(
+                items = previewList,
                 initialIndex = initIndex,
                 onClose = { viewModel.setPreviewImageUrl(null) },
             )

@@ -17,6 +17,7 @@ import android.os.Environment
 import android.os.SystemClock
 import android.util.LruCache
 import android.provider.MediaStore
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -41,6 +42,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -58,20 +60,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -103,11 +110,16 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil3.BitmapImage
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -118,11 +130,16 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.delay
+import com.heika.nativeapp.ui.FloatingVideoController
+import com.heika.nativeapp.ui.FloatingVideoItem
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLoadingIndicator
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaMediaProgressBar
 import com.heika.nativeapp.ui.LiquidGlassTier
+import com.heika.nativeapp.ui.LocalFloatingVideoController
 import com.heika.nativeapp.ui.ImageLocalHideStore
+import com.heika.nativeapp.ui.heikaElasticPress
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
@@ -132,6 +149,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import com.heika.nativeapp.BuildConfig
@@ -142,6 +160,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** 滤镜预设：满足「原图 / 标准 / 复古」等完整套组。 */
 private enum class ImageFilterPreset(val label: String) {
@@ -231,10 +250,24 @@ private val BRUSH_COLORS = listOf(
 )
 
 /**
- * 全应用统一图片查看器（详情页正文、Markdown 图片、私聊图片、应用截图共用）：
- * 双指缩放 / 双击放大 / 边界回弹 / 多图切换 / 保存 / 转发 / 复制链接 /
- * 完整编辑（裁剪、旋转、翻转、滤镜预设、亮度对比度饱和度色温、涂鸦标注）/
- * 仅本地删除（只在本设备隐藏，不向服务端发送删除，对方不受影响）。
+ * 统一媒体查看器的数据项（图片 / 视频混排共用）。
+ */
+data class HeikaMediaItem(
+    val url: String,
+    val isVideo: Boolean = false,
+    val title: String = "",
+    val posterUrl: String? = null,
+    val fileSizeBytes: Long? = null,
+    val savedPercent: Int? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val durationMs: Long? = null,
+)
+
+private val VIDEO_SPEED_OPTIONS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/**
+ * 兼容旧入口：纯图片 URL 列表转调统一图文/视频查看器 [MediaPreviewOverlay]。
  */
 @Composable
 fun ImagePreviewOverlay(
@@ -243,29 +276,140 @@ fun ImagePreviewOverlay(
     onClose: () -> Unit,
 ) {
     if (urls.isEmpty()) return
+    val items = remember(urls) { urls.map { HeikaMediaItem(url = it, isVideo = false) } }
+    MediaPreviewOverlay(
+        items = items,
+        initialIndex = initialIndex,
+        onClose = onClose,
+    )
+}
+
+/**
+ * 全应用统一图文/视频查看器（方案 A 排版）：
+ * - 近纯黑暗幕 `Color(0xFA000000)` 防止底层卡片圆环透出；
+ * - 顶栏：左侧「关闭」液态玻璃胶囊 | 中间绝对居中标题（超长省略） | 右侧「信息 ⓘ」「小窗（视频）」圆钮 + 页码；
+ * - 图片模式：保留右下角独立液态玻璃 `•••` 圆钮；缩放时底部居中显示百分比复位胶囊；
+ * - 视频模式：取消右下角独立 `•••` 圆钮，底部仅保留一条紧贴安全区的悬浮液态玻璃播放胶囊：
+ *   `播放/暂停 · 当前时间 · 加宽进度条(含缓冲轨) · 总时长 · 倍速 · 静音 · •••`；
+ * - 点击视频 `•••` 在播放条正上方弹出同窗口液态玻璃菜单（循环播放 / 保存 / 复制链接），展开时暂停自动隐藏；
+ * - 播放态无操作 2.6s 后顶栏、控制条与切换箭头同步淡出。
+ */
+@Composable
+fun MediaPreviewOverlay(
+    items: List<HeikaMediaItem>,
+    initialIndex: Int,
+    onClose: () -> Unit,
+    onEnteredFloating: (() -> Unit)? = null,
+) {
+    if (items.isEmpty()) return
     val context = LocalContext.current
     LaunchedEffect(Unit) { ImageLocalHideStore.init(context) }
     val hidden by ImageLocalHideStore.hidden.collectAsStateWithLifecycle()
-    val visibleUrls = remember(urls, hidden) { urls.filterNot { it in hidden } }
-    if (visibleUrls.isEmpty()) {
+    val visibleItems = remember(items, hidden) {
+        items.filterNot { !it.isVideo && it.url in hidden }
+    }
+    if (visibleItems.isEmpty()) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
 
-    val pagerState = rememberPagerState(initialPage = initialIndex.coerceIn(0, visibleUrls.lastIndex)) { visibleUrls.size }
+    val pagerState = rememberPagerState(initialPage = initialIndex.coerceIn(0, visibleItems.lastIndex)) { visibleItems.size }
     var zoomed by remember { mutableStateOf(false) }
+    var currentScale by remember { mutableFloatStateOf(1f) }
+    var resetZoomToken by remember { mutableIntStateOf(0) }
     var editingUrl by remember { mutableStateOf<String?>(null) }
     val editedBitmaps = remember { mutableStateListOf<Pair<String, Bitmap>>() }
     var busy by remember { mutableStateOf(false) }
     var actionsOpen by remember { mutableStateOf(false) }
+    var videoMenuOpen by remember { mutableStateOf(false) }
+    var infoOpen by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastInteractionTick by remember { mutableIntStateOf(0) }
+    val imageDimensions = remember { mutableStateListOf<Pair<String, Pair<Int, Int>>>() }
+
     val viewerHaze = rememberHazeState()
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val imageLoader = LocalHeikaImageLoader.current
-    val currentUrl = visibleUrls.getOrNull(pagerState.currentPage).orEmpty()
+    val rootVideoController = LocalFloatingVideoController.current
+    val ownsVideoController = rootVideoController == null
+    val videoController = rootVideoController ?: remember { FloatingVideoController(context) }
+    var enteredFloating by remember { mutableStateOf(false) }
+
+    DisposableEffect(videoController, ownsVideoController) {
+        onDispose {
+            if (ownsVideoController) {
+                videoController.release()
+            } else if (!enteredFloating && !videoController.isFloating) {
+                videoController.stopAndClear()
+            }
+        }
+    }
+
+    // 非根控制器模式下自行轮询进度
+    LaunchedEffect(videoController, ownsVideoController, videoController.activeItem?.url) {
+        if (ownsVideoController) {
+            while (videoController.activeItem != null) {
+                videoController.pollProgress()
+                delay(180L)
+            }
+        }
+    }
+
+    val currentItem = visibleItems.getOrNull(pagerState.currentPage) ?: visibleItems.first()
+    val currentUrl = currentItem.url
     val currentEdited = editedBitmaps.firstOrNull { it.first == currentUrl }?.second
 
-    LaunchedEffect(pagerState.currentPage) { zoomed = false; actionsOpen = false }
+    // 切换页签时同步状态与视频源
+    LaunchedEffect(pagerState.currentPage, visibleItems) {
+        zoomed = false
+        currentScale = 1f
+        actionsOpen = false
+        videoMenuOpen = false
+        infoOpen = false
+        controlsVisible = true
+        lastInteractionTick += 1
+        if (currentItem.isVideo) {
+            videoController.prepareAndPlay(
+                FloatingVideoItem(
+                    url = currentItem.url,
+                    title = currentItem.title,
+                    posterUrl = currentItem.posterUrl,
+                    fileSizeBytes = currentItem.fileSizeBytes,
+                    savedPercent = currentItem.savedPercent,
+                    playlistUrls = visibleItems.map { it.url },
+                    playlistTitles = visibleItems.map { it.title },
+                    playlistIsVideo = visibleItems.map { it.isVideo },
+                    playlistPosters = visibleItems.map { it.posterUrl },
+                    playlistIndex = pagerState.currentPage,
+                ),
+                autoPlay = true,
+            )
+        } else if (!videoController.isFloating) {
+            videoController.stopAndClear()
+        }
+    }
+
+    // 播放态无操作 2.6s 自动淡出顶栏、控制条与切换箭头（展开菜单或信息卡时暂停计时）
+    LaunchedEffect(
+        currentItem.isVideo,
+        videoController.isPlaying,
+        controlsVisible,
+        videoMenuOpen,
+        infoOpen,
+        actionsOpen,
+        lastInteractionTick,
+    ) {
+        if (currentItem.isVideo && videoController.isPlaying && controlsVisible && !videoMenuOpen && !infoOpen && !actionsOpen) {
+            delay(2600L)
+            controlsVisible = false
+        }
+    }
+
+    fun bumpControls() {
+        controlsVisible = true
+        lastInteractionTick += 1
+    }
 
     editingUrl?.let { url ->
         ImageEditorOverlay(
@@ -280,171 +424,1054 @@ fun ImagePreviewOverlay(
         return
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val currentDim = if (currentItem.isVideo) {
+        val w = if (videoController.videoWidth > 0) videoController.videoWidth else (currentItem.width ?: 0)
+        val h = if (videoController.videoHeight > 0) videoController.videoHeight else (currentItem.height ?: 0)
+        if (w > 0 && h > 0) w to h else null
+    } else {
+        imageDimensions.firstOrNull { it.first == currentUrl }?.second
+            ?: if ((currentItem.width ?: 0) > 0 && (currentItem.height ?: 0) > 0) {
+                (currentItem.width ?: 0) to (currentItem.height ?: 0)
+            } else null
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0xFA000000))) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !zoomed,
             modifier = Modifier.fillMaxSize().hazeSource(viewerHaze),
         ) { page ->
-            val url = visibleUrls[page]
-            val edited = editedBitmaps.firstOrNull { it.first == url }?.second
-            ZoomableImagePage(
-                url = url,
-                bitmap = edited,
-                imageLoader = imageLoader,
-                onZoomChanged = { if (page == pagerState.currentPage) zoomed = it },
-                onLongPress = { actionsOpen = true },
-            )
+            val item = visibleItems[page]
+            if (item.isVideo) {
+                UnifiedVideoPage(
+                    item = item,
+                    isActive = page == pagerState.currentPage,
+                    controller = videoController,
+                    onTap = {
+                        if (videoMenuOpen || infoOpen) {
+                            videoMenuOpen = false
+                            infoOpen = false
+                            bumpControls()
+                        } else if (controlsVisible) {
+                            controlsVisible = false
+                        } else {
+                            bumpControls()
+                        }
+                    },
+                    onOpenExternal = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
+                        }.onFailure {
+                            Toast.makeText(context, "未找到可打开该视频的应用", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            } else {
+                val edited = editedBitmaps.firstOrNull { it.first == item.url }?.second
+                ZoomableImagePage(
+                    url = item.url,
+                    bitmap = edited,
+                    resetToken = if (page == pagerState.currentPage) resetZoomToken else 0,
+                    imageLoader = imageLoader,
+                    onScaleChanged = { nextScale ->
+                        if (page == pagerState.currentPage) {
+                            currentScale = nextScale
+                            zoomed = nextScale > 1.01f
+                        }
+                    },
+                    onLoadedDimensions = { w, h ->
+                        if (w > 0 && h > 0 && imageDimensions.none { it.first == item.url }) {
+                            imageDimensions.add(item.url to (w to h))
+                        }
+                    },
+                    onTap = {
+                        if (actionsOpen || infoOpen) {
+                            actionsOpen = false
+                            infoOpen = false
+                        }
+                    },
+                    onLongPress = { actionsOpen = true },
+                )
+            }
         }
 
-        // 顶部关闭与计数
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        // 多媒体左右切换箭头（跟随控制栏自动隐藏）
+        if (visibleItems.size > 1) {
+            AnimatedVisibility(
+                visible = controlsVisible || !currentItem.isVideo,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
+            ) {
+                if (pagerState.currentPage > 0) {
+                    ViewerNavArrow(isLeft = true, hazeState = viewerHaze) {
+                        bumpControls()
+                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = controlsVisible || !currentItem.isVideo,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+            ) {
+                if (pagerState.currentPage < visibleItems.lastIndex) {
+                    ViewerNavArrow(isLeft = false, hazeState = viewerHaze) {
+                        bumpControls()
+                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                    }
+                }
+            }
+        }
+
+        // 顶栏：左侧「关闭」液态玻璃胶囊 | 中间绝对居中标题（超长省略） | 右侧「信息 ⓘ」「小窗」圆钮 + 页码 1/N
+        AnimatedVisibility(
+            visible = controlsVisible || !currentItem.isVideo,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 3 },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            PillButton("关闭") { onClose() }
-            Text(
-                "${pagerState.currentPage + 1} / ${visibleUrls.size}",
-                color = Color.White.copy(alpha = .85f),
-                fontSize = 12.sp,
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // 左侧：关闭胶囊
+                ViewerTopGlassPill(
+                    hazeState = viewerHaze,
+                    onClick = { onClose() },
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
+                    Text(
+                        text = "关闭",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                // 中间：绝对居中标题（预留左右避让间距，绝不贴近关闭钮）
+                if (currentItem.title.isNotBlank()) {
+                    Text(
+                        text = currentItem.title,
+                        color = Color.White.copy(alpha = 0.92f),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = if (currentItem.isVideo) 118.dp else 92.dp),
+                    )
+                }
+
+                // 右侧：信息 ⓘ + 小窗（仅视频）+ 页码 1/N
+                Row(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ViewerTopGlassCircle(
+                        hazeState = viewerHaze,
+                        onClick = {
+                            bumpControls()
+                            infoOpen = !infoOpen
+                            videoMenuOpen = false
+                            actionsOpen = false
+                        },
+                    ) {
+                        Icon(
+                            imageVector = HeikaIcons.Info,
+                            contentDescription = "媒体信息",
+                            tint = if (infoOpen) Color(0xFF64B5FF) else Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    if (currentItem.isVideo) {
+                        ViewerTopGlassCircle(
+                            hazeState = viewerHaze,
+                            onClick = {
+                                enteredFloating = true
+                                videoController.enterFloating()
+                                onEnteredFloating?.invoke()
+                                onClose()
+                            },
+                        ) {
+                            MiniPipGlyph(color = Color.White, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                    Text(
+                        text = "${pagerState.currentPage + 1}/${visibleItems.size}",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                    )
+                }
+            }
         }
 
-        // 轻点空白/滑动时收起操作面板
-        if (actionsOpen) {
+        // 点击空白处收起菜单/信息卡
+        if (actionsOpen || videoMenuOpen || infoOpen) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { actionsOpen = false },
+                    ) {
+                        actionsOpen = false
+                        videoMenuOpen = false
+                        infoOpen = false
+                        bumpControls()
+                    },
             )
         }
 
-        // 默认只在右下角显示一个液态玻璃「更多」按钮；点击后才展开操作面板。
+        // 顶部 ⓘ 紧凑液态玻璃信息卡
         AnimatedVisibility(
-            visible = !actionsOpen,
+            visible = infoOpen,
+            enter = fadeIn(tween(150)) + scaleIn(tween(170), initialScale = 0.94f),
+            exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.94f),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 18.dp),
-            enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.86f),
-            exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.86f),
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 56.dp, end = 12.dp),
         ) {
             HeikaLiquidGlassBox(
                 hazeState = viewerHaze,
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        actionsOpen = true
-                    },
-                tier = LiquidGlassTier.Navigation,
-                shape = CircleShape,
-                contentAlignment = Alignment.Center,
-                glassColor = Color(0xFF101116).copy(alpha = 0.80f),
-                tintAlpha = 0.82f,
-                refractionHeight = 9.dp,
-                refractionAmount = 12.dp,
-                dispersionAmount = 2.2.dp,
-                rimWidth = 1.05.dp,
-                shadowElevation = 10.dp,
+                tier = LiquidGlassTier.Menu,
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                glassColor = Color(0xFF14161D).copy(alpha = 0.86f),
+                tintAlpha = 0.86f,
+                rimWidth = 0.8.dp,
+                shadowElevation = 14.dp,
+                modifier = Modifier.widthIn(min = 196.dp, max = 256.dp),
             ) {
-                Icon(
-                    HeikaIcons.More,
-                    contentDescription = "更多操作",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
-
-        // 液态玻璃操作面板：编辑 / 保存 / 转发 / 删除 / 复制链接
-        AnimatedVisibility(
-            visible = actionsOpen,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 16.dp)
-                .fillMaxWidth(),
-            enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 3 },
-            exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 3 },
-        ) {
-            HeikaLiquidGlassBox(
-                hazeState = viewerHaze,
-                modifier = Modifier.fillMaxWidth(),
-                tier = LiquidGlassTier.Navigation,
-                shape = RoundedCornerShape(28.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-                glassColor = Color(0xFF101116).copy(alpha = 0.80f),
-                tintAlpha = 0.82f,
-                refractionHeight = 11.dp,
-                refractionAmount = 14.dp,
-                dispersionAmount = 2.6.dp,
-                rimWidth = 1.05.dp,
-                shadowElevation = 12.dp,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ViewerGlassAction("编辑", HeikaIcons.Edit, enabled = !busy) {
-                        actionsOpen = false
-                        editingUrl = currentUrl
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(
+                        text = if (currentItem.isVideo) "视频信息" else "图片信息",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+                    MediaInfoRow("类型", if (currentItem.isVideo) "视频 (MP4 / 流媒体)" else "图片")
+                    MediaInfoRow(
+                        "分辨率",
+                        if (currentDim != null) "${currentDim.first} × ${currentDim.second}" else "识别中",
+                    )
+                    if (currentItem.isVideo) {
+                        val dur = if (videoController.durationMs > 0L) videoController.durationMs else (currentItem.durationMs ?: 0L)
+                        MediaInfoRow("时长", if (dur > 0L) formatMediaDuration(dur) else "未知")
                     }
-                    ViewerGlassAction("保存", HeikaIcons.Download, enabled = !busy) {
-                        actionsOpen = false
-                        if (busy) return@ViewerGlassAction
-                        busy = true
-                        scope.launch {
-                            val edited = currentEdited
-                            val ok = withContext(Dispatchers.IO) {
-                                if (edited != null) saveBitmapToGallery(context, edited) != null
-                                else saveImageToGallery(context, currentUrl) != null
-                            }
-                            busy = false
-                            Toast.makeText(context, if (ok) "已保存到相册" else "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
-                        }
+                    if ((currentItem.fileSizeBytes ?: 0L) > 0L) {
+                        MediaInfoRow("体积", formatMediaSize(currentItem.fileSizeBytes ?: 0L))
                     }
-                    ViewerGlassAction("转发", HeikaIcons.Share, enabled = !busy) {
-                        actionsOpen = false
-                        if (busy) return@ViewerGlassAction
-                        busy = true
-                        scope.launch {
-                            val edited = currentEdited
-                            val uri = withContext(Dispatchers.IO) {
-                                if (edited != null) bitmapToShareUri(context, edited)
-                                else urlToShareUri(context, currentUrl)
-                            }
-                            busy = false
-                            if (uri == null) {
-                                Toast.makeText(context, "转发失败，请稍后重试", Toast.LENGTH_SHORT).show()
-                            } else {
-                                shareImageUri(context, uri)
-                            }
-                        }
-                    }
-                    ViewerGlassAction("删除", HeikaIcons.Delete, enabled = currentUrl.isNotBlank(), danger = true) {
-                        actionsOpen = false
-                        if (currentUrl.isNotBlank()) {
-                            ImageLocalHideStore.hide(context, currentUrl)
-                            Toast.makeText(context, "已从本设备移除，对方和其他设备不受影响", Toast.LENGTH_SHORT).show()
-                            if (visibleUrls.size <= 1) onClose()
-                        }
-                    }
-                    ViewerGlassAction("复制链接", HeikaIcons.Copy, enabled = currentUrl.isNotBlank()) {
-                        actionsOpen = false
-                        clipboard.setText(AnnotatedString(currentUrl))
-                        Toast.makeText(context, "图片链接已复制", Toast.LENGTH_SHORT).show()
+                    if ((currentItem.savedPercent ?: 0) > 0) {
+                        MediaInfoRow("压缩节省", "已省 ${currentItem.savedPercent}%")
                     }
                 }
             }
         }
+
+        // 图片模式：缩放百分比复位胶囊（缩放 > 1.01x 时显示）
+        if (!currentItem.isVideo) {
+            AnimatedVisibility(
+                visible = currentScale > 1.01f && !actionsOpen,
+                enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.9f),
+                exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 22.dp),
+            ) {
+                HeikaLiquidGlassBox(
+                    hazeState = viewerHaze,
+                    tier = LiquidGlassTier.Navigation,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    glassColor = Color(0xFF101116).copy(alpha = 0.78f),
+                    tintAlpha = 0.80f,
+                    rimWidth = 0.85.dp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable {
+                            resetZoomToken += 1
+                            currentScale = 1f
+                            zoomed = false
+                        },
+                ) {
+                    Text(
+                        text = "${(currentScale * 100f).roundToInt()}% · 复位",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            // 图片模式：保留右下角独立液态玻璃「•••」圆钮
+            AnimatedVisibility(
+                visible = !actionsOpen,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = 18.dp),
+                enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.86f),
+                exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.86f),
+            ) {
+                HeikaLiquidGlassBox(
+                    hazeState = viewerHaze,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            actionsOpen = true
+                            infoOpen = false
+                        },
+                    tier = LiquidGlassTier.Navigation,
+                    shape = CircleShape,
+                    contentAlignment = Alignment.Center,
+                    glassColor = Color(0xFF101116).copy(alpha = 0.80f),
+                    tintAlpha = 0.82f,
+                    refractionHeight = 9.dp,
+                    refractionAmount = 12.dp,
+                    dispersionAmount = 2.2.dp,
+                    rimWidth = 1.0.dp,
+                    shadowElevation = 10.dp,
+                ) {
+                    Icon(
+                        HeikaIcons.More,
+                        contentDescription = "更多操作",
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            }
+
+            // 图片模式：操作面板（编辑 / 保存 / 转发 / 删除 / 复制链接 / 缩放复位）
+            AnimatedVisibility(
+                visible = actionsOpen,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 16.dp)
+                    .fillMaxWidth(),
+                enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 3 },
+                exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 3 },
+            ) {
+                HeikaLiquidGlassBox(
+                    hazeState = viewerHaze,
+                    modifier = Modifier.fillMaxWidth(),
+                    tier = LiquidGlassTier.Navigation,
+                    shape = RoundedCornerShape(28.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                    glassColor = Color(0xFF101116).copy(alpha = 0.82f),
+                    tintAlpha = 0.82f,
+                    refractionHeight = 11.dp,
+                    refractionAmount = 14.dp,
+                    dispersionAmount = 2.6.dp,
+                    rimWidth = 1.0.dp,
+                    shadowElevation = 12.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ViewerGlassAction("编辑", HeikaIcons.Edit, enabled = !busy) {
+                            actionsOpen = false
+                            editingUrl = currentUrl
+                        }
+                        ViewerGlassAction("保存", HeikaIcons.Download, enabled = !busy) {
+                            actionsOpen = false
+                            if (busy) return@ViewerGlassAction
+                            busy = true
+                            scope.launch {
+                                val edited = currentEdited
+                                val ok = withContext(Dispatchers.IO) {
+                                    if (edited != null) saveBitmapToGallery(context, edited) != null
+                                    else saveImageToGallery(context, currentUrl) != null
+                                }
+                                busy = false
+                                Toast.makeText(context, if (ok) "已保存到相册" else "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        ViewerGlassAction("转发", HeikaIcons.Share, enabled = !busy) {
+                            actionsOpen = false
+                            if (busy) return@ViewerGlassAction
+                            busy = true
+                            scope.launch {
+                                val edited = currentEdited
+                                val uri = withContext(Dispatchers.IO) {
+                                    if (edited != null) bitmapToShareUri(context, edited)
+                                    else urlToShareUri(context, currentUrl)
+                                }
+                                busy = false
+                                if (uri == null) {
+                                    Toast.makeText(context, "转发失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    shareImageUri(context, uri)
+                                }
+                            }
+                        }
+                        if (currentScale > 1.01f) {
+                            ViewerGlassAction("复位", HeikaIcons.Retry, enabled = true) {
+                                actionsOpen = false
+                                resetZoomToken += 1
+                                currentScale = 1f
+                                zoomed = false
+                            }
+                        } else {
+                            ViewerGlassAction("删除", HeikaIcons.Delete, enabled = currentUrl.isNotBlank(), danger = true) {
+                                actionsOpen = false
+                                if (currentUrl.isNotBlank()) {
+                                    ImageLocalHideStore.hide(context, currentUrl)
+                                    Toast.makeText(context, "已从本设备移除，对方和其他设备不受影响", Toast.LENGTH_SHORT).show()
+                                    if (visibleItems.size <= 1) onClose()
+                                }
+                            }
+                        }
+                        ViewerGlassAction("复制链接", HeikaIcons.Copy, enabled = currentUrl.isNotBlank()) {
+                            actionsOpen = false
+                            clipboard.setText(AnnotatedString(currentUrl))
+                            Toast.makeText(context, "图片链接已复制", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        } else {
+            // 视频模式（方案 A）：取消右下角独立 ••• 圆钮，仅保留一条悬浮液态玻璃控制胶囊。
+            // ••• 操作面板在播放条正上方同窗口弹出（循环播放 / 保存 / 复制链接）。
+            AnimatedVisibility(
+                visible = videoMenuOpen && controlsVisible,
+                enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.94f),
+                exit = fadeOut(tween(110)) + scaleOut(tween(130), targetScale = 0.94f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 12.dp, bottom = 74.dp),
+            ) {
+                HeikaLiquidGlassBox(
+                    hazeState = viewerHaze,
+                    tier = LiquidGlassTier.Menu,
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(vertical = 6.dp),
+                    glassColor = Color(0xFF14161D).copy(alpha = 0.88f),
+                    tintAlpha = 0.88f,
+                    rimWidth = 0.85.dp,
+                    shadowElevation = 16.dp,
+                    modifier = Modifier.width(156.dp),
+                ) {
+                    Column {
+                        VideoMenuActionRow(
+                            label = if (videoController.isLooping) "循环播放 · 开" else "循环播放 · 关",
+                            icon = HeikaIcons.Retry,
+                            active = videoController.isLooping,
+                        ) {
+                            videoController.toggleLoop()
+                            bumpControls()
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
+                        VideoMenuActionRow(
+                            label = if (busy) "正在保存…" else "保存视频",
+                            icon = HeikaIcons.Download,
+                        ) {
+                            videoMenuOpen = false
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) { saveVideoToGallery(context, currentUrl) != null }
+                                    busy = false
+                                    Toast.makeText(context, if (ok) "视频已保存到相册" else "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            bumpControls()
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
+                        VideoMenuActionRow(
+                            label = "复制链接",
+                            icon = HeikaIcons.Copy,
+                        ) {
+                            videoMenuOpen = false
+                            clipboard.setText(AnnotatedString(currentUrl))
+                            Toast.makeText(context, "视频链接已复制", Toast.LENGTH_SHORT).show()
+                            bumpControls()
+                        }
+                    }
+                }
+            }
+
+            // 底部单条悬浮液态玻璃控制胶囊（紧贴安全区上方 bottom = 18.dp，左右 12.dp 防窄屏裁切）
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 3 },
+                exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 3 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 18.dp),
+            ) {
+                SchemeAVideoControlBar(
+                    hazeState = viewerHaze,
+                    isPlaying = videoController.isPlaying,
+                    currentMs = videoController.currentPositionMs,
+                    durationMs = videoController.durationMs,
+                    bufferedFraction = videoController.bufferedFraction,
+                    speed = videoController.playbackSpeed,
+                    isMuted = videoController.isMuted,
+                    menuOpen = videoMenuOpen,
+                    onTogglePlay = {
+                        videoController.togglePlayPause()
+                        bumpControls()
+                    },
+                    onSeekTo = { ms ->
+                        videoController.seekTo(ms)
+                        bumpControls()
+                    },
+                    onCycleSpeed = {
+                        val idx = VIDEO_SPEED_OPTIONS.indexOfFirst { abs(it - videoController.playbackSpeed) < 0.05f }
+                        val next = VIDEO_SPEED_OPTIONS[(idx + 1) % VIDEO_SPEED_OPTIONS.size]
+                        videoController.setSpeed(next)
+                        bumpControls()
+                    },
+                    onToggleMute = {
+                        videoController.toggleMute()
+                        bumpControls()
+                    },
+                    onToggleMenu = {
+                        videoMenuOpen = !videoMenuOpen
+                        infoOpen = false
+                        bumpControls()
+                    },
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun SchemeAVideoControlBar(
+    hazeState: dev.chrisbanes.haze.HazeState,
+    isPlaying: Boolean,
+    currentMs: Long,
+    durationMs: Long,
+    bufferedFraction: Float,
+    speed: Float,
+    isMuted: Boolean,
+    menuOpen: Boolean,
+    onTogglePlay: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onCycleSpeed: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleMenu: () -> Unit,
+) {
+    val speedLabel = remember(speed) {
+        if (speed == speed.toInt().toFloat()) "${speed.toInt()}x"
+        else "${String.format(Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.')}x"
+    }
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        tier = LiquidGlassTier.Navigation,
+        shape = RoundedCornerShape(999.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+        glassColor = Color(0xFF101116).copy(alpha = 0.78f),
+        tintAlpha = 0.80f,
+        refractionHeight = 10.dp,
+        refractionAmount = 12.dp,
+        dispersionAmount = 2.2.dp,
+        rimWidth = 0.9.dp,
+        shadowElevation = 12.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            // 1. 播放 / 暂停
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onTogglePlay),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isPlaying) {
+                    PauseBarsGlyph(color = Color.White, modifier = Modifier.size(14.dp))
+                } else {
+                    Icon(
+                        imageVector = HeikaIcons.Play,
+                        contentDescription = "播放",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            // 2. 当前时间
+            Text(
+                text = formatMediaDuration(currentMs),
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 32.dp),
+            )
+
+            // 3. 加宽进度条（含已缓冲轨）
+            VideoSeekScrubber(
+                currentMs = currentMs,
+                durationMs = durationMs,
+                bufferedFraction = bufferedFraction,
+                onSeekTo = onSeekTo,
+                modifier = Modifier.weight(1f),
+            )
+
+            // 4. 总时长
+            Text(
+                text = if (durationMs > 0L) formatMediaDuration(durationMs) else "--:--",
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 32.dp),
+            )
+
+            // 5. 倍速（0.75x - 2x）
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .clickable(onClick = onCycleSpeed)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = speedLabel,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+
+            // 6. 静音
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleMute),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
+                    contentDescription = if (isMuted) "取消静音" else "静音",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+
+            // 7. •••
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(if (menuOpen) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                    .clickable(onClick = onToggleMenu),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = HeikaIcons.More,
+                    contentDescription = "更多操作",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoSeekScrubber(
+    currentMs: Long,
+    durationMs: Long,
+    bufferedFraction: Float,
+    onSeekTo: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var trackWidthPx by remember { mutableFloatStateOf(1f) }
+    val playedFraction = if (dragging) {
+        dragFraction
+    } else if (durationMs > 0L) {
+        (currentMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Box(
+        modifier = modifier
+            .height(28.dp)
+            .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    if (durationMs > 0L) {
+                        val f = (offset.x / trackWidthPx).coerceIn(0f, 1f)
+                        onSeekTo((f * durationMs).toLong())
+                    }
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        if (durationMs > 0L) {
+                            dragging = true
+                            dragFraction = (offset.x / trackWidthPx).coerceIn(0f, 1f)
+                        }
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        if (durationMs > 0L) {
+                            change.consume()
+                            dragFraction = (change.position.x / trackWidthPx).coerceIn(0f, 1f)
+                        }
+                    },
+                    onDragEnd = {
+                        if (dragging && durationMs > 0L) {
+                            onSeekTo((dragFraction * durationMs).toLong())
+                        }
+                        dragging = false
+                    },
+                    onDragCancel = { dragging = false },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        ComposeCanvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+            val w = size.width
+            val cy = size.height / 2f
+            val barH = if (dragging) 4.dp.toPx() else 3.dp.toPx()
+            val radius = CornerRadius(barH / 2f, barH / 2f)
+
+            // 轨道底色
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.20f),
+                topLeft = Offset(0f, cy - barH / 2f),
+                size = Size(w, barH),
+                cornerRadius = radius,
+            )
+            // 已缓冲轨
+            val bufW = (w * bufferedFraction.coerceIn(0f, 1f))
+            if (bufW > 0f) {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.36f),
+                    topLeft = Offset(0f, cy - barH / 2f),
+                    size = Size(bufW, barH),
+                    cornerRadius = radius,
+                )
+            }
+            // 已播放进度
+            val playW = (w * playedFraction.coerceIn(0f, 1f))
+            if (playW > 0f) {
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(0f, cy - barH / 2f),
+                    size = Size(playW, barH),
+                    cornerRadius = radius,
+                )
+            }
+            // 圆形拖拽滑块
+            val thumbR = if (dragging) 6.dp.toPx() else 4.5.dp.toPx()
+            drawCircle(
+                color = Color.White,
+                radius = thumbR,
+                center = Offset(playW.coerceIn(thumbR, (w - thumbR).coerceAtLeast(thumbR)), cy),
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnifiedVideoPage(
+    item: HeikaMediaItem,
+    isActive: Boolean,
+    controller: FloatingVideoController,
+    onTap: () -> Unit,
+    onOpenExternal: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onTap,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isActive && controller.activeItem?.url == item.url) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        player = controller.player()
+                    }
+                },
+                update = { view ->
+                    if (view.player !== controller.player()) {
+                        view.player = controller.player()
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (!item.posterUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = item.posterUrl,
+                imageLoader = LocalHeikaImageLoader.current,
+                contentDescription = item.title.ifBlank { "视频封面" },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // 视频缓冲时显示统一进度条 `HeikaMediaProgressBar`（STATE_BUFFERING 显示，STATE_READY 自动隐藏）
+        if (isActive && controller.isBuffering && controller.errorMessage == null) {
+            Column(
+                modifier = Modifier
+                    .width(200.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = if (controller.bufferedFraction > 0f) {
+                        "正在缓冲 ${(controller.bufferedFraction * 100f).roundToInt().coerceIn(0, 100)}%"
+                    } else "正在加载视频…",
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 11.5.sp,
+                )
+                HeikaMediaProgressBar(
+                    progress = if (controller.bufferedFraction > 0f) controller.bufferedFraction else null,
+                    height = 2.5.dp,
+                )
+            }
+        }
+
+        // 播放异常：友好重试 + 外部打开兜底
+        val errMsg = controller.errorMessage
+        if (isActive && errMsg != null) {
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF1C1E24).copy(alpha = 0.88f))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(errMsg, color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "重试",
+                        color = Color.Black,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White)
+                            .clickable { controller.retry() }
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                    )
+                    Text(
+                        text = "外部打开",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable(onClick = onOpenExternal)
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerTopGlassPill(
+    hazeState: dev.chrisbanes.haze.HazeState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        tier = LiquidGlassTier.Navigation,
+        shape = RoundedCornerShape(999.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+        glassColor = Color(0xFF101116).copy(alpha = 0.72f),
+        tintAlpha = 0.74f,
+        rimWidth = 0.85.dp,
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick),
+    ) { content() }
+}
+
+@Composable
+private fun ViewerTopGlassCircle(
+    hazeState: dev.chrisbanes.haze.HazeState,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        tier = LiquidGlassTier.Navigation,
+        shape = CircleShape,
+        contentAlignment = Alignment.Center,
+        glassColor = Color(0xFF101116).copy(alpha = 0.72f),
+        tintAlpha = 0.74f,
+        rimWidth = 0.85.dp,
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) { content() }
+}
+
+@Composable
+private fun ViewerNavArrow(
+    isLeft: Boolean,
+    hazeState: dev.chrisbanes.haze.HazeState,
+    onClick: () -> Unit,
+) {
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        tier = LiquidGlassTier.Navigation,
+        shape = CircleShape,
+        contentAlignment = Alignment.Center,
+        glassColor = Color(0xFF101116).copy(alpha = 0.56f),
+        tintAlpha = 0.62f,
+        rimWidth = 0.75.dp,
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Icon(
+            imageVector = if (isLeft) HeikaIcons.Back else HeikaIcons.Forward,
+            contentDescription = if (isLeft) "上一项" else "下一项",
+            tint = Color.White,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun MediaInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Color.White.copy(alpha = 0.62f), fontSize = 11.5.sp)
+        Text(value, color = Color.White.copy(alpha = 0.95f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun VideoMenuActionRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (active) Color(0xFF64B5FF) else Color.White,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = label,
+            color = if (active) Color(0xFF64B5FF) else Color.White,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PauseBarsGlyph(color: Color, modifier: Modifier = Modifier) {
+    ComposeCanvas(modifier = modifier) {
+        val barW = size.width * 0.26f
+        val r = CornerRadius(barW / 2f, barW / 2f)
+        drawRoundRect(color, Offset(size.width * 0.16f, 0f), Size(barW, size.height), r)
+        drawRoundRect(color, Offset(size.width * 0.58f, 0f), Size(barW, size.height), r)
+    }
+}
+
+@Composable
+private fun MiniPipGlyph(color: Color, modifier: Modifier = Modifier) {
+    ComposeCanvas(modifier = modifier) {
+        val stroke = DrawStroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width * 0.08f, size.height * 0.14f),
+            size = Size(size.width * 0.84f, size.height * 0.72f),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            style = stroke,
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width * 0.48f, size.height * 0.48f),
+            size = Size(size.width * 0.34f, size.height * 0.26f),
+            cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx()),
+        )
+    }
+}
+
+@Composable
+private fun PillButton(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = Color.White,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color.Black.copy(alpha = .46f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
@@ -481,32 +1508,28 @@ private fun ViewerGlassAction(
 }
 
 @Composable
-private fun PillButton(label: String, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = Color.White,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color.Black.copy(alpha = .46f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
 private fun ZoomableImagePage(
     url: String,
     bitmap: Bitmap?,
+    resetToken: Int,
     imageLoader: coil3.ImageLoader,
-    onZoomChanged: (Boolean) -> Unit,
+    onScaleChanged: (Float) -> Unit,
+    onLoadedDimensions: (Int, Int) -> Unit,
+    onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
     val loadContext = LocalContext.current
     var scale by remember(url) { mutableFloatStateOf(1f) }
     var offset by remember(url) { mutableStateOf(Offset.Zero) }
     var boxSize by remember(url) { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(resetToken) {
+        if (resetToken > 0) {
+            scale = 1f
+            offset = Offset.Zero
+            onScaleChanged(1f)
+        }
+    }
 
     fun clampOffset(raw: Offset, nextScale: Float): Offset {
         if (nextScale <= 1.01f) return Offset.Zero
@@ -535,6 +1558,7 @@ private fun ZoomableImagePage(
                                 val next = (scale * zoom).coerceIn(1f, 5f)
                                 scale = next
                                 offset = clampOffset(offset + pan, next)
+                                onScaleChanged(next)
                                 if (next > 1f) event.changes.forEach { it.consume() }
                             }
                         } else if (pressed.size == 1 && scale > 1.01f) {
@@ -546,11 +1570,12 @@ private fun ZoomableImagePage(
                             }
                         }
                     } while (pressed.isNotEmpty())
-                    onZoomChanged(scale > 1.01f)
+                    onScaleChanged(scale)
                 }
             }
             .pointerInput(url) {
                 detectTapGestures(
+                    onTap = { onTap() },
                     onDoubleTap = {
                         if (scale > 1.01f) {
                             scale = 1f
@@ -559,15 +1584,13 @@ private fun ZoomableImagePage(
                             scale = 2.4f
                             offset = Offset.Zero
                         }
-                        onZoomChanged(scale > 1.01f)
+                        onScaleChanged(scale)
                     },
                     onLongPress = { onLongPress() },
                 )
             },
         contentAlignment = Alignment.Center,
     ) {
-        // 带真实进度的加载：复用 App 的 OkHttpClient 与 Coil 缓存，加载在 IO 线程完成，
-        // 主线程只刷新进度与结果，避免卡死界面导致进度条根本画不出来。
         var loadRetry by remember(url) { mutableIntStateOf(0) }
         var loadedBitmap by remember(url) { mutableStateOf(bitmap) }
         var loadProgress by remember(url) { mutableFloatStateOf(0f) }
@@ -577,6 +1600,7 @@ private fun ZoomableImagePage(
         LaunchedEffect(url, bitmap, loadRetry) {
             if (bitmap != null) {
                 loadedBitmap = bitmap
+                onLoadedDimensions(bitmap.width, bitmap.height)
                 loading = false
                 loadFailed = false
                 return@LaunchedEffect
@@ -597,16 +1621,16 @@ private fun ZoomableImagePage(
                 }
             }
             val result = loadPreviewBitmapWithProgress(loadContext, url, imageLoader, bypassCache = loadRetry > 0, onProgress = onProgress)
-            // 缓存命中时也短暂展示进度条，避免“黑屏后突然出现”的突兀感。
             val elapsed = SystemClock.elapsedRealtime() - startedAt
             if (result != null && elapsed < 160L) delay(160L - elapsed)
             loadedBitmap = result
+            if (result != null) onLoadedDimensions(result.width, result.height)
             loading = false
             if (result == null) loadFailed = true
         }
         val imageBitmap = loadedBitmap
         if (imageBitmap != null) {
-            val imageAlpha by animateFloatAsState(if (imageBitmap != null) 1f else 0f, tween(180), label = "preview-fade")
+            val imageAlpha by animateFloatAsState(1f, tween(200), label = "preview-fade")
             Image(
                 bitmap = remember(imageBitmap) { imageBitmap.asImageBitmap() },
                 contentDescription = "图片预览",
@@ -622,16 +1646,27 @@ private fun ZoomableImagePage(
                     },
             )
         } else if (loading) {
-            HeikaLoadingIndicator(
-                text = when {
-                    loadIndeterminate -> "正在加载画面…"
-                    loadProgress >= 0.99f -> "正在呈现…"
-                    else -> "正在加载画面 ${(loadProgress * 100).toInt().coerceIn(0, 99)}%"
-                },
-                progress = if (loadIndeterminate) null else loadProgress,
-                color = Color.White,
-                textColor = Color.White.copy(alpha = 0.88f),
-            )
+            Column(
+                modifier = Modifier
+                    .width(200.dp)
+                    .padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = when {
+                        loadIndeterminate -> "正在加载画面…"
+                        loadProgress >= 0.99f -> "正在解码呈现…"
+                        else -> "正在加载 ${(loadProgress * 100).toInt().coerceIn(0, 99)}%"
+                    },
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 11.5.sp,
+                )
+                HeikaMediaProgressBar(
+                    progress = if (loadIndeterminate) null else loadProgress,
+                    height = 2.5.dp,
+                )
+            }
         } else if (loadFailed) {
             Column(
                 modifier = Modifier
@@ -1576,4 +2611,54 @@ private fun saveImageToGallery(context: Context, url: String): Uri? {
     } catch (_: Throwable) {
         null
     }
+}
+
+private fun saveVideoToGallery(context: Context, url: String): Uri? {
+    return try {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+        }
+        val bytes = conn.inputStream.use { it.readBytes() }
+        val name = "HEIKA_${System.currentTimeMillis()}.mp4"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/HEIKA")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+            values.clear()
+            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            uri
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+            val folder = File(dir, "HEIKA").apply { mkdirs() }
+            val file = File(folder, name)
+            file.outputStream().use { it.write(bytes) }
+            Uri.fromFile(file)
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+internal fun formatMediaDuration(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    else String.format(Locale.US, "%02d:%02d", m, s)
+}
+
+internal fun formatMediaSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024f * 1024f))
+    bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024f)
+    else -> "$bytes B"
 }

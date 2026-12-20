@@ -85,6 +85,8 @@ data class AppsPublishState(
     val videoUrl: String = "",
     val packageFileId: String? = null,
     val packageFileName: String? = null,
+    val iconCandidates: List<String> = emptyList(),
+    val lastImageCompressInfo: String? = null,
 ) {
     val isOpenSource: Boolean get() = openSourceMode != "closed"
 
@@ -455,26 +457,34 @@ class AppsPublishViewModel @Inject constructor(
         HeikaNoticeBus.show("草稿已同步保存 ($nowStr)")
     }
 
-    fun uploadImage(target: String, fileName: String, mimeType: String, bytes: ByteArray) {
+    fun uploadImage(
+        target: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        compressNote: String? = null,
+    ) {
         viewModelScope.launch(HeikaCoroutineGuard) {
-            _state.update { it.copy(uploadingImage = true) }
+            _state.update { it.copy(uploadingImage = true, lastImageCompressInfo = compressNote ?: it.lastImageCompressInfo) }
             runCatching { repo.uploadAppImage(fileName, mimeType, bytes) }
                 .onSuccess { url ->
                     _state.update { s ->
                         when (target) {
-                            "icon" -> s.copy(uploadingImage = false, iconUrl = url)
-                            "cover" -> s.copy(uploadingImage = false, coverUrl = url)
+                            "icon" -> s.copy(uploadingImage = false, iconUrl = url, lastImageCompressInfo = compressNote ?: s.lastImageCompressInfo)
+                            "cover" -> s.copy(uploadingImage = false, coverUrl = url, lastImageCompressInfo = compressNote ?: s.lastImageCompressInfo)
                             else -> s.copy(
                                 uploadingImage = false,
                                 screenshots = (s.screenshots + url).distinct().take(8),
+                                lastImageCompressInfo = compressNote ?: s.lastImageCompressInfo,
                             )
                         }
                     }
+                    val suffix = if (!compressNote.isNullOrBlank()) "（$compressNote）" else ""
                     HeikaNoticeBus.show(
                         when (target) {
-                            "icon" -> "图标上传成功"
-                            "cover" -> "封面上传成功"
-                            else -> "展示截图已添加"
+                            "icon" -> "图标上传成功$suffix"
+                            "cover" -> "封面上传成功$suffix"
+                            else -> "展示截图已添加$suffix"
                         },
                     )
                 }
@@ -483,6 +493,12 @@ class AppsPublishViewModel @Inject constructor(
                     HeikaNoticeBus.show(err.message ?: "图片上传失败")
                 }
         }
+    }
+
+    fun selectIconCandidate(url: String) {
+        if (url.isBlank()) return
+        _state.update { it.copy(iconUrl = url) }
+        HeikaNoticeBus.show("已设为应用图标")
     }
 
     fun uploadPackage(fileName: String, mimeType: String, bytes: ByteArray) {
@@ -512,6 +528,106 @@ class AppsPublishViewModel @Inject constructor(
         }
     }
 
+
+    /**
+     * 智能粘贴识别自动填表：
+     * - GitHub 仓库链接沿用原有 GitHub AI 导入流程；
+     * - 普通官网链接调用 `POST /api/v1/apps/inspect-url`，仅填充当前为空的字段（不覆盖手填内容），
+     *   并保留 `iconCandidates`（最多 6 个）供用户点选图标。
+     */
+    fun inspectSmartUrl(useAi: Boolean = true, mirrorImages: Boolean = false) {
+        val raw = _state.value.githubRepoUrl.trim()
+        if (raw.isBlank() || (!raw.startsWith("http://", true) && !raw.startsWith("https://", true))) {
+            HeikaNoticeBus.show("请输入有效的 http/https 链接")
+            return
+        }
+        val isGithub = Regex("github\\.com/([^/\\s]+)/([^/\\s?#]+)", RegexOption.IGNORE_CASE).containsMatchIn(raw)
+        if (isGithub) {
+            syncGithubRepo(useAi = useAi, mirrorImages = mirrorImages)
+            return
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(syncingGithub = true) }
+            runCatching { repo.inspectAppUrl(raw) }
+                .onSuccess { obj ->
+                    val name = obj.optString("name").takeIf { it.isNotBlank() && it != "null" }
+                    val tagline = obj.optString("tagline").takeIf { it.isNotBlank() && it != "null" }
+                    val lic = obj.optString("license").takeIf { it.isNotBlank() && it != "null" }
+                    val versionName = obj.optString("versionName").takeIf { it.isNotBlank() && it != "null" }
+                    val coverUrl = obj.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" }
+                    val tagsArr = obj.optJSONArray("tags")
+                    val tags = if (tagsArr != null) {
+                        (0 until tagsArr.length()).mapNotNull { tagsArr.optString(it).takeIf { s -> s.isNotBlank() } }.take(6)
+                    } else emptyList()
+                    val iconsArr = obj.optJSONArray("iconCandidates")
+                    val icons = if (iconsArr != null) {
+                        (0 until iconsArr.length())
+                            .mapNotNull { iconsArr.optString(it).takeIf { s -> s.startsWith("http", true) } }
+                            .distinct()
+                            .take(6)
+                    } else emptyList()
+                    val chArr = obj.optJSONArray("channels")
+                    val parsedChannels = if (chArr != null) {
+                        (0 until chArr.length()).mapNotNull { idx ->
+                            val c = chArr.optJSONObject(idx) ?: return@mapNotNull null
+                            val url = c.optString("url").trim()
+                            if (url.isBlank()) null else PublishChannelDraft(
+                                type = c.optString("channelType", "web_app").ifBlank { "web_app" },
+                                label = c.optString("label", "官方网站").ifBlank { "官方网站" },
+                                url = url,
+                            )
+                        }
+                    } else emptyList()
+
+                    var filledCount = 0
+                    _state.update { s ->
+                        val nextName = if (s.name.isBlank() && name != null) { filledCount++; name } else s.name
+                        val nextTagline = if (s.tagline.isBlank() && tagline != null) { filledCount++; tagline } else s.tagline
+                        val nextVersion = if ((s.versionName.isBlank() || s.versionName == "1.0.0") && versionName != null) { filledCount++; versionName } else s.versionName
+                        val nextLic = if (lic != null && s.openSourceMode == "closed") { filledCount++; lic } else s.license
+                        val nextOpenSource = if (lic != null && s.openSourceMode == "closed") {
+                            if (lic in listOf("MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause")) "osi" else "custom"
+                        } else s.openSourceMode
+                        val nextTags = if (s.tags.isEmpty() && tags.isNotEmpty()) { filledCount++; tags } else s.tags
+                        val nextCover = if (s.coverUrl.isNullOrBlank() && coverUrl != null) { filledCount++; coverUrl } else s.coverUrl
+                        val allChannelsEmpty = s.channels.all { it.url.isBlank() }
+                        val nextChannels = if (allChannelsEmpty && parsedChannels.isNotEmpty()) {
+                            filledCount++
+                            parsedChannels
+                        } else {
+                            val existingUrls = s.channels.map { it.url.trim() }.toSet()
+                            val toAdd = parsedChannels.filter { it.url.trim() !in existingUrls }
+                            if (allChannelsEmpty && toAdd.isNotEmpty()) {
+                                filledCount++
+                                toAdd
+                            } else s.channels
+                        }
+                        s.copy(
+                            syncingGithub = false,
+                            name = nextName,
+                            tagline = nextTagline,
+                            versionName = nextVersion,
+                            license = nextLic,
+                            openSourceMode = nextOpenSource,
+                            tags = nextTags,
+                            coverUrl = nextCover,
+                            channels = nextChannels,
+                            iconCandidates = icons,
+                        )
+                    }
+                    val iconHint = if (icons.isNotEmpty()) "，发现 ${icons.size} 个候选图标" else ""
+                    HeikaNoticeBus.show(
+                        if (filledCount > 0) "已自动填入 $filledCount 项空字段$iconHint"
+                        else if (icons.isNotEmpty()) "未改动已有内容$iconHint"
+                        else "识别完成，未发现可自动填入的新字段",
+                    )
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(syncingGithub = false) }
+                    HeikaNoticeBus.show(err.message ?: "网页链接识别失败")
+                }
+        }
+    }
 
     fun syncGithubRepo(useAi: Boolean = true, mirrorImages: Boolean = true) {
         val raw = _state.value.githubRepoUrl.trim()

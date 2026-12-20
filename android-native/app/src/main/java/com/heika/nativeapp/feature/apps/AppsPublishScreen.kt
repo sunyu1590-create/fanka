@@ -97,13 +97,23 @@ fun AppsPublishScreen(
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            val mime = context.contentResolver.getType(uri) ?: "image/png"
-            val ext = if (mime.contains("png")) "png" else if (mime.contains("webp")) "webp" else "jpg"
-            val prepared = readUploadImage(context.contentResolver, uri, mime, ext)
+            val maxSide = when (imageUploadTarget) {
+                "icon" -> 512
+                "cover" -> 1600
+                else -> 1920
+            }
+            val prepared = readUploadImageAsWebp(context.contentResolver, uri, maxSide = maxSide, maxBytes = 1024 * 1024)
             if (prepared != null) {
-                viewModel.uploadImage(imageUploadTarget, "${imageUploadTarget}_${System.currentTimeMillis()}.${prepared.third}", prepared.second, prepared.first)
+                val note = "${formatUploadBytes(prepared.originalBytes)} → ${formatUploadBytes(prepared.bytes.size)}"
+                viewModel.uploadImage(
+                    target = imageUploadTarget,
+                    fileName = "${imageUploadTarget}_${System.currentTimeMillis()}.${prepared.ext}",
+                    mimeType = prepared.mime,
+                    bytes = prepared.bytes,
+                    compressNote = note,
+                )
             } else {
-                HeikaNoticeBus.show("图片读取失败，请更换其他图片")
+                HeikaNoticeBus.show("图片读取或压缩失败，请更换其他图片")
             }
         }
     }
@@ -435,13 +445,16 @@ fun AppsPublishScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     var ghUseAi by rememberSaveable { mutableStateOf(true) }
+                                    val isGithubInput = remember(state.githubRepoUrl) {
+                                        Regex("github\\.com/([^/\\s]+)/([^/\\s?#]+)", RegexOption.IGNORE_CASE).containsMatchIn(state.githubRepoUrl)
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text("GitHub 链接一键导入", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("AI 精编", color = p.ink3, fontSize = 10.5.sp)
+                                        Text("智能链接识别自动填表", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(if (isGithubInput) "GitHub 仓库" else "官网 / GitHub", color = p.ink3, fontSize = 10.5.sp)
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -451,7 +464,7 @@ fun AppsPublishScreen(
                                         OutlinedTextField(
                                             value = state.githubRepoUrl,
                                             onValueChange = { v -> viewModel.update { it.copy(githubRepoUrl = v) } },
-                                            placeholder = { Text("https://github.com/owner/repo", fontSize = 12.sp) },
+                                            placeholder = { Text("粘贴官网 URL 或 GitHub 仓库链接", fontSize = 12.sp) },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -459,11 +472,11 @@ fun AppsPublishScreen(
                                             shape = RoundedCornerShape(10.dp),
                                             color = if (state.syncingGithub) p.surface3 else p.gold,
                                             modifier = Modifier.clickable(enabled = !state.syncingGithub) {
-                                                viewModel.syncGithubRepo(useAi = ghUseAi, mirrorImages = false)
+                                                viewModel.inspectSmartUrl(useAi = ghUseAi, mirrorImages = false)
                                             },
                                         ) {
                                             Text(
-                                                text = if (state.syncingGithub) "导入中" else if (ghUseAi) "AI 导入" else "导入",
+                                                text = if (state.syncingGithub) "识别中" else if (isGithubInput && ghUseAi) "AI 导入" else "识别填充",
                                                 color = if (state.syncingGithub) p.ink2 else Color.Black,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -471,19 +484,62 @@ fun AppsPublishScreen(
                                             )
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (ghUseAi) p.gold.copy(alpha = 0.16f) else p.surface2,
-                                            border = BorderStroke(0.6.dp, if (ghUseAi) p.goldLine else p.lineStrong),
-                                            modifier = Modifier.clickable { ghUseAi = !ghUseAi },
-                                        ) {
-                                            Text(
-                                                if (ghUseAi) "DeepSeek 精编 · 开" else "DeepSeek 精编 · 关",
-                                                color = if (ghUseAi) p.gold else p.ink3,
-                                                fontSize = 10.5.sp,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            )
+                                    if (state.iconCandidates.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("检测到候选图标（点选设为应用图标）", color = p.ink3, fontSize = 10.5.sp)
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                itemsIndexed(state.iconCandidates) { idx, candidateUrl ->
+                                                    val selected = state.iconUrl == candidateUrl
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(44.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(p.surface2)
+                                                            .border(
+                                                                width = if (selected) 1.6.dp else 0.7.dp,
+                                                                color = if (selected) p.gold else p.lineStrong,
+                                                                shape = RoundedCornerShape(10.dp),
+                                                            )
+                                                            .clickable { viewModel.selectIconCandidate(candidateUrl) },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        AsyncImage(
+                                                            model = candidateUrl,
+                                                            imageLoader = LocalHeikaImageLoader.current,
+                                                            contentDescription = "候选图标 ${idx + 1}",
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (isGithubInput) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (ghUseAi) p.gold.copy(alpha = 0.16f) else p.surface2,
+                                                border = BorderStroke(0.6.dp, if (ghUseAi) p.goldLine else p.lineStrong),
+                                                modifier = Modifier.clickable { ghUseAi = !ghUseAi },
+                                            ) {
+                                                Text(
+                                                    if (ghUseAi) "DeepSeek 精编 · 开" else "DeepSeek 精编 · 关",
+                                                    color = if (ghUseAi) p.gold else p.ink3,
+                                                    fontSize = 10.5.sp,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        } else {
+                                            Text("仅填充当前为空的字段，不覆盖手填内容", color = p.ink3, fontSize = 10.5.sp)
+                                        }
+                                        state.lastImageCompressInfo?.let { info ->
+                                            Spacer(Modifier.weight(1f))
+                                            Text("WebP: $info", color = p.ink3, fontSize = 10.sp)
                                         }
                                     }
                                 }
@@ -1757,27 +1813,80 @@ private fun QuickJumpChip(label: String, onClick: () -> Unit) {
     }
 }
 
-/** 选图上传前统一校验并压缩：超过 4MB 或尺寸过大时采样压缩为 JPEG，避免接口直接拒收。 */
-private fun readUploadImage(
+private data class CompressedUploadImage(
+    val bytes: ByteArray,
+    val mime: String,
+    val ext: String,
+    val originalBytes: Int,
+)
+
+private fun formatUploadBytes(bytes: Int): String = when {
+    bytes >= 1024 * 1024 -> String.format(java.util.Locale.US, "%.2f MB", bytes / (1024f * 1024f))
+    bytes >= 1024 -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024f)
+    else -> "$bytes B"
+}
+
+/**
+ * 端侧统一 WebP 压缩（对齐网页端 2.78.93）：
+ * - 图标 maxSide=512、封面 maxSide=1600、截图 maxSide=1920；
+ * - 循环下调质量与分辨率，确保输出严格 ≤ 1 MB（1,048,576 字节）。
+ */
+private fun readUploadImageAsWebp(
     resolver: android.content.ContentResolver,
     uri: Uri,
-    mime: String,
-    ext: String,
-): Triple<ByteArray, String, String>? {
+    maxSide: Int,
+    maxBytes: Int = 1024 * 1024,
+): CompressedUploadImage? {
     val raw = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return null
     if (raw.isEmpty()) return null
-    if (raw.size <= 4 * 1024 * 1024) return Triple(raw, mime, ext)
+    val originalSize = raw.size
     return runCatching {
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
         var sample = 1
-        while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
-        val bitmap = android.graphics.BitmapFactory.decodeByteArray(
+        while (bounds.outWidth / sample > maxSide * 2 || bounds.outHeight / sample > maxSide * 2) sample *= 2
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(
             raw, 0, raw.size,
             android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
         ) ?: return@runCatching null
-        val out = java.io.ByteArrayOutputStream()
-        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, out)
-        Triple(out.toByteArray(), "image/jpeg", "jpg")
+
+        var working = scaleDownIfNeeded(decoded, maxSide)
+        if (working !== decoded) decoded.recycle()
+
+        val format = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.graphics.Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            android.graphics.Bitmap.CompressFormat.WEBP
+        }
+
+        var resultBytes = ByteArray(0)
+        var currentSide = maxSide
+        while (true) {
+            for (quality in listOf(84, 74, 62, 50, 38)) {
+                val out = java.io.ByteArrayOutputStream()
+                working.compress(format, quality, out)
+                resultBytes = out.toByteArray()
+                if (resultBytes.size <= maxBytes) break
+            }
+            if (resultBytes.size <= maxBytes || currentSide <= 360) break
+            currentSide = (currentSide * 0.78f).toInt().coerceAtLeast(360)
+            val next = scaleDownIfNeeded(working, currentSide)
+            if (next !== working) {
+                working.recycle()
+                working = next
+            } else break
+        }
+        working.recycle()
+        if (resultBytes.isEmpty()) null else CompressedUploadImage(resultBytes, "image/webp", "webp", originalSize)
     }.getOrNull()
+}
+
+private fun scaleDownIfNeeded(src: android.graphics.Bitmap, maxSide: Int): android.graphics.Bitmap {
+    val longest = maxOf(src.width, src.height)
+    if (longest <= maxSide || maxSide <= 0) return src
+    val ratio = maxSide.toFloat() / longest.toFloat()
+    val w = (src.width * ratio).toInt().coerceAtLeast(1)
+    val h = (src.height * ratio).toInt().coerceAtLeast(1)
+    return android.graphics.Bitmap.createScaledBitmap(src, w, h, true)
 }
