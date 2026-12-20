@@ -495,7 +495,8 @@ fun AppsDeveloperScreen(
                                             }
                                             Text(if (notifExpanded) "收起 ▴" else "展开 ▾", color = p.ink3, fontSize = 11.5.sp)
                                         }
-                                        if (notifExpanded) {
+                                        com.heika.nativeapp.ui.HeikaExpandable(visible = notifExpanded) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             ws.reviewNotifications.take(4).forEach { note ->
                                                 Surface(
                                                     shape = RoundedCornerShape(12.dp),
@@ -516,6 +517,7 @@ fun AppsDeveloperScreen(
                                                         }
                                                     }
                                                 }
+                                            }
                                             }
                                         }
                                     }
@@ -866,14 +868,10 @@ fun AppsDeveloperScreen(
                                                         }
                                                     }
 
-                                                    // 展开的更多操作面板（果冻水滴弹簧展开，极速模式自动退化为淡入淡出）
+                                                    // 展开的更多操作面板（统一轻快微 Q 弹展开，极速模式自动退化为淡入淡出）
                                                     HeikaJellyExpandMenu(
                                                         visible = moreOpen,
                                                         transformOrigin = TransformOrigin(0.94f, 0f),
-                                                        collapsedCornerRadius = 20.dp,
-                                                        expandedCornerRadius = 10.dp,
-                                                        collapsedScaleX = 0.28f,
-                                                        collapsedScaleY = 0.18f,
                                                         hapticOnExpand = true,
                                                     ) {
                                                         Column(

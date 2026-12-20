@@ -64,6 +64,7 @@ import com.heika.nativeapp.ui.HeikaSpacing
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.heikaElasticPress
+import com.heika.nativeapp.ui.heikaLikePop
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.runtime.Composable
@@ -249,7 +250,7 @@ fun CollectionScreen(
                             if (collection.following) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline,
                             contentDescription = null,
                             tint = if (collection.following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(16.dp).heikaLikePop(collection.following, triggerHaptic = true),
                         )
                         Text(if (collection.following) "已藏" else "收藏", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
@@ -324,19 +325,11 @@ fun CollectionScreen(
             },
         )
 
-        if (moreOpen) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .zIndex(3f)
-                    .background(Color.Black.copy(alpha = 0.20f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { moreOpen = false },
-                    ),
-            )
-        }
+        com.heika.nativeapp.ui.HeikaMenuScrim(
+            visible = moreOpen,
+            onDismiss = { moreOpen = false },
+            modifier = Modifier.zIndex(3f),
+        )
         HeikaJellyExpandMenu(
             visible = moreOpen && collection != null,
             modifier = Modifier

@@ -954,7 +954,8 @@ fun HeikaLiquidSwitch(
     val trackH = 28.dp
     val pad = 3.dp
     val knobH = trackH - pad * 2
-    // 克制沉稳的苹果式开关阻尼：轻微水滴滑行过渡，不再过度 Q 弹或过快
+    // 轻快微 Q 弹的苹果式开关阻尼：水滴滑行利落有弹性，不再厚重拖沓
+    val speedScale = HeikaMotion.speedScale(motion.speed)
     val flightStretch = remember { Animatable(0f) }
     var lastChecked by remember { mutableStateOf(checked) }
     LaunchedEffect(checked, reduced) {
@@ -964,50 +965,54 @@ fun HeikaLiquidSwitch(
                 flightStretch.snapTo(1f)
                 flightStretch.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    animationSpec = tween(
+                        durationMillis = (140 * speedScale).toInt().coerceIn(85, 210),
+                        easing = FastOutSlowInEasing,
+                    ),
                 )
             } else {
                 flightStretch.snapTo(0f)
             }
         }
     }
-    val stretchedW = (knobH.value + 3.0f * (0.4f + 0.6f * jelly.coerceAtMost(1.2f))).dp
-    val flightExtraW = (flightStretch.value * 2.2f).dp
-    val damping = (0.86f - 0.06f * jelly.coerceAtMost(1.2f)).coerceIn(0.76f, 0.90f)
+    val stretchedW = (knobH.value + 4.8f * (0.4f + 0.6f * jelly.coerceAtMost(1.2f))).dp
+    val flightExtraW = (flightStretch.value * 4.5f).dp
+    val damping = (0.76f - 0.08f * jelly.coerceAtMost(1.2f)).coerceIn(0.64f, 0.78f)
+    val switchStiff = (460f / speedScale).coerceIn(320f, 680f)
     val knobW by animateDpAsState(
         targetValue = (if (pressed && enabled && !reduced) stretchedW else knobH) + flightExtraW,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 320f),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = switchStiff),
         label = "lswitch-kw",
     )
     val knobOffsetX by animateDpAsState(
         targetValue = if (checked) trackW - knobW - pad else pad,
-        animationSpec = if (reduced) tween(90) else spring(dampingRatio = damping, stiffness = 300f),
+        animationSpec = if (reduced) tween(60) else spring(dampingRatio = damping, stiffness = switchStiff * 0.96f),
         label = "lswitch-ox",
     )
     val trackScale by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.025f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.035f)
+            (1f + 0.032f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.045f)
         } else 1f,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.86f, stiffness = 320f),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.76f, stiffness = switchStiff),
         label = "lswitch-track-scale",
     )
     val knobScaleY by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.10f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.13f)
+            (1f + 0.12f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.16f)
         } else 1f,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 310f),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = switchStiff),
         label = "lswitch-knob-sy",
     )
     val knobScaleX by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.06f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.09f)
+            (1f + 0.08f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.12f)
         } else 1f,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = 310f),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = switchStiff),
         label = "lswitch-knob-sx",
     )
     val knobElevation by animateDpAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) 5.dp else 2.5.dp,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.86f, stiffness = 320f),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.78f, stiffness = switchStiff),
         label = "lswitch-knob-elev",
     )
     val trackColor by animateColorAsState(
@@ -1015,7 +1020,7 @@ fun HeikaLiquidSwitch(
             checked -> if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
             else -> if (dark) Color(0xFF39393D) else Color(0xFFE5E5EA)
         }.copy(alpha = if (enabled) 1f else 0.45f),
-        animationSpec = tween(180),
+        animationSpec = tween(120),
         label = "lswitch-track",
     )
     val knobBg = if (pressed) Color.White.copy(alpha = 0.80f) else Color.White
@@ -1099,9 +1104,9 @@ fun HeikaJellyExpandMenu(
     transformOrigin: TransformOrigin = TransformOrigin(1f, 0f),
     collapsedCornerRadius: Dp = 18.dp,
     expandedCornerRadius: Dp = 18.dp,
-    collapsedScaleX: Float = 0.88f,
-    collapsedScaleY: Float = 0.86f,
-    dropOffsetDp: Float = -6f,
+    collapsedScaleX: Float = 0.84f,
+    collapsedScaleY: Float = 0.82f,
+    dropOffsetDp: Float = -8f,
     hapticOnExpand: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -1121,8 +1126,8 @@ fun HeikaJellyExpandMenu(
         AnimatedVisibility(
             visible = visible,
             modifier = modifier,
-            enter = fadeIn(tween(95)),
-            exit = fadeOut(tween(80)),
+            enter = fadeIn(tween(75)),
+            exit = fadeOut(tween(65)),
         ) {
             content()
         }
@@ -1130,9 +1135,9 @@ fun HeikaJellyExpandMenu(
     }
 
     val speedScale = HeikaMotion.speedScale(motion.speed)
-    val openMs = (230 * speedScale).toInt().coerceIn(140, 340)
-    val closeMs = (165 * speedScale).toInt().coerceIn(110, 240)
-    val openStiffness = (340f / speedScale).coerceIn(220f, 540f)
+    val openMs = (145 * speedScale).toInt().coerceIn(85, 210)
+    val closeMs = (115 * speedScale).toInt().coerceIn(70, 165)
+    val openStiffness = (HeikaMotion.bouncyStiffness / speedScale).coerceIn(360f, 760f)
 
     // 永远从收起态初始化，确保父级条件挂载时打开过渡 100% 必播
     var mounted by remember { mutableStateOf(visible) }
@@ -1146,9 +1151,9 @@ fun HeikaJellyExpandMenu(
             mounted = true
             coroutineScope {
                 launch { shellAlpha.animateTo(1f, tween(openMs, easing = FastOutSlowInEasing)) }
-                launch { dropY.animateTo(0f, spring(dampingRatio = 0.84f, stiffness = openStiffness)) }
-                launch { scaleY.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = openStiffness)) }
-                launch { scaleX.animateTo(1f, spring(dampingRatio = 0.84f, stiffness = openStiffness)) }
+                launch { dropY.animateTo(0f, spring(dampingRatio = 0.74f, stiffness = openStiffness)) }
+                launch { scaleY.animateTo(1f, spring(dampingRatio = HeikaMotion.bouncyDamping, stiffness = openStiffness)) }
+                launch { scaleX.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = openStiffness)) }
             }
         } else {
             coroutineScope {

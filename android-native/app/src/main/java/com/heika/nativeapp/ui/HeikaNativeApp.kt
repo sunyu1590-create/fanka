@@ -405,7 +405,7 @@ fun HeikaNativeApp(
                         .imePadding(),
                     enterTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
-                            androidx.compose.animation.EnterTransition.None
+                            fadeIn(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
                             fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
@@ -422,7 +422,7 @@ fun HeikaNativeApp(
                     },
                     exitTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
-                            androidx.compose.animation.ExitTransition.None
+                            fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
                             fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
@@ -440,7 +440,7 @@ fun HeikaNativeApp(
                     },
                     popEnterTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
-                            androidx.compose.animation.EnterTransition.None
+                            fadeIn(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
                             fadeIn(tween(HeikaMotion.transition, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
@@ -456,7 +456,7 @@ fun HeikaNativeApp(
                     },
                     popExitTransition = {
                         if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
-                            androidx.compose.animation.ExitTransition.None
+                            fadeOut(tween(HeikaMotion.quick, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
                             fadeOut(tween(HeikaMotion.control, easing = HeikaMotion.standard))
                         } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {

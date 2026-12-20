@@ -124,13 +124,20 @@ fun rememberReduceMotion(): Boolean {
 }
 
 object HeikaMotion {
-    const val quick = 150
-    const val control = 220
-    const val transition = 280
-    const val spatial = 380
-    /** 卡片 -> 详情的共享元素迁移时长。比页面淡入长，飞行过程才是主体。 */
-    const val morph = 420
-    const val rating = 320
+    const val quick = 100
+    const val control = 130
+    const val transition = 160
+    const val spatial = 200
+    /** 卡片 -> 详情的共享元素迁移时长。提速后依然保留清晰飞行感。 */
+    const val morph = 220
+    const val rating = 180
+    /** 轻盈微 Q 弹弹簧参数（全局统一，极速性能模式自动退化）。 */
+    const val bouncyDamping = 0.68f
+    const val bouncyStiffness = 520f
+    const val sheetDamping = 0.78f
+    const val sheetStiffness = 460f
+    const val popDamping = 0.56f
+    const val popStiffness = 620f
     val standard = FastOutSlowInEasing
     val spatialEasing = CubicBezierEasing(0.22f, 0.78f, 0.18f, 1f)
 

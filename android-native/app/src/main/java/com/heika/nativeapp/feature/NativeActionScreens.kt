@@ -2,6 +2,7 @@ package com.heika.nativeapp.feature
 
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -204,9 +205,9 @@ fun MembershipScreen(onBack: () -> Unit, onLogin: () -> Unit, onAbout: () -> Uni
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Text("${selected.title} 权益", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text("${selected.quota} 次翻卡 · ${selected.attachmentQuota} 个附件 / 日", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
                     AnimatedContent(targetState = selected, transitionSpec = { fadeIn(tween(210)) togetherWith fadeOut(tween(170)) }, label = "membership-benefit-preview") { plan ->
-                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             plan.details.take(if (detailsExpanded) plan.details.size else 2).forEach { Text("•  $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp) }
-                            AnimatedVisibility(detailsExpanded, enter = fadeIn(tween(220)) + expandVertically(tween(220)), exit = fadeOut(tween(180)) + shrinkVertically(tween(180))) { Text("幸运奖励单独计算，不包含在每日基础额度中。实际体验还受当前账号权限及服务端规则约束。${plan.note}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp) }
+                            AnimatedVisibility(detailsExpanded, enter = fadeIn(tween(150)) + expandVertically(tween(170)), exit = fadeOut(tween(120)) + shrinkVertically(tween(130))) { Text("幸运奖励单独计算，不包含在每日基础额度中。实际体验还受当前账号权限及服务端规则约束。${plan.note}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp) }
                         }
                     }
                     TextButton(onClick = { detailsExpanded = !detailsExpanded }) { Text(if (detailsExpanded) "收起权益详情" else "查看权益详情") }

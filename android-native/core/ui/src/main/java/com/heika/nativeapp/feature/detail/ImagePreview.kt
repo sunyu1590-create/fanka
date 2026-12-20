@@ -437,7 +437,29 @@ fun MediaPreviewOverlay(
             } else null
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFA000000))) {
+    val viewerReduced = com.heika.nativeapp.ui.rememberMotionReduced()
+    val viewerEnter = remember { androidx.compose.animation.core.Animatable(if (viewerReduced) 1f else 0f) }
+    LaunchedEffect(viewerReduced) {
+        if (viewerReduced) viewerEnter.snapTo(1f)
+        else viewerEnter.animateTo(
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.spring(
+                dampingRatio = com.heika.nativeapp.ui.HeikaMotion.sheetDamping,
+                stiffness = com.heika.nativeapp.ui.HeikaMotion.bouncyStiffness,
+            ),
+        )
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = viewerEnter.value.coerceIn(0f, 1f)
+                val s = 0.92f + 0.08f * viewerEnter.value
+                scaleX = s
+                scaleY = s
+            }
+            .background(Color(0xFA000000)),
+    ) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !zoomed,
@@ -754,14 +776,11 @@ fun MediaPreviewOverlay(
                 }
             }
 
-            // 图片模式：操作面板（从右下角「•••」水滴圆钮直接弹性拉长展开）
+            // 图片模式：操作面板（统一轻快微 Q 弹液态玻璃展开）
             HeikaJellyExpandMenu(
                 visible = actionsOpen,
                 transformOrigin = TransformOrigin(0.93f, 0.72f),
-                collapsedCornerRadius = 38.dp,
-                expandedCornerRadius = 28.dp,
-                collapsedScaleX = 0.14f,
-                collapsedScaleY = 0.68f,
+                dropOffsetDp = 10f,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -851,15 +870,11 @@ fun MediaPreviewOverlay(
             }
         } else {
             // 视频模式（方案 A）：取消右下角独立 ••• 圆钮，仅保留一条悬浮液态玻璃控制胶囊。
-            // ••• 操作面板从播放条右下角「•••」位置水滴一体向上弹开（循环播放 / 保存 / 复制链接）。
+            // ••• 操作面板从播放条右下角「•••」位置轻快微 Q 弹向上展开（循环播放 / 保存 / 复制链接）。
             HeikaJellyExpandMenu(
                 visible = videoMenuOpen && controlsVisible,
                 transformOrigin = TransformOrigin(0.90f, 1f),
-                collapsedCornerRadius = 26.dp,
-                expandedCornerRadius = 18.dp,
-                collapsedScaleX = 0.24f,
-                collapsedScaleY = 0.18f,
-                dropOffsetDp = 12f,
+                dropOffsetDp = 10f,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()

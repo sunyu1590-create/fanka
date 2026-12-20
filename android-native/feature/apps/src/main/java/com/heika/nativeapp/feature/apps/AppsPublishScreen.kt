@@ -579,7 +579,7 @@ fun AppsPublishScreen(
                                     Text(if (categoryExpanded) "▴" else "▾", color = p.ink3, fontSize = 12.sp)
                                 }
                             }
-                            if (categoryExpanded) {
+                            com.heika.nativeapp.ui.HeikaExpandable(visible = categoryExpanded) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     state.categories.forEach { cat ->
                                         AppFilterPill(cat.name, state.categoryId == cat.id) {

@@ -367,7 +367,7 @@ fun HeikaMarkdown(
             onDismissRequest = { previewImage = null },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.fillMaxSize().background(Color.Transparent)) {
                 ImagePreviewOverlay(
                     urls = dialogUrls,
                     initialIndex = previewIndex,

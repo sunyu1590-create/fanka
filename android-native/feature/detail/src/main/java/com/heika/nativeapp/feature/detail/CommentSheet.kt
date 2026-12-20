@@ -1,6 +1,8 @@
 package com.heika.nativeapp.feature.detail
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,12 +57,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.heika.nativeapp.ui.HeikaAvatar
+import com.heika.nativeapp.ui.HeikaBottomSheetHost
+import com.heika.nativeapp.ui.HeikaExpandable
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaReadingPalette
 import com.heika.nativeapp.ui.LocalHeikaBodyTextScale
+import com.heika.nativeapp.ui.heikaLikePop
 import com.heika.nativeapp.ui.heikaReadingPalette
-import com.heika.nativeapp.ui.rememberReduceMotion
+import com.heika.nativeapp.ui.rememberMotionReduced
 
 /**
  * 评论面板（方案 A+C）：抖音式底部上拉 + 完整讨论能力。
@@ -100,7 +105,6 @@ fun CommentSheet(
     onFocusHandled: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (!visible) return
     val palette = heikaReadingPalette()
     val density = LocalDensity.current
     val focusRequester = remember { FocusRequester() }
@@ -110,20 +114,24 @@ fun CommentSheet(
     var fraction by remember { mutableFloatStateOf(0.7f) }
     var expanded by remember { mutableStateOf(false) }
     val targetFraction = if (expanded) 0.96f else 0.7f
-    val reduceMotion = rememberReduceMotion()
+    val reduceMotion = rememberMotionReduced()
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = tween(if (reduceMotion) 0 else 300, easing = HeikaMotion.openEasing),
+        animationSpec = if (reduceMotion) tween(0) else spring(
+            dampingRatio = HeikaMotion.sheetDamping,
+            stiffness = HeikaMotion.sheetStiffness,
+        ),
         label = "comment-sheet-fraction",
     )
 
-    BoxWithConstraints(Modifier.fillMaxSize().zIndex(20f)) {
+    HeikaBottomSheetHost(
+        visible = visible,
+        onDismiss = onClose,
+        scrimAlpha = 0.36f,
+        modifier = modifier.zIndex(20f),
+    ) { requestDismiss ->
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
         val maxPx = with(density) { maxHeight.toPx() }
-        Box(
-            Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.36f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-        )
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -146,7 +154,7 @@ fun CommentSheet(
                         },
                         onDragStopped = {
                             when {
-                                fraction < 0.46f -> { onClose(); fraction = 0.7f; expanded = false }
+                                fraction < 0.46f -> { requestDismiss(); fraction = 0.7f; expanded = false }
                                 fraction > 0.83f -> expanded = true
                                 else -> expanded = false
                             }
@@ -185,7 +193,7 @@ fun CommentSheet(
                 }
                 Box(
                     Modifier.size(32.dp).clip(RoundedCornerShape(50))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = requestDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(HeikaIcons.Close, contentDescription = "关闭评论", tint = palette.muted, modifier = Modifier.size(17.dp))
@@ -325,12 +333,13 @@ fun CommentSheet(
                 }
             }
         }
+        }
     }
 
     // 从底栏输入框进入时，面板展开后再聚焦，避免键盘和动画抢帧。
-    LaunchedEffect(focusInput) {
-        if (focusInput) {
-            kotlinx.coroutines.delay(320)
+    LaunchedEffect(visible, focusInput) {
+        if (visible && focusInput) {
+            kotlinx.coroutines.delay(180)
             runCatching { focusRequester.requestFocus() }
             keyboard?.show()
             onFocusHandled()
@@ -408,7 +417,7 @@ private fun CommentEntry(
                         if (comment.liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
                         contentDescription = "评论点赞",
                         tint = if (comment.liked) palette.accent else palette.muted,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(15.dp).heikaLikePop(comment.liked, triggerHaptic = true),
                     )
                 }
                 if (comment.likeCount > 0) Text(comment.likeCount.toString(), color = palette.muted, fontSize = 10.sp)
@@ -416,7 +425,7 @@ private fun CommentEntry(
                     Icon(HeikaIcons.More, contentDescription = "评论操作", tint = palette.muted, modifier = Modifier.size(16.dp))
                 }
             }
-            if (repliesOpen && replies.isNotEmpty()) {
+            HeikaExpandable(visible = repliesOpen && replies.isNotEmpty()) {
                 Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     replies.sortedBy { it.createdAt }.forEach { reply ->
                         CommentEntry(

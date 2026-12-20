@@ -69,6 +69,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.Brush
 import coil3.compose.AsyncImage
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,6 +94,7 @@ import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.LiquidGlassTier
+import com.heika.nativeapp.ui.heikaLikePop
 import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -182,26 +184,28 @@ fun AppDetailScreen(
             .fillMaxSize()
             .background(p.bg),
     ) {
-        // 顶部图标氛围光随滚动同步上移并平滑淡出至纯黑底色，避免滑入评价区后青色背景依然残留
+        // 顶部图标氛围光按密度换算：下滑约 165dp 即彻底褪回纯黑底色，绝不残留到评价区
+        val heroFadeDistancePx = with(androidx.compose.ui.platform.LocalDensity.current) { 165.dp.toPx() }
         val heroScrollFade = if (detailListState.firstVisibleItemIndex > 0) 0f
-        else (1f - detailListState.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f)
-        val heroShiftPx = if (detailListState.firstVisibleItemIndex > 0) 420f
-        else detailListState.firstVisibleItemScrollOffset.toFloat().coerceAtMost(420f)
-        if (heroScrollFade > 0.004f) {
+        else (1f - detailListState.firstVisibleItemScrollOffset / heroFadeDistancePx).coerceIn(0f, 1f)
+        val heroShiftPx = if (detailListState.firstVisibleItemIndex > 0) heroFadeDistancePx
+        else detailListState.firstVisibleItemScrollOffset.toFloat().coerceAtMost(heroFadeDistancePx)
+        val heroFadeAlpha = heroScrollFade * heroScrollFade
+        if (heroFadeAlpha > 0.004f) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(520.dp)
+                    .height(380.dp)
                     .graphicsLayer {
-                        alpha = heroScrollFade
-                        translationY = -heroShiftPx * 0.55f
+                        alpha = heroFadeAlpha
+                        translationY = -heroShiftPx * 0.75f
                     }
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to heroTint.copy(alpha = if (isDark) 0.74f else 0.48f),
-                                0.46f to heroTint.copy(alpha = if (isDark) 0.36f else 0.20f),
-                                0.78f to heroTint.copy(alpha = if (isDark) 0.12f else 0.06f),
+                                0.0f to heroTint.copy(alpha = if (isDark) 0.68f else 0.44f),
+                                0.42f to heroTint.copy(alpha = if (isDark) 0.30f else 0.16f),
+                                0.72f to heroTint.copy(alpha = if (isDark) 0.08f else 0.04f),
                                 1.0f to Color.Transparent,
                             ),
                         ),
@@ -506,7 +510,7 @@ fun AppDetailScreen(
                                 color = p.surface,
                                 border = BorderStroke(0.5.dp, p.line),
                             ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(modifier = Modifier.animateContentSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("应用介绍", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                     Box(modifier = Modifier.fillMaxWidth()) {
                                         Text(
@@ -1347,7 +1351,7 @@ private fun AppReviewsSection(
         border = BorderStroke(0.5.dp, p.line),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.animateContentSize().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
         // 标题 + 概要
@@ -1713,7 +1717,7 @@ private fun AppReviewsSection(
                                     imageVector = if (rev.likedByMe) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
                                     contentDescription = "点赞评价",
                                     tint = if (rev.likedByMe) p.gold else p.ink3,
-                                    modifier = Modifier.size(12.dp),
+                                    modifier = Modifier.size(12.dp).heikaLikePop(rev.likedByMe, triggerHaptic = true),
                                 )
                                 Text(
                                     text = if (rev.likeCount > 0) "${rev.likeCount}" else "赞",

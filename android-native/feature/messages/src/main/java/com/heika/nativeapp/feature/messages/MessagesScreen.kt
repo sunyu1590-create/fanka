@@ -241,7 +241,7 @@ fun MessagesScreen(
                 onDismissRequest = { chatImagePreview = null },
                 properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
             ) {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(Color.Transparent)) {
                     ImagePreviewOverlay(
                         urls = previewUrls,
                         initialIndex = previewIndex,
@@ -455,10 +455,6 @@ fun MessagesScreen(
                                     HeikaJellyExpandMenu(
                                         visible = moreMenuOpen,
                                         transformOrigin = TransformOrigin(1f, 0f),
-                                        collapsedCornerRadius = 24.dp,
-                                        expandedCornerRadius = 16.dp,
-                                        collapsedScaleX = 0.22f,
-                                        collapsedScaleY = 0.16f,
                                     ) {
                                         HeikaLiquidGlassBox(
                                             hazeState = inboxHazeState,
@@ -471,15 +467,14 @@ fun MessagesScreen(
                                             Column {
                                                 @androidx.compose.runtime.Composable
                                                 fun menuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-                                                    androidx.compose.material3.DropdownMenuItem(
-                                                        text = {
-                                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                                                Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onBackground)
-                                                                Text(label, fontSize = 13.sp)
-                                                            }
-                                                        },
+                                                    com.heika.nativeapp.ui.HeikaGlassMenuRow(
                                                         onClick = onClick,
-                                                    )
+                                                        leading = {
+                                                            Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onBackground)
+                                                        },
+                                                    ) {
+                                                        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                                                    }
                                                 }
                                                 menuRow(HeikaIcons.UserSearch, "消息请求${if (state.pendingRequestCount > 0) " · ${state.pendingRequestCount} 条待处理" else ""}") { moreMenuOpen = false; overlay = ChatOverlay.Requests }
                                                 menuRow(HeikaIcons.Retry, "刷新消息") { moreMenuOpen = false; viewModel.load() }

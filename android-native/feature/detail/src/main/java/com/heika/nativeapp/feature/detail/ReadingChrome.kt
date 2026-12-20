@@ -53,6 +53,7 @@ import com.heika.nativeapp.ui.HeikaReadingPalette
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.MdHeading
+import com.heika.nativeapp.ui.heikaLikePop
 import com.heika.nativeapp.ui.heikaReadingPalette
 import dev.chrisbanes.haze.HazeState
 
@@ -163,15 +164,17 @@ fun ReadingTocSheet(
     customPalette: HeikaReadingPalette? = null,
 ) {
     val palette = customPalette ?: heikaReadingPalette()
-    Box(Modifier.fillMaxSize().zIndex(21f)) {
-        Box(
-            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .36f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-        )
+    com.heika.nativeapp.ui.HeikaBottomSheetHost(
+        visible = true,
+        onDismiss = onClose,
+        scrimAlpha = 0.36f,
+        modifier = Modifier.zIndex(21f),
+    ) { requestDismiss ->
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                 .background(palette.panel)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .navigationBarsPadding(),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
@@ -185,7 +188,7 @@ fun ReadingTocSheet(
                         HeikaIcons.Close,
                         contentDescription = "关闭目录",
                         tint = palette.muted,
-                        modifier = Modifier.size(17.dp).clickable(onClick = onClose),
+                        modifier = Modifier.size(17.dp).clickable(onClick = requestDismiss),
                     )
                 }
             }
@@ -324,7 +327,7 @@ private fun DockAction(
     val palette = customPalette ?: heikaReadingPalette()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .9f else 1f, tween(120), label = "dock-$label")
+    val scale by animateFloatAsState(if (pressed) .88f else 1f, tween(95), label = "dock-$label")
     val haptics = LocalHapticFeedback.current
     val hapticEnabled = LocalHeikaMotion.current.haptics
     Row(
@@ -343,7 +346,7 @@ private fun DockAction(
             icon,
             contentDescription = label,
             tint = if (selected) palette.accent else palette.secondary,
-            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale }.heikaLikePop(selected),
         )
         if (count != null && count > 0) Text(
             "$count",

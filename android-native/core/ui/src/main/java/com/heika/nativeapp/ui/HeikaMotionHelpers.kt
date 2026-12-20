@@ -1,0 +1,338 @@
+package com.heika.nativeapp.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * 点赞 / 收藏 / 关注状态变化时的轻盈微 Q 弹反馈。
+ * 极速性能模式或 reduce 模式下自动退化为无动画，保留轻触觉。
+ */
+fun Modifier.heikaLikePop(active: Boolean, triggerHaptic: Boolean = false): Modifier = composed {
+    val reduced = rememberMotionReduced()
+    val motion = LocalHeikaMotion.current
+    val haptics = LocalHapticFeedback.current
+    val scale = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(active) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (triggerHaptic && motion.haptics) performHeikaHaptic(haptics, true)
+        if (reduced) {
+            scale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val speedScale = HeikaMotion.speedScale(motion.speed)
+        if (active) {
+            scale.animateTo(0.76f, tween((55 * speedScale).toInt().coerceAtLeast(35)))
+            scale.animateTo(1.24f, tween((80 * speedScale).toInt().coerceAtLeast(50), easing = HeikaMotion.openEasing))
+            scale.animateTo(
+                1f,
+                spring(
+                    dampingRatio = HeikaMotion.popDamping,
+                    stiffness = (HeikaMotion.popStiffness / speedScale).coerceIn(420f, 900f),
+                ),
+            )
+        } else {
+            scale.animateTo(0.86f, tween((65 * speedScale).toInt().coerceAtLeast(40)))
+            scale.animateTo(
+                1f,
+                spring(
+                    dampingRatio = 0.72f,
+                    stiffness = (HeikaMotion.bouncyStiffness / speedScale).coerceIn(360f, 760f),
+                ),
+            )
+        }
+    }
+
+    this.graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
+}
+
+/**
+ * 统一连续展开 / 收起容器：适合评论楼中楼、AI 摘要、应用评价、筛选抽屉、开发后台折叠项。
+ */
+@Composable
+fun HeikaExpandable(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val reduced = rememberMotionReduced()
+    val motion = LocalHeikaMotion.current
+    if (reduced) {
+        if (visible) Box(modifier) { content() }
+        return
+    }
+    val speedScale = HeikaMotion.speedScale(motion.speed)
+    val openMs = (165 * speedScale).toInt().coerceIn(95, 240)
+    val closeMs = (125 * speedScale).toInt().coerceIn(80, 185)
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = expandVertically(
+            animationSpec = spring(
+                dampingRatio = 0.76f,
+                stiffness = (HeikaMotion.bouncyStiffness / speedScale).coerceIn(360f, 780f),
+            ),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(tween(openMs, easing = FastOutSlowInEasing)),
+        exit = shrinkVertically(
+            animationSpec = tween(closeMs, easing = HeikaMotion.closeEasing),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(tween((closeMs * 0.85f).toInt().coerceAtLeast(60), easing = FastOutSlowInEasing)),
+    ) {
+        content()
+    }
+}
+
+/**
+ * 底部面板统一进出场容器：遮罩淡入淡出 + 面板从底部轻快微 Q 弹滑入/滑出。
+ * 永远从收起态初始化，哪怕父级用 `if (open)` 条件挂载，打开动画也 100% 必播。
+ */
+@Composable
+fun HeikaBottomSheetHost(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    scrimAlpha: Float = 0.42f,
+    slideFromDp: Float = 120f,
+    content: @Composable (requestDismiss: () -> Unit) -> Unit,
+) {
+    val reduced = rememberMotionReduced()
+    val motion = LocalHeikaMotion.current
+    val scope = rememberCoroutineScope()
+    val speedScale = HeikaMotion.speedScale(motion.speed)
+    val openMs = (165 * speedScale).toInt().coerceIn(90, 240)
+    val closeMs = (130 * speedScale).toInt().coerceIn(75, 190)
+
+    var mounted by remember { mutableStateOf(visible) }
+    var closing by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(if (reduced) 1f else 0f) }
+
+    LaunchedEffect(visible, reduced) {
+        if (visible) {
+            closing = false
+            mounted = true
+            if (reduced) {
+                progress.snapTo(1f)
+            } else {
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = HeikaMotion.sheetDamping,
+                        stiffness = (HeikaMotion.sheetStiffness / speedScale).coerceIn(320f, 700f),
+                    ),
+                )
+            }
+        } else if (mounted) {
+            if (reduced) {
+                progress.snapTo(0f)
+            } else {
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(closeMs, easing = HeikaMotion.closeEasing),
+                )
+            }
+            mounted = false
+        }
+    }
+
+    val requestDismiss: () -> Unit = remember(onDismiss, reduced, closeMs) {
+        {
+            if (!closing) {
+                closing = true
+                if (reduced) {
+                    onDismiss()
+                } else {
+                    scope.launch {
+                        progress.animateTo(0f, tween(closeMs, easing = HeikaMotion.closeEasing))
+                        onDismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    if (!mounted) return
+
+    val alphaVal = progress.value.coerceIn(0f, 1f)
+    val offsetFraction = (1f - progress.value)
+    Box(modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = scrimAlpha * alphaVal))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = requestDismiss,
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationY = offsetFraction * (slideFromDp * density + size.height * 0.45f)
+                    alpha = (alphaVal * 1.15f).coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    val s = 0.96f + 0.04f * progress.value.coerceIn(0f, 1.04f)
+                    scaleX = s
+                    scaleY = s
+                },
+        ) {
+            content(requestDismiss)
+        }
+    }
+}
+
+/**
+ * 居中弹窗本体入场微 Q 弹动画（0.90 → 1.0 + 轻微上浮）。
+ */
+fun Modifier.heikaDialogEnter(): Modifier = composed {
+    val reduced = rememberMotionReduced()
+    val motion = LocalHeikaMotion.current
+    val progress = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(reduced) {
+        if (reduced) {
+            progress.snapTo(1f)
+        } else {
+            val speedScale = HeikaMotion.speedScale(motion.speed)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = (HeikaMotion.bouncyStiffness / speedScale).coerceIn(360f, 760f),
+                ),
+            )
+        }
+    }
+    this.graphicsLayer {
+        val p = progress.value
+        val s = 0.90f + 0.10f * p
+        scaleX = s
+        scaleY = s
+        translationY = (1f - p) * 14f * density
+        alpha = p.coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * 玻璃菜单统一行组件：取代 Material DropdownMenuItem 的生硬矩形涟漪，提供轻盈按压缩放。
+ */
+@Composable
+fun HeikaGlassMenuRow(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val reduced = rememberMotionReduced()
+    val motion = LocalHeikaMotion.current
+    val haptics = LocalHapticFeedback.current
+    val highlight = if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(pressed, reduced) {
+        if (reduced) scale.snapTo(1f)
+        else scale.animateTo(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.78f, stiffness = 560f))
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .clip(RoundedCornerShape(10.dp))
+            .background(highlight)
+            .clickable(interactionSource = interaction, indication = null) {
+                if (motion.haptics) performHeikaHaptic(haptics, true)
+                onClick()
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (leading != null) leading()
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+/**
+ * 菜单/浮层专用背景遮罩：跟随速度档位与极速性能模式平滑淡入淡出。
+ */
+@Composable
+fun HeikaMenuScrim(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    targetAlpha: Float = 0.22f,
+) {
+    val reduced = rememberMotionReduced()
+    val motion = LocalHeikaMotion.current
+    val speedScale = HeikaMotion.speedScale(motion.speed)
+    val dimAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (visible) targetAlpha else 0f,
+        animationSpec = if (reduced) tween(0) else tween((135 * speedScale).toInt().coerceIn(70, 190), easing = FastOutSlowInEasing),
+        label = "heika-menu-scrim",
+    )
+    if (visible || dimAlpha > 0.004f) {
+        Box(
+            modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = dimAlpha))
+                .then(
+                    if (visible) Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ) else Modifier,
+                ),
+        )
+    }
+}

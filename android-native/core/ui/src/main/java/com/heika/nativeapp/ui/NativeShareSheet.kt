@@ -167,20 +167,18 @@ fun NativeShareSheet(
         ShareItem("qq", "QQ", Color(0xFF12B7F5), R.drawable.ic_brand_qq) { sendTo("qq", "com.tencent.mobileqq") },
     )
 
-    val scrim = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = .42f))
-            .clickable(interactionSource = scrim, indication = null, onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
+    HeikaBottomSheetHost(
+        visible = true,
+        onDismiss = onDismiss,
+        scrimAlpha = 0.42f,
+    ) { requestDismiss ->
         HeikaLiquidGlassBox(
             hazeState = hazeState,
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             tier = LiquidGlassTier.Navigation,
             shape = RoundedCornerShape(22.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
@@ -207,7 +205,7 @@ fun NativeShareSheet(
                 }
                 Box(
                     Modifier.size(32.dp).clip(RoundedCornerShape(50))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = requestDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(HeikaIcons.Close, contentDescription = "关闭分享面板", tint = palette.muted, modifier = Modifier.size(17.dp))
@@ -714,14 +712,11 @@ fun NativeEntityShareSheet(
         ShareItem("qq", "QQ", Color(0xFF12B7F5), R.drawable.ic_brand_qq) { sendTo("com.tencent.mobileqq") },
     )
 
-    val scrim = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = .45f))
-            .clickable(interactionSource = scrim, indication = null, onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
+    HeikaBottomSheetHost(
+        visible = true,
+        onDismiss = onDismiss,
+        scrimAlpha = 0.45f,
+    ) { requestDismiss ->
         Column(
             Modifier
                 .fillMaxWidth()
@@ -744,7 +739,7 @@ fun NativeEntityShareSheet(
                 }
                 Box(
                     Modifier.size(32.dp).clip(RoundedCornerShape(50))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = requestDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(HeikaIcons.Close, contentDescription = "关闭分享面板", tint = palette.muted, modifier = Modifier.size(17.dp))

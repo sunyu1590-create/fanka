@@ -133,6 +133,7 @@ import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaJellyExpandMenu
 import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.NativeShareSheet
+import com.heika.nativeapp.ui.heikaLikePop
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.heika.nativeapp.ui.HeikaGlassTokens
 import com.heika.nativeapp.ui.HeikaAvatar
@@ -980,27 +981,13 @@ fun PostDetailScreen(
             }
         },
     )
-    // 同窗口二级液态玻璃右上角菜单：位于顶栏正下方不遮挡「黑卡 HEIKA」胶囊与目录按钮，平滑克制过渡。
+    // 同窗口二级液态玻璃右上角菜单：位于顶栏正下方不遮挡「黑卡 HEIKA」胶囊与目录按钮，轻快微 Q 弹过渡。
     BackHandler(enabled = moreOpen) { moreOpen = false }
-    val menuDimAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (moreOpen) 0.20f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(180),
-        label = "reading-menu-dim",
+    com.heika.nativeapp.ui.HeikaMenuScrim(
+        visible = moreOpen,
+        onDismiss = { moreOpen = false },
+        targetAlpha = 0.20f,
     )
-    if (moreOpen || menuDimAlpha > 0.004f) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = menuDimAlpha))
-                .then(
-                    if (moreOpen) Modifier.clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null,
-                        onClick = { moreOpen = false },
-                    ) else Modifier,
-                ),
-        )
-    }
     state.post?.let { current ->
         Box(
             Modifier
@@ -1098,37 +1085,35 @@ fun PostDetailScreen(
                 customPalette = reading,
         )
     }
-    if (commentsOpen) {
-        BackHandler { commentsOpen = false }
-        CommentSheet(
-            visible = commentsOpen,
-            comments = state.comments,
-            total = commentTotal,
-            sort = state.commentSort,
-            loading = state.commentsLoading,
-            loadingMore = state.loadingMoreComments,
-            hasMore = state.commentsHasMore,
-            error = state.commentsError,
-            sending = state.sending,
-            draft = draft,
-            replyToName = replyTo?.let { id -> state.comments.firstOrNull { it.id == id }?.author ?: "评论" },
-            likeBusyIds = state.commentLikesSending,
-            currentUserId = state.currentUserId,
-            authorId = state.post?.authorId ?: post?.authorId,
-            onDraftChange = { draft = it },
-            onCancelReply = { replyTo = null },
-            onSend = { viewModel.comment(draft, replyTo) },
-            onClose = { commentsOpen = false; commentFocusOnOpen = false },
-            onSort = { if (it != state.commentSort) viewModel.setCommentSort(it) },
-            onLoadMore = { viewModel.loadMoreComments() },
-            onRetry = { viewModel.retryComments() },
-            onLike = { viewModel.toggleCommentLike(it) },
-            onMore = { commentMenu = it },
-            onReply = { replyTo = it.id; commentFocusOnOpen = true },
-            focusInput = commentFocusOnOpen,
-            onFocusHandled = { commentFocusOnOpen = false },
-        )
-    }
+    BackHandler(enabled = commentsOpen) { commentsOpen = false; commentFocusOnOpen = false }
+    CommentSheet(
+        visible = commentsOpen,
+        comments = state.comments,
+        total = commentTotal,
+        sort = state.commentSort,
+        loading = state.commentsLoading,
+        loadingMore = state.loadingMoreComments,
+        hasMore = state.commentsHasMore,
+        error = state.commentsError,
+        sending = state.sending,
+        draft = draft,
+        replyToName = replyTo?.let { id -> state.comments.firstOrNull { it.id == id }?.author ?: "评论" },
+        likeBusyIds = state.commentLikesSending,
+        currentUserId = state.currentUserId,
+        authorId = state.post?.authorId ?: post?.authorId,
+        onDraftChange = { draft = it },
+        onCancelReply = { replyTo = null },
+        onSend = { viewModel.comment(draft, replyTo) },
+        onClose = { commentsOpen = false; commentFocusOnOpen = false },
+        onSort = { if (it != state.commentSort) viewModel.setCommentSort(it) },
+        onLoadMore = { viewModel.loadMoreComments() },
+        onRetry = { viewModel.retryComments() },
+        onLike = { viewModel.toggleCommentLike(it) },
+        onMore = { commentMenu = it },
+        onReply = { replyTo = it.id; commentFocusOnOpen = true },
+        focusInput = commentFocusOnOpen,
+        onFocusHandled = { commentFocusOnOpen = false },
+    )
     if (shareOpen) {
         val sharePost = state.post ?: visiblePost
         if (sharePost != null) NativeShareSheet(
@@ -1474,7 +1459,12 @@ private fun CommentRow(
                 Text("回复", Modifier.clickable(enabled = replyEnabled, onClick = onReply).padding(horizontal = 9.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onLike, enabled = !likeBusy, modifier = Modifier.size(32.dp)) {
-                    Icon(if (comment.liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline, "评论点赞", tint = if (comment.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(
+                        if (comment.liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
+                        "评论点赞",
+                        tint = if (comment.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp).heikaLikePop(comment.liked, triggerHaptic = true),
+                    )
                 }
                 if (comment.likeCount > 0) Text(comment.likeCount.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 androidx.compose.material3.IconButton(onClick = onMore, modifier = Modifier.size(32.dp)) {

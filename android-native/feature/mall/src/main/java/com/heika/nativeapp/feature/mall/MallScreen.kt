@@ -788,12 +788,14 @@ private fun OrderCard(order: StoreOrder, onRefund: () -> Unit) {
             }
             Text(ORDER_STATUS[order.status] ?: order.status, fontSize = 10.sp, color = if (order.status == "refunded") Muted else Accent)
         }
-        if (expanded) {
-            Spacer(Modifier.height(8.dp))
-            order.items.forEach { item ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Text(item.title, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${item.pricePoints} × ${item.quantity}", color = Muted, fontSize = 10.sp)
+        com.heika.nativeapp.ui.HeikaExpandable(visible = expanded) {
+            Column {
+                Spacer(Modifier.height(8.dp))
+                order.items.forEach { item ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Text(item.title, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${item.pricePoints} × ${item.quantity}", color = Muted, fontSize = 10.sp)
+                    }
                 }
             }
         }

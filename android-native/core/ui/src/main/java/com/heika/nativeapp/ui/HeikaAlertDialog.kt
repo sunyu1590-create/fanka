@@ -122,6 +122,7 @@ fun HeikaAlertDialog(
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             Box(
                 modifier.fillMaxWidth(.88f).widthIn(max = 340.dp).heightIn(max = 600.dp)
+                    .heikaDialogEnter()
                     .clip(shape)
                     .onGloballyPositioned { coordinates ->
                         val origin = IntArray(2)
