@@ -357,6 +357,14 @@ video.vf-video.is-ready {
 .vf-load-progress {
   pointer-events: none;
   z-index: 20 !important;
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55));
+}
+.vf-load-progress .hiv-progress-bar {
+  background: rgba(0, 0, 0, 0.42);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.vf-load-progress .hiv-progress-text {
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
 }
 .vf-load-error {
   position: absolute;

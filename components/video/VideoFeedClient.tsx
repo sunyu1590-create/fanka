@@ -67,14 +67,16 @@ function linkedAppsOf(item: VideoFeedItem): VideoLinkedApp[] {
   return [];
 }
 
-/** 独立进度条组件：自己监听 video timeupdate/progress，不触发父级 VideoFeedClient 重绘（含缓冲灰轨） */
+/** 独立进度条组件：直接持有 ref + itemId，避免内联回调重绑监听，不触发父级重绘 */
 const VideoProgressBar = memo(function VideoProgressBar({
-  getVideo,
+  videoMapRef,
+  itemId,
   active,
   isPaused,
   onTogglePlay,
 }: {
-  getVideo: () => HTMLVideoElement | null;
+  videoMapRef: React.MutableRefObject<Record<string, HTMLVideoElement | null>>;
+  itemId: string;
   active: boolean;
   isPaused: boolean;
   onTogglePlay: () => void;
@@ -85,7 +87,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
 
   useEffect(() => {
     if (!active) return;
-    const v = getVideo();
+    const v = videoMapRef.current[itemId];
     if (!v) return;
     const sync = () => {
       setCur(v.currentTime || 0);
@@ -114,7 +116,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
       v.removeEventListener("canplay", sync);
       v.removeEventListener("emptied", sync);
     };
-  }, [active, getVideo]);
+  }, [active, videoMapRef, itemId]);
 
   const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
   const bufPct = dur > 0 ? Math.min(100, (buf / dur) * 100) : 0;
@@ -131,7 +133,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
           value={cur}
           aria-label="播放进度"
           onChange={(e) => {
-            const v = getVideo();
+            const v = videoMapRef.current[itemId];
             const nextTime = Number(e.target.value);
             if (v) v.currentTime = nextTime;
             setCur(nextTime);
@@ -146,13 +148,21 @@ const VideoProgressBar = memo(function VideoProgressBar({
   );
 });
 
-/** 复用统一查看器 .hiv-progress 的视频加载/缓冲进度浮条（独立订阅 video 事件，不重绘父级） */
+/**
+ * 复用统一查看器 .hiv-progress 的视频加载/缓冲浮条：
+ * - 不将 stalled 误判为卡住（缓冲暂停预取 ≠ 无法播放）；
+ * - waiting 延迟 250ms 触发并检查 readyState < 3 && !paused，杜绝瞬间闪现或永久卡死；
+ * - timeupdate / canplay / canplaythrough / playing / seeked / pause 均立即清除浮条；
+ * - 使用 videoMapRef + itemId 稳定订阅，不随父级重绘重复绑事件。
+ */
 const VideoLoadOverlay = memo(function VideoLoadOverlay({
-  getVideo,
+  videoMapRef,
+  itemId,
   active,
   sourceKey,
 }: {
-  getVideo: () => HTMLVideoElement | null;
+  videoMapRef: React.MutableRefObject<Record<string, HTMLVideoElement | null>>;
+  itemId: string;
   active: boolean;
   sourceKey: string;
 }) {
@@ -161,84 +171,144 @@ const VideoLoadOverlay = memo(function VideoLoadOverlay({
   const [failed, setFailed] = useState(false);
   const [loadPct, setLoadPct] = useState(0);
   const [hasDuration, setHasDuration] = useState(false);
+  const waitTimerRef = useRef<number | null>(null);
+  const lastTimeRef = useRef(-1);
+
+  const clearWaitTimer = useCallback(() => {
+    if (waitTimerRef.current !== null) {
+      window.clearTimeout(waitTimerRef.current);
+      waitTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
+    clearWaitTimer();
+    lastTimeRef.current = -1;
     setReady(false);
     setWaiting(false);
     setFailed(false);
     setLoadPct(0);
     setHasDuration(false);
-  }, [sourceKey]);
+  }, [sourceKey, clearWaitTimer]);
 
   useEffect(() => {
-    if (!active) return;
-    const v = getVideo();
+    if (!active) {
+      clearWaitTimer();
+      setWaiting(false);
+      return;
+    }
+    const v = videoMapRef.current[itemId];
     if (!v) return;
+
+    const markClear = () => {
+      clearWaitTimer();
+      setReady(true);
+      setWaiting(false);
+      setFailed(false);
+    };
 
     const computeBuffered = () => {
       const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
       setHasDuration(d > 0);
-      if (d <= 0 || !v.buffered || v.buffered.length === 0) return;
-      let end = 0;
-      for (let i = 0; i < v.buffered.length; i += 1) {
-        end = Math.max(end, v.buffered.end(i));
+      if (d > 0 && v.buffered && v.buffered.length > 0) {
+        let end = 0;
+        for (let i = 0; i < v.buffered.length; i += 1) {
+          end = Math.max(end, v.buffered.end(i));
+        }
+        setLoadPct(Math.max(0, Math.min(100, Math.round((end / d) * 100))));
       }
-      setLoadPct(Math.max(0, Math.min(100, Math.round((end / d) * 100))));
+      // 只要已经具备可播数据（HAVE_FUTURE_DATA 以上），立即解除缓冲态，绝不卡死在 45%
+      if (v.readyState >= 3) {
+        markClear();
+      }
+    };
+
+    const scheduleWaiting = (delayMs: number) => {
+      if (v.paused || v.readyState >= 3) {
+        if (v.readyState >= 3) markClear();
+        return;
+      }
+      clearWaitTimer();
+      if (delayMs <= 0) {
+        setWaiting(true);
+        computeBuffered();
+        return;
+      }
+      waitTimerRef.current = window.setTimeout(() => {
+        waitTimerRef.current = null;
+        if (!v.paused && v.readyState < 3) {
+          setWaiting(true);
+          computeBuffered();
+        }
+      }, delayMs);
     };
 
     const onLoadStart = () => {
       setFailed(false);
-      if (v.readyState < 2) setWaiting(true);
+      if (v.readyState < 2) {
+        setReady(false);
+        scheduleWaiting(180);
+      }
       computeBuffered();
     };
-    const onWaiting = () => {
-      setWaiting(true);
-      computeBuffered();
-    };
+    const onWaiting = () => scheduleWaiting(250);
     const onProgress = () => computeBuffered();
-    const onCanPlay = () => {
-      setReady(true);
-      setWaiting(false);
-      setFailed(false);
+    const onReady = () => {
+      markClear();
       computeBuffered();
     };
-    const onPlaying = () => {
-      setReady(true);
+    const onTimeUpdate = () => {
+      if (v.currentTime !== lastTimeRef.current) {
+        lastTimeRef.current = v.currentTime;
+        markClear();
+      }
+    };
+    const onPause = () => {
+      clearWaitTimer();
       setWaiting(false);
-      setFailed(false);
     };
     const onError = () => {
+      clearWaitTimer();
       setWaiting(false);
       setFailed(true);
     };
 
     if (v.readyState >= 3) {
-      setReady(true);
-      setWaiting(false);
+      markClear();
     } else if (v.readyState >= 2) {
       setReady(true);
+      setWaiting(false);
+    } else {
+      scheduleWaiting(180);
     }
     computeBuffered();
 
     v.addEventListener("loadstart", onLoadStart);
     v.addEventListener("waiting", onWaiting);
-    v.addEventListener("stalled", onWaiting);
     v.addEventListener("loadedmetadata", onProgress);
     v.addEventListener("progress", onProgress);
-    v.addEventListener("canplay", onCanPlay);
-    v.addEventListener("playing", onPlaying);
+    v.addEventListener("canplay", onReady);
+    v.addEventListener("canplaythrough", onReady);
+    v.addEventListener("playing", onReady);
+    v.addEventListener("seeked", onReady);
+    v.addEventListener("timeupdate", onTimeUpdate);
+    v.addEventListener("pause", onPause);
     v.addEventListener("error", onError);
     return () => {
+      clearWaitTimer();
       v.removeEventListener("loadstart", onLoadStart);
       v.removeEventListener("waiting", onWaiting);
-      v.removeEventListener("stalled", onWaiting);
       v.removeEventListener("loadedmetadata", onProgress);
       v.removeEventListener("progress", onProgress);
-      v.removeEventListener("canplay", onCanPlay);
-      v.removeEventListener("playing", onPlaying);
+      v.removeEventListener("canplay", onReady);
+      v.removeEventListener("canplaythrough", onReady);
+      v.removeEventListener("playing", onReady);
+      v.removeEventListener("seeked", onReady);
+      v.removeEventListener("timeupdate", onTimeUpdate);
+      v.removeEventListener("pause", onPause);
       v.removeEventListener("error", onError);
     };
-  }, [active, getVideo, sourceKey]);
+  }, [active, videoMapRef, itemId, sourceKey, clearWaitTimer]);
 
   if (!active) return null;
 
@@ -250,7 +320,7 @@ const VideoLoadOverlay = memo(function VideoLoadOverlay({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            const v = getVideo();
+            const v = videoMapRef.current[itemId];
             if (!v) return;
             setFailed(false);
             setReady(false);
@@ -268,7 +338,7 @@ const VideoLoadOverlay = memo(function VideoLoadOverlay({
   if (ready && !waiting) return null;
 
   const indeterminate = !hasDuration || loadPct <= 0;
-  const label = indeterminate ? "正在缓冲视频…" : `正在缓冲视频 ${loadPct}%`;
+  const label = indeterminate ? "正在加载视频…" : `正在缓冲视频 ${loadPct}%`;
   return (
     <div className="hiv-progress vf-load-progress" role="status" aria-live="polite" aria-label="视频加载进度">
       <div className={`hiv-progress-bar${indeterminate ? " is-indeterminate" : ""}`}>
@@ -983,7 +1053,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                         }}
                       />
                       <VideoLoadOverlay
-                        getVideo={() => videoRefs.current[item.id] || null}
+                        videoMapRef={videoRefs}
+                        itemId={item.id}
                         active={idx === activeIndex}
                         sourceKey={item.hlsUrl || item.videoUrl}
                       />
@@ -1119,7 +1190,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
 
                 {/* 独立进度条（内部监听 timeupdate，避免父组件高频重绘） */}
                 <VideoProgressBar
-                  getVideo={() => videoRefs.current[item.id] || null}
+                  videoMapRef={videoRefs}
+                  itemId={item.id}
                   active={idx === activeIndex}
                   isPaused={isPaused}
                   onTogglePlay={() => togglePlay(item.id)}
