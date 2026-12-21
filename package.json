@@ -1,6 +1,6 @@
 {
   "name": "fanka",
-  "version": "2.79.0",
+  "version": "2.79.1",
   "private": true,
   "scripts": {
     "prebuild": "node scripts/sync-service-worker-version.mjs",

@@ -638,7 +638,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "add_version") {
       const appId = uuid(body.appId, "应用 ID");
-      const { data: owned } = await admin.from("apps").select("id").eq("id", appId).eq("developer_id", dev.id).maybeSingle();
+      const { data: owned } = await admin.from("apps").select("id,slug,name").eq("id", appId).eq("developer_id", dev.id).maybeSingle();
       if (!owned) throw new ApiError(404, "应用不存在或无权限");
       const versionName = textField(body.versionName, "版本号", 1, 40);
       const { data: maxVer } = await admin.from("app_versions").select("version_code").eq("app_id", appId).order("version_code", { ascending: false }).limit(1).maybeSingle();
@@ -664,6 +664,38 @@ export async function POST(req: NextRequest) {
         .select("*")
         .single();
       dbError(error);
+      // 通知已订阅该应用的更新用户（best-effort，不阻塞版本发布）
+      try {
+        const { data: subRows } = await admin
+          .from("app_platform_settings")
+          .select("key,value")
+          .like("key", "app_update_subs:%")
+          .limit(500);
+        const recipients: string[] = [];
+        for (const row of subRows || []) {
+          const val = (row.value || {}) as { slugs?: string[] };
+          if (Array.isArray(val.slugs) && owned.slug && val.slugs.includes(owned.slug)) {
+            const uid = String(row.key || "").slice("app_update_subs:".length);
+            if (uid && uid !== user!.id) recipients.push(uid);
+          }
+        }
+        if (recipients.length > 0) {
+          const summaryText = changelog ? changelog.slice(0, 80) : `点击前往查看 ${owned.name} 最新更新内容`;
+          await admin.from("app_notifications").upsert(
+            recipients.map((rid) => ({
+              recipient_id: rid,
+              notification_type: "system",
+              entity_id: version.id,
+              title: `${owned.name} 已更新至 v${versionName}`,
+              body: summaryText,
+              link_url: `/apps/${owned.slug}`,
+            })),
+            { onConflict: "recipient_id,notification_type,entity_id" },
+          );
+        }
+      } catch {
+        // 通知推送失败不影响版本发布主流程
+      }
       return { version };
     }
 

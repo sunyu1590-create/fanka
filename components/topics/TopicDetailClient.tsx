@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import SharePanel from "@/components/SharePanel";
+import SharePosterSheet from "@/components/SharePosterSheet";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import {
   formatTopicCount,
@@ -68,6 +69,7 @@ export default function TopicDetailClient({
   const [toast, setToast] = useState("");
   const [creating, setCreating] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
   const [coverCandidates, setCoverCandidates] = useState<{ postId: string; title: string; coverUrl: string }[]>([]);
   const [coverDesc, setCoverDesc] = useState(initialDetail?.topic.description || "");
@@ -569,6 +571,14 @@ export default function TopicDetailClient({
                     <PenSquare size={15} />
                     <span>参与发布</span>
                   </Link>
+                  <button
+                    type="button"
+                    className="hk-topic-btn"
+                    onClick={() => setPosterOpen(true)}
+                  >
+                    <ImagePlus size={15} />
+                    <span>海报</span>
+                  </button>
                 </div>
               </section>
             </div>
@@ -786,6 +796,28 @@ export default function TopicDetailClient({
             source: "黑卡 HEIKA · 话题",
           }}
           onClose={() => setShareOpen(false)}
+          onNotice={showToast}
+        />
+      )}
+
+      {topic && (
+        <SharePosterSheet
+          open={posterOpen}
+          input={{
+            kindLabel: "HEIKA · 话题",
+            title: `#${topic.name}`,
+            subtitle: topic.description || "围绕这个话题，发现新的内容与观察。",
+            author: "黑卡话题广场",
+            url: typeof window !== "undefined" ? `${window.location.origin}${topicHref(topic.name)}` : `https://moonclean.shop${topicHref(topic.name)}`,
+            coverUrl: topic.coverUrl || undefined,
+            stats: [
+              { label: "内容", value: formatTopicCount(topic.postCount) },
+              { label: "参与", value: formatTopicCount(topic.participantCount) },
+              { label: "订阅", value: formatTopicCount(topic.followerCount) },
+            ],
+          }}
+          defaultTemplate={topic.coverUrl ? "fusion" : "showcase"}
+          onClose={() => setPosterOpen(false)}
           onNotice={showToast}
         />
       )}

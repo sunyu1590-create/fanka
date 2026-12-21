@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft, Bold, Code, FileText, Heading2, ImagePlus, Link2, List, ListOrdered, Minus, Paperclip, Quote, X } from "lucide-react";
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENT_FILES, formatAttachmentSize, type PostAttachment } from "@/lib/attachments";
 import { resolvePastedText } from "@/lib/clipboard";
+import { ANY_IMAGE_ACCEPT } from "@/lib/image-compression";
 import { MarkdownContent } from "./MarkdownContent";
 
 /** Shared sheet keeps the editor mounted, restores focus and traps keyboard navigation. */
@@ -215,7 +216,7 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
               <input
                 ref={inlineImageInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept={ANY_IMAGE_ACCEPT}
                 style={{ display: "none" }}
                 onChange={(event) => void handleInlineImagePick(event)}
               />
@@ -278,7 +279,7 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
 });
 
 type Media = { id: string; url: string; status: string; progress?: number; uploadPhase?: "uploading" | "processing" };
-export const ComposerMediaStrip = memo(function ComposerMediaStrip({ images, coverIndex, busy, onSelect, onRetry, onMove, onAdd }: { images: Media[]; coverIndex: number; busy: boolean; onSelect: (id: string) => void; onRetry: (id: string) => void; onMove: (from: number, to: number) => void; onAdd: (files: FileList | null) => void }) {
+export const ComposerMediaStrip = memo(function ComposerMediaStrip({ images, coverIndex, busy, onSelect, onRetry, onRemove, onMove, onAdd }: { images: Media[]; coverIndex: number; busy: boolean; onSelect: (id: string) => void; onRetry: (id: string) => void; onRemove?: (id: string) => void; onMove: (from: number, to: number) => void; onAdd: (files: FileList | null) => void }) {
   const root = useRef<HTMLDivElement>(null), dragId = useRef<string | null>(null), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const mouse = useRef<{id:string;x:number;y:number} | null>(null);
@@ -320,8 +321,9 @@ export const ComposerMediaStrip = memo(function ComposerMediaStrip({ images, cov
       {coverIndex===index&&<span className="composer-cover-badge">封面</span>}
       {image.status==="uploading"&&<span className="composer-image-state">{image.uploadPhase === "processing" ? "服务器处理中…" : `上传 ${image.progress ?? 0}%`}<progress max={100} value={image.progress ?? 0} aria-label={`第 ${index+1} 张图片上传 ${image.progress ?? 0}%`}/></span>}
       {image.status==="failed"&&<button type="button" className="composer-image-retry" disabled={busy} onClick={()=>onRetry(image.id)}>失败 · 重试</button>}
+      {onRemove&&(image.status==="failed"||image.status==="uploading")&&<button type="button" className="composer-image-cancel" disabled={busy} aria-label={`取消并移除第 ${index+1} 张图片`} title={image.status==="uploading"?"取消上传":"移除失败图片"} onClick={(event)=>{event.stopPropagation();onRemove(image.id);}}>×</button>}
     </figure>)}
-    {images.length<9&&<label className="composer-media-add"><ImagePlus size={23}/><span>添加图片</span><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={busy} onChange={event=>{onAdd(event.target.files);event.currentTarget.value="";}}/></label>}
+    {images.length<9&&<label className="composer-media-add"><ImagePlus size={23}/><span>添加图片</span><input type="file" accept={ANY_IMAGE_ACCEPT} multiple disabled={busy} onChange={event=>{onAdd(event.target.files);event.currentTarget.value="";}}/></label>}
   </div>;
 });
 

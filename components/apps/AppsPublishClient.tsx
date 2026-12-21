@@ -8,9 +8,11 @@ import { cloudRequest } from "@/lib/cloud";
 import { runAppPrecheck } from "@/lib/apps-precheck";
 import { uploadMediaWithRetry } from "@/lib/media-upload";
 import {
+  ANY_IMAGE_ACCEPT,
   compressAppCenterImage,
   extractVideoMetaAndPoster,
   formatFileSize,
+  isSupportedImageFile,
   type AppImagePreset,
 } from "@/lib/image-compression";
 import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
@@ -342,6 +344,16 @@ export default function AppsPublishClient() {
   const [pkgNotice, setPkgNotice] = useState("");
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [uploadPercent, setUploadPercent] = useState(0);
+  const imgAbortRef = useRef<AbortController | null>(null);
+  const cancelActiveImageUpload = useCallback(() => {
+    if (imgAbortRef.current) {
+      imgAbortRef.current.abort();
+      imgAbortRef.current = null;
+    }
+    setUploadingSlot(null);
+    setUploadPercent(0);
+    setFeedback("已取消本次图片上传");
+  }, []);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -667,8 +679,8 @@ export default function AppsPublishClient() {
     sortOrder: number,
     preset: AppImagePreset = "screenshot",
   ): Promise<{ url: string; summary: string } | null> => {
-    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      setErrorMsg("仅支持 PNG、JPG、WebP 格式图片");
+    if (!isSupportedImageFile(file)) {
+      setErrorMsg("不支持该文件格式，请选择图片文件（不支持原始 SVG）");
       return null;
     }
     if (!file.size || file.size > MAX_RAW_IMAGE_BYTES) {
@@ -679,8 +691,11 @@ export default function AppsPublishClient() {
     setFeedback("");
     setUploadingSlot(slot);
     setUploadPercent(0);
+    const controller = new AbortController();
+    imgAbortRef.current = controller;
     try {
       const { file: readyFile, originalBytes, compressedBytes, didCompress } = await compressAppCenterImage(file, preset);
+      if (controller.signal.aborted) return null;
       const db = await browserDb();
       const { data } = await db.auth.getSession();
       const token = data.session?.access_token;
@@ -692,7 +707,9 @@ export default function AppsPublishClient() {
         sortOrder: Math.max(0, Math.min(8, sortOrder)),
         target: { kind: "staging" },
         onProgress: (p) => setUploadPercent(p.percent),
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return null;
       const summary = didCompress
         ? `原 ${formatFileSize(originalBytes)} → 已压缩至 ${formatFileSize(compressedBytes)}`
         : formatFileSize(compressedBytes);
@@ -701,9 +718,11 @@ export default function AppsPublishClient() {
         summary,
       };
     } catch (e) {
+      if (controller.signal.aborted) return null;
       setErrorMsg(e instanceof Error ? e.message : "图片上传失败，请重试");
       return null;
     } finally {
+      if (imgAbortRef.current === controller) imgAbortRef.current = null;
       setUploadingSlot(null);
       setUploadPercent(0);
     }
@@ -1205,7 +1224,7 @@ export default function AppsPublishClient() {
       <input
         ref={iconInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept={ANY_IMAGE_ACCEPT}
         hidden
         onChange={(e) => {
           void handleIconFileChange(e.target.files);
@@ -1215,7 +1234,7 @@ export default function AppsPublishClient() {
       <input
         ref={coverInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept={ANY_IMAGE_ACCEPT}
         hidden
         onChange={(e) => {
           void handleCoverFileChange(e.target.files);
@@ -1225,7 +1244,7 @@ export default function AppsPublishClient() {
       <input
         ref={shotsInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept={ANY_IMAGE_ACCEPT}
         multiple
         hidden
         onChange={(e) => {
@@ -2003,6 +2022,11 @@ export default function AppsPublishClient() {
                           >
                             {uploadingSlot === "icon" ? `上传中 ${uploadPercent}%` : appIconUrl ? <><IpRefresh size={13} /> 重新上传</> : <><IpUpload size={13} /> 选择图片</>}
                           </button>
+                          {uploadingSlot === "icon" && (
+                            <button type="button" className="apps-btn-ghost apps-ctrl-btn-sm" onClick={cancelActiveImageUpload}>
+                              取消
+                            </button>
+                          )}
                           {appIconUrl && (
                             <button
                               type="button"
@@ -2049,6 +2073,11 @@ export default function AppsPublishClient() {
                           >
                             {uploadingSlot === "cover" ? `上传中 ${uploadPercent}%` : appCoverUrl ? <><IpRefresh size={13} /> 重新上传</> : <><IpUpload size={13} /> 选择图片</>}
                           </button>
+                          {uploadingSlot === "cover" && (
+                            <button type="button" className="apps-btn-ghost apps-ctrl-btn-sm" onClick={cancelActiveImageUpload}>
+                              取消
+                            </button>
+                          )}
                           {appCoverUrl && (
                             <button
                               type="button"
@@ -2078,6 +2107,11 @@ export default function AppsPublishClient() {
                           <IpUpload size={13} />
                           <span>{uploadingSlot === "shots" ? `上传中 ${uploadPercent}%` : "本地选图"}</span>
                         </button>
+                        {uploadingSlot === "shots" && (
+                          <button type="button" className="apps-btn-ghost apps-ctrl-btn-sm" onClick={cancelActiveImageUpload}>
+                            取消
+                          </button>
+                        )}
                       </div>
                     </div>
 

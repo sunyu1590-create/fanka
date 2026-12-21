@@ -54,6 +54,10 @@ type ReviewItem = {
   smoothness?: number | null;
   design?: number | null;
   value?: number | null;
+  platform_tags?: string[];
+  pros?: string | null;
+  cons?: string | null;
+  screenshots?: string[];
   created_at: string;
   updated_at?: string | null;
   like_count?: number;
@@ -258,6 +262,10 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const clientPlatform = useMemo(() => detectClientPlatform(), []);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewBody, setReviewBody] = useState("");
+  const [reviewPlatformTags, setReviewPlatformTags] = useState<string[]>([]);
+  const [reviewPros, setReviewPros] = useState("");
+  const [reviewCons, setReviewCons] = useState("");
+  const PLATFORM_TAG_OPTIONS = ["Windows", "Android", "macOS", "Web", "开源", "免费额度"];
   const [lastDownload, setLastDownload] = useState<{ url: string; fileName?: string; sha256?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [isTeam, setIsTeam] = useState(false);
@@ -301,6 +309,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         setMyReview(data.myReview);
         setReviewRating(data.myReview.rating || 5);
         setReviewBody(data.myReview.body || "");
+        setReviewPlatformTags(Array.isArray(data.myReview.platform_tags) ? data.myReview.platform_tags : []);
+        setReviewPros(data.myReview.pros || "");
+        setReviewCons(data.myReview.cons || "");
         setSubScores({
           smoothness: data.myReview.smoothness || 5,
           design: data.myReview.design || 5,
@@ -523,6 +534,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         smoothness: subScores.smoothness,
         design: subScores.design,
         value: subScores.value,
+        platformTags: reviewPlatformTags,
+        pros: reviewPros.trim() || null,
+        cons: reviewCons.trim() || null,
         versionName: app.versions[0]?.versionName || null,
       });
       setNotice(myReview ? "评价已更新" : "评价已提交");
@@ -1441,6 +1455,19 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                       </div>
                     )}
                   </div>
+                  {(myReview.platform_tags?.length || myReview.pros || myReview.cons) ? (
+                    <div className="apps-review-structured" style={{ display: "grid", gap: 6, marginBottom: 6 }}>
+                      {myReview.platform_tags && myReview.platform_tags.length > 0 && (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {myReview.platform_tags.map((t) => (
+                            <span key={t} className="apps-review-version">{t}</span>
+                          ))}
+                        </div>
+                      )}
+                      {myReview.pros && <div style={{ fontSize: 12.5, opacity: 0.9 }}>优点：{myReview.pros}</div>}
+                      {myReview.cons && <div style={{ fontSize: 12.5, opacity: 0.85 }}>避坑：{myReview.cons}</div>}
+                    </div>
+                  ) : null}
                   <p className="apps-review-body">{myReview.body}</p>
                 </article>
               ) : editingReview ? (
@@ -1488,6 +1515,40 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                         <em>{subScores[key]}.0</em>
                       </div>
                     ))}
+                  </div>
+                  <div className="apps-dim-row" style={{ flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                    {PLATFORM_TAG_OPTIONS.map((tag) => {
+                      const active = reviewPlatformTags.includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          className={`apps-filter-chip${active ? " is-active" : ""}`}
+                          aria-pressed={active}
+                          onClick={() => setReviewPlatformTags((prev) => active ? prev.filter((x) => x !== tag) : [...prev, tag].slice(0, 6))}
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+                    <input
+                      type="text"
+                      className="apps-input"
+                      value={reviewPros}
+                      onChange={(e) => setReviewPros(e.target.value)}
+                      placeholder="一句话优点（可选）"
+                      maxLength={200}
+                    />
+                    <input
+                      type="text"
+                      className="apps-input"
+                      value={reviewCons}
+                      onChange={(e) => setReviewCons(e.target.value)}
+                      placeholder="一句话避坑（可选）"
+                      maxLength={200}
+                    />
                   </div>
                   <textarea
                     className="apps-textarea"
@@ -1578,6 +1639,19 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                             )}
                             <span className="apps-review-date">{r.version_name ? `v${String(r.version_name).replace(/^v/i, "")} · ` : ""}{reviewDate(r.created_at)}</span>
                           </div>
+                          {(r.platform_tags?.length || r.pros || r.cons) ? (
+                            <div className="apps-review-structured" style={{ display: "grid", gap: 6, marginBottom: 6 }}>
+                              {r.platform_tags && r.platform_tags.length > 0 && (
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                  {r.platform_tags.map((t) => (
+                                    <span key={t} className="apps-review-version">{t}</span>
+                                  ))}
+                                </div>
+                              )}
+                              {r.pros && <div style={{ fontSize: 12.5, opacity: 0.9 }}>优点：{r.pros}</div>}
+                              {r.cons && <div style={{ fontSize: 12.5, opacity: 0.85 }}>避坑：{r.cons}</div>}
+                            </div>
+                          ) : null}
                           <p className="apps-review-body">{r.body}</p>
                           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}>
                             <button

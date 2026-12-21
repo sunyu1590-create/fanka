@@ -5,16 +5,21 @@ import { validateTopicNames, MAX_POST_TOPICS } from "../lib/topic-validation.ts"
 import { tags } from "../lib/content.ts";
 import { topicDescriptions } from "../lib/topics.ts";
 
-test("上传前接受受支持图片格式，大小由压缩阶段和服务器限制", () => {
+test("上传前接受常见图片格式，拒绝原始 SVG 与空文件", () => {
   const files = [
     { name: "ok.jpg", type: "image/jpeg", size: COMPOSER_MAX_IMAGE_BYTES },
     { name: "compressible.png", type: "image/png", size: COMPOSER_MAX_IMAGE_BYTES + 1 },
-    { name: "unsupported.gif", type: "image/gif", size: 1024 },
+    { name: "phone.heic", type: "image/heic", size: 2048 },
+    { name: "anim.gif", type: "image/gif", size: 1024 },
+    { name: "unsafe.svg", type: "image/svg+xml", size: 512 },
     { name: "empty.webp", type: "image/webp", size: 0 },
   ];
   const result = validateComposerFiles(files, 0);
-  assert.deepEqual(result.accepted.map((file) => file.name), ["ok.jpg", "compressible.png"]);
-  assert.match(result.error, /JPG、PNG、WebP/);
+  assert.deepEqual(
+    result.accepted.map((file) => file.name),
+    ["ok.jpg", "compressible.png", "phone.heic", "anim.gif"],
+  );
+  assert.match(result.error, /不支持原始 SVG/);
 });
 
 test("发布图片最多 9 张，超限时整组选图不会加入", () => {

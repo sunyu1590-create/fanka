@@ -348,3 +348,164 @@ html.theme-switching body *:not(img):not(video):not(canvas):not(svg *) {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- 极速性能模式（对齐 Android turboMode） ---- */
+html[data-turbo-mode="on"] *,
+html[data-turbo-mode="on"] *::before,
+html[data-turbo-mode="on"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-turbo-mode="on"] [class*="skeleton"] i,
+html[data-turbo-mode="on"] .hk-shimmer {
+  animation: none !important;
+}
+
+/* ---- 推进 / 返回景深模糊（默认关闭） ---- */
+html[data-depth-push-blur="on"]:not([data-turbo-mode="on"]) .hk-poster-backdrop,
+html[data-depth-push-blur="on"]:not([data-turbo-mode="on"]) .composer-sheet-backdrop,
+html[data-depth-push-blur="on"]:not([data-turbo-mode="on"]) .modal-backdrop {
+  backdrop-filter: blur(10px) saturate(118%);
+  -webkit-backdrop-filter: blur(10px) saturate(118%);
+}
+
+/* ---- 果冻展开与通用骨架微光 ---- */
+@keyframes hk-jelly-pop {
+  0% { opacity: 0; transform: scale(0.92) translateY(8px); }
+  68% { opacity: 1; transform: scale(1.018) translateY(-1px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+.hk-jelly-expand {
+  animation: hk-jelly-pop calc(240ms * var(--motion-scale)) var(--ease-jelly) both;
+}
+html[data-motion-mode="reduce"] .hk-jelly-expand,
+html[data-turbo-mode="on"] .hk-jelly-expand {
+  animation: none;
+}
+
+@keyframes hk-shimmer-slide {
+  0% { background-position: -180% 0; }
+  100% { background-position: 180% 0; }
+}
+.hk-shimmer {
+  background: linear-gradient(90deg, var(--surface) 25%, rgba(255,255,255,.08) 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: hk-shimmer-slide var(--skeleton-duration) var(--skeleton-ease) infinite;
+}
+
+/* ---- Swiss 分享海报弹层（预览优先 -> 保存/分享 -> 大图复用 openMediaViewer） ---- */
+.hk-poster-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 8, 12, 0.72);
+}
+.hk-poster-sheet {
+  width: min(440px, 100%);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--surface, #14171c);
+  border: 1px solid var(--line, rgba(255,255,255,.12));
+  color: var(--ink, #f2f4f7);
+  overflow: hidden;
+}
+.hk-poster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hk-poster-templates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.05);
+  border: 1px solid var(--line, rgba(255,255,255,.1));
+}
+.hk-poster-tpl-btn {
+  min-height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, #8e98a4);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.hk-poster-tpl-btn.is-active {
+  background: var(--ink, #f2f4f7);
+  color: var(--bg, #0d0f12);
+}
+.hk-poster-stage {
+  flex: 1;
+  min-height: 280px;
+  max-height: 60vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  border-radius: 12px;
+  background: rgba(0,0,0,.28);
+  padding: 10px;
+}
+.hk-poster-preview-btn {
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: zoom-in;
+  display: block;
+  max-width: 100%;
+}
+.hk-poster-preview-btn img {
+  display: block;
+  max-height: 54vh;
+  width: auto;
+  max-width: 100%;
+  border-radius: 10px;
+}
+.hk-poster-zoom-tip {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(11,13,17,.74);
+  color: #fff;
+  font-size: 11px;
+}
+.hk-poster-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted, #8e98a4);
+  width: 72%;
+}
+.hk-poster-loading progress { width: 100%; }
+.hk-poster-error { color: #e06c75; font-size: 13px; text-align: center; }
+.hk-poster-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.hk-poster-actions button {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

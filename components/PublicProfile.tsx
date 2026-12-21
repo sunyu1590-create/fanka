@@ -5,6 +5,7 @@ import { ArrowLeft, Check, Heart, LockKeyhole, MessageCircle, MoreHorizontal, Sh
 import AnimatedNotice from "./AnimatedNotice";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import ProfileBadgeList, { type ProfileBadge } from "./ProfileBadgeList";
+import CreatorBentoShowcase from "./CreatorBentoShowcase";
 import ProfileHeader from "./ProfileHeader";
 import MasonryFeed from "./MasonryFeed";
 import type { CoverMeta } from "./CoverEditor";
@@ -333,6 +334,13 @@ export default function PublicProfile({
               stats={stats}
               actions={actions}
             >
+              <CreatorBentoShowcase
+                userId={id}
+                nickname={profile.nickname || "探索者"}
+                avatarUrl={profile.avatar_url}
+                postCount={posts.length}
+                collectionCount={collections.length}
+              />
               <div className="public-profile-tabs" role="tablist" aria-label="主页内容分类">
                 {(["posts", "collections", "bookmarks", "likes"] as Section[]).map((key) => {
                   const label = key === "posts" ? "作品" : key === "collections" ? "合集" : key === "bookmarks" ? "收藏" : "点赞";

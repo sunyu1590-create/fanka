@@ -176,6 +176,7 @@ import NoticeBanner, { type NoticeBannerItem, type NoticeKind, type NoticeOption
 const SettingsHome = dynamic(() => import("./SettingsHome"), { loading: () => <div className="empty">正在加载设置…</div> });
 import type { SettingsDetail } from "./SettingsHome";
 const CuratedPlaybackSettings = dynamic(() => import("./CuratedPlaybackSettings"), { loading: () => <div className="empty">正在加载…</div> });
+const PostChangelogErrata = dynamic(() => import("./PostChangelogErrata"), { loading: () => null });
 const MotionSettings = dynamic(() => import("./MotionSettings"), { loading: () => <div className="empty">正在加载…</div> });
 import { closeNativeWebView } from "@/lib/native-bridge";
 import { readMotionSettings, motionDuration, prefersReducedMotion, type MotionSettings as MotionSettingsValue } from "@/lib/motion";
@@ -7582,6 +7583,11 @@ export default function Community({
                       onOpen={(chapterId) => void openCollectionChapter({ id: chapterId })}
                       onOpenCollection={openCollectionFromDetail}
                     />}
+                    {post.cloudId && <Suspense fallback={null}><PostChangelogErrata
+                      key={`changelog-${post.cloudId}`}
+                      postId={post.cloudId}
+                      onNotice={toast}
+                    /></Suspense>}
                     {post.cloudId && <RelatedContent
                       key={`related-${post.cloudId}`}
                       postId={post.cloudId}
@@ -8112,15 +8118,15 @@ export default function Community({
                 >
                   <div className="composer-media-choices" role="group" aria-label="媒体类型">
                     <label className={`composer-media-choice${composerImages.length ? " selected" : ""}${composerImages.length >= 9 ? " disabled" : ""}`}>
-                      <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={uploadingImages || composerImages.length >= 9} onChange={(event) => { void chooseComposerImages(event.target.files); event.currentTarget.value = ""; }} />
+                      <input type="file" accept="image/*,.heic,.heif,.avif,.bmp,.tif,.tiff,.jfif,.webp,.png,.jpg,.jpeg,.gif,.ico" multiple disabled={uploadingImages || composerImages.length >= 9} onChange={(event) => { void chooseComposerImages(event.target.files); event.currentTarget.value = ""; }} />
                       <span className="composer-media-choice-icon"><ImagePlus size={20}/></span>
-                      <span className="composer-media-choice-copy"><strong>图片与封面（支持拖拽）</strong><small>{composerImages.length >= 9 ? "已达最多 9 张" : composerImages.length ? `已选 ${composerImages.length}/9` : "点击或拖拽上传 · JPG / PNG / WebP · 最多 9 张"}</small></span>
+                      <span className="composer-media-choice-copy"><strong>图片与封面（支持拖拽）</strong><small>{composerImages.length >= 9 ? "已达最多 9 张" : composerImages.length ? `已选 ${composerImages.length}/9` : "支持常见图片格式，自动转 WebP · 最多 9 张"}</small></span>
                       <span className="composer-media-choice-mark">{composerImages.length ? `${composerImages.length}/9` : "选择"}</span>
                     </label>
                   </div>
-                  <p className="composer-media-hint">选图或粘贴截图后自动并发上传（尚未提交作品）· 失败可单张重试</p>
+                  <p className="composer-media-hint">选图或粘贴截图后自动转码上传 · 失败可单张重试或点 × 取消</p>
                 </section>
-                {composerImages.length > 0 && <><ComposerMediaStrip images={composerImages} coverIndex={coverIndex} busy={isPublishing} onSelect={setComposerMediaId} onRetry={(id) => void retryComposerImage(id)} onMove={reorderComposerImages} onAdd={(files) => void chooseComposerImages(files)}/><p className="composer-media-tip">长按或拖动排序 · 点击图片可设封面或替换</p></>}
+                {composerImages.length > 0 && <><ComposerMediaStrip images={composerImages} coverIndex={coverIndex} busy={isPublishing} onSelect={setComposerMediaId} onRetry={(id) => void retryComposerImage(id)} onRemove={(id) => { const idx = composerImages.findIndex((item) => item.id === id); if (idx >= 0) void removeComposerImage(idx); }} onMove={reorderComposerImages} onAdd={(files) => void chooseComposerImages(files)}/><p className="composer-media-tip">长按或拖动排序 · 点击图片可设封面或替换</p></>}
                 {imageUploadProgress && imageUploadProgress.phase !== "done" && <div className="composer-upload-progress" role="status" aria-live="polite">
                   <div><span>{imageUploadProgress.phase === "processing" ? "服务器正在生成缩略图…" : `正在上传图片 ${imageUploadProgress.done}/${imageUploadProgress.total}`}</span><b>{imageUploadProgress.percent}%</b></div>
                   <progress max={100} value={imageUploadProgress.percent} aria-label={`图片上传 ${imageUploadProgress.percent}%`}/>

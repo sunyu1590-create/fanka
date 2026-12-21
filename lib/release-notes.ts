@@ -7,6 +7,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.79.1",
+    date: "2026.12.21",
+    notes: [
+      { category: "新功能", text: "帖子与应⽤中心发布图片失败/上传中支持一键取消，放宽全格式图片并自动转 WebP（拒绝原始 SVG）" },
+      { category: "新功能", text: "网页端新增 Swiss 风格分享海报（展示/紧凑/融合/名片四套模板，预览优先并复用统一查看器）" },
+      { category: "体验优化", text: "网页端同步极速性能模式、推进景深模糊开关、果冻展开与三档速度倍率（0.65×/1×/1.38×）" },
+      { category: "新功能", text: "应用中心新版本发布自动推送订阅者通知，评价支持平台标签与优点/避坑结构化卡片" },
+      { category: "新功能", text: "帖子新增公开更新记录与社区勘误/补充（作者采纳后署名贡献者）" },
+      { category: "新功能", text: "个人主页新增创作者 Bento 展柜与数字名片海报；Android 话题广场支持展示自定义封面" },
+    ],
+  },
+  {
     version: "2.79.0",
     date: "2026.12.20",
     notes: [

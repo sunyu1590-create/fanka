@@ -39,10 +39,12 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
       glass: false,
       highRefresh: false,
       pressBloom: 0.55,
+      turboMode: true,
+      depthPushBlur: false,
     };
     onChange(next);
     applyMotionSettings(next);
-    onNotice("已启用低配流畅模式（关闭实时模糊，保留核心反馈）");
+    onNotice("已启用极速流畅模式（关闭实时模糊，保留核心反馈）");
   };
 
   const reset = () => {
@@ -241,6 +243,37 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
               <small>{settings.highRefresh ? "已开启 · 适配 90/120Hz 屏幕的利落阻尼曲线" : "标准 · 平衡 60Hz 浏览器与省电表现"}</small>
             </span>
             <span className={`motion-switch${settings.highRefresh ? " on" : ""}`} aria-hidden="true">
+              <i />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="motion-toggle-row"
+            onClick={() => update({ turboMode: !settings.turboMode, ...(settings.turboMode ? {} : { depthPushBlur: false }) })}
+            aria-pressed={settings.turboMode}
+          >
+            <span className="motion-toggle-copy">
+              <strong>极速性能模式</strong>
+              <small>{settings.turboMode ? "已开启 · 关闭实时模糊与装饰动画，大幅降低 GPU 负担" : "默认关闭 · 按设备性能保留完整材质反馈"}</small>
+            </span>
+            <span className={`motion-switch${settings.turboMode ? " on" : ""}`} aria-hidden="true">
+              <i />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="motion-toggle-row"
+            disabled={settings.turboMode}
+            onClick={() => update({ depthPushBlur: !settings.depthPushBlur })}
+            aria-pressed={settings.depthPushBlur && !settings.turboMode}
+          >
+            <span className="motion-toggle-copy">
+              <strong>推进 / 返回景深模糊</strong>
+              <small>{settings.depthPushBlur && !settings.turboMode ? "已开启 · 弹层与二级页面推进时增加轻微景深模糊" : "默认关闭 · 保持清晰利落且更省电"}</small>
+            </span>
+            <span className={`motion-switch${settings.depthPushBlur && !settings.turboMode ? " on" : ""}`} aria-hidden="true">
               <i />
             </span>
           </button>

@@ -41,6 +41,10 @@ export function normalizeAppReview(row: ReviewRow) {
     smoothness,
     design,
     value,
+    platform_tags: Array.isArray(row.platform_tags) ? row.platform_tags.map(String).filter(Boolean).slice(0, 6) : [],
+    pros: typeof row.pros === "string" && row.pros.trim() ? row.pros.trim() : null,
+    cons: typeof row.cons === "string" && row.cons.trim() ? row.cons.trim() : null,
+    screenshots: Array.isArray(row.screenshots) ? row.screenshots.map(String).filter(Boolean).slice(0, 3) : [],
     profiles: (row.profiles ?? null) as { nickname?: string } | null,
   };
 }
@@ -48,7 +52,7 @@ export function normalizeAppReview(row: ReviewRow) {
 export type NormalizedAppReview = ReturnType<typeof normalizeAppReview>;
 
 export const REVIEW_SELECT =
-  "id,user_id,rating,body,version_name,smoothness,design_score,value_score,created_at,updated_at,profiles(nickname)";
+  "id,user_id,rating,body,version_name,smoothness,design_score,value_score,platform_tags,pros,cons,screenshots,created_at,updated_at,profiles(nickname)";
 
 /** 写入评价：三个维度可选，但传入时必须为 1–5 的整数。 */
 export function parseSubScores(input: Record<string, unknown>): {

@@ -22,6 +22,8 @@ export type MotionSettings = {
   glass: boolean;
   highRefresh: boolean;
   pressBloom: number;
+  turboMode: boolean;
+  depthPushBlur: boolean;
 };
 
 export const PRESS_BLOOM_PRESETS: ReadonlyArray<{ id: string; label: string; value: number }> = [
@@ -37,6 +39,8 @@ export const DEFAULT_MOTION: MotionSettings = {
   glass: true,
   highRefresh: false,
   pressBloom: 1,
+  turboMode: false,
+  depthPushBlur: false,
 };
 
 export function clampPressBloom(value: unknown): number {
@@ -54,9 +58,9 @@ export const MOTION_MODES: ReadonlyArray<{ value: MotionMode; label: string; des
 ];
 
 export const MOTION_SPEEDS: ReadonlyArray<{ value: MotionSpeed; label: string; scale: number }> = [
-  { value: "fast", label: "快速", scale: 0.78 },
+  { value: "fast", label: "利落", scale: 0.65 },
   { value: "standard", label: "标准", scale: 1 },
-  { value: "calm", label: "舒缓", scale: 1.28 },
+  { value: "calm", label: "舒缓", scale: 1.38 },
 ];
 
 /** 基准时长，与 motion.css 的 --motion-* 一一对应；单位毫秒。 */
@@ -125,6 +129,8 @@ export function readMotionSettings(): MotionSettings {
       glass: typeof parsed.glass === "boolean" ? parsed.glass : DEFAULT_MOTION.glass,
       highRefresh: typeof parsed.highRefresh === "boolean" ? parsed.highRefresh : DEFAULT_MOTION.highRefresh,
       pressBloom: clampPressBloom(parsed.pressBloom),
+      turboMode: typeof parsed.turboMode === "boolean" ? parsed.turboMode : DEFAULT_MOTION.turboMode,
+      depthPushBlur: typeof parsed.depthPushBlur === "boolean" ? parsed.depthPushBlur : DEFAULT_MOTION.depthPushBlur,
     };
   } catch {
     return DEFAULT_MOTION;
@@ -144,7 +150,9 @@ export function applyMotionSettings(settings: MotionSettings): void {
   root.dataset.motionGlass = settings.glass ? "on" : "off";
   root.dataset.motionRefresh = settings.highRefresh ? "high" : "standard";
   root.dataset.pressBloom = bloom <= 0.01 ? "off" : "on";
-  root.style.setProperty("--motion-scale", String(motionScale(settings)));
+  root.dataset.turboMode = settings.turboMode ? "on" : "off";
+  root.dataset.depthPushBlur = settings.depthPushBlur && !settings.turboMode ? "on" : "off";
+  root.style.setProperty("--motion-scale", String(settings.turboMode ? Math.min(motionScale(settings), 0.5) : motionScale(settings)));
   root.style.setProperty("--press-bloom", String(bloom));
   try {
     window.localStorage.setItem(KEY, JSON.stringify(settings));

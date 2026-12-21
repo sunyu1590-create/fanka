@@ -1,9 +1,50 @@
 export const MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_APP_IMAGE_BYTES = 1024 * 1024; // 应用中心硬上限：单图压缩后严格 ≤ 1 MB
 
-const SUPPORTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const SUPPORTED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/pjpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/bmp",
+  "image/x-ms-bmp",
+  "image/tiff",
+  "image/x-tiff",
+  "image/heic",
+  "image/heif",
+  "image/heic-sequence",
+  "image/heif-sequence",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+]);
 
-/** 已足够小的文件不再重压（保留 PNG 透明通道与原始字节）。 */
+const SUPPORTED_IMAGE_EXTS = new Set([
+  "jpg", "jpeg", "jfif", "pjpeg", "png", "webp", "gif",
+  "avif", "bmp", "tif", "tiff", "heic", "heif", "ico",
+]);
+
+const CORE_PASS_THROUGH_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+export const ANY_IMAGE_ACCEPT =
+  "image/*,.heic,.heif,.avif,.bmp,.tif,.tiff,.jfif,.webp,.png,.jpg,.jpeg,.gif,.ico";
+
+export function isSupportedImageFile(file: { name?: string; type?: string; size: number }): boolean {
+  if (!file || file.size <= 0) return false;
+  const mime = (file.type || "").toLowerCase();
+  // 拒绝未经光栅化的 SVG 直传，避免脚本注入
+  if (mime === "image/svg+xml" || /\.svgz?$/i.test(file.name || "")) return false;
+  if (mime && SUPPORTED_IMAGE_TYPES.has(mime)) return true;
+  const ext = (file.name || "").split(".").pop()?.toLowerCase() || "";
+  if (ext && SUPPORTED_IMAGE_EXTS.has(ext)) return true;
+  // 某些系统/浏览器对未知扩展名只给 image/*
+  if (mime.startsWith("image/") && mime !== "image/svg+xml") return true;
+  return false;
+}
+
+/** 已足够小的核心格式文件不再重压（保留 PNG 透明通道与原始字节）。 */
 const SKIP_RECOMPRESS_BYTES = 600 * 1024;
 
 export type CompressImageOptions = {
@@ -106,13 +147,20 @@ export async function compressUploadImage(file: File, options?: CompressImageOpt
   const allowGif = options?.allowGif ?? true;
   const outputType = options?.outputType ?? "image/webp";
 
-  if (!SUPPORTED_IMAGE_TYPES.has(file.type) || file.size === 0) throw new Error("仅支持有效的 JPG、PNG、WebP、GIF 图片");
-  if (file.type === "image/gif") {
-    if (!allowGif) throw new Error("该位置不支持 GIF 动图，请选择 PNG、JPG 或 WebP");
+  const mime = (file.type || "").toLowerCase();
+  const ext = (file.name || "").split(".").pop()?.toLowerCase() || "";
+  const isGif = mime === "image/gif" || ext === "gif";
+  const needsFormatConvert = !isGif && !CORE_PASS_THROUGH_TYPES.has(mime);
+
+  if (!isSupportedImageFile(file)) {
+    throw new Error("不支持该文件格式，请选择图片文件（不支持原始 SVG）");
+  }
+  if (isGif) {
+    if (!allowGif) throw new Error("该位置不支持 GIF 动图，请选择其他静态图片");
     if (file.size > maxBytes) throw new Error(`GIF 超过 ${formatFileSize(maxBytes)}，请压缩后再上传`);
     return file;
   }
-  if (file.size <= skipBelowBytes && !options?.maxSide) return file;
+  if (!needsFormatConvert && file.size <= skipBelowBytes && !options?.maxSide) return file;
 
   const { image, width, height, release } = await loadImage(file);
   try {
@@ -120,8 +168,8 @@ export async function compressUploadImage(file: File, options?: CompressImageOpt
     const aspect = Math.max(width, height) / Math.min(width, height);
     const isLongImage = aspect >= 3;
     const requestedMaxSide = options?.maxSide ?? (isLongImage ? 3200 : 2400);
-    // 尺寸与体积都已达标时直接透传，避免无意义的重复有损压缩。
-    if (file.size <= skipBelowBytes && Math.max(width, height) <= requestedMaxSide) return file;
+    // 尺寸与体积都已达标且已是核心格式时直接透传，避免无意义的重复有损压缩。
+    if (!needsFormatConvert && file.size <= skipBelowBytes && Math.max(width, height) <= requestedMaxSide) return file;
 
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { alpha: outputType !== "image/jpeg" });
@@ -147,10 +195,10 @@ export async function compressUploadImage(file: File, options?: CompressImageOpt
     if (!blob || blob.size > maxBytes) {
       throw new Error(`压缩后图片仍超过 ${formatFileSize(maxBytes)}，请裁剪或选择更小的图片`);
     }
-    if (file.size <= blob.size && file.size <= maxBytes && Math.max(width, height) <= requestedMaxSide) return file;
-    const ext = outputType === "image/jpeg" ? "jpg" : "webp";
+    if (!needsFormatConvert && file.size <= blob.size && file.size <= maxBytes && Math.max(width, height) <= requestedMaxSide) return file;
+    const outExt = outputType === "image/jpeg" ? "jpg" : "webp";
     const stem = file.name.replace(/\.[^.]+$/, "") || "image";
-    return new File([blob], `${stem}.${ext}`, { type: outputType, lastModified: file.lastModified });
+    return new File([blob], `${stem}.${outExt}`, { type: outputType, lastModified: file.lastModified });
   } finally {
     release();
   }

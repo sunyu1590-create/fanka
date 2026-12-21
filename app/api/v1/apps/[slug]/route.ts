@@ -239,6 +239,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
       } catch (err) {
         throw new ApiError(400, err instanceof Error ? err.message : "维度评分无效");
       }
+      const platformTags = Array.isArray(body.platformTags)
+        ? body.platformTags.map((t: unknown) => String(t).trim()).filter(Boolean).slice(0, 6)
+        : [];
+      const pros = typeof body.pros === "string" ? body.pros.trim().slice(0, 200) || null : null;
+      const cons = typeof body.cons === "string" ? body.cons.trim().slice(0, 200) || null : null;
+      const screenshots = Array.isArray(body.screenshots)
+        ? body.screenshots.map((u: unknown) => String(u).trim()).filter((u) => /^(\/|https?:\/\/)/.test(u)).slice(0, 3)
+        : [];
       const { error } = await admin.from("app_reviews").upsert({
         app_id: app.id,
         user_id: user!.id,
@@ -248,6 +256,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
         smoothness: scores.smoothness,
         design_score: scores.design_score,
         value_score: scores.value_score,
+        platform_tags: platformTags,
+        pros,
+        cons,
+        screenshots,
         updated_at: new Date().toISOString(),
       }, { onConflict: "app_id,user_id" });
       dbError(error);
