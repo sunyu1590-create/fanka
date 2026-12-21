@@ -552,13 +552,34 @@ fun ProfileScreen(
                 }
                 items(posts, key = { it.cloudId.ifBlank { it.id.toString() } }, contentType = { "feed-card" }) { post ->
                     val isDraft = post.rawJson.let { runCatching { org.json.JSONObject(it).optString("status") == "draft" }.getOrDefault(false) }
-                    FeedCard(post, onClick = {
-                        if (isDraft) {
-                            onDraft(post)
-                        } else {
-                            onPost(post)
+                    Box(Modifier.fillMaxWidth()) {
+                        FeedCard(post, onClick = {
+                            if (isDraft) {
+                                onDraft(post)
+                            } else {
+                                onPost(post)
+                            }
+                        }, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled && !isDraft)
+                        if (state.own && selected == "works") {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .size(28.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                                    .clickable { if (isDraft) onDraft(post) else onManageWorks() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    com.heika.nativeapp.ui.HeikaIcons.More,
+                                    contentDescription = "更多操作",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
-                    }, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled && !isDraft)
+                    }
                 }
                 if (state.loadingMore == when (selected) { "works" -> "own"; "bookmarks" -> "bookmarks"; else -> "liked" }) item(span = StaggeredGridItemSpan.FullLine) {
                     HeikaPulseRow(Modifier.padding(vertical = 8.dp), height = 56.dp)

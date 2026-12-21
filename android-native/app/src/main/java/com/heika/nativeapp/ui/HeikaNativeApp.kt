@@ -77,6 +77,8 @@ import com.heika.nativeapp.feature.navigation.DestinationResolver
 import com.heika.nativeapp.feature.navigation.DestinationTarget
 import com.heika.nativeapp.feature.navigation.HeikaDestination
 import com.heika.nativeapp.feature.detail.PostDetailScreen
+import com.heika.nativeapp.feature.detail.VideoFeedScreen
+import com.heika.nativeapp.feature.detail.HeikaVideoFeedEntry
 import com.heika.nativeapp.feature.discovery.DiscoveryScreen
 import com.heika.nativeapp.feature.discovery.AiResourceCenterScreen
 import com.heika.nativeapp.feature.discovery.AiResourceResultsScreen
@@ -386,7 +388,12 @@ fun HeikaNativeApp(
                 val key = post.sharedImageKey()
                 sharedPosts[key] = post
                 if (sharedPosts.size > 80) sharedPosts.keys.firstOrNull { it != key }?.let(sharedPosts::remove)
-                openDestination(post.destination())
+                if (post.isVideoOnly && post.status !in setOf("draft", "pending_review")) {
+                    val startKey = post.cloudId.ifBlank { post.id.toString() }
+                    nav.navigate("videos?start=${Uri.encode(startKey)}")
+                } else {
+                    openDestination(post.destination())
+                }
             }
         }
         // 方案C：所有页面内容都延伸到状态栏后面，外壳不再按路由切换顶部安全区，
@@ -857,6 +864,89 @@ fun HeikaNativeApp(
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled,
+                    )
+                }
+                heikaDepthRoute(
+                    route = "videos?start={start}",
+                    arguments = listOf(navArgument("start") { type = NavType.StringType; defaultValue = "" }),
+                ) { entry ->
+                    val startId = Uri.decode(entry.arguments?.getString("start").orEmpty())
+                    var feedItems by remember(startId) { mutableStateOf<List<HeikaVideoFeedEntry>>(emptyList()) }
+                    var startIndex by remember(startId) { mutableStateOf(0) }
+                    LaunchedEffect(startId) {
+                        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                val qs = if (startId.isNotBlank()) "?startId=${Uri.encode(startId)}" else ""
+                                val raw = java.net.URL("${BuildConfig.API_BASE_URL}/api/v1/posts/video-feed$qs").readText()
+                                val arr = org.json.JSONObject(raw).optJSONObject("data")?.optJSONArray("items")
+                                    ?: org.json.JSONArray()
+                                val list = mutableListOf<HeikaVideoFeedEntry>()
+                                for (i in 0 until arr.length()) {
+                                    val o = arr.optJSONObject(i) ?: continue
+                                    val vUrl = o.optString("videoUrl").let { u ->
+                                        if (u.startsWith("http")) u else "${BuildConfig.API_BASE_URL}$u"
+                                    }
+                                    val pUrl = o.optString("posterUrl").takeIf { it.isNotBlank() && it != "null" }?.let { u ->
+                                        if (u.startsWith("http")) u else "${BuildConfig.API_BASE_URL}$u"
+                                    }
+                                    val topicsArr = o.optJSONArray("topics")
+                                    val topics = buildList {
+                                        if (topicsArr != null) for (t in 0 until topicsArr.length()) {
+                                            topicsArr.optString(t).takeIf(String::isNotBlank)?.let(::add)
+                                        }
+                                    }
+                                    val appObj = o.optJSONObject("linkedApp")
+                                    list += HeikaVideoFeedEntry(
+                                        id = o.optString("id"),
+                                        title = o.optString("title"),
+                                        body = o.optString("body"),
+                                        videoUrl = vUrl,
+                                        posterUrl = pUrl,
+                                        authorId = o.optString("authorId"),
+                                        authorName = o.optString("authorName", "黑卡创作者"),
+                                        authorAvatar = o.optString("authorAvatar").takeIf { it.isNotBlank() && it != "null" },
+                                        likeCount = o.optInt("likeCount"),
+                                        commentCount = o.optInt("commentCount"),
+                                        bookmarkCount = o.optInt("bookmarkCount"),
+                                        topics = topics,
+                                        linkedAppName = appObj?.optString("name")?.takeIf(String::isNotBlank),
+                                        linkedAppSlug = appObj?.optString("slug")?.takeIf(String::isNotBlank),
+                                    )
+                                }
+                                list
+                            }.getOrDefault(emptyList())
+                        }
+                        feedItems = loaded
+                        startIndex = loaded.indexOfFirst { it.id == startId }.coerceAtLeast(0)
+                    }
+                    VideoFeedScreen(
+                        items = feedItems,
+                        controller = floatingVideoController,
+                        startIndex = startIndex,
+                        onBack = { nav.popBackStack() },
+                        onBackToDiscover = { navigateTopLevel(nav, "discovery") },
+                        onOpenArticle = { video -> nav.navigate("post/${Uri.encode(video.id)}") },
+                        onOpenAuthor = { id -> if (id.isNotBlank()) openDestination(HeikaDestination.UserProfile(id)) },
+                        onOpenTopic = { name -> nav.navigate("topic/${Uri.encode(name)}") },
+                        onOpenLinkedApp = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onLike = {},
+                        onBookmark = {},
+                        onShare = { video ->
+                            val shareUrl = "https://moonclean.shop/videos?start=${Uri.encode(video.id)}"
+                            HeikaShareBus.open(
+                                HeikaSharePayload(
+                                    sheetTitle = "分享视频",
+                                    title = video.title.ifBlank { "黑卡视频" },
+                                    subtitle = video.authorName,
+                                    badge = "黑卡 HEIKA · 视频",
+                                    thumbUrl = video.posterUrl,
+                                    shareUrl = shareUrl,
+                                    shareText = listOf(video.title, video.body.take(120), shareUrl).filter(String::isNotBlank).joinToString("\n"),
+                                    resourceType = "post",
+                                    resourceId = video.id,
+                                ),
+                            )
+                        },
                     )
                 }
                 heikaDepthRoute(

@@ -1,14 +1,17 @@
 package com.heika.nativeapp.feature.detail
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +38,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -50,7 +55,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,7 +67,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.heika.nativeapp.ui.FloatingVideoController
 import com.heika.nativeapp.ui.FloatingVideoItem
 import com.heika.nativeapp.ui.HeikaIcons
@@ -70,6 +78,7 @@ import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaElasticPress
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Stable
 data class HeikaVideoFeedEntry(
@@ -93,10 +102,11 @@ data class HeikaVideoFeedEntry(
 /**
  * 黑卡沉浸式视频流页面（抖音排版，无弹幕）：
  * - iOS 丝滑阻尼 VerticalPager 上下滑切视频
- * - 全量液态玻璃按钮与按压膨大反馈（HeikaLiquidGlassBox / heikaElasticPress）
- * - 复用根容器 FloatingVideoController 单实例 ExoPlayer，悬浮小窗不断流
- * - 评论抽屉严格顺序：上半区用户正文 + 关联应用 -> 分割线 -> 下半区评论内容
- * - 分享严格回调官方 NativeShareSheet，禁止系统裸分享
+ * - 长按不松手 → 临时 2× 倍速播放；松手恢复 1× 不误触暂停
+ * - 左上角返回来源上一页；中间药丸「返回发现 / 视频」
+ * - @作者下方直接展示折叠正文 + 关联应用 + 「详情 ↗」跳转文章页
+ * - 纯净评论抽屉（对齐详情页样式），发送按钮使用极简向上箭头 HeikaIcons.ArrowUp
+ * - 分享严格回调官方 NativeShareSheet
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,12 +116,15 @@ fun VideoFeedScreen(
     controller: FloatingVideoController,
     startIndex: Int = 0,
     onBack: () -> Unit,
+    onBackToDiscover: () -> Unit = onBack,
+    onOpenArticle: (HeikaVideoFeedEntry) -> Unit = {},
     onOpenAuthor: (String) -> Unit,
     onOpenTopic: (String) -> Unit,
     onOpenLinkedApp: (String) -> Unit,
     onLike: (HeikaVideoFeedEntry) -> Unit,
     onBookmark: (HeikaVideoFeedEntry) -> Unit,
     onShare: (HeikaVideoFeedEntry) -> Unit,
+    onSendComment: (HeikaVideoFeedEntry, String) -> Unit = { _, _ -> },
 ) {
     if (items.isEmpty()) {
         Box(
@@ -141,17 +154,21 @@ fun VideoFeedScreen(
     val safeStart = startIndex.coerceIn(0, items.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeStart, pageCount = { items.size })
     val hazeState = remember { HazeState() }
+    val haptic = LocalHapticFeedback.current
     var drawerEntry by remember { mutableStateOf<HeikaVideoFeedEntry?>(null) }
+    var isHolding2x by remember { mutableStateOf(false) }
+    var expandedBodyIds by remember { mutableStateOf(setOf<String>()) }
+    var commentDraft by remember { mutableStateOf("") }
 
-    // iOS 阻尼切换参数
     val flingBehavior = PagerDefaults.flingBehavior(
         state = pagerState,
         snapAnimationSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
     )
 
-    // 滑到哪播到哪（复用单一 ExoPlayer 实例，绝不重复创建）
     LaunchedEffect(pagerState.currentPage, items) {
         val current = items.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
+        controller.setSpeed(1f)
+        isHolding2x = false
         controller.prepareAndPlay(
             FloatingVideoItem(
                 url = current.videoUrl,
@@ -177,12 +194,13 @@ fun VideoFeedScreen(
         ) { page ->
             val entry = items[page]
             val isActive = page == pagerState.currentPage
+            val bodyExpanded = entry.id in expandedBodyIds
+            val hasLongBody = entry.body.isNotBlank() && entry.body.trim() != entry.title.trim()
             val progress = if (controller.durationMs > 0L) {
                 (controller.currentPositionMs.toFloat() / controller.durationMs.toFloat()).coerceIn(0f, 1f)
             } else 0f
 
             Box(modifier = Modifier.fillMaxSize()) {
-                // 横屏/异比例同帧氛围模糊背景
                 if (!entry.posterUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = entry.posterUrl,
@@ -198,17 +216,13 @@ fun VideoFeedScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(
-                                        Color(0x9906080B),
-                                        Color(0x5506080B),
-                                        Color(0xC206080B),
-                                    ),
+                                    listOf(Color(0x9906080B), Color(0x5506080B), Color(0xCC06080B)),
                                 ),
                             ),
                     )
                 }
 
-                // 底层单实例 ExoPlayer 画面
+                // 单击播放/暂停；长按不松手 → 临时 2× 倍速播放
                 if (isActive) {
                     AndroidView(
                         factory = { ctx ->
@@ -225,10 +239,29 @@ fun VideoFeedScreen(
                         },
                         modifier = Modifier
                             .fillMaxSize()
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() },
-                            ) { controller.togglePlayPause() },
+                            .pointerInput(entry.id) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val upQuick = withTimeoutOrNull(280L) { waitForUpOrCancellation() }
+                                    if (upQuick != null) {
+                                        // 短按：切换播放/暂停
+                                        val dx = kotlin.math.abs(upQuick.position.x - down.position.x)
+                                        val dy = kotlin.math.abs(upQuick.position.y - down.position.y)
+                                        if (dx < 20f && dy < 20f) {
+                                            controller.togglePlayPause()
+                                        }
+                                    } else {
+                                        // 长按触发：临时 2× 倍速播放
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        isHolding2x = true
+                                        if (!controller.isPlaying) controller.togglePlayPause()
+                                        controller.setSpeed(2f)
+                                        waitForUpOrCancellation()
+                                        controller.setSpeed(1f)
+                                        isHolding2x = false
+                                    }
+                                }
+                            },
                     )
                 } else if (!entry.posterUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -240,9 +273,8 @@ fun VideoFeedScreen(
                     )
                 }
 
-                // 暂停中央液态玻璃指示器
                 AnimatedVisibility(
-                    visible = isActive && !controller.isPlaying && !controller.isBuffering,
+                    visible = isActive && !controller.isPlaying && !controller.isBuffering && !isHolding2x,
                     enter = fadeIn(spring(stiffness = 500f)) + scaleIn(initialScale = 0.86f),
                     exit = fadeOut(spring(stiffness = 500f)) + scaleOut(targetScale = 0.9f),
                     modifier = Modifier.align(Alignment.Center),
@@ -261,7 +293,7 @@ fun VideoFeedScreen(
                     }
                 }
 
-                // 右侧液态玻璃竖排操作栏（无弹幕）
+                // 右侧竖排液态玻璃操作栏
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -270,7 +302,6 @@ fun VideoFeedScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // 作者头像 + 徽标
                     val avInt = remember { MutableInteractionSource() }
                     val avPressed by avInt.collectIsPressedAsState()
                     Box(
@@ -306,12 +337,12 @@ fun VideoFeedScreen(
                     }
                 }
 
-                // 左下角极简信息区（无弹幕）
+                // 左下角信息区：@作者 → 标题 + 折叠正文 + 「详情 ↗」 → 话题 → 关联应用
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .navigationBarsPadding()
-                        .padding(start = 14.dp, end = 82.dp, bottom = 46.dp),
+                        .padding(start = 14.dp, end = 82.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
@@ -321,14 +352,46 @@ fun VideoFeedScreen(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable { onOpenAuthor(entry.authorId) },
                     )
-                    Text(
-                        entry.title.ifBlank { "点击查看正文与评论" },
-                        color = Color.White.copy(alpha = 0.94f),
-                        fontSize = 13.5.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { drawerEntry = entry },
-                    )
+                    if (entry.title.isNotBlank()) {
+                        Text(
+                            entry.title,
+                            color = Color.White.copy(alpha = 0.96f),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (hasLongBody) {
+                        Text(
+                            entry.body,
+                            color = Color.White.copy(alpha = 0.84f),
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            maxLines = if (bodyExpanded) 8 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (hasLongBody) {
+                            Text(
+                                if (bodyExpanded) "收起" else "展开",
+                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable {
+                                    expandedBodyIds = if (bodyExpanded) expandedBodyIds - entry.id else expandedBodyIds + entry.id
+                                },
+                            )
+                        }
+                        Text(
+                            "详情 ↗",
+                            color = Color.White.copy(alpha = 0.82f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { onOpenArticle(entry) },
+                        )
+                    }
                     if (entry.topics.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             entry.topics.take(3).forEach { topic ->
@@ -359,7 +422,6 @@ fun VideoFeedScreen(
                     }
                 }
 
-                // 底部统一平滑进度条
                 if (isActive) {
                     HeikaMediaProgressBar(
                         progress = if (controller.isBuffering) null else progress,
@@ -374,7 +436,7 @@ fun VideoFeedScreen(
             }
         }
 
-        // 顶栏液态玻璃悬浮导航
+        // 顶栏液态玻璃悬浮导航：左上始终回到来源上一页，中间「返回发现 / 视频」
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -383,21 +445,39 @@ fun VideoFeedScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 38.dp) {
-                Icon(HeikaIcons.ArrowBack, contentDescription = "返回", tint = Color.White, modifier = Modifier.size(18.dp))
+            HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 40.dp) {
+                Icon(HeikaIcons.ArrowBack, contentDescription = "返回上一页", tint = Color.White, modifier = Modifier.size(18.dp))
             }
 
             HeikaLiquidGlassBox(hazeState = hazeState, shape = RoundedCornerShape(999.dp)) {
-                Text(
-                    "视频",
-                    color = Color.White,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
-                )
+                Row(
+                    modifier = Modifier.padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "返回发现",
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onBackToDiscover)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                    Text(
+                        "视频",
+                        color = Color(0xFF0B0D11),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.94f))
+                            .padding(horizontal = 14.dp, vertical = 5.dp),
+                    )
+                }
             }
 
-            HeikaLiquidGlassIconButton(onClick = { controller.toggleMute() }, hazeState = hazeState, size = 38.dp) {
+            HeikaLiquidGlassIconButton(onClick = { controller.toggleMute() }, hazeState = hazeState, size = 40.dp) {
                 Icon(
                     if (controller.isMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
                     contentDescription = "静音切换",
@@ -406,9 +486,29 @@ fun VideoFeedScreen(
                 )
             }
         }
+
+        AnimatedVisibility(
+            visible = isHolding2x,
+            enter = fadeIn(spring(stiffness = 600f)),
+            exit = fadeOut(spring(stiffness = 600f)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 58.dp),
+        ) {
+            HeikaLiquidGlassBox(hazeState = hazeState, shape = RoundedCornerShape(999.dp)) {
+                Text(
+                    "2× 倍速播放中",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                )
+            }
+        }
     }
 
-    // 「先正文后评论」液态玻璃底部抽屉
+    // 纯净评论抽屉（正文已移至 @作者 下方，发送按钮改为向上箭头 ArrowUp）
     val activeDrawer = drawerEntry
     if (activeDrawer != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -423,84 +523,103 @@ fun VideoFeedScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
-                    .height(460.dp),
+                    .height(440.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("@${activeDrawer.authorName}", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text(
+                        "评论 (${activeDrawer.comments.size.coerceAtLeast(activeDrawer.commentCount)})",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
                     Icon(
                         HeikaIcons.Close,
                         contentDescription = "关闭",
                         tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(18.dp).clickable { drawerEntry = null },
+                        modifier = Modifier.size(20.dp).clickable { drawerEntry = null },
                     )
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    // 1. 先是用户正文 + 关联应用
-                    item(key = "body") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (activeDrawer.title.isNotBlank()) {
-                                Text(activeDrawer.title, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                            }
-                            Text(
-                                activeDrawer.body.ifBlank { "作者未填写额外正文" },
-                                fontSize = 13.5.sp,
-                                lineHeight = 20.sp,
-                                color = Color.White.copy(alpha = 0.88f),
-                            )
-                            if (!activeDrawer.linkedAppSlug.isNullOrBlank() && !activeDrawer.linkedAppName.isNullOrBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .clickable { onOpenLinkedApp(activeDrawer.linkedAppSlug) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                ) {
-                                    Text("关联应用 · ${activeDrawer.linkedAppName}", color = Color.White, fontSize = 12.5.sp)
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "divider") {
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-                    }
-
-                    // 2. 再是评论内容
-                    item(key = "comments-title") {
-                        Text(
-                            "评论 (${activeDrawer.comments.size.coerceAtLeast(activeDrawer.commentCount)})",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.78f),
-                        )
-                    }
-
                     if (activeDrawer.comments.isEmpty()) {
                         item(key = "comments-empty") {
-                            Text("还没有评论", fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.55f))
+                            Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                                Text("还没有评论，来抢个沙发", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                            }
                         }
                     } else {
                         items(activeDrawer.comments) { (user, text) ->
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.05f))
-                                    .padding(10.dp),
+                                    .padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text(user, fontSize = 12.sp, color = Color.White.copy(alpha = 0.68f))
-                                Spacer(Modifier.height(2.dp))
-                                Text(text, fontSize = 13.sp, color = Color.White.copy(alpha = 0.92f))
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(user.take(1), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(user, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f))
+                                    Text(text, fontSize = 13.5.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f))
+                                }
                             }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
                         }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = commentDraft,
+                        onValueChange = { commentDraft = it },
+                        placeholder = { Text("写下你的评论…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.45f)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.White.copy(alpha = 0.35f),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    val canSend = commentDraft.trim().isNotEmpty()
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) Color.White else Color.White.copy(alpha = 0.24f))
+                            .clickable(enabled = canSend) {
+                                val text = commentDraft.trim()
+                                commentDraft = ""
+                                onSendComment(activeDrawer, text)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            HeikaIcons.ArrowUp,
+                            contentDescription = "发送评论",
+                            tint = Color(0xFF0B0D11),
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
             }

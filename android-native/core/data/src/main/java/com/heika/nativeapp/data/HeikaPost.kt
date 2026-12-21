@@ -19,6 +19,8 @@ data class HeikaPost(
     val date: String,
     val thumbnails: List<String>,
     val images: List<String>,
+    val videos: List<String> = emptyList(),
+    val videoPoster: String? = null,
     val ratingAverage: Double?,
     val ratingCount: Int,
     val likeCount: Int,
@@ -47,12 +49,17 @@ data class HeikaPost(
     /** AI 质量驳回意见与修改范文（仅作者/管理员读取未公开作品时返回）。 */
     val rejection: HeikaRejection? = null,
 ) {
-    val thumbnail: String? get() = thumbnails.firstOrNull() ?: images.firstOrNull()
+    val thumbnail: String? get() = thumbnails.firstOrNull() ?: images.firstOrNull() ?: videoPoster
+    val isVideoOnly: Boolean get() = videos.isNotEmpty() && images.isEmpty()
     val hasRating: Boolean get() = ratingCount > 0 && ratingAverage != null
 
     companion object {
         fun from(json: JSONObject): HeikaPost {
             val images = json.stringList("images")
+            val videos = json.stringList("videos").ifEmpty {
+                listOfNotNull(json.optString("video").takeIf { it.isNotBlank() && it != "null" })
+            }
+            val videoPoster = json.optString("videoPoster").takeIf { it.isNotBlank() && it != "null" }?.toWebUrl()
             val thumbnails = json.stringList("thumbnailImages").ifEmpty {
                 listOfNotNull(json.optString("image").takeIf(String::isNotBlank))
             }
@@ -88,6 +95,8 @@ data class HeikaPost(
                 date = json.optString("date"),
                 thumbnails = thumbnails.map(String::toWebUrl),
                 images = images.map(String::toWebUrl),
+                videos = videos.map(String::toWebUrl),
+                videoPoster = videoPoster,
                 ratingAverage = if (json.has("ratingAverage") && !json.isNull("ratingAverage")) json.optDouble("ratingAverage") else null,
                 ratingCount = json.optInt("ratingCount"),
                 likeCount = json.optInt("likeCount"),
