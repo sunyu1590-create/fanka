@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
 import SharePanel from "../SharePanel";
 import { AppImage } from "./AppImage";
 import AppsShell from "./AppsShell";
@@ -54,18 +55,7 @@ export default function AppsDeveloperProfileClient({ slug }: { slug: string }) {
   }, [slug]);
 
   const handleBack = () => {
-    if (typeof window !== "undefined") {
-      try {
-        const sameOrigin = document.referrer && new URL(document.referrer).origin === window.location.origin;
-        if (sameOrigin && window.history.length > 1) {
-          router.back();
-          return;
-        }
-      } catch {
-        /* fallback */
-      }
-    }
-    router.push(`/apps${suffix}`);
+    goBack(router, `/apps${suffix}`);
   };
 
   return (

@@ -7250,6 +7250,31 @@ html[data-theme="light"] .apps-compare-bar {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  contain: layout style paint;
+}
+.apc-detail-root section,
+.apc-detail-root .apps-card,
+.apc-detail-root .apps-review-card,
+.apc-detail-root .apps-changelog-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+html[data-turbo-mode="on"] .apps-detail-topbar,
+html[data-turbo-mode="on"] .apc-glass-round,
+html[data-turbo-mode="on"] .apps-shell-header,
+html[data-turbo-mode="on"] .apps-bottom-nav {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+@media (max-width: 900px) {
+  /* 详情页滑动区内的非吸顶元素关闭多余高斯模糊合成层，显著提升移动端滑动帧率 */
+  .apc-detail-root .apps-card,
+  .apc-detail-root .apps-chip,
+  .apc-detail-root .apps-badge,
+  .apc-detail-root .apps-shot-card {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 
 @media (max-width: 959px) {

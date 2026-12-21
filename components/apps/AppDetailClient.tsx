@@ -3,7 +3,8 @@
 import { closeNativeWebView, isAtAppEmbedEntry, triggerNativeHaptic } from "@/lib/native-bridge";
 import { pushPrefsToCloud } from "@/lib/user-prefs-sync";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { goBack } from "@/lib/nav-history";
 import dynamic from "next/dynamic";
 import { ThumbsUp } from "lucide-react";
 import Link from "next/link";
@@ -630,16 +631,22 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     }
   };
 
+  const topSentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const onScroll = () => setScrolledHeader(window.scrollY > 150);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    const el = topSentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      ([entry]) => setScrolledHeader(!entry.isIntersecting),
+      { threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
   }, []);
 
   return (
     <AppsShell showBottomNav={false}>
-      <div style={{ display: "grid", gap: 14, paddingBottom: 88 }}>
+      <div className="apc-detail-root" style={{ display: "grid", gap: 14, paddingBottom: 88 }}>
+        <div ref={topSentinelRef} aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 1, height: 150, pointerEvents: "none" }} />
         <div className={`apps-detail-topbar apc-detail-topbar${scrolledHeader ? " is-scrolled" : ""}`}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
             <button
@@ -650,11 +657,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               onClick={() => {
                 triggerNativeHaptic("light");
                 if (suffix && isAtAppEmbedEntry() && closeNativeWebView()) return;
-                if (typeof window !== "undefined" && window.history.length > 1 && (!document.referrer || document.referrer.startsWith(window.location.origin))) {
-                  router.back();
-                } else {
-                  router.push(fromArticle ? "/" : `/apps${suffix}`);
-                }
+                goBack(router, `/apps${suffix}`);
               }}
             >
               <IpArrowLeft size={18} /><span className="apc-back-label">{fromArticle ? "返回原文章" : "返回"}</span>

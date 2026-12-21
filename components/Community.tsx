@@ -5,7 +5,7 @@ import AppLoginGate from "./AppLoginGate";
 import LoginWall from "./LoginWall";
 import HomeBannerCarousel from "./HomeBannerCarousel";
 import AdSlot from "./AdSlot";
-import ReadingBackgroundPanel from "./ReadingBackgroundPanel";
+const ReadingBackgroundPanel = dynamic(() => import("./ReadingBackgroundPanel"), { ssr: false });
 import ExploreQuickControls from "./ExploreQuickControls";
 import { bindFlipRetryListeners, enqueueFlipRetry } from "@/lib/flip-retry-queue";
 import { applyQuietModeToDom, readExploreFeatureState, subscribeExploreFeatures, writeExploreFeatureState } from "@/lib/explore-features";
@@ -117,8 +117,9 @@ const AdminModeration = dynamic(() => import("./AdminModeration"), {
 });
 import DiscoveryPostCard from "./DiscoveryPostCard";
 import MasonryFeed from "./MasonryFeed";
-import SharePanel, { type SharePayload } from "./SharePanel";
-import CommentComposer from "./CommentComposer";
+const SharePanel = dynamic(() => import("./SharePanel"), { ssr: false });
+import type { SharePayload } from "./SharePanel";
+const CommentComposer = dynamic(() => import("./CommentComposer"), { ssr: false });
 const DesktopLayout = dynamic(() => import("./DesktopLayout"));
 import { resolvePageLayout } from "../lib/page-layout";
 const DetailRecommendPanel = dynamic(() => import("./DetailRecommendPanel"));
@@ -128,8 +129,8 @@ import { LinkedAppsStrip, PostAppLinker, type LinkedAppSelection } from "./apps/
 import { ReaderTypeControls, useReaderTypePrefs } from "./ReaderTypeSettings";
 import { AuthorFollowButton, CommentPanel, ReaderProgress, ReaderTocAside, ReaderTocSheet, useReaderShell } from "./ReaderPanels";
 const RecoveryCodesPage = dynamic(() => import("./RecoveryCodesPage"), { loading: () => <div className="empty">正在加载…</div> });
-import SeriesChapterNav from "./SeriesChapterNav";
-import RelatedContent from "./RelatedContent";
+const SeriesChapterNav = dynamic(() => import("./SeriesChapterNav"), { ssr: false });
+const RelatedContent = dynamic(() => import("./RelatedContent"), { ssr: false });
 import PostReadTracker from "./PostReadTracker";
 const InvitationWelcomePage = dynamic(() => import("./InvitationWelcomePage"), { loading: () => <div className="empty">正在加载…</div> });
 import type { InvitationWelcome } from "./InvitationWelcomePage";
@@ -178,8 +179,8 @@ const SettingsHome = dynamic(() => import("./SettingsHome"), { loading: () => <d
 import type { SettingsDetail } from "./SettingsHome";
 const CuratedPlaybackSettings = dynamic(() => import("./CuratedPlaybackSettings"), { loading: () => <div className="empty">正在加载…</div> });
 const PostChangelogErrata = dynamic(() => import("./PostChangelogErrata"), { loading: () => null });
-import ComposerHelpSheet from "./ComposerHelpSheet";
-import VideoBetaGateCard from "./VideoBetaGateCard";
+const ComposerHelpSheet = dynamic(() => import("./ComposerHelpSheet"), { ssr: false });
+const VideoBetaGateCard = dynamic(() => import("./VideoBetaGateCard"), { ssr: false });
 const MotionSettings = dynamic(() => import("./MotionSettings"), { loading: () => <div className="empty">正在加载…</div> });
 import { closeNativeWebView } from "@/lib/native-bridge";
 import { readMotionSettings, motionDuration, prefersReducedMotion, type MotionSettings as MotionSettingsValue } from "@/lib/motion";
@@ -191,22 +192,22 @@ import type { CoverMeta } from "./CoverEditor";
 import { installDecorThemeSync, loadDecor, resetDecor, useDecor } from "@/lib/decor/store";
 import type { DecorIcon } from "@/lib/decor/types";
 import { countDrafts, getDraft, getDraftFile, migrateLegacyDrafts, saveDraft, deleteDraft, type LocalDraft } from "@/lib/local-drafts";
-import AccountSwitcher from "./AccountSwitcher";
+const AccountSwitcher = dynamic(() => import("./AccountSwitcher"), { ssr: false });
 import ProfileBadgeList, { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
 import CardBackFace, { type CardContentState } from "./CardFace";
 import { normalizeCachedPost, normalizeRevealedSnapshots, stableCardMediaUrl } from "@/lib/card-media";
 import { cacheCoverFromUrl, clearCoverCache, coverCacheObjectUrl, readCoverCache, type CoverCacheRecord } from "@/lib/cover-cache";
 import { rememberSession } from "@/lib/saved-accounts";
-import MembershipCenter from "./MembershipCenter";
-import MemberNewsModule from "./MemberNewsModule";
-import CertificationSettings from "./CertificationSettings";
+const MembershipCenter = dynamic(() => import("./MembershipCenter"), { loading: () => <div className="empty">正在加载会员中心…</div> });
+const MemberNewsModule = dynamic(() => import("./MemberNewsModule"), { loading: () => null });
+const CertificationSettings = dynamic(() => import("./CertificationSettings"), { loading: () => <div className="empty">正在加载…</div> });
 import { baseDailyFlipAllowance } from "@/lib/membership-plans";
 const AboutHeika = dynamic(() => import("./AboutHeika"));
 const CacheManager = dynamic(() => import("./CacheManager"));
 const FeedbackForm = dynamic(() => import("./FeedbackForm"));
 const FeedbackAdmin = dynamic(() => import("./FeedbackAdmin"));
 const NotificationSettings = dynamic(() => import("./NotificationSettings"));
-import SearchPage from "./SearchPage";
+const SearchPage = dynamic(() => import("./SearchPage"), { loading: () => <div className="empty">正在加载搜索…</div> });
 const AISpace = dynamic(() => import("./AISpace"), { loading: () => <div className="empty">正在加载 AI 空间…</div> });
 const SeriesChannel = dynamic(() => import("./SeriesChannel"), { loading: () => <div className="empty">正在加载合集…</div> });
 const CollectionView = dynamic(() => import("./CollectionView"), { loading: () => <div className="empty">正在加载合集…</div> });
@@ -246,13 +247,7 @@ function postShareUrl(post: Post) {
     : `${origin}/p/${post.id}`;
 }
 
-const FLIP_RAIN_PARTICLES = 96;
-const FLIP_RAIN_DURATION_MIN_MS = 2900;
-const FLIP_RAIN_DURATION_SPREAD_MS = 900;
-const FLIP_RAIN_LEAD_MS = 240;
-const FLIP_RAIN_STAGGER_WINDOW_MS = 900;
-const FLIP_RAIN_JITTER_MS = 90;
-const FLIP_RAIN_CLEANUP_MS = FLIP_RAIN_LEAD_MS + FLIP_RAIN_STAGGER_WINDOW_MS + FLIP_RAIN_JITTER_MS + FLIP_RAIN_DURATION_MIN_MS + FLIP_RAIN_DURATION_SPREAD_MS + 180;
+const FLIP_EMBOSS_CLEANUP_MS = 960;
 const RATING_COLORS = ["#ff5d78", "#ff9452", "#edbd36", "#65b95e", "#34aeb5"];
 
 type CommentAttachment = { path: string; width?: number; height?: number };
@@ -3150,7 +3145,7 @@ export default function Community({
         flipRainTimer.current = window.setTimeout(() => {
           flipRainTimer.current = null;
           setFlipRainId(null);
-        }, FLIP_RAIN_CLEANUP_MS);
+        }, FLIP_EMBOSS_CLEANUP_MS);
       }
       if (document.activeElement instanceof HTMLElement)
         document.activeElement.blur();
@@ -7448,23 +7443,9 @@ export default function Community({
             ×
           </button>
           {flipRainId === viewerId && (
-            <div key={flipRainId} className="flip-confetti" aria-hidden="true">
-              {Array.from({ length: FLIP_RAIN_PARTICLES }, (_, index) => {
-                const spread = index / (FLIP_RAIN_PARTICLES - 1);
-                const startX = -2 + spread * 104;
-                const drift = ((index * 37) % 25) - 12;
-                const duration = FLIP_RAIN_DURATION_MIN_MS + ((index * 97) % (FLIP_RAIN_DURATION_SPREAD_MS + 1));
-                const stagger = ((index * 37) % FLIP_RAIN_PARTICLES) / (FLIP_RAIN_PARTICLES - 1);
-                const delay = FLIP_RAIN_LEAD_MS + Math.round(stagger * FLIP_RAIN_STAGGER_WINDOW_MS) + ((index * 13) % FLIP_RAIN_JITTER_MS);
-                return <i key={index} style={{
-                  left: `${startX}%`,
-                  animationDelay: `${delay}ms`,
-                  "--rain-duration": `${duration}ms`,
-                  "--fall-x": `${drift}vw`,
-                  "--fall-y": `${108 + ((index * 17) % 24)}vh`,
-                  "--twist": `${(index % 2 ? 1 : -1) * (80 + (index % 5) * 65)}deg`,
-                } as CSSProperties} />;
-              })}
+            <div key={flipRainId} className="flip-emboss-overlay" aria-hidden="true">
+              <div className="flip-emboss-shadow" />
+              <span className="flip-emboss-tag">已翻开 · +1</span>
             </div>
           )}
           {luckyReward?.postId === viewerId && (

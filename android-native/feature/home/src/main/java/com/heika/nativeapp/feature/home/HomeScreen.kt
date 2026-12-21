@@ -652,7 +652,6 @@ private fun FlipPreviewOverlay(
                 }
             }
         }
-        FlipConfetti(enabled = opened)
     }
 }
 
@@ -713,42 +712,6 @@ private fun PreviewCardBack(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun FlipConfetti(enabled: Boolean) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(enabled) {
-        if (enabled) {
-            progress.snapTo(0f)
-            progress.animateTo(1f, tween(1_650, easing = LinearEasing))
-        } else {
-            progress.snapTo(1f)
-        }
-    }
-    if (!enabled || progress.value >= 1f) return
-    val colors = remember {
-        listOf(
-            Color(0xFFF2C45E), Color(0xFFF05F77), Color(0xFFFF963E), Color(0xFF55C99A),
-            Color(0xFF43C7DF), Color(0xFF6F91F5), Color(0xFFB581E8), Color(0xFFF276C0),
-        )
-    }
-    Canvas(Modifier.fillMaxSize()) {
-        repeat(28) { index ->
-            val spread = index / 27f
-            val stagger = ((index * 17) % 28) / 27f
-            val jitter = ((index * 13) % 90) / 1_000f
-            val start = .04f + stagger * .16f + jitter
-            val phase = ((progress.value - start) / .86f).coerceIn(0f, 1f)
-            if (phase <= 0f || phase >= 1f) return@repeat
-            val drift = (((index * 37) % 25) - 12) / 100f
-            val x = (spread + drift * phase).coerceIn(-.04f, 1.04f) * size.width
-            val y = phase * (1.08f + (index % 24) / 100f) * size.height
-            val width = when (index % 3) { 0 -> 3.dp.toPx(); 1 -> 5.dp.toPx(); else -> 7.dp.toPx() }
-            val height = when (index % 3) { 0 -> 30.dp.toPx(); 1 -> 17.dp.toPx(); else -> 9.dp.toPx() }
-            drawRect(colors[index % colors.size].copy(alpha = (1f - phase).coerceIn(0f, 1f)), Offset(x, y), androidx.compose.ui.geometry.Size(width, height))
         }
     }
 }

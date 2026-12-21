@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import ServiceWorkerRegistration from '../components/ServiceWorkerRegistration';
@@ -7,6 +8,7 @@ import LiteRuntimeBridge from '../components/LiteRuntimeBridge';
 import PlatformTransitionOverlay from '../components/PlatformTransitionOverlay';
 import ImageViewerHost from '../components/ImageViewerHost';
 import IntentPrefetchBridge from '../components/IntentPrefetchBridge';
+import NavHistoryTracker from '../components/NavHistoryTracker';
 import './tokens.css';
 import './style.css';
 import './design-system.css';
@@ -127,6 +129,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <InAppDialogHost />
         <ImageViewerHost />
         <IntentPrefetchBridge />
+        <Suspense fallback={null}><NavHistoryTracker /></Suspense>
         <PlatformTransitionOverlay />
         <ServiceWorkerRegistration />
       </body>

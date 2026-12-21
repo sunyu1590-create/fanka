@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
 import {
   ArrowLeft,
   ArrowUp,
@@ -709,19 +710,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [initialItems, hydrateFromFeed]);
 
   const handleBack = useCallback(() => {
-    if (fromPage === "mine") {
-      router.push("/?tab=mine");
-      return;
-    }
-    if (fromPage === "discover") {
-      router.push("/?tab=discover");
-      return;
-    }
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-      return;
-    }
-    router.push("/?tab=discover");
+    const fallback = fromPage === "mine" ? "/?tab=mine" : "/?tab=discover";
+    goBack(router, fallback);
   }, [fromPage, router]);
 
   useEffect(() => {

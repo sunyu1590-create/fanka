@@ -147,6 +147,22 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
     };
   }, []);
 
+  // 空闲预热「关于」页面与首段版本日志 JSON，点开零等待
+  useEffect(() => {
+    const prefetch = () => {
+      void import("./AboutHeika").catch(() => {});
+      void fetch("/data/releases/latest.json").catch(() => {});
+      void fetch("/data/releases/index.json").catch(() => {});
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }).requestIdleCallback;
+    if (ric) {
+      const id = ric(prefetch, { timeout: 2500 });
+      return () => (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetch, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const centers: Center[] = useMemo(() => {
     const list: Center[] = [
       {

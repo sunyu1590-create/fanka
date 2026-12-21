@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
 import {
   ArrowLeft,
   Bell,
@@ -462,13 +463,7 @@ export default function TopicDetailClient({
             <button
               type="button"
               className="hk-topic-back"
-              onClick={() => {
-                if (typeof window !== "undefined" && window.history.length > 1) {
-                  router.back();
-                } else {
-                  router.push(TOPICS_HUB_HREF);
-                }
-              }}
+              onClick={() => goBack(router, TOPICS_HUB_HREF)}
             >
               <ArrowLeft size={16} />
               <span>返回</span>

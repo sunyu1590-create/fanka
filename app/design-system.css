@@ -1061,42 +1061,69 @@ body{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"PingFang SC",
 @media(max-width:430px){.topline{padding-inline:18px}.page,.page.editorial-home{padding-inline:18px}.home-blackcard{padding-top:20px!important}.black-facet-card{width:min(100%,calc((100dvh - 320px)*.75));min-width:200px}.detail-metal-art{width:calc(100% + 36px);margin-inline:-18px}}
 @media(prefers-reduced-motion:reduce){.editorial-cover img,.black-facet,.detail-image-button img{transition:none!important}}
 
-/* A full-width cascade that starts at staggered points along the top edge. */
+/* 方案 D：纸面浮雕压印回弹（实体卡片落桌质感，取代廉价彩带雨） */
 .flip-close{z-index:5}
-.flip-confetti{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none;contain:layout paint}
-.flip-confetti i{
+.flip-emboss-overlay{
   position:absolute;
-  top:calc(env(safe-area-inset-top) - 12px);
-  width:5px;
-  height:12px;
-  border-radius:1px;
+  inset:0;
+  z-index:4;
+  pointer-events:none;
+  display:flex;
+  align-items:flex-start;
+  justify-content:center;
+  padding-top:max(20px,calc(env(safe-area-inset-top) + 12px));
+}
+.flip-emboss-shadow{
+  position:absolute;
+  inset:0;
+  background:radial-gradient(ellipse 60% 42% at 50% 52%, rgba(255,255,255,0.08), rgba(0,0,0,0.22) 55%, transparent 78%);
   opacity:0;
-  transform-origin:center;
-  animation-name:flip-confetti-fall;
-  animation-duration:var(--rain-duration,3400ms);
-  animation-timing-function:linear;
-  animation-fill-mode:both;
+  animation:flip-emboss-pulse 780ms cubic-bezier(.22,1,.36,1) forwards;
 }
-.flip-confetti i:nth-child(8n + 1){background:#f2c45e}
-.flip-confetti i:nth-child(8n + 2){background:#f05f77}
-.flip-confetti i:nth-child(8n + 3){background:#ff963e}
-.flip-confetti i:nth-child(8n + 4){background:#55c99a}
-.flip-confetti i:nth-child(8n + 5){background:#43c7df}
-.flip-confetti i:nth-child(8n + 6){background:#6f91f5}
-.flip-confetti i:nth-child(8n + 7){background:#b581e8}
-.flip-confetti i:nth-child(8n){background:#f276c0}
-.flip-confetti i:nth-child(3n){width:3px;height:30px}
-.flip-confetti i:nth-child(3n + 1){width:5px;height:17px}
-.flip-confetti i:nth-child(3n + 2){width:7px;height:9px}
-.flip-confetti i:nth-child(7n){width:8px;height:8px;border-radius:1px}
-.flip-confetti i:nth-child(11n){width:7px;height:7px;border-radius:50%}
-@keyframes flip-confetti-fall{
-  0%{opacity:0;transform:translate3d(0,-5vh,0) rotate(0) scale(.7)}
-  6%{opacity:.96}
-  88%{opacity:.92}
-  100%{opacity:0;transform:translate3d(var(--fall-x),var(--fall-y),0) rotate(var(--twist)) scale(.86)}
+html[data-theme="light"] .flip-emboss-shadow{
+  background:radial-gradient(ellipse 60% 42% at 50% 52%, rgba(20,22,28,0.12), rgba(20,22,28,0.04) 55%, transparent 78%);
 }
-@media(prefers-reduced-motion:reduce){.flip-confetti{display:none!important}}
+.flip-emboss-tag{
+  position:relative;
+  padding:5px 14px;
+  border-radius:999px;
+  font-size:11.5px;
+  letter-spacing:.12em;
+  font-weight:500;
+  color:rgba(242,244,247,0.92);
+  background:rgba(16,19,24,0.72);
+  border:1px solid rgba(255,255,255,0.16);
+  box-shadow:0 8px 24px rgba(0,0,0,0.28);
+  animation:flip-emboss-tag-in 880ms cubic-bezier(.22,1,.36,1) forwards;
+}
+html[data-theme="light"] .flip-emboss-tag{
+  color:#17191f;
+  background:rgba(255,255,255,0.9);
+  border-color:rgba(17,19,24,0.12);
+  box-shadow:0 8px 22px rgba(17,19,24,0.1);
+}
+.card-viewer.is-emboss-settle,
+.detail-sheet.is-emboss-settle,
+.flip-stage-card.is-emboss-settle{
+  animation:flip-emboss-card 520ms cubic-bezier(.22,1,.36,1);
+}
+@keyframes flip-emboss-pulse{
+  0%{opacity:0;transform:scale(.94)}
+  24%{opacity:1;transform:scale(1)}
+  100%{opacity:0;transform:scale(1.06)}
+}
+@keyframes flip-emboss-tag-in{
+  0%{opacity:0;transform:translate3d(0,-6px,0) scale(.96)}
+  18%{opacity:1;transform:translate3d(0,0,0) scale(1)}
+  76%{opacity:1;transform:translate3d(0,0,0) scale(1)}
+  100%{opacity:0;transform:translate3d(0,-4px,0) scale(.98)}
+}
+@keyframes flip-emboss-card{
+  0%{transform:scale(1.032)}
+  48%{transform:scale(.992)}
+  100%{transform:scale(1)}
+}
+@media(prefers-reduced-motion:reduce){.flip-emboss-overlay,.flip-emboss-shadow,.flip-emboss-tag{display:none!important;animation:none!important}}
 
 /* Every transient notice enters and exits with the same soft defocus. */
 .app [role="status"]:not(.daily-quota-summary):not(.lucky-reward-burst):not(.toast):not(.animated-notice){animation:notice-blur-in 260ms cubic-bezier(.2,.75,.25,1) both}
