@@ -1,14 +1,14 @@
--- Cold/Hot Archive Schema & High-Traffic Partial Indexes (idempotent & safe)
--- Applies safely on live PostgreSQL without dropping or altering active business rows.
+-- Cold/Hot Archive Schema & High-Traffic Partial Indexes (matches live HEIKA schema)
+-- Idempotent & safe: moves cold telemetry/logs into archive.* instead of dropping business data.
 
 CREATE SCHEMA IF NOT EXISTS archive;
 
--- 1. Partial covering indexes for hot read paths (video feed, discover feed, comments, apps)
+-- 1. Partial covering indexes for hot read paths
 DO $$
 BEGIN
   IF to_regclass('public.posts') IS NOT NULL THEN
-    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_posts_discover_hot ON public.posts (created_at DESC, id) WHERE status = ''published'' AND deleted_at IS NULL';
-    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_posts_video_feed_hot ON public.posts (created_at DESC) WHERE status = ''published'' AND deleted_at IS NULL AND display_mode = ''video''';
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_posts_discover_hot ON public.posts (created_at DESC, id) WHERE status = ''published''';
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_posts_kind_hot ON public.posts (post_kind, created_at DESC) WHERE status = ''published''';
   END IF;
 
   IF to_regclass('public.comments') IS NOT NULL THEN
@@ -28,11 +28,19 @@ BEGIN
   END IF;
 
   IF to_regclass('public.http_access_logs') IS NOT NULL THEN
-    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_http_access_logs_created_at ON public.http_access_logs (created_at)';
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_http_access_logs_ts ON public.http_access_logs (ts)';
   END IF;
 
-  IF to_regclass('public.ai_tasks') IS NOT NULL THEN
-    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_ai_tasks_cleanup_done ON public.ai_tasks (created_at) WHERE status IN (''done'', ''failed'', ''completed'')';
+  IF to_regclass('public.system_metrics') IS NOT NULL THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_system_metrics_captured_at ON public.system_metrics (captured_at)';
+  END IF;
+
+  IF to_regclass('public.tcp_snapshots') IS NOT NULL THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_tcp_snapshots_captured_at ON public.tcp_snapshots (captured_at)';
+  END IF;
+
+  IF to_regclass('public.ai_task_batches') IS NOT NULL THEN
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_ai_task_batches_cleanup ON public.ai_task_batches (created_at) WHERE status IN (''done'', ''failed'', ''completed'', ''cancelled'')';
   END IF;
 
   IF to_regclass('public.email_send_logs') IS NOT NULL THEN
@@ -40,25 +48,31 @@ BEGIN
   END IF;
 END $$;
 
--- 2. Mirror archive tables for cold data (created only if source tables exist)
+-- 2. Mirror archive tables for cold observability/log data
 DO $$
 BEGIN
   IF to_regclass('public.http_access_logs') IS NOT NULL THEN
     EXECUTE 'CREATE TABLE IF NOT EXISTS archive.http_access_logs (LIKE public.http_access_logs INCLUDING DEFAULTS)';
   END IF;
+  IF to_regclass('public.system_metrics') IS NOT NULL THEN
+    EXECUTE 'CREATE TABLE IF NOT EXISTS archive.system_metrics (LIKE public.system_metrics INCLUDING DEFAULTS)';
+  END IF;
+  IF to_regclass('public.tcp_snapshots') IS NOT NULL THEN
+    EXECUTE 'CREATE TABLE IF NOT EXISTS archive.tcp_snapshots (LIKE public.tcp_snapshots INCLUDING DEFAULTS)';
+  END IF;
   IF to_regclass('public.email_send_logs') IS NOT NULL THEN
     EXECUTE 'CREATE TABLE IF NOT EXISTS archive.email_send_logs (LIKE public.email_send_logs INCLUDING DEFAULTS)';
   END IF;
-  IF to_regclass('public.ai_tasks') IS NOT NULL THEN
-    EXECUTE 'CREATE TABLE IF NOT EXISTS archive.ai_tasks (LIKE public.ai_tasks INCLUDING DEFAULTS)';
-  END IF;
 END $$;
 
--- 3. Reusable safe archive & cleanup batch function (call manually or via cron)
+-- 3. Drop old 4-arg signature if it existed, then create clean archival batch function
+DROP FUNCTION IF EXISTS public.run_heika_archive_batch(integer, integer, integer, integer);
+
 CREATE OR REPLACE FUNCTION public.run_heika_archive_batch(
-  p_http_days integer DEFAULT 30,
+  p_http_days integer DEFAULT 7,
+  p_metrics_days integer DEFAULT 14,
+  p_tcp_days integer DEFAULT 7,
   p_email_log_days integer DEFAULT 90,
-  p_ai_task_days integer DEFAULT 30,
   p_code_days integer DEFAULT 7
 )
 RETURNS jsonb
@@ -69,24 +83,23 @@ AS $$
 DECLARE
   v_codes bigint := 0;
   v_http bigint := 0;
+  v_metrics bigint := 0;
+  v_tcp bigint := 0;
   v_email bigint := 0;
-  v_ai bigint := 0;
 BEGIN
-  -- Expired email verification codes (> p_code_days)
   IF to_regclass('public.email_verification_codes') IS NOT NULL THEN
     DELETE FROM public.email_verification_codes
     WHERE expires_at < now() - make_interval(days => GREATEST(p_code_days, 1));
     GET DIAGNOSTICS v_codes = ROW_COUNT;
   END IF;
 
-  -- Cold HTTP access logs (> p_http_days)
   IF to_regclass('public.http_access_logs') IS NOT NULL AND to_regclass('archive.http_access_logs') IS NOT NULL THEN
     WITH moved AS (
       DELETE FROM public.http_access_logs
       WHERE ctid IN (
         SELECT ctid FROM public.http_access_logs
-        WHERE created_at < now() - make_interval(days => GREATEST(p_http_days, 7))
-        LIMIT 50000
+        WHERE ts < now() - make_interval(days => GREATEST(p_http_days, 3))
+        LIMIT 200000
       )
       RETURNING *
     )
@@ -94,7 +107,34 @@ BEGIN
     GET DIAGNOSTICS v_http = ROW_COUNT;
   END IF;
 
-  -- Cold email send logs (> p_email_log_days)
+  IF to_regclass('public.system_metrics') IS NOT NULL AND to_regclass('archive.system_metrics') IS NOT NULL THEN
+    WITH moved AS (
+      DELETE FROM public.system_metrics
+      WHERE ctid IN (
+        SELECT ctid FROM public.system_metrics
+        WHERE captured_at < now() - make_interval(days => GREATEST(p_metrics_days, 3))
+        LIMIT 50000
+      )
+      RETURNING *
+    )
+    INSERT INTO archive.system_metrics SELECT * FROM moved;
+    GET DIAGNOSTICS v_metrics = ROW_COUNT;
+  END IF;
+
+  IF to_regclass('public.tcp_snapshots') IS NOT NULL AND to_regclass('archive.tcp_snapshots') IS NOT NULL THEN
+    WITH moved AS (
+      DELETE FROM public.tcp_snapshots
+      WHERE ctid IN (
+        SELECT ctid FROM public.tcp_snapshots
+        WHERE captured_at < now() - make_interval(days => GREATEST(p_tcp_days, 3))
+        LIMIT 50000
+      )
+      RETURNING *
+    )
+    INSERT INTO archive.tcp_snapshots SELECT * FROM moved;
+    GET DIAGNOSTICS v_tcp = ROW_COUNT;
+  END IF;
+
   IF to_regclass('public.email_send_logs') IS NOT NULL AND to_regclass('archive.email_send_logs') IS NOT NULL THEN
     WITH moved AS (
       DELETE FROM public.email_send_logs
@@ -109,31 +149,16 @@ BEGIN
     GET DIAGNOSTICS v_email = ROW_COUNT;
   END IF;
 
-  -- Finished AI tasks (> p_ai_task_days)
-  IF to_regclass('public.ai_tasks') IS NOT NULL AND to_regclass('archive.ai_tasks') IS NOT NULL THEN
-    WITH moved AS (
-      DELETE FROM public.ai_tasks
-      WHERE ctid IN (
-        SELECT ctid FROM public.ai_tasks
-        WHERE status IN ('done', 'failed', 'completed')
-          AND created_at < now() - make_interval(days => GREATEST(p_ai_task_days, 7))
-        LIMIT 20000
-      )
-      RETURNING *
-    )
-    INSERT INTO archive.ai_tasks SELECT * FROM moved;
-    GET DIAGNOSTICS v_ai = ROW_COUNT;
-  END IF;
-
   RETURN jsonb_build_object(
     'ran_at', now(),
     'deleted_expired_codes', v_codes,
     'archived_http_logs', v_http,
-    'archived_email_logs', v_email,
-    'archived_ai_tasks', v_ai
+    'archived_system_metrics', v_metrics,
+    'archived_tcp_snapshots', v_tcp,
+    'archived_email_logs', v_email
   );
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.run_heika_archive_batch(integer, integer, integer, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.run_heika_archive_batch(integer, integer, integer, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.run_heika_archive_batch(integer, integer, integer, integer, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.run_heika_archive_batch(integer, integer, integer, integer, integer) TO service_role;
