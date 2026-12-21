@@ -40,7 +40,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
   ],
   access: [
     { title: "网络访问", items: ["ip-rules"] },
-    { title: "账号能力", items: ["account-limits"] },
+    { title: "账号能力", items: ["account-limits", "video-beta"] },
     { title: "内容拦截", items: ["keywords"] },
   ],
   business: [
@@ -126,6 +126,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   traffic: "流量分析",
   "ip-rules": "IP 规则",
   "account-limits": "账号限制",
+  "video-beta": "视频 Beta 权限",
   services: "服务状态",
   deployments: "部署记录",
   emergency: "紧急控制",

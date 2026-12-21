@@ -31,9 +31,34 @@ export async function GET(req: NextRequest) {
         .order("created_at", { ascending: false })
         .limit(100),
     ]);
+    const rawGrants = grantsRes.data || [];
+    const userIds = [...new Set([
+      ...rawGrants.map((g) => String(g.user_id || "")),
+      ...(codesRes.data || []).map((c) => String(c.redeemed_by || "")),
+    ].filter(Boolean))];
+    const profilesMap = new Map<string, { nickname: string; role: string }>();
+    if (userIds.length) {
+      const { data: profs } = await admin
+        .from("profiles")
+        .select("id,nickname,role")
+        .in("id", userIds);
+      for (const p of profs || []) {
+        profilesMap.set(String(p.id), {
+          nickname: String(p.nickname || "未命名用户"),
+          role: String(p.role || "member"),
+        });
+      }
+    }
     return {
-      grants: grantsRes.data || [],
-      codes: codesRes.data || [],
+      grants: rawGrants.map((g) => ({
+        ...g,
+        nickname: profilesMap.get(String(g.user_id))?.nickname || null,
+        role: profilesMap.get(String(g.user_id))?.role || null,
+      })),
+      codes: (codesRes.data || []).map((c) => ({
+        ...c,
+        redeemed_by_name: c.redeemed_by ? profilesMap.get(String(c.redeemed_by))?.nickname || null : null,
+      })),
     };
   });
 }

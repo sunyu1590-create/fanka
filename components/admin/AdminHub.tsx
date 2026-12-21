@@ -49,6 +49,7 @@ import {
   UserCheck,
   UserCog,
   Users,
+  Video,
   Wallet,
   Wrench,
   type LucideIcon,
@@ -101,6 +102,7 @@ const DESCRIPTIONS: Record<string, string> = {
   traffic: "资源类型、接口与网络层流量",
   "ip-rules": "黑白名单、封禁与限速",
   "account-limits": "账号级能力限制，避免误封共享 IP",
+  "video-beta": "视频发布 Beta 白名单、手动开通与 HKV 邀请码管理",
   services: "服务健康、运行时间与操作",
   deployments: "部署版本与历史记录",
   emergency: "维护模式与单项功能启停",
@@ -173,6 +175,7 @@ const ITEM_META: Record<string, { icon: LucideIcon; tone: IconTone }> = {
   // access
   "ip-rules": { icon: ShieldAlert, tone: "coral" },
   "account-limits": { icon: Lock, tone: "amber" },
+  "video-beta": { icon: Video, tone: "violet" },
   keywords: { icon: Flag, tone: "violet" },
   // business
   users: { icon: Users, tone: "blue" },

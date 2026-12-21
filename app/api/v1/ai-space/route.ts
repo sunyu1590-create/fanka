@@ -9,6 +9,7 @@ import { signPostMedia } from "@/lib/server/media";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
 import { cardRarityTier } from "@/lib/progression";
 import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
+import { getVideoBetaAccess } from "@/lib/server/video-beta";
 
 const safeQuery = (value: string) => value.replace(/[%,_()."\\*]/g, "").slice(0, 60);
 const validType = (value: unknown): value is AiContentType => AI_CONTENT_TYPES.includes(value as AiContentType);
@@ -123,8 +124,11 @@ export async function POST(req: NextRequest) {
     dbError(typeState.error);
     if (!typeState.data?.enabled) throw new ApiError(400, "此 AI 资源类型已暂停发布");
     const usageScenarios = parseScenarios(body.usageScenarios);
+    const hasVideoPath = Array.isArray(body.mediaPaths) && body.mediaPaths.some((p) => typeof p === "string" && /\.(?:mp4|webm)$/i.test(p));
     const title = action === "submit" ? textField(body.title, "标题", 1, 80) : String(body.title || "").trim().slice(0, 80) || "新建 AI 内容";
-    const content = action === "submit" ? textField(body.body, "正文", 1, 5000) : String(body.body || "").trim().slice(0, 5000) || "待补充正文";
+    const content = action === "submit"
+      ? (hasVideoPath ? String(body.body ?? "").trim().slice(0, 5000) : textField(body.body, "正文", 1, 5000))
+      : String(body.body || "").trim().slice(0, 5000) || "待补充正文";
     const categoryName = typeof body.category === "string" ? body.category.trim() : "";
     if (!categoryName) throw new ApiError(400, "请选择 AI 分类");
     const category = await db.from("interest_tags").select("id,name").eq("name", categoryName).eq("channel", "ai").eq("kind", "category").eq("active", true).eq("moderation_status", "approved").is("merged_into_id", null).maybeSingle();
@@ -150,7 +154,11 @@ export async function POST(req: NextRequest) {
     if (Array.isArray(body.mediaPaths) && body.mediaPaths.some((path) => typeof path !== "string")) throw new ApiError(400, "媒体列表格式无效");
     const mediaPaths = Array.isArray(body.mediaPaths) ? [...new Set(body.mediaPaths.filter((path): path is string => typeof path === "string"))] : [];
     const split = splitPostMediaPaths(mediaPaths);
-    if (split.images.length > 9 || split.videos.length > 1 || (split.videos.length && split.images.length) || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "媒体无效；最多 9 张图片或 1 段视频");
+    if (split.images.length > 9 || split.videos.length > 1 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "媒体无效；最多 9 张图片与 1 段视频");
+    if (split.videos.length) {
+      const beta = await getVideoBetaAccess(user!.id);
+      if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
+    }
     if (action === "submit" && mediaPaths.length) {
       const stored = await signPostMedia(db, mediaPaths, 60);
       if (stored.error || stored.data?.length !== mediaPaths.length || stored.data.some((item) => !item.signedUrl)) throw new ApiError(409, "媒体尚未同步完成，请重试上传");

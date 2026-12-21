@@ -20,6 +20,7 @@ import { postAttachments, withPostAttachments } from "@/lib/server/post-attachme
 import { rebuildPostMedia } from "@/lib/server/media-assets";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
 import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
+import { getVideoBetaAccess } from "@/lib/server/video-beta";
 const mediaVariants = (path: string) => {
   const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp|gif)$/i);
   return match ? [`${match[1]}${match[2]}-480.webp`, `${match[1]}${match[2]}-960.webp`] : [];
@@ -406,7 +407,11 @@ export async function POST(req: NextRequest) {
       if (Array.isArray(b.mediaPaths)) {
         const mediaPaths = [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))];
         const splitMedia = splitPostMediaPaths(mediaPaths);
-        if (splitMedia.videos.length || splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "草稿图片无效；最多添加 9 张图片");
+        if (splitMedia.videos.length > 1 || splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "草稿媒体无效；最多添加 9 张图片与 1 段视频");
+        if (splitMedia.videos.length) {
+          const beta = await getVideoBetaAccess(user!.id);
+          if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
+        }
         if (mediaPaths.length) {
           const storedMedia = await signPostMedia(db, mediaPaths, 60);
           dbError(storedMedia.error);
@@ -426,9 +431,12 @@ export async function POST(req: NextRequest) {
         : uuid(b.submissionKey, "提交编号");
       const publishMediaPaths = Array.isArray(b.mediaPaths) ? [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))] : [];
       const publishMedia = splitPostMediaPaths(publishMediaPaths);
-      if (publishMedia.videos.length) throw new ApiError(410, "视频上传功能已下线，请发布图文内容");
-      if (publishMedia.images.length > 9 || publishMediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) {
-        throw new ApiError(400, "投稿媒体无效；一篇内容最多添加 9 张图片");
+      if (publishMedia.videos.length > 1 || publishMedia.images.length > 9 || publishMediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) {
+        throw new ApiError(400, "投稿媒体无效；一篇内容最多添加 9 张图片与 1 段视频");
+      }
+      if (publishMedia.videos.length) {
+        const beta = await getVideoBetaAccess(user!.id);
+        if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
       }
       if (publishMediaPaths.length) {
         const uploaded = await signPostMedia(db, publishMediaPaths, 60);
@@ -446,7 +454,7 @@ export async function POST(req: NextRequest) {
       const clientId = b.id === undefined || b.id === null || b.id === "" ? null : Number(b.id);
       if (clientId !== null && (!Number.isSafeInteger(clientId) || clientId < 1)) throw new ApiError(400, "草稿编号无效");
       const title = textField(b.title, "标题", 1, 80);
-      const body = textField(b.body, "正文", 1, 5000);
+      const body = publishMedia.videos.length ? String(b.body ?? "").trim().slice(0, 5000) : textField(b.body, "正文", 1, 5000);
       const checkedTopics = validateTopicNames(b.topics);
       if (checkedTopics.error) throw new ApiError(400, checkedTopics.error);
       const submissionKey = clientId === null ? suppliedSubmissionKey : null;
@@ -501,8 +509,11 @@ export async function POST(req: NextRequest) {
         dbError(oldMedia.error);
         const mediaPaths = Array.isArray(b.mediaPaths) ? [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))] : (oldMedia.data || []).map((item) => item.storage_path);
         const splitMedia = splitPostMediaPaths(mediaPaths);
-        if (splitMedia.videos.length) throw new ApiError(410, "视频上传功能已下线，请发布图文内容");
-        if (splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "投稿媒体无效；一篇内容最多 9 张图片");
+        if (splitMedia.videos.length > 1 || splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "投稿媒体无效；一篇内容最多 9 张图片与 1 段视频");
+        if (splitMedia.videos.length) {
+          const beta = await getVideoBetaAccess(user!.id);
+          if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
+        }
         if (mediaPaths.length) {
           const storedMedia = await signPostMedia(db, mediaPaths, 60);
           dbError(storedMedia.error);
@@ -571,9 +582,12 @@ export async function POST(req: NextRequest) {
       if (Array.isArray(b.mediaPaths)) {
         const mediaPaths = [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))];
         const splitMedia = splitPostMediaPaths(mediaPaths);
-        if (splitMedia.videos.length) throw new ApiError(410, "视频上传功能已下线，请发布图文内容");
-        if (splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes("..")))
-          throw new ApiError(400, "投稿媒体无效；一篇内容最多 9 张图片");
+        if (splitMedia.videos.length > 1 || splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes("..")))
+          throw new ApiError(400, "投稿媒体无效；一篇内容最多 9 张图片与 1 段视频");
+        if (splitMedia.videos.length) {
+          const beta = await getVideoBetaAccess(user!.id);
+          if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
+        }
         const rebuilt = await rebuildPostMedia(db, user!.id, postId, mediaPaths);
         if (rebuilt.error) dbError(rebuilt.error);
         if (!rebuilt.verified) throw new ApiError(409, `图片尚未上传完成或已失效，请重新上传后再发布（缺失 ${rebuilt.missing.length} 项）`);

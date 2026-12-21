@@ -55,6 +55,7 @@ import {
   Megaphone,
   FileText,
   ListTree,
+  Video,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 const AnnouncementAdmin = dynamic(() => import("./AnnouncementAdmin"), { loading: () => <div className="empty">正在加载公告管理…</div> });
@@ -178,6 +179,7 @@ import type { SettingsDetail } from "./SettingsHome";
 const CuratedPlaybackSettings = dynamic(() => import("./CuratedPlaybackSettings"), { loading: () => <div className="empty">正在加载…</div> });
 const PostChangelogErrata = dynamic(() => import("./PostChangelogErrata"), { loading: () => null });
 import ComposerHelpSheet from "./ComposerHelpSheet";
+import VideoBetaGateCard from "./VideoBetaGateCard";
 const MotionSettings = dynamic(() => import("./MotionSettings"), { loading: () => <div className="empty">正在加载…</div> });
 import { closeNativeWebView } from "@/lib/native-bridge";
 import { readMotionSettings, motionDuration, prefersReducedMotion, type MotionSettings as MotionSettingsValue } from "@/lib/motion";
@@ -960,6 +962,10 @@ export default function Community({
     [attachmentError, setAttachmentError] = useState(""),
     [composerValidation, setComposerValidation] = useState<"" | "title" | "body">(""),
     [uploadingImages, setUploadingImages] = useState(false),
+    [videoBetaAccess, setVideoBetaAccess] = useState<{ checked: boolean; allowed: boolean; source: string | null }>({ checked: false, allowed: false, source: null }),
+    [videoGateOpen, setVideoGateOpen] = useState(false),
+    [composerVideo, setComposerVideo] = useState<{ id: string; path: string | null; previewUrl: string; name: string; originalSize: number; finalSize: number | null; status: "uploading" | "ready" | "error"; progress: number; phase?: "uploading" | "compressing"; error?: string } | null>(null),
+    [autoClassifyHint, setAutoClassifyHint] = useState(""),
     [coverIndex, setCoverIndex] = useState(0),
     [, setDraftSaved] = useState(false),
     [composerEditingPublished, setComposerEditingPublished] = useState(false),
@@ -3535,9 +3541,147 @@ export default function Community({
     pendingAttachmentFiles.current.clear();
     setComposerCheckPhase("idle");
   };
+  const composerVideoAbortRef = useRef<(() => void) | null>(null);
+  const autoClassifyTimerRef = useRef<number | null>(null);
+  const runAutoClassify = useCallback(async (fileName = "") => {
+    if (!accountId || composerTagTouchedRef.current || composerEditingPublished) return;
+    const t = title.trim();
+    const b = body.trim();
+    if (`${t} ${b} ${fileName}`.trim().length < 2) return;
+    const available = writeChannel === "ai"
+      ? aiCategories.filter((item) => item.kind === "category").map((item) => item.name)
+      : (communityCategories.length ? communityCategories : [...tags]);
+    try {
+      const res = await cloudRequest("/api/v1/posts/auto-classify", {
+        title: t,
+        body: b,
+        fileName,
+        availableCategories: available,
+      }) as { category?: string | null; topics?: string[]; source?: "ai" | "none" } | null;
+      if (composerTagTouchedRef.current) return;
+      if (res?.source === "ai" && res.category) {
+        setWriteTag(res.category);
+        if (Array.isArray(res.topics) && res.topics.length) {
+          setWriteTopics((cur) => [...new Set([...res.topics!, ...cur])].slice(0, 5));
+        }
+        setAutoClassifyHint(`AI 已自动归类：${res.category}`);
+      } else {
+        setAutoClassifyHint("未自动识别分类，请在「更多发布设置」手动选择");
+      }
+    } catch {
+      // 忽略自动分类异常，不阻塞发布
+    }
+  }, [accountId, body, communityCategories, aiCategories, composerEditingPublished, title, writeChannel]);
+  const cancelComposerVideo = useCallback(() => {
+    if (composerVideoAbortRef.current) {
+      composerVideoAbortRef.current();
+      composerVideoAbortRef.current = null;
+    }
+    setComposerVideo((cur) => {
+      if (cur?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(cur.previewUrl);
+      return null;
+    });
+    setAutoClassifyHint("");
+  }, []);
+  const chooseComposerVideo = useCallback(async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file || isPublishing) return;
+    if (!accountId) { toast("请先登录后再上传视频"); return; }
+    if (!videoBetaAccess.allowed) { setVideoGateOpen(true); return; }
+    const lowerName = file.name.toLowerCase();
+    const mime = file.type.toLowerCase();
+    const validType = mime === "video/mp4" || mime === "video/webm" || lowerName.endsWith(".mp4") || lowerName.endsWith(".webm");
+    if (!validType) { toast("仅支持 MP4 或 WebM 格式视频"); return; }
+    const MAX_RAW_VIDEO = 200 * 1024 * 1024;
+    if (!file.size || file.size > MAX_RAW_VIDEO) { toast("视频大小需在 200 MB 以内（上传后自动压制至 40 MB 内）"); return; }
+
+    cancelComposerVideo();
+    const uploadId = crypto.randomUUID();
+    const previewUrl = URL.createObjectURL(file);
+    setComposerVideo({
+      id: uploadId,
+      path: null,
+      previewUrl,
+      name: file.name,
+      originalSize: file.size,
+      finalSize: null,
+      status: "uploading",
+      progress: 0,
+      phase: "uploading",
+    });
+    void runAutoClassify(file.name);
+
+    try {
+      const db = await browserDb();
+      const { data: sessionData } = await db.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("登录状态已失效，请重新登录");
+
+      const form = new FormData();
+      form.append("file", file);
+      form.append("upload_id", uploadId);
+      form.append("kind", "post_video");
+      form.append("staging", "1");
+      form.append("client_type", "web");
+
+      const xhr = new XMLHttpRequest();
+      composerVideoAbortRef.current = () => xhr.abort();
+
+      const payload = await new Promise<{ path: string; byte_size?: number; original_byte_size?: number }>((resolve, reject) => {
+        xhr.open("POST", "/api/v1/media");
+        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+        xhr.upload.onprogress = (evt) => {
+          if (!evt.lengthComputable) return;
+          const pct = Math.min(92, Math.round((evt.loaded / evt.total) * 92));
+          setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: pct, phase: pct >= 92 ? "compressing" : "uploading" } : cur);
+        };
+        xhr.upload.onload = () => {
+          setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: 95, phase: "compressing" } : cur);
+        };
+        xhr.onload = () => {
+          let json: { data?: { path?: string; byte_size?: number; original_byte_size?: number }; error?: { message?: string } | string } | null = null;
+          try { json = JSON.parse(xhr.responseText); } catch { /* ignore */ }
+          if (xhr.status >= 200 && xhr.status < 300 && json?.data?.path) {
+            resolve({ path: json.data.path, byte_size: json.data.byte_size, original_byte_size: json.data.original_byte_size });
+            return;
+          }
+          const errMsg = typeof json?.error === "string" ? json.error : json?.error?.message || `视频上传失败 (${xhr.status})`;
+          reject(new Error(errMsg));
+        };
+        xhr.onerror = () => reject(new Error("网络异常，视频上传失败"));
+        xhr.onabort = () => reject(new Error("__ABORTED__"));
+        xhr.send(form);
+      });
+
+      composerVideoAbortRef.current = null;
+      setComposerVideo((cur) => cur && cur.id === uploadId ? {
+        ...cur,
+        path: payload.path,
+        finalSize: payload.byte_size ?? null,
+        status: "ready",
+        progress: 100,
+        phase: undefined,
+      } : cur);
+      toast("视频已上传并压制完成");
+    } catch (err) {
+      composerVideoAbortRef.current = null;
+      const msg = err instanceof Error ? err.message : "视频上传失败";
+      if (msg === "__ABORTED__") return;
+      setComposerVideo((cur) => cur && cur.id === uploadId ? {
+        ...cur,
+        status: "error",
+        progress: 0,
+        phase: undefined,
+        error: msg,
+      } : cur);
+      toast(msg);
+    }
+  }, [accountId, cancelComposerVideo, isPublishing, runAutoClassify, videoBetaAccess.allowed]);
   /** 清空编辑区（结果页「再写一篇 / 完成」时调用），图片 objectURL 在此时才释放。 */
   const resetComposer = () => {
     composerImages.forEach((image) => { if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url); });
+    cancelComposerVideo();
+    setVideoGateOpen(false);
     preuploadRef.current.clear();
     setComposerImages([]);
     setTitle("");
@@ -3596,7 +3740,9 @@ export default function Community({
   const publish = async () => {
     if (publishInFlight.current) return;
     if (!title.trim()) { setComposerValidation("title"); toast("请先填写标题"); document.querySelector<HTMLTextAreaElement>(".composer-title-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-    if (!body.trim()) { setComposerValidation("body"); toast("请先填写正文"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (!body.trim() && composerVideo?.status !== "ready") { setComposerValidation("body"); toast("请先填写正文或上传视频"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (composerVideo?.status === "uploading") { toast("视频正在上传压制，请稍候"); return; }
+    if (composerVideo?.status === "error") { toast("请先移除或重新上传失败的视频"); return; }
     publishInFlight.current = true;
     setIsPublishing(true);
     const failPreflight = (message: string) => {
@@ -3728,7 +3874,10 @@ export default function Community({
           totalBytes: state.totalBytes,
         }, uploadManager.snapshot().speedBps);
       });
-      const mediaPaths = uploaded.map((image) => image.path!);
+      const mediaPaths = [
+        ...uploaded.map((image) => image.path!),
+        ...(composerVideo?.status === "ready" && composerVideo.path ? [composerVideo.path] : []),
+      ];
       if (publishTaskKey) publishTaskManager.update(publishTaskKey, {
         status: "verifying_media",
         step: "图片就绪，开始校验媒体",
@@ -3803,7 +3952,27 @@ export default function Community({
   useEffect(() => {
     if (modal !== "write") return;
     void refreshAttachmentQuota();
-  }, [modal, writeChannel]);
+    if (accountId) {
+      cloudRequest("/api/v1/video-beta")
+        .then((res) => {
+          const d = res as { allowed?: boolean; source?: string | null } | null;
+          setVideoBetaAccess({ checked: true, allowed: Boolean(d?.allowed), source: d?.source ?? null });
+        })
+        .catch(() => setVideoBetaAccess((cur) => ({ ...cur, checked: true })));
+    } else {
+      setVideoBetaAccess({ checked: true, allowed: false, source: null });
+    }
+  }, [modal, writeChannel, accountId]);
+  useEffect(() => {
+    if (modal !== "write" || !composerVideo || composerTagTouchedRef.current) return;
+    if (autoClassifyTimerRef.current !== null) window.clearTimeout(autoClassifyTimerRef.current);
+    autoClassifyTimerRef.current = window.setTimeout(() => {
+      void runAutoClassify(composerVideo.name);
+    }, 600);
+    return () => {
+      if (autoClassifyTimerRef.current !== null) window.clearTimeout(autoClassifyTimerRef.current);
+    };
+  }, [modal, composerVideo, title, runAutoClassify]);
 
   /**
    * 附件也保持本地：选中时只记录文件与占位路径，
@@ -4256,7 +4425,9 @@ export default function Community({
     // 本地校验通过后直接进入前台发布会话；发布期间不提供浏览其他页面的入口。
     if (publishInFlight.current || isPublishing) return;
     if (!title.trim()) { setComposerValidation("title"); toast("请先填写标题"); document.querySelector<HTMLTextAreaElement>(".composer-title-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-    if (!body.trim()) { setComposerValidation("body"); toast("请先填写正文"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (!body.trim() && composerVideo?.status !== "ready") { setComposerValidation("body"); toast("请先填写正文或上传视频"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (composerVideo?.status === "uploading") { toast("视频正在上传压制，请稍候"); return; }
+    if (composerVideo?.status === "error") { toast("请先移除或重新上传失败的视频"); return; }
     if (!writeTag.trim()) { toast("请选择内容分类"); return; }
     if (!accountId) { void flushComposerDraft.current().catch(()=>{}); toast("请先在消息页面登录，当前输入会保留"); return; }
     if (composerMediaLoadFailed) { toast("附件列表尚未恢复，请先重试读取附件"); return; }
@@ -8099,11 +8270,12 @@ export default function Community({
                     <span className={title.trim() ? "is-ready" : ""}>标题</span>
                     <span className={body.trim() ? "is-ready" : ""}>正文</span>
                     <span className={composerImages.length > 0 ? "is-ready" : ""}>配图 {composerImages.length}/9</span>
+                    {composerVideo?.status === "ready" && <span className="is-ready">视频</span>}
                   </div>
                 </div>
                 <section
-                  className="composer-media-picker is-single"
-                  aria-label="选择图片"
+                  className="composer-media-picker"
+                  aria-label="选择图片或视频"
                   onDragOver={(event) => {
                     event.preventDefault();
                     event.currentTarget.classList.add("is-dragover");
@@ -8114,8 +8286,13 @@ export default function Community({
                   onDrop={(event) => {
                     event.preventDefault();
                     event.currentTarget.classList.remove("is-dragover");
-                    if (!uploadingImages && composerImages.length < 9 && event.dataTransfer.files?.length) {
-                      void chooseComposerImages(event.dataTransfer.files);
+                    const dropped = event.dataTransfer.files;
+                    if (!dropped?.length) return;
+                    const first = dropped[0];
+                    if (first.type.startsWith("video/") || /\.(mp4|webm)$/i.test(first.name)) {
+                      void chooseComposerVideo(dropped);
+                    } else if (!uploadingImages && composerImages.length < 9) {
+                      void chooseComposerImages(dropped);
                     }
                   }}
                 >
@@ -8123,11 +8300,68 @@ export default function Community({
                     <label className={`composer-media-choice${composerImages.length ? " selected" : ""}${composerImages.length >= 9 ? " disabled" : ""}`}>
                       <input type="file" accept="image/*,.heic,.heif,.avif,.bmp,.tif,.tiff,.jfif,.webp,.png,.jpg,.jpeg,.gif,.ico" multiple disabled={uploadingImages || composerImages.length >= 9} onChange={(event) => { void chooseComposerImages(event.target.files); event.currentTarget.value = ""; }} />
                       <span className="composer-media-choice-icon"><ImagePlus size={20}/></span>
-                      <span className="composer-media-choice-copy"><strong>图片与封面（支持拖拽）</strong><small>{composerImages.length >= 9 ? "已达最多 9 张" : composerImages.length ? `已选 ${composerImages.length}/9` : "支持常见图片格式，自动转 WebP · 最多 9 张"}</small></span>
+                      <span className="composer-media-choice-copy"><strong>图片与封面</strong><small>{composerImages.length >= 9 ? "已达上限" : composerImages.length ? `已选 ${composerImages.length}/9` : "自动转 WebP"}</small></span>
                       <span className="composer-media-choice-mark">{composerImages.length ? `${composerImages.length}/9` : "选择"}</span>
                     </label>
+                    {videoBetaAccess.allowed ? (
+                      <label className={`composer-media-choice${composerVideo?.status === "ready" ? " selected" : ""}`}>
+                        <input type="file" accept="video/mp4,video/webm,.mp4,.webm" disabled={isPublishing || composerVideo?.status === "uploading"} onChange={(event) => { void chooseComposerVideo(event.target.files); event.currentTarget.value = ""; }} />
+                        <span className="composer-media-choice-icon"><Video size={20}/></span>
+                        <span className="composer-media-choice-copy"><strong>视频（Beta）</strong><small>{composerVideo?.status === "ready" ? "已就绪" : composerVideo?.status === "uploading" ? (composerVideo.phase === "compressing" ? "压制中…" : `${composerVideo.progress}%`) : "MP4/WebM ≤200MB"}</small></span>
+                        <span className="composer-media-choice-mark">{composerVideo?.status === "ready" ? "替换" : "选择"}</span>
+                      </label>
+                    ) : (
+                      <button type="button" className="composer-media-choice is-locked" onClick={() => { if (!accountId) { toast("请先登录后再申请或解锁视频 Beta"); return; } setVideoGateOpen((v) => !v); }}>
+                        <span className="composer-media-choice-icon"><Video size={20}/></span>
+                        <span className="composer-media-choice-copy"><strong>视频（Beta）</strong><small>{videoBetaAccess.checked ? "输入邀请码解锁" : "检查权限中…"}</small></span>
+                        <span className="composer-media-choice-mark">解锁</span>
+                      </button>
+                    )}
                   </div>
                 </section>
+                {videoGateOpen && !videoBetaAccess.allowed && (
+                  <div style={{ marginBottom: 12 }}>
+                    <VideoBetaGateCard
+                      onNotice={toast}
+                      onUnlocked={() => {
+                        setVideoBetaAccess({ checked: true, allowed: true, source: "invite" });
+                        setVideoGateOpen(false);
+                      }}
+                    />
+                  </div>
+                )}
+                {composerVideo && (
+                  <div className="composer-video-card" role="status" aria-live="polite">
+                    <button
+                      type="button"
+                      className="composer-video-thumb"
+                      aria-label="预览视频"
+                      onClick={() => openMediaViewer({ items: [{ url: composerVideo.previewUrl, type: "video", title: title.trim() || composerVideo.name }] })}
+                    >
+                      <video src={composerVideo.previewUrl} muted playsInline preload="metadata" />
+                      <span className="composer-video-badge">视频</span>
+                    </button>
+                    <div className="composer-video-meta">
+                      <strong>{composerVideo.name}</strong>
+                      <small>
+                        {composerVideo.status === "uploading"
+                          ? (composerVideo.phase === "compressing" ? "云端自适应压制至 ≤40 MB…" : `正在上传 ${composerVideo.progress}%`)
+                          : composerVideo.status === "ready"
+                            ? `${(composerVideo.originalSize / 1024 / 1024).toFixed(1)} MB${composerVideo.finalSize ? ` → ${(composerVideo.finalSize / 1024 / 1024).toFixed(1)} MB` : ""}`
+                            : composerVideo.error || "上传失败"}
+                      </small>
+                      {composerVideo.status === "uploading" && (
+                        <progress max={100} value={composerVideo.progress} aria-label={`视频上传 ${composerVideo.progress}%`} />
+                      )}
+                    </div>
+                    <button type="button" className="composer-video-remove" onClick={cancelComposerVideo} aria-label={composerVideo.status === "uploading" ? "取消上传视频" : "移除视频"}>
+                      {composerVideo.status === "uploading" ? "取消" : <X size={14} />}
+                    </button>
+                  </div>
+                )}
+                {autoClassifyHint && composerVideo && (
+                  <p className="composer-auto-classify-hint">{autoClassifyHint}</p>
+                )}
                 {composerImages.length > 0 && <ComposerMediaStrip images={composerImages} coverIndex={coverIndex} busy={isPublishing} onSelect={setComposerMediaId} onRetry={(id) => void retryComposerImage(id)} onRemove={(id) => { const idx = composerImages.findIndex((item) => item.id === id); if (idx >= 0) void removeComposerImage(idx); }} onMove={reorderComposerImages} onAdd={(files) => void chooseComposerImages(files)}/>}
                 {imageUploadProgress && imageUploadProgress.phase !== "done" && <div className="composer-upload-progress" role="status" aria-live="polite">
                   <div><span>{imageUploadProgress.phase === "processing" ? "服务器正在生成缩略图…" : `正在上传图片 ${imageUploadProgress.done}/${imageUploadProgress.total}`}</span><b>{imageUploadProgress.percent}%</b></div>

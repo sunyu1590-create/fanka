@@ -50,7 +50,7 @@ const SECTIONS_BY_TAB: Record<AdminTab, readonly string[]> = {
     "tcp", "ips", "network-notice", "services", "deployments", "emergency",
     "alerts", "alert-rules",
   ],
-  access: ["access", "ip-rules", "account-limits", "keywords"],
+  access: ["access", "ip-rules", "account-limits", "video-beta", "keywords"],
   review: [
     "review", "apps-center", "ai-review", "content", "decor-review",
     "review-stats", "review-policy",

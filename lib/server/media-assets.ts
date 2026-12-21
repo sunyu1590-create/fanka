@@ -132,12 +132,16 @@ export async function rebuildPostMedia(
 ): Promise<{ error: { message: string; code?: string } | null; verified: boolean; missing: string[] }> {
   const paths = [...new Set(mediaPaths)];
   const images = paths.filter((path) => !isVideoMediaPath(path));
-  const verifyTargets = images.flatMap((path) => {
-    const derived = derivedVariantPaths(path);
-    return derived ? [path, derived.thumbnail, derived.retina] : [path];
-  });
+  const videos = paths.filter((path) => isVideoMediaPath(path));
+  const verifyTargets = [
+    ...images.flatMap((path) => {
+      const derived = derivedVariantPaths(path);
+      return derived ? [path, derived.thumbnail, derived.retina] : [path];
+    }),
+    ...videos,
+  ];
   const verify = await verifyStoredMedia(db, verifyTargets);
-  const { rows: assetRows, error: claimError } = await claimMediaAssets(db, userId, postId, images);
+  const { rows: assetRows, error: claimError } = await claimMediaAssets(db, userId, postId, paths);
   if (claimError) return { error: claimError as { message: string; code?: string }, verified: false, missing: verify.missing };
 
   const previous = await db.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path,width,height").eq("post_id", postId);

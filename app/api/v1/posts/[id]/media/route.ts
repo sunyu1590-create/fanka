@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server";
 import { context, jsonBody, textField, uuid, dbError, respond, ApiError } from "@/lib/server/api";
 import { mediaBucketForPath, isVideoMediaPath } from "@/lib/media-path";
+import { getVideoBetaAccess } from "@/lib/server/video-beta";
+import { MAX_COMPRESSED_VIDEO_BYTES } from "@/lib/server/video-compression";
 
-const allowedImagePath = (path: string) => /\.(?:jpg|png|webp)$/i.test(path);
+const allowedImagePath = (path: string) => /\.(?:jpg|png|webp|gif)$/i.test(path);
 const thumbnailPaths = (path: string) => {
-  const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp)$/i);
+  const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp|gif)$/i);
   return match ? { thumbnail: `${match[1]}${match[2]}-480.webp`, retina: `${match[1]}${match[2]}-960.webp` } : null;
 };
 
@@ -16,9 +18,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const path = textField(body.path, "媒体路径", 1, 300);
     if (!path.startsWith(`${user!.id}/`) || path.includes("..")) throw new ApiError(403, "媒体不属于当前用户");
     const video = isVideoMediaPath(path);
-    if (video) throw new ApiError(410, "视频上传功能已下线；历史视频作品仍可正常浏览");
-    if (!allowedImagePath(path)) throw new ApiError(400, "媒体格式无效");
-    if (body.media_type && body.media_type !== "image") throw new ApiError(400, "媒体类型与文件格式不符");
+    if (video) {
+      const beta = await getVideoBetaAccess(user!.id);
+      if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
+    } else if (!allowedImagePath(path)) {
+      throw new ApiError(400, "媒体格式无效");
+    }
+    if (body.media_type && body.media_type !== (video ? "video" : "image")) throw new ApiError(400, "媒体类型与文件格式不符");
     const sortOrder = Number(body.sort_order || 0);
     if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9) throw new ApiError(400, "媒体顺序无效");
 
@@ -35,9 +41,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const object = (objects || []).find((item) => item.name === basename);
     if (!object) throw new ApiError(400, "上传文件尚未完成，请等待上传成功");
     const mime = typeof object.metadata?.mimetype === "string" ? object.metadata.mimetype : null;
-    const expectedMimes = video ? ["video/mp4", "video/webm"] : ["image/jpeg", "image/png", "image/webp"];
+    const expectedMimes = video ? ["video/mp4", "video/webm"] : ["image/jpeg", "image/png", "image/webp", "image/gif"];
     if (mime && !expectedMimes.includes(mime)) throw new ApiError(400, "媒体内容类型无效");
-    if (video && Number(object.metadata?.size || 0) > 50 * 1024 * 1024) throw new ApiError(400, "视频不能超过 50 MB");
+    if (video && Number(object.metadata?.size || 0) > MAX_COMPRESSED_VIDEO_BYTES) throw new ApiError(400, "压缩后视频不能超过 40 MB");
 
     const { data: linked, error: linkedError } = await db.from("post_media").select("post_id,thumbnail_path,retina_thumbnail_path").eq("storage_path", path).maybeSingle();
     dbError(linkedError);
@@ -50,10 +56,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { data: media, error: mediaError } = await db.from("post_media").select("storage_path").eq("post_id", id);
     dbError(mediaError);
     const existing = (media || []).map((item) => item.storage_path).filter((item) => item !== path);
-    if (video && existing.some((item) => !isVideoMediaPath(item))) throw new ApiError(400, "视频与图片暂不能放在同一篇内容中，请先移除图片");
-    if (!video && existing.some(isVideoMediaPath)) throw new ApiError(400, "视频与图片暂不能放在同一篇内容中，请先移除视频");
-    const limit = video ? 1 : 9;
-    if (existing.length >= limit) throw new ApiError(400, video ? "一篇内容最多添加 1 个视频" : "一篇内容最多添加 9 张图片");
+    const existingVideos = existing.filter(isVideoMediaPath);
+    const existingImages = existing.filter((item) => !isVideoMediaPath(item));
+    if (video && existingVideos.length >= 1) throw new ApiError(400, "一篇内容最多添加 1 个视频");
+    if (!video && existingImages.length >= 9) throw new ApiError(400, "一篇内容最多添加 9 张图片");
 
     let thumbnailPath: string | null = linked?.thumbnail_path || null;
     let retinaPath: string | null = linked?.retina_thumbnail_path || null;
