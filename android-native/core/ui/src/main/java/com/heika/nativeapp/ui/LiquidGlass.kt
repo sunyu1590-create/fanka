@@ -778,32 +778,34 @@ fun HeikaLiquidGlassBox(
     }
 
     val rawAlpha = when {
-        !glassOn && blurOnlyMode -> (tintAlpha ?: if (dark) 0.58f else 0.72f)
-        !glassOn -> (tintAlpha ?: if (dark) 0.86f else 0.94f)
-        isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.64f else 0.78f)
+        !glassOn && blurOnlyMode -> (tintAlpha ?: if (dark) 0.62f else 0.74f)
+        !glassOn -> (tintAlpha ?: if (dark) 0.88f else 0.94f)
+        isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.72f else 0.84f)
         isMenuTier -> (tintAlpha ?: if (dark) 0.90f else 0.96f)
         hazeState != null -> {
-            // 优先遵循用户液态玻璃通透度，调用方传入的高不透明度只做温和折算，防止把玻璃压成脏灰塑料感。
-            if (tintAlpha != null) {
-                (tintAlpha * 0.42f + config.tintAlpha * 0.58f)
+            // 尊重用户统一液态玻璃设置，同时避免极低 tintAlpha 在视频/纯黑底上退化为纯透明线框。
+            val tuned = if (tintAlpha != null) {
+                (tintAlpha * 0.55f + config.tintAlpha * 0.45f)
             } else {
                 config.tintAlpha
             }
+            tuned.coerceAtLeast(if (dark) 0.28f else 0.42f)
         }
-        else -> (tintAlpha ?: if (dark) 0.80f else 0.88f)
+        else -> (tintAlpha ?: if (dark) 0.76f else 0.86f)
     }
     val effectiveAlpha = when {
-        isMenuTier -> rawAlpha.coerceIn(0.56f, 0.90f)
-        !glassOn && blurOnlyMode -> rawAlpha.coerceIn(0.28f, 0.86f)
-        !glassOn -> rawAlpha.coerceIn(0.24f, 0.96f)
-        else -> rawAlpha.coerceIn(if (dark) 0.10f else 0.18f, if (dark) 0.46f else 0.62f)
+        isMenuTier -> rawAlpha.coerceIn(0.62f, 0.94f)
+        hazeState == null -> rawAlpha.coerceIn(if (dark) 0.64f else 0.78f, 0.94f)
+        !glassOn && blurOnlyMode -> rawAlpha.coerceIn(0.42f, 0.88f)
+        !glassOn -> rawAlpha.coerceIn(0.38f, 0.96f)
+        else -> rawAlpha.coerceIn(if (dark) 0.28f else 0.42f, if (dark) 0.68f else 0.78f)
     }
 
     // 轻盈冷白镜面提亮层：替代闷灰实底，呈现苹果液态玻璃的清透光感。
     val hazeSpecularTint = if (dark) {
-        Color(0xFFEAF3FF).copy(alpha = if (isMenuTier) 0.04f else 0.085f)
+        Color(0xFFEAF3FF).copy(alpha = if (isMenuTier) 0.055f else 0.095f)
     } else {
-        Color.White.copy(alpha = if (isMenuTier) 0.18f else 0.28f)
+        Color.White.copy(alpha = if (isMenuTier) 0.20f else 0.30f)
     }
 
     val glassSurfaceMod = Modifier
@@ -823,47 +825,42 @@ fun HeikaLiquidGlassBox(
         modifier = if (clipContent) modifier.then(glassSurfaceMod) else modifier,
     ) {
         if (hazeState != null && (glassOn || blurOnlyMode)) {
-            val useLens = glassOn && shaderActive && resolvedRefractionH > 0.dp && resolvedRefractionAmt > 0.dp
-            // 渲染优先级最高 + 正确父子串联：
-            // 外层 AGSL 透镜容器包裹内层全量 backdrop hazeEffect，让强模糊后的底层画面真正经过边缘凸透镜折射、色散与 vibrancy 色彩提纯。
+            // 修复：不再将 hazeEffect 包裹在 CompositingStrategy.Offscreen + RuntimeShader 父层内，
+            // 避免 Android 13+ / Haze 1.6.10 离屏采样被裁空导致液态玻璃全透明。
+            // 直接由 hazeEffect 完成全量背景高斯模糊 + 半透明冷调基底，再叠加冷白镜面提亮与定向菲涅尔高光。
             Box(
                 Modifier
                     .matchParentSize()
                     .then(if (clipContent) Modifier else glassSurfaceMod)
-                    .then(
-                        if (useLens) {
-                            Modifier.kyantLiquidLensLayer(
-                                shape = shape,
-                                refractionHeight = resolvedRefractionH,
-                                refractionAmount = resolvedRefractionAmt,
-                                dispersionAmount = resolvedDispersionAmt,
-                                lensZoom = resolvedZoom,
-                                vibrancy = resolvedVibrancy,
-                                enabled = true,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
+                    .hazeEffect(
+                        state = hazeState,
+                        style = HazeStyle(
+                            backgroundColor = baseColor,
+                            tints = listOf(
+                                HazeTint(baseColor.copy(alpha = effectiveAlpha)),
+                                HazeTint(hazeSpecularTint),
+                            ),
+                            blurRadius = resolvedBlur.coerceAtLeast(22.dp),
+                            noiseFactor = 0f,
+                            fallbackTint = HazeTint(baseColor.copy(alpha = effectiveAlpha.coerceAtLeast(0.72f))),
+                        ),
+                    ) {
+                        blurEnabled = true
+                    },
+            )
+            // 柔和内高光渐变增强玻璃厚度感（非破坏性叠加，不遮蔽底层模糊）
+            if (drawMeniscusSheen && glassOn) {
                 Box(
                     Modifier
                         .matchParentSize()
-                        .hazeEffect(
-                            state = hazeState,
-                            style = HazeStyle(
-                                backgroundColor = baseColor,
-                                tints = listOf(
-                                    HazeTint(baseColor.copy(alpha = effectiveAlpha)),
-                                    HazeTint(hazeSpecularTint),
-                                ),
-                                blurRadius = resolvedBlur.coerceAtLeast(22.dp),
-                                noiseFactor = 0f,
-                                fallbackTint = HazeTint(baseColor.copy(alpha = effectiveAlpha.coerceAtLeast(0.68f))),
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to (if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.28f)),
+                                0.45f to Color.Transparent,
+                                1.0f to (if (dark) Color.Black.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.03f)),
                             ),
-                        ) {
-                            blurEnabled = true
-                        },
+                            shape,
+                        ),
                 )
             }
         } else {
@@ -871,7 +868,13 @@ fun HeikaLiquidGlassBox(
                 Modifier
                     .matchParentSize()
                     .then(if (clipContent) Modifier else glassSurfaceMod)
-                    .background(baseColor.copy(alpha = effectiveAlpha), shape),
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to baseColor.copy(alpha = (effectiveAlpha + 0.06f).coerceAtMost(0.95f)),
+                            1.0f to baseColor.copy(alpha = effectiveAlpha),
+                        ),
+                        shape,
+                    ),
             )
         }
 

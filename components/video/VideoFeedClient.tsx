@@ -162,7 +162,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
   const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
   const bufPct = dur > 0 ? Math.min(100, (buf / dur) * 100) : 0;
   return (
-    <div className="vf-progress-wrap">
+    <div className={`vf-progress-wrap${scrubbing ? " is-scrubbing" : ""}`}>
       <div className="vf-progress-track">
         {scrubbing && dur > 0 && (
           <div className="vf-scrub-bubble" style={{ left: `${pct}%` }}>
@@ -171,6 +171,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
         )}
         <div className="vf-progress-buf" style={{ width: `${bufPct}%` }} />
         <div className="vf-progress-fill" style={{ width: `${pct}%` }} />
+        <div className="vf-progress-thumb" style={{ left: `${pct}%` }} />
         <input
           type="range"
           min={0}
@@ -566,6 +567,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [savedMap, setSavedMap] = useState<Record<string, boolean>>({});
   const [saveDeltaMap, setSaveDeltaMap] = useState<Record<string, number>>({});
   const [followMap, setFollowMap] = useState<Record<string, boolean>>({});
+  const [justFollowedMap, setJustFollowedMap] = useState<Record<string, boolean>>({});
   const [commentDeltaMap, setCommentDeltaMap] = useState<Record<string, number>>({});
   const [toast, setToast] = useState("");
 
@@ -592,6 +594,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [fitMode, setFitMode] = useState<"contain" | "cover">("contain");
   const [cleanMode, setCleanMode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fsControlsVisible, setFsControlsVisible] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -616,6 +619,16 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
+
+  useEffect(() => {
+    if (!isFullscreen) {
+      setFsControlsVisible(true);
+      return;
+    }
+    if (!fsControlsVisible) return;
+    const t = window.setTimeout(() => setFsControlsVisible(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [isFullscreen, fsControlsVisible]);
 
   useEffect(() => {
     setZoom(1);
@@ -780,13 +793,13 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     if (longPressActiveRef.current) {
       const targetId = id || longPressActiveRef.current;
       const el = videoRefs.current[targetId];
-      if (el) el.playbackRate = 1;
+      if (el) el.playbackRate = playbackSpeed;
       longPressActiveRef.current = null;
       setSpeed2xId(null);
       suppressClickRef.current = true;
     }
     pointerStartRef.current = null;
-  }, []);
+  }, [playbackSpeed]);
 
   const onStagePointerDown = useCallback((id: string, e: React.PointerEvent) => {
     if (moreItem || drawerItem || shareItem) return;
@@ -886,6 +899,18 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       }
       const confirmed = Boolean(res?.following);
       setFollowMap((p) => ({ ...p, [item.authorId]: confirmed }));
+      if (confirmed) {
+        const aid = item.authorId;
+        setJustFollowedMap((p) => ({ ...p, [aid]: true }));
+        window.setTimeout(() => {
+          setJustFollowedMap((p) => {
+            if (!p[aid]) return p;
+            const next = { ...p };
+            delete next[aid];
+            return next;
+          });
+        }, 1000);
+      }
       showToast(confirmed ? `已关注 ${item.authorName}` : "已取消关注");
     } catch (err) {
       setFollowMap((p) => ({ ...p, [item.authorId]: prev }));
@@ -1086,14 +1111,18 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const closeShare = useCallback(() => setShareItem(null), []);
   const drawerApps = drawerItem ? linkedAppsOf(drawerItem) : [];
 
+  const activeArticleHref = items[activeIndex]
+    ? `/p/${encodeURIComponent(String(items[activeIndex].clientId ?? items[activeIndex].id))}?view=article`
+    : "/?tab=discover";
+
   return (
     <div
       ref={rootRef}
-      className={`vf-root${isFullscreen ? " is-fullscreen" : ""}${cleanMode ? " is-clean" : ""}`}
+      className={`vf-root${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !fsControlsVisible ? " is-fs-hud-hidden" : ""}${cleanMode ? " is-clean" : ""}${speed2xId ? " is-holding-2x" : ""}`}
       role="application"
       aria-label="黑卡视频模式"
     >
-      {/* 顶栏悬浮导航：左上返回来源页，中间「返回发现 / 视频」，右上全屏与静音 */}
+      {/* 顶栏悬浮导航：← | [文章详情 | 视频] | 静音（「全屏」已收进「更多」） */}
       {!cleanMode && (
       <header className="vf-topbar">
         <button
@@ -1111,36 +1140,25 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         >
           <ArrowLeft size={18} />
         </button>
-        <div className="vf-topbar-pill" role="navigation" aria-label="视频模式切换">
-          <Link href="/?tab=discover" className="vf-topbar-tab" onClick={(e) => e.stopPropagation()}>
-            返回发现
-          </Link>
-          <span className="vf-topbar-tab is-active">视频</span>
-        </div>
-        <div className="vf-topbar-right">
-          <button
-            type="button"
-            className="vf-glass-circle"
-            aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
-            onClick={(e) => {
-              e.stopPropagation();
-              void toggleFullscreen();
-            }}
-          >
-            {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          </button>
-          <button
-            type="button"
-            className="vf-glass-circle"
-            aria-label={muted ? "取消静音" : "静音"}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMuted((v) => !v);
-            }}
-          >
-            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-          </button>
-        </div>
+        {!isFullscreen && (
+          <div className="vf-topbar-pill" role="navigation" aria-label="视频模式切换">
+            <Link href={activeArticleHref} className="vf-topbar-tab" onClick={(e) => e.stopPropagation()}>
+              文章详情
+            </Link>
+            <span className="vf-topbar-tab is-active">视频</span>
+          </div>
+        )}
+        <button
+          type="button"
+          className="vf-glass-circle"
+          aria-label={muted ? "取消静音" : "静音"}
+          onClick={(e) => {
+            e.stopPropagation();
+            setMuted((v) => !v);
+          }}
+        >
+          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
       </header>
       )}
 
@@ -1259,6 +1277,10 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                       suppressClickRef.current = false;
                       return;
                     }
+                    if (isFullscreen) {
+                      setFsControlsVisible((v) => !v);
+                      return;
+                    }
                     const now = Date.now();
                     const prevTap = lastTapRef.current;
                     if (prevTap && prevTap.id === item.id && now - prevTap.time < 260) {
@@ -1339,7 +1361,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     {!isSelf && item.authorId && (
                       <button
                         type="button"
-                        className={`vf-follow-dot${following ? " is-following" : ""}`}
+                        className={`vf-follow-dot${following ? " is-following" : ""}${following && !justFollowedMap[item.authorId] ? " is-hidden" : ""}`}
                         aria-label={following ? "已关注" : `关注 ${item.authorName}`}
                         onClick={(e) => void handleToggleFollow(item, e)}
                       >
@@ -1675,11 +1697,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 }}
               >
                 <span><Share2 size={20} /></span>
-                <small>分享 / 海报</small>
+                <small>分享</small>
               </button>
               <button type="button" className="vf-more-action" onClick={() => openMiniPlayer(moreItem)}>
                 <span><PictureInPicture2 size={20} /></span>
-                <small>小窗播放</small>
+                <small>小窗</small>
               </button>
               <button type="button" className="vf-more-action" onClick={() => void copyVideoLink(moreItem)}>
                 <span><Copy size={20} /></span>
@@ -1693,6 +1715,41 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <span><ExternalLink size={20} /></span>
                 <small>查看详情</small>
               </Link>
+              <button
+                type="button"
+                className={`vf-more-action${isFullscreen ? " is-active" : ""}`}
+                onClick={() => {
+                  setMoreItem(null);
+                  void toggleFullscreen();
+                }}
+              >
+                <span>{isFullscreen ? <Minimize2 size={19} /> : <Maximize2 size={19} />}</span>
+                <small>{isFullscreen ? "退出全屏" : "全屏"}</small>
+              </button>
+              <button
+                type="button"
+                className={`vf-more-action${cleanMode ? " is-active" : ""}`}
+                onClick={() => { setCleanMode((v) => !v); setMoreItem(null); }}
+              >
+                <span><EyeOff size={19} /></span>
+                <small>{cleanMode ? "退出清屏" : "清屏"}</small>
+              </button>
+              <button
+                type="button"
+                className={`vf-more-action${fitMode === "cover" ? " is-active" : ""}`}
+                onClick={toggleFitMode}
+              >
+                <span><Layers size={19} /></span>
+                <small>{fitMode === "cover" ? "铺满" : "完整"}</small>
+              </button>
+              <button
+                type="button"
+                className={`vf-more-action${autoplayNext ? " is-active" : ""}`}
+                onClick={toggleAutoplayNext}
+              >
+                <span><Play size={19} /></span>
+                <small>自动连播</small>
+              </button>
             </div>
             <div className="vf-more-speed-row">
               <span>倍速</span>
@@ -1708,36 +1765,6 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   </button>
                 ))}
               </div>
-            </div>
-            <div className="vf-more-toggle-row">
-              <span>清屏模式（隐藏界面）</span>
-              <button
-                type="button"
-                className={`vf-more-toggle-btn${cleanMode ? " is-on" : ""}`}
-                onClick={() => { setCleanMode((v) => !v); setMoreItem(null); }}
-              >
-                <EyeOff size={12} /> {cleanMode ? "退出" : "开启"}
-              </button>
-            </div>
-            <div className="vf-more-toggle-row">
-              <span>画面比例</span>
-              <button
-                type="button"
-                className={`vf-more-toggle-btn${fitMode === "cover" ? " is-on" : ""}`}
-                onClick={toggleFitMode}
-              >
-                {fitMode === "cover" ? "铺满屏幕" : "完整显示"}
-              </button>
-            </div>
-            <div className="vf-more-toggle-row">
-              <span>播完自动切换下一条</span>
-              <button
-                type="button"
-                className={`vf-more-toggle-btn${autoplayNext ? " is-on" : ""}`}
-                onClick={toggleAutoplayNext}
-              >
-                {autoplayNext ? "已开启" : "已关闭"}
-              </button>
             </div>
           </div>
         </div>,
