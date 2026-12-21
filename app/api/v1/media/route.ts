@@ -11,6 +11,7 @@ import { compressUploadedVideo, MAX_COMPRESSED_VIDEO_BYTES, MAX_RAW_VIDEO_BYTES 
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
 
 export const runtime = "nodejs";
+export const maxDuration = 300;
 
 const MAX_VIDEO_BYTES = MAX_RAW_VIDEO_BYTES;
 

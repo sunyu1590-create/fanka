@@ -3641,41 +3641,96 @@ export default function Community({
       const token = sessionData.session?.access_token;
       if (!token) throw new Error("登录状态已失效，请重新登录");
 
-      const form = new FormData();
-      form.append("file", file);
-      form.append("upload_id", uploadId);
-      form.append("kind", "post_video");
-      form.append("staging", "1");
-      form.append("client_type", "web");
+      const initRes = await fetch("/api/v1/media/video-upload/init", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          upload_id: uploadId,
+          file_name: file.name || "video.mp4",
+          mime_type: file.type || "video/mp4",
+          file_size: file.size,
+          kind: "post_video",
+          client_type: "web",
+        }),
+      });
+      const initJson = (await initRes.json().catch(() => ({}))) as {
+        data?: { path?: string; upload_url?: string; mime_type?: string };
+        error?: { message?: string } | string;
+      };
+      if (!initRes.ok || !initJson?.data?.upload_url || !initJson?.data?.path) {
+        const msg = typeof initJson?.error === "string" ? initJson.error : initJson?.error?.message || `获取直传地址失败 (${initRes.status})`;
+        throw new Error(msg);
+      }
+      const directUrl = initJson.data.upload_url;
+      const directPath = initJson.data.path;
+      const directMime = initJson.data.mime_type || file.type || "video/mp4";
 
       const xhr = new XMLHttpRequest();
       composerVideoAbortRef.current = () => xhr.abort();
+      let lastPct = -1;
+      let lastTick = 0;
 
-      const payload = await new Promise<{ path: string; byte_size?: number; original_byte_size?: number }>((resolve, reject) => {
-        xhr.open("POST", "/api/v1/media");
-        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      await new Promise<void>((resolve, reject) => {
+        xhr.open("PUT", directUrl);
+        xhr.timeout = 360_000;
+        xhr.setRequestHeader("Content-Type", directMime);
+        xhr.setRequestHeader("x-upsert", "true");
         xhr.upload.onprogress = (evt) => {
           if (!evt.lengthComputable) return;
-          const pct = Math.min(92, Math.round((evt.loaded / evt.total) * 92));
-          setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: pct, phase: pct >= 92 ? "compressing" : "uploading" } : cur);
+          const pct = Math.min(96, Math.round((evt.loaded / evt.total) * 96));
+          const now = Date.now();
+          if (pct === lastPct && now - lastTick < 150) return;
+          lastPct = pct;
+          lastTick = now;
+          setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: pct, phase: pct >= 96 ? "compressing" : "uploading" } : cur);
         };
         xhr.upload.onload = () => {
-          setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: 95, phase: "compressing" } : cur);
+          setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: 97, phase: "compressing" } : cur);
         };
         xhr.onload = () => {
-          let json: { data?: { path?: string; byte_size?: number; original_byte_size?: number }; error?: { message?: string } | string } | null = null;
-          try { json = JSON.parse(xhr.responseText); } catch { /* ignore */ }
-          if (xhr.status >= 200 && xhr.status < 300 && json?.data?.path) {
-            resolve({ path: json.data.path, byte_size: json.data.byte_size, original_byte_size: json.data.original_byte_size });
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve();
             return;
           }
-          const errMsg = typeof json?.error === "string" ? json.error : json?.error?.message || `视频上传失败 (${xhr.status})`;
-          reject(new Error(errMsg));
+          reject(new Error(`视频直传失败 (${xhr.status})`));
         };
+        xhr.ontimeout = () => reject(new Error("视频上传超时，请检查网络后重试"));
         xhr.onerror = () => reject(new Error("网络异常，视频上传失败"));
         xhr.onabort = () => reject(new Error("__ABORTED__"));
-        xhr.send(form);
+        xhr.send(file);
       });
+
+      const commitRes = await fetch("/api/v1/media/video-upload/commit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          upload_id: uploadId,
+          path: directPath,
+          file_name: file.name || "video.mp4",
+          file_size: file.size,
+          kind: "post_video",
+          client_type: "web",
+        }),
+      });
+      const commitJson = (await commitRes.json().catch(() => ({}))) as {
+        data?: { path?: string; byte_size?: number; original_byte_size?: number };
+        error?: { message?: string } | string;
+      };
+      if (!commitRes.ok || !commitJson?.data?.path) {
+        const msg = typeof commitJson?.error === "string" ? commitJson.error : commitJson?.error?.message || `视频确认失败 (${commitRes.status})`;
+        throw new Error(msg);
+      }
+      const payload = {
+        path: commitJson.data.path,
+        byte_size: commitJson.data.byte_size,
+        original_byte_size: commitJson.data.original_byte_size,
+      };
 
       composerVideoAbortRef.current = null;
       setComposerVideo((cur) => cur && cur.id === uploadId ? {
@@ -3686,7 +3741,7 @@ export default function Community({
         progress: 100,
         phase: undefined,
       } : cur);
-      toast("视频已上传并压制完成");
+      toast("视频已上传，后台将自动压制并生成封面");
     } catch (err) {
       composerVideoAbortRef.current = null;
       const msg = err instanceof Error ? err.message : "视频上传失败";

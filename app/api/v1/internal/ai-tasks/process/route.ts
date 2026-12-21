@@ -3,11 +3,13 @@ import { ApiError, respond } from "@/lib/server/api";
 import { processNextAiTask } from "@/lib/server/process-ai-task";
 import { processNextRevisionReview } from "@/lib/server/revision-review";
 import { processNextHlsJob } from "@/lib/server/hls-worker";
+import { processNextVideoCompressJob } from "@/lib/server/video-compress-worker";
 import { adminClient } from "@/lib/server/admin-client";
 import { verifyInternalBearer } from "@/lib/server/internal-auth";
 
 let lastHelpLifecycleAt = 0;
 let lastHlsCheckAt = 0;
+let lastCompressCheckAt = 0;
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -32,6 +34,16 @@ export async function POST(req: NextRequest) {
     if (revision.processed) return revision;
     const aiResult = await processNextAiTask();
     if (aiResult.processed) return aiResult;
+    // 空闲时优先推进一条直传视频的后台压制（每 3 秒检查一次），随后接力切 HLS。
+    if (Date.now() - lastCompressCheckAt >= 3_000) {
+      lastCompressCheckAt = Date.now();
+      try {
+        const compressed = await processNextVideoCompressJob();
+        if (compressed.processed) return compressed;
+      } catch (error) {
+        console.warn("[video-compress] worker tick failed", error instanceof Error ? error.message : error);
+      }
+    }
     // 空闲时推进一条视频 HLS 切片转码（每 5 秒最多检查一次）。
     if (Date.now() - lastHlsCheckAt >= 5_000) {
       lastHlsCheckAt = Date.now();

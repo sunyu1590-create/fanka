@@ -954,7 +954,7 @@ class HeikaRepository @Inject constructor(
             .build()
     }
 
-    /** 帖子视频暂存上传（流式 File RequestBody + 长超时独立客户端，支持 ≤200 MB MP4/WebM 不 OOM、不在云端压制时超时）。 */
+    /** 帖子视频预签直传 Storage（绕开 Next.js formData 内存缓冲与 60s 网关超时，节流进度回调，传完秒级确认、后台异步压制与切 HLS）。 */
     suspend fun uploadVideo(
         uploadId: String,
         fileName: String,
@@ -964,45 +964,107 @@ class HeikaRepository @Inject constructor(
     ): JSONObject = withContext(Dispatchers.IO) {
         val size = file.length()
         require(size in 1L..(200L * 1024L * 1024L)) { "单个视频须小于 200 MB" }
-        val safeMime = (if (mimeType.equals("video/webm", ignoreCase = true)) "video/webm" else "video/mp4").toMediaType()
-        val requestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("file", fileName, file.asRequestBody(safeMime))
-            .addFormDataPart("upload_id", uploadId)
-            .addFormDataPart("kind", "post_video")
-            .addFormDataPart("staging", "1")
-            .addFormDataPart("task_key", "android:video:$uploadId")
-            .addFormDataPart("client_type", "android")
-            .addFormDataPart("client_version", BuildConfig.VERSION_NAME)
+        val safeMimeStr = if (mimeType.equals("video/webm", ignoreCase = true)) "video/webm" else "video/mp4"
+        val safeMime = safeMimeStr.toMediaType()
+        val taskKey = "android:video:$uploadId"
+        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+
+        // Step 1: 获取预签直传地址
+        val initPayload = JSONObject()
+            .put("upload_id", uploadId)
+            .put("file_name", fileName)
+            .put("mime_type", safeMimeStr)
+            .put("file_size", size)
+            .put("kind", "post_video")
+            .put("task_key", taskKey)
+            .put("client_type", "android")
+            .put("client_version", BuildConfig.VERSION_NAME)
+        val initReq = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}/api/v1/media/video-upload/init")
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(initPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
+        val initData = videoUploadClient.newCall(initReq).execute().use { resp ->
+            val content = resp.body?.string().orEmpty()
+            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                throw IOException(root.optString("error").ifBlank { "获取视频直传地址失败（${resp.code}）" })
+            }
+            (root.opt("data") as? JSONObject) ?: root
+        }
+        val uploadUrl = initData.optString("upload_url").takeIf { it.isNotBlank() }
+            ?: throw IOException("直传地址为空，请稍后重试")
+        val storagePath = initData.optString("path").takeIf { it.isNotBlank() }
+            ?: throw IOException("直传路径为空，请稍后重试")
+        val putMime = initData.optString("mime_type").ifBlank { safeMimeStr }.toMediaType()
+
+        // Step 2: 流式 PUT 直传 Storage（进度按 ≥1% 或 ≥150ms 节流，杜绝数千次 UI 重组）
+        val rawBody = file.asRequestBody(putMime)
         val progressBody = object : RequestBody() {
-            override fun contentType() = requestBody.contentType()
-            override fun contentLength() = requestBody.contentLength()
+            override fun contentType() = rawBody.contentType()
+            override fun contentLength() = rawBody.contentLength()
             override fun writeTo(sink: BufferedSink) {
                 val total = contentLength()
                 var written = 0L
+                var lastPct = -1
+                var lastAt = 0L
                 val counting = object : ForwardingSink(sink) {
                     override fun write(source: Buffer, byteCount: Long) {
                         super.write(source, byteCount)
                         written += byteCount
-                        if (total > 0L) onProgress(((written * 100L) / total).toInt().coerceIn(0, 100))
+                        if (total > 0L) {
+                            val pct = ((written * 96L) / total).toInt().coerceIn(0, 96)
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (pct != lastPct && (pct == 96 || now - lastAt >= 120L || pct - lastPct >= 2)) {
+                                lastPct = pct
+                                lastAt = now
+                                onProgress(pct)
+                            }
+                        }
                     }
                 }.buffer()
-                requestBody.writeTo(counting)
+                rawBody.writeTo(counting)
                 counting.flush()
             }
         }
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
-        val req = Request.Builder()
-            .url("${BuildConfig.API_BASE_URL}/api/v1/media")
-            .header("Authorization", "Bearer $token")
-            .post(progressBody)
+        val putReq = Request.Builder()
+            .url(uploadUrl)
+            .header("Content-Type", putMime.toString())
+            .header("x-upsert", "true")
+            .put(progressBody)
             .build()
-        videoUploadClient.newCall(req).execute().use { response ->
-            val content = response.body?.string().orEmpty()
-            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
-            if (!response.isSuccessful || (root.has("error") && !root.isNull("error"))) {
-                throw IOException(root.optString("error").ifBlank { "视频上传失败（${response.code}）" })
+        videoUploadClient.newCall(putReq).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                val errBody = resp.body?.string().orEmpty().take(160)
+                throw IOException(if (errBody.isNotBlank()) "视频直传失败（${resp.code}）：$errBody" else "视频直传失败（${resp.code}）")
             }
+        }
+        onProgress(98)
+
+        // Step 3: 秒级确认入库，后台异步压制与切 HLS
+        val commitPayload = JSONObject()
+            .put("upload_id", uploadId)
+            .put("path", storagePath)
+            .put("file_name", fileName)
+            .put("file_size", size)
+            .put("kind", "post_video")
+            .put("task_key", taskKey)
+            .put("client_type", "android")
+            .put("client_version", BuildConfig.VERSION_NAME)
+        val commitReq = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}/api/v1/media/video-upload/commit")
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(commitPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        videoUploadClient.newCall(commitReq).execute().use { resp ->
+            val content = resp.body?.string().orEmpty()
+            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                throw IOException(root.optString("error").ifBlank { "视频确认失败（${resp.code}）" })
+            }
+            onProgress(100)
             (root.opt("data") as? JSONObject) ?: root
         }
     }
