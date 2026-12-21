@@ -106,6 +106,40 @@ class HeikaBannerMediaCache @Inject constructor(
         return job
     }
 
+    /**
+     * 仅预取视频开头指定字节（如 1.5–2 MB），兼顾短视频秒开与省流量。
+     * CacheWriter 会跳过已缓存区间，重复调用不会重复下载。
+     */
+    fun preloadPrefix(url: String, maxBytes: Long = 2L * 1024 * 1024): Job? {
+        if (url.isBlank() || maxBytes <= 0L) return null
+        val key = "$url#prefix=$maxBytes"
+        synchronized(lock) {
+            preloadJobs[key]?.takeIf { it.isActive }?.let { return it }
+        }
+        val factory = dataSourceFactory() ?: return null
+        val job = scope.launch(HeikaCoroutineGuard) {
+            runCatching {
+                val listener = object : CacheWriter.ProgressListener {
+                    override fun onProgress(requestLength: Long, bytesCached: Long, newBytesCached: Long) = Unit
+                }
+                val spec = DataSpec.Builder()
+                    .setUri(Uri.parse(url))
+                    .setPosition(0L)
+                    .setLength(maxBytes)
+                    .build()
+                CacheWriter(
+                    factory.createDataSource() as CacheDataSource,
+                    spec,
+                    ByteArray(CacheWriter.DEFAULT_BUFFER_SIZE_BYTES),
+                    listener,
+                ).cache()
+            }
+        }
+        synchronized(lock) { preloadJobs[key] = job }
+        job.invokeOnCompletion { synchronized(lock) { preloadJobs.remove(key) } }
+        return job
+    }
+
     fun cancelPreload(url: String) {
         synchronized(lock) { preloadJobs.remove(url)?.cancel() }
     }

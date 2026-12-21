@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { context, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { signPostMedia } from "@/lib/server/media";
+import { buildHlsUrl } from "@/lib/server/hls-token";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export type VideoFeedItem = {
   body: string;
   category: string;
   videoUrl: string;
+  hlsUrl?: string | null;
   posterUrl: string | null;
   isVideoOnly: boolean;
   authorId: string;
@@ -64,7 +66,7 @@ export async function GET(req: NextRequest) {
     // 查询包含 mp4/webm 的已发布帖子媒体
     const { data: mediaRows, error: mediaErr } = await admin
       .from("post_media")
-      .select("post_id,storage_path,thumbnail_path,sort_order")
+      .select("post_id,storage_path,thumbnail_path,sort_order,hls_manifest_path,hls_status")
       .or("storage_path.ilike.%.mp4,storage_path.ilike.%.webm")
       .order("sort_order", { ascending: true })
       .limit(200);
@@ -74,13 +76,15 @@ export async function GET(req: NextRequest) {
       return { items: [] as VideoFeedItem[], viewerId: user?.id || null };
     }
 
-    const videoByPost = new Map<string, { path: string; posterPath: string | null }>();
+    const videoByPost = new Map<string, { path: string; posterPath: string | null; hlsManifestPath: string | null; hlsStatus: string }>();
     for (const m of mediaRows || []) {
       const pid = String(m.post_id || "");
       if (!pid || videoByPost.has(pid)) continue;
       videoByPost.set(pid, {
         path: String(m.storage_path),
         posterPath: m.thumbnail_path ? String(m.thumbnail_path) : null,
+        hlsManifestPath: m.hls_manifest_path ? String(m.hls_manifest_path) : null,
+        hlsStatus: String(m.hls_status || "none"),
       });
     }
 
@@ -117,8 +121,9 @@ export async function GET(req: NextRequest) {
     const loadedIds = validPosts.map((p) => String(p.id));
     const authorIds = [...new Set(validPosts.map((p) => String(p.author_id || "")).filter(Boolean))];
     const posterPaths = [...new Set(loadedIds.map((pid) => videoByPost.get(pid)?.posterPath).filter((p): p is string => Boolean(p)))];
+    const videoPaths = [...new Set(loadedIds.map((pid) => videoByPost.get(pid)?.path).filter((p): p is string => Boolean(p)))];
 
-    const [topicRes, linkRes, commentRes, bookmarkRes, posterSignRes, myLikeRes, mySaveRes, myFollowRes] = await Promise.all([
+    const [topicRes, linkRes, commentRes, bookmarkRes, mediaSignRes, myLikeRes, mySaveRes, myFollowRes] = await Promise.all([
       loadedIds.length
         ? admin.from("post_topics").select("post_id,interest_tags!post_topics_topic_id_fkey(name)").in("post_id", loadedIds)
         : Promise.resolve({ data: [] }),
@@ -131,8 +136,8 @@ export async function GET(req: NextRequest) {
       loadedIds.length
         ? admin.from("bookmarks").select("post_id").in("post_id", loadedIds)
         : Promise.resolve({ data: [] }),
-      posterPaths.length
-        ? signPostMedia(admin, posterPaths, 604800)
+      (posterPaths.length || videoPaths.length)
+        ? signPostMedia(admin, [...posterPaths, ...videoPaths], 604800)
         : Promise.resolve({ data: [], error: null }),
       user && loadedIds.length
         ? admin.from("user_interactions").select("post_id").eq("user_id", user.id).eq("liked", true).in("post_id", loadedIds)
@@ -145,9 +150,9 @@ export async function GET(req: NextRequest) {
         : Promise.resolve({ data: [] }),
     ]);
 
-    const posterUrlMap = new Map<string, string>();
-    for (const item of posterSignRes.data || []) {
-      if (item.path && item.signedUrl) posterUrlMap.set(item.path, item.signedUrl);
+    const signedUrlMap = new Map<string, string>();
+    for (const item of mediaSignRes.data || []) {
+      if (item.path && item.signedUrl) signedUrlMap.set(item.path, item.signedUrl);
     }
     const likedSet = new Set<string>(((myLikeRes.data || []) as Array<{ post_id: string }>).map((r) => String(r.post_id)));
     const savedSet = new Set<string>(((mySaveRes.data || []) as Array<{ post_id: string }>).map((r) => String(r.post_id)));
@@ -221,8 +226,10 @@ export async function GET(req: NextRequest) {
       const tag = Array.isArray(p.interest_tags) ? p.interest_tags[0] : p.interest_tags;
       const stats = Array.isArray(p.post_like_stats) ? p.post_like_stats[0] : p.post_like_stats;
       const posterUrl = vid.posterPath
-        ? (posterUrlMap.get(vid.posterPath) || `/api/v1/media?path=${encodeURIComponent(vid.posterPath)}&redirect=1`)
+        ? (signedUrlMap.get(vid.posterPath) || `/api/v1/media?path=${encodeURIComponent(vid.posterPath)}&redirect=1`)
         : (typeof p.image_url === "string" && p.image_url ? p.image_url : null);
+      const videoUrl = signedUrlMap.get(vid.path) || `/api/v1/media?path=${encodeURIComponent(vid.path)}&redirect=1`;
+      const hlsUrl = vid.hlsStatus === "ready" && vid.hlsManifestPath ? buildHlsUrl(vid.hlsManifestPath) : null;
       const linkedApps = appsMap.get(pid) || [];
       const series = Array.isArray(p.post_series) ? p.post_series[0] : p.post_series;
       const authorId = String(p.author_id || "");
@@ -232,7 +239,8 @@ export async function GET(req: NextRequest) {
         title: String(p.title || ""),
         body: String(p.body || ""),
         category: String(tag?.name || ""),
-        videoUrl: `/api/v1/media?path=${encodeURIComponent(vid.path)}&redirect=1`,
+        videoUrl,
+        hlsUrl,
         posterUrl,
         isVideoOnly: !hasImages.has(pid) && !p.image_url,
         authorId,

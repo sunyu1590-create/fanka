@@ -67,7 +67,7 @@ function linkedAppsOf(item: VideoFeedItem): VideoLinkedApp[] {
   return [];
 }
 
-/** 独立进度条组件：自己监听 video timeupdate，不触发父级 VideoFeedClient 重绘（彻底消除 SharePanel/抽屉抖动） */
+/** 独立进度条组件：自己监听 video timeupdate/progress，不触发父级 VideoFeedClient 重绘（含缓冲灰轨） */
 const VideoProgressBar = memo(function VideoProgressBar({
   getVideo,
   active,
@@ -81,6 +81,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
 }) {
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState(0);
+  const [buf, setBuf] = useState(0);
 
   useEffect(() => {
     if (!active) return;
@@ -88,21 +89,39 @@ const VideoProgressBar = memo(function VideoProgressBar({
     if (!v) return;
     const sync = () => {
       setCur(v.currentTime || 0);
-      if (Number.isFinite(v.duration) && v.duration > 0) setDur(v.duration);
+      const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+      if (d > 0) setDur(d);
+      if (v.buffered && v.buffered.length > 0) {
+        let end = 0;
+        for (let i = 0; i < v.buffered.length; i += 1) {
+          end = Math.max(end, v.buffered.end(i));
+        }
+        setBuf(end);
+      } else {
+        setBuf(0);
+      }
     };
     sync();
     v.addEventListener("timeupdate", sync);
     v.addEventListener("loadedmetadata", sync);
+    v.addEventListener("progress", sync);
+    v.addEventListener("canplay", sync);
+    v.addEventListener("emptied", sync);
     return () => {
       v.removeEventListener("timeupdate", sync);
       v.removeEventListener("loadedmetadata", sync);
+      v.removeEventListener("progress", sync);
+      v.removeEventListener("canplay", sync);
+      v.removeEventListener("emptied", sync);
     };
   }, [active, getVideo]);
 
   const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+  const bufPct = dur > 0 ? Math.min(100, (buf / dur) * 100) : 0;
   return (
     <div className="vf-progress-wrap">
       <div className="vf-progress-track">
+        <div className="vf-progress-buf" style={{ width: `${bufPct}%` }} />
         <div className="vf-progress-fill" style={{ width: `${pct}%` }} />
         <input
           type="range"
@@ -124,6 +143,265 @@ const VideoProgressBar = memo(function VideoProgressBar({
         <span>{fmtTime(cur)} / {fmtTime(dur)}</span>
       </button>
     </div>
+  );
+});
+
+/** 复用统一查看器 .hiv-progress 的视频加载/缓冲进度浮条（独立订阅 video 事件，不重绘父级） */
+const VideoLoadOverlay = memo(function VideoLoadOverlay({
+  getVideo,
+  active,
+  sourceKey,
+}: {
+  getVideo: () => HTMLVideoElement | null;
+  active: boolean;
+  sourceKey: string;
+}) {
+  const [ready, setReady] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [loadPct, setLoadPct] = useState(0);
+  const [hasDuration, setHasDuration] = useState(false);
+
+  useEffect(() => {
+    setReady(false);
+    setWaiting(false);
+    setFailed(false);
+    setLoadPct(0);
+    setHasDuration(false);
+  }, [sourceKey]);
+
+  useEffect(() => {
+    if (!active) return;
+    const v = getVideo();
+    if (!v) return;
+
+    const computeBuffered = () => {
+      const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+      setHasDuration(d > 0);
+      if (d <= 0 || !v.buffered || v.buffered.length === 0) return;
+      let end = 0;
+      for (let i = 0; i < v.buffered.length; i += 1) {
+        end = Math.max(end, v.buffered.end(i));
+      }
+      setLoadPct(Math.max(0, Math.min(100, Math.round((end / d) * 100))));
+    };
+
+    const onLoadStart = () => {
+      setFailed(false);
+      if (v.readyState < 2) setWaiting(true);
+      computeBuffered();
+    };
+    const onWaiting = () => {
+      setWaiting(true);
+      computeBuffered();
+    };
+    const onProgress = () => computeBuffered();
+    const onCanPlay = () => {
+      setReady(true);
+      setWaiting(false);
+      setFailed(false);
+      computeBuffered();
+    };
+    const onPlaying = () => {
+      setReady(true);
+      setWaiting(false);
+      setFailed(false);
+    };
+    const onError = () => {
+      setWaiting(false);
+      setFailed(true);
+    };
+
+    if (v.readyState >= 3) {
+      setReady(true);
+      setWaiting(false);
+    } else if (v.readyState >= 2) {
+      setReady(true);
+    }
+    computeBuffered();
+
+    v.addEventListener("loadstart", onLoadStart);
+    v.addEventListener("waiting", onWaiting);
+    v.addEventListener("stalled", onWaiting);
+    v.addEventListener("loadedmetadata", onProgress);
+    v.addEventListener("progress", onProgress);
+    v.addEventListener("canplay", onCanPlay);
+    v.addEventListener("playing", onPlaying);
+    v.addEventListener("error", onError);
+    return () => {
+      v.removeEventListener("loadstart", onLoadStart);
+      v.removeEventListener("waiting", onWaiting);
+      v.removeEventListener("stalled", onWaiting);
+      v.removeEventListener("loadedmetadata", onProgress);
+      v.removeEventListener("progress", onProgress);
+      v.removeEventListener("canplay", onCanPlay);
+      v.removeEventListener("playing", onPlaying);
+      v.removeEventListener("error", onError);
+    };
+  }, [active, getVideo, sourceKey]);
+
+  if (!active) return null;
+
+  if (failed) {
+    return (
+      <div className="vf-load-error" role="alert">
+        <span>视频加载失败</span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            const v = getVideo();
+            if (!v) return;
+            setFailed(false);
+            setReady(false);
+            setWaiting(true);
+            v.load();
+            void v.play().catch(() => {});
+          }}
+        >
+          重试
+        </button>
+      </div>
+    );
+  }
+
+  if (ready && !waiting) return null;
+
+  const indeterminate = !hasDuration || loadPct <= 0;
+  const label = indeterminate ? "正在缓冲视频…" : `正在缓冲视频 ${loadPct}%`;
+  return (
+    <div className="hiv-progress vf-load-progress" role="status" aria-live="polite" aria-label="视频加载进度">
+      <div className={`hiv-progress-bar${indeterminate ? " is-indeterminate" : ""}`}>
+        <span
+          style={
+            indeterminate
+              ? undefined
+              : { transform: `scaleX(${Math.max(0.04, Math.min(1, loadPct / 100))})` }
+          }
+        />
+      </div>
+      <span className="hiv-progress-text">{label}</span>
+    </div>
+  );
+});
+
+/** 支持自适应 HLS（hls.js / Safari 原生）并在异常时自动无感回落至直签 faststart MP4 的视频组件 */
+const AdaptiveFeedVideo = memo(function AdaptiveFeedVideo({
+  item,
+  active,
+  preloadMode,
+  muted,
+  loop,
+  onEnded,
+  registerRef,
+}: {
+  item: VideoFeedItem;
+  active: boolean;
+  preloadMode: "auto" | "metadata";
+  muted: boolean;
+  loop: boolean;
+  onEnded: () => void;
+  registerRef: (el: HTMLVideoElement | null) => void;
+}) {
+  const localRef = useRef<HTMLVideoElement | null>(null);
+  const [forceMp4, setForceMp4] = useState(false);
+  const [hasFrame, setHasFrame] = useState(false);
+
+  const setRef = useCallback(
+    (el: HTMLVideoElement | null) => {
+      localRef.current = el;
+      registerRef(el);
+    },
+    [registerRef],
+  );
+
+  useEffect(() => {
+    setForceMp4(false);
+    setHasFrame(false);
+  }, [item.id, item.hlsUrl, item.videoUrl]);
+
+  useEffect(() => {
+    const video = localRef.current;
+    if (!video) return;
+
+    const hlsUrl = !forceMp4 ? item.hlsUrl || null : null;
+    if (!hlsUrl) {
+      if (video.getAttribute("src") !== item.videoUrl) {
+        video.src = item.videoUrl;
+      }
+      return;
+    }
+
+    // iOS Safari / macOS Safari 原生支持 HLS
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = hlsUrl;
+      const onNativeErr = () => setForceMp4(true);
+      video.addEventListener("error", onNativeErr, { once: true });
+      return () => video.removeEventListener("error", onNativeErr);
+    }
+
+    let cancelled = false;
+    let hlsInstance: { destroy: () => void } | null = null;
+
+    void import("hls.js")
+      .then((mod) => {
+        if (cancelled || !localRef.current) return;
+        const Hls = mod.default;
+        if (!Hls.isSupported()) {
+          setForceMp4(true);
+          return;
+        }
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          maxBufferLength: active ? 15 : 6,
+          maxMaxBufferLength: 30,
+          startLevel: -1,
+        });
+        hlsInstance = hls;
+        hls.on(Hls.Events.ERROR, (_evt, data) => {
+          if (!data?.fatal) return;
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            try {
+              hls.recoverMediaError();
+              return;
+            } catch {
+              // fallback below
+            }
+          }
+          hls.destroy();
+          hlsInstance = null;
+          setForceMp4(true);
+        });
+        hls.loadSource(hlsUrl);
+        hls.attachMedia(localRef.current);
+      })
+      .catch(() => {
+        if (!cancelled) setForceMp4(true);
+      });
+
+    return () => {
+      cancelled = true;
+      if (hlsInstance) {
+        hlsInstance.destroy();
+        hlsInstance = null;
+      }
+    };
+  }, [item.hlsUrl, item.videoUrl, forceMp4, active]);
+
+  return (
+    <video
+      ref={setRef}
+      poster={item.posterUrl || undefined}
+      playsInline
+      loop={loop}
+      muted={muted}
+      preload={preloadMode}
+      onLoadedData={() => setHasFrame(true)}
+      onCanPlay={() => setHasFrame(true)}
+      onEnded={onEnded}
+      className={`vf-video${hasFrame ? " is-ready" : ""}`}
+    />
   );
 });
 
@@ -684,24 +962,32 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   }}
                 >
                   {shouldMountVideo ? (
-                    <video
-                      ref={(el) => { videoRefs.current[item.id] = el; }}
-                      src={item.videoUrl}
-                      poster={item.posterUrl || undefined}
-                      playsInline
-                      loop={!autoplayNext}
-                      muted={muted}
-                      preload={idx === activeIndex || idx === activeIndex + 1 ? "auto" : "metadata"}
-                      onEnded={() => {
-                        if (autoplayNext && idx === activeIndex) {
-                          const el = scrollerRef.current;
-                          if (el && el.clientHeight) {
-                            el.scrollTo({ top: (idx + 1) * el.clientHeight, behavior: "smooth" });
+                    <>
+                      {item.posterUrl && (
+                        <img src={item.posterUrl} alt="" className="vf-video vf-poster-under" aria-hidden="true" />
+                      )}
+                      <AdaptiveFeedVideo
+                        item={item}
+                        active={idx === activeIndex}
+                        preloadMode={idx === activeIndex || idx === activeIndex + 1 ? "auto" : "metadata"}
+                        muted={muted}
+                        loop={!autoplayNext}
+                        registerRef={(el) => { videoRefs.current[item.id] = el; }}
+                        onEnded={() => {
+                          if (autoplayNext && idx === activeIndex) {
+                            const el = scrollerRef.current;
+                            if (el && el.clientHeight) {
+                              el.scrollTo({ top: (idx + 1) * el.clientHeight, behavior: "smooth" });
+                            }
                           }
-                        }
-                      }}
-                      className="vf-video"
-                    />
+                        }}
+                      />
+                      <VideoLoadOverlay
+                        getVideo={() => videoRefs.current[item.id] || null}
+                        active={idx === activeIndex}
+                        sourceKey={item.hlsUrl || item.videoUrl}
+                      />
+                    </>
                   ) : item.posterUrl ? (
                     <img src={item.posterUrl} alt={item.title} className="vf-video" />
                   ) : null}

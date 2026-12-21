@@ -66,11 +66,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -91,6 +93,7 @@ data class FloatingVideoItem(
     val url: String,
     val title: String = "",
     val posterUrl: String? = null,
+    val fallbackUrl: String? = null,
     val fileSizeBytes: Long? = null,
     val savedPercent: Int? = null,
     val playlistUrls: List<String> = listOf(url),
@@ -136,6 +139,9 @@ class FloatingVideoController(context: Context) {
         private set
     var isBuffering by mutableStateOf(false)
         private set
+    var hasRenderedFirstFrame by mutableStateOf(false)
+        private set
+    private var triedFallbackForUrl: String? = null
     var isMuted by mutableStateOf(false)
         private set
     var playbackSpeed by mutableFloatStateOf(1f)
@@ -178,17 +184,59 @@ class FloatingVideoController(context: Context) {
             }
         }
 
+        override fun onRenderedFirstFrame() {
+            hasRenderedFirstFrame = true
+        }
+
         override fun onPlayerError(error: PlaybackException) {
+            val item = activeItem
+            val fb = item?.fallbackUrl?.takeIf { it.isNotBlank() && it != item.url }
+            if (item != null && fb != null && triedFallbackForUrl != item.url) {
+                triedFallbackForUrl = item.url
+                errorMessage = null
+                isBuffering = true
+                exoPlayer?.let { p ->
+                    p.setMediaItem(buildMediaItem(fb))
+                    p.prepare()
+                    p.playWhenReady = true
+                }
+                return
+            }
             isBuffering = false
             isPlaying = false
             errorMessage = "视频播放异常，请点击重试或外部打开"
         }
     }
 
+    private fun buildMediaItem(url: String): MediaItem {
+        val builder = MediaItem.Builder().setUri(url)
+        if (url.contains(".m3u8", ignoreCase = true)) {
+            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+        return builder.build()
+    }
+
+    fun preloadPrefix(url: String, wifiMaxBytes: Long = 2L * 1024 * 1024, meteredMaxBytes: Long = 512L * 1024) {
+        val cache = mediaCache ?: return
+        if (url.isBlank()) return
+        val budget = if (cache.isWifi()) wifiMaxBytes else meteredMaxBytes
+        if (budget <= 0L) return
+        cache.preloadPrefix(url, maxBytes = if (url.contains(".m3u8", ignoreCase = true)) 64L * 1024 else budget)
+    }
+
     fun player(): ExoPlayer {
         val existing = exoPlayer
         if (existing != null) return existing
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 4_000,
+                /* maxBufferMs = */ 20_000,
+                /* bufferForPlaybackMs = */ 800,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500,
+            )
+            .build()
         val builder = ExoPlayer.Builder(appContext)
+            .setLoadControl(loadControl)
         val cachedFactory = mediaCache?.dataSourceFactory()
         val dataSourceFactory = cachedFactory ?: DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
@@ -218,13 +266,15 @@ class FloatingVideoController(context: Context) {
             }
             return
         }
+        triedFallbackForUrl = null
+        hasRenderedFirstFrame = false
         currentPositionMs = 0L
         durationMs = 0L
         bufferedFraction = 0f
         videoWidth = 0
         videoHeight = 0
         isBuffering = true
-        p.setMediaItem(MediaItem.fromUri(item.url))
+        p.setMediaItem(buildMediaItem(item.url))
         p.prepare()
         p.playWhenReady = autoPlay
     }
@@ -277,9 +327,11 @@ class FloatingVideoController(context: Context) {
     fun retry() {
         val item = activeItem ?: return
         val p = player()
+        triedFallbackForUrl = null
+        hasRenderedFirstFrame = false
         errorMessage = null
         isBuffering = true
-        p.setMediaItem(MediaItem.fromUri(item.url))
+        p.setMediaItem(buildMediaItem(item.url))
         p.prepare()
         p.playWhenReady = true
     }
@@ -303,6 +355,8 @@ class FloatingVideoController(context: Context) {
         errorMessage = null
         isPlaying = false
         isBuffering = false
+        hasRenderedFirstFrame = false
+        triedFallbackForUrl = null
         currentPositionMs = 0L
         durationMs = 0L
         bufferedFraction = 0f

@@ -102,6 +102,7 @@ data class HeikaVideoFeedEntry(
     val title: String,
     val body: String,
     val videoUrl: String,
+    val hlsUrl: String? = null,
     val posterUrl: String? = null,
     val authorId: String = "",
     val authorName: String = "黑卡创作者",
@@ -282,14 +283,22 @@ fun VideoFeedScreen(
             pauseIfNotFloating()
             return@LaunchedEffect
         }
+        val preferredUrl = current.hlsUrl?.takeIf(String::isNotBlank) ?: current.videoUrl
+        val fallbackMp4 = current.videoUrl.takeIf { preferredUrl != it }
         controller.prepareAndPlay(
             FloatingVideoItem(
-                url = current.videoUrl,
+                url = preferredUrl,
                 title = current.title,
                 posterUrl = current.posterUrl,
+                fallbackUrl = fallbackMp4,
             ),
             autoPlay = true,
         )
+        // 仅预取下一条视频开头片段（Wi-Fi 2MB / 蜂窝 512KB），兼顾秒开与省流量
+        items.getOrNull(pagerState.currentPage + 1)?.let { next ->
+            val nextUrl = next.hlsUrl?.takeIf(String::isNotBlank) ?: next.videoUrl
+            controller.preloadPrefix(nextUrl)
+        }
     }
 
     // 开启「播完自动切换下一条」时，播放到达末尾自动平滑滚动到下一条
@@ -474,6 +483,15 @@ fun VideoFeedScreen(
                                 }
                             },
                     )
+                    if (!controller.hasRenderedFirstFrame && !entry.posterUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = entry.posterUrl,
+                            imageLoader = LocalHeikaImageLoader.current,
+                            contentDescription = entry.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 } else if (!entry.posterUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = entry.posterUrl,

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -219,13 +219,33 @@ export async function compressUploadedVideo(
 
     const useOutput = outBuffer.byteLength > 0 && (outBuffer.byteLength < originalBytes || alreadyCompact);
     if (!useOutput) {
+      let fallbackBuffer = source;
+      if (inputExt === "mp4") {
+        // 即使跳过重编码，也补一次 faststart 封装，避免 moov 索引在文件尾部导致必须整条下载完才能播放
+        const fastPath = path.join(os.tmpdir(), `heika-vfast-${token}.mp4`);
+        try {
+          await execFileAsync(
+            "ffmpeg",
+            ["-y", "-i", inPath, "-c", "copy", "-movflags", "+faststart", fastPath],
+            { timeout: 60_000, maxBuffer: 2 * 1024 * 1024 },
+          );
+          const fastBuf = await readFile(fastPath);
+          if (fastBuf.byteLength > 0 && fastBuf.byteLength <= MAX_RAW_VIDEO_BYTES) {
+            fallbackBuffer = fastBuf;
+          }
+        } catch {
+          // 保持原文件兜底
+        } finally {
+          await unlink(fastPath).catch(() => undefined);
+        }
+      }
       const posterBuffer = await extractPoster(inPath, meta.durationSec);
       return {
-        buffer: source,
+        buffer: fallbackBuffer,
         ext: inputExt,
         mimeType: fallbackMime,
         originalBytes,
-        finalBytes: originalBytes,
+        finalBytes: fallbackBuffer.byteLength,
         compressed: false,
         width: meta.width,
         height: meta.height,
@@ -265,4 +285,134 @@ export async function compressUploadedVideo(
       unlink(posterPath).catch(() => undefined),
     ]);
   }
+}
+
+export type HlsOutputFile = {
+  relPath: string;
+  absPath: string;
+  contentType: "application/vnd.apple.mpegurl" | "video/mp2t";
+};
+
+export type HlsTranscodeResult = {
+  files: HlsOutputFile[];
+  variants: Array<"480p" | "720p">;
+};
+
+type HlsVariantSpec = {
+  name: "480p" | "720p";
+  maxDim: number;
+  videoBitrate: string;
+  maxRate: string;
+  bufSize: string;
+  audioBitrate: string;
+  bandwidth: number;
+  crf: string;
+};
+
+const HLS_VARIANTS: Record<"480p" | "720p", HlsVariantSpec> = {
+  "480p": {
+    name: "480p",
+    maxDim: 854,
+    videoBitrate: "650k",
+    maxRate: "900k",
+    bufSize: "1800k",
+    audioBitrate: "64k",
+    bandwidth: 964_000,
+    crf: "28",
+  },
+  "720p": {
+    name: "720p",
+    maxDim: 1280,
+    videoBitrate: "1300k",
+    maxRate: "1800k",
+    bufSize: "3600k",
+    audioBitrate: "96k",
+    bandwidth: 1_896_000,
+    crf: "26",
+  },
+};
+
+/**
+ * 将已上传的 MP4/WebM 切片为自适应 HLS（4s MPEG-TS 分片 + 相对路径 master.m3u8）：
+ * - 始终产出 480p（弱网秒开）
+ * - 原片最长边 > 600 或尺寸未知时，额外产出 720p
+ * - 相对路径引用使 /api/v1/hls/<token>/master.m3u8 可直接透传全部子列表与分片，无需逐片签名
+ */
+export async function transcodeFileToHls(inputPath: string, outDir: string): Promise<HlsTranscodeResult> {
+  if (!(await isFfmpegAvailable())) {
+    throw new Error("ffmpeg unavailable");
+  }
+  await mkdir(outDir, { recursive: true });
+  const meta = await probeVideo(inputPath);
+  const maxSide = Math.max(meta.width || 0, meta.height || 0);
+  const hasAudio = Boolean(meta.audioCodec);
+  const targets: Array<"480p" | "720p"> = maxSide === 0 || maxSide > 600 ? ["480p", "720p"] : ["480p"];
+
+  const files: HlsOutputFile[] = [];
+  const masterLines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-INDEPENDENT-SEGMENTS"];
+
+  for (const name of targets) {
+    const spec = HLS_VARIANTS[name];
+    const variantDir = path.join(outDir, name);
+    await mkdir(variantDir, { recursive: true });
+    const playlistPath = path.join(variantDir, "index.m3u8");
+    const segPattern = path.join(variantDir, "seg_%03d.ts");
+
+    const args = [
+      "-y",
+      "-i", inputPath,
+      "-vf", `scale='min(${spec.maxDim},iw)':'min(${spec.maxDim},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
+      "-r", "30",
+      "-g", "60",
+      "-keyint_min", "60",
+      "-sc_threshold", "0",
+      "-c:v", "libx264",
+      "-preset", "veryfast",
+      "-crf", spec.crf,
+      "-b:v", spec.videoBitrate,
+      "-maxrate", spec.maxRate,
+      "-bufsize", spec.bufSize,
+      "-pix_fmt", "yuv420p",
+      ...(hasAudio ? ["-c:a", "aac", "-b:a", spec.audioBitrate, "-ac", "2"] : ["-an"]),
+      "-f", "hls",
+      "-hls_time", "4",
+      "-hls_playlist_type", "vod",
+      "-hls_flags", "independent_segments",
+      "-hls_segment_filename", segPattern,
+      playlistPath,
+    ];
+
+    await execFileAsync("ffmpeg", args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 });
+
+    const entries = await readdir(variantDir);
+    for (const entry of entries.sort()) {
+      if (entry === "index.m3u8") {
+        files.push({
+          relPath: `${name}/index.m3u8`,
+          absPath: path.join(variantDir, entry),
+          contentType: "application/vnd.apple.mpegurl",
+        });
+      } else if (/^seg_\d+\.ts$/.test(entry)) {
+        files.push({
+          relPath: `${name}/${entry}`,
+          absPath: path.join(variantDir, entry),
+          contentType: "video/mp2t",
+        });
+      }
+    }
+
+    const resHint = name === "720p" ? "1280x720" : "854x480";
+    masterLines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${spec.bandwidth},RESOLUTION=${resHint}`);
+    masterLines.push(`${name}/index.m3u8`);
+  }
+
+  const masterPath = path.join(outDir, "master.m3u8");
+  await writeFile(masterPath, `${masterLines.join("\n")}\n`, "utf8");
+  files.push({
+    relPath: "master.m3u8",
+    absPath: masterPath,
+    contentType: "application/vnd.apple.mpegurl",
+  });
+
+  return { files, variants: targets };
 }

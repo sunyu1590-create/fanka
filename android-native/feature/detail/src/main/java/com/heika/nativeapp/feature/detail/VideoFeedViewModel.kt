@@ -90,6 +90,7 @@ class VideoFeedViewModel @Inject constructor(
                             val id = o.optString("id")
                             if (id.isBlank()) continue
                             val videoUrl = absUrl(o.optString("videoUrl")) ?: continue
+                            val hlsUrl = absUrl(o.optString("hlsUrl"))
                             val posterUrl = absUrl(o.optString("posterUrl"))
                             val authorId = o.optString("authorId")
                             val topicsArr = o.optJSONArray("topics")
@@ -140,6 +141,7 @@ class VideoFeedViewModel @Inject constructor(
                                     title = o.optString("title"),
                                     body = o.optString("body"),
                                     videoUrl = videoUrl,
+                                    hlsUrl = hlsUrl,
                                     posterUrl = posterUrl,
                                     authorId = authorId,
                                     authorName = o.optString("authorName", "黑卡创作者"),

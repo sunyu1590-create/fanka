@@ -45,6 +45,7 @@ dependencies {
     api("com.google.zxing:core:3.5.3")
 
     api("androidx.media3:media3-exoplayer:1.4.1")
+    api("androidx.media3:media3-exoplayer-hls:1.4.1")
     api("androidx.media3:media3-ui:1.4.1")
     api("androidx.media3:media3-datasource:1.4.1")
     api("androidx.media3:media3-database:1.4.1")

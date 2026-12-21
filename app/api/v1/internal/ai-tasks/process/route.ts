@@ -2,10 +2,12 @@ import { NextRequest } from "next/server";
 import { ApiError, respond } from "@/lib/server/api";
 import { processNextAiTask } from "@/lib/server/process-ai-task";
 import { processNextRevisionReview } from "@/lib/server/revision-review";
+import { processNextHlsJob } from "@/lib/server/hls-worker";
 import { adminClient } from "@/lib/server/admin-client";
 import { verifyInternalBearer } from "@/lib/server/internal-auth";
 
 let lastHelpLifecycleAt = 0;
+let lastHlsCheckAt = 0;
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -28,6 +30,18 @@ export async function POST(req: NextRequest) {
     // 版本更新审核优先处理：任务量小，且用户在前台等待结果。
     const revision = await processNextRevisionReview(`ai-worker-${process.pid}`);
     if (revision.processed) return revision;
-    return processNextAiTask();
+    const aiResult = await processNextAiTask();
+    if (aiResult.processed) return aiResult;
+    // 空闲时推进一条视频 HLS 切片转码（每 5 秒最多检查一次）。
+    if (Date.now() - lastHlsCheckAt >= 5_000) {
+      lastHlsCheckAt = Date.now();
+      try {
+        const hls = await processNextHlsJob();
+        if (hls.processed) return hls;
+      } catch (error) {
+        console.warn("[hls] worker tick failed", error instanceof Error ? error.message : error);
+      }
+    }
+    return aiResult;
   });
 }

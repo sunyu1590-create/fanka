@@ -144,7 +144,7 @@ export async function rebuildPostMedia(
   const { rows: assetRows, error: claimError } = await claimMediaAssets(db, userId, postId, paths);
   if (claimError) return { error: claimError as { message: string; code?: string }, verified: false, missing: verify.missing };
 
-  const previous = await db.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path,width,height").eq("post_id", postId);
+  const previous = await db.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path,width,height,hls_manifest_path,hls_status,hls_error,hls_updated_at").eq("post_id", postId);
   if (previous.error) return { error: previous.error as { message: string; code?: string }, verified: false, missing: verify.missing };
   const previousByPath = new Map((previous.data || []).map((item) => [item.storage_path, item]));
   const { error: clearError } = await db.from("post_media").delete().eq("post_id", postId);
@@ -163,6 +163,10 @@ export async function rebuildPostMedia(
           retina_thumbnail_path: asset?.retina_thumbnail_path || prev?.retina_thumbnail_path || null,
           width: asset?.width ?? prev?.width ?? null,
           height: asset?.height ?? prev?.height ?? null,
+          hls_manifest_path: prev?.hls_manifest_path ?? null,
+          hls_status: prev?.hls_status && prev.hls_status !== "none" ? prev.hls_status : "pending",
+          hls_error: prev?.hls_error ?? null,
+          hls_updated_at: prev?.hls_updated_at ?? new Date().toISOString(),
         };
       }
       const asset = assetRows.get(storage_path);
