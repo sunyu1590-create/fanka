@@ -30,6 +30,8 @@ data class VideoCommentUi(
     val authorAvatar: String? = null,
     val body: String,
     val createdAt: String = "",
+    val likeCount: Int = 0,
+    val liked: Boolean = false,
 )
 
 @Stable
@@ -146,6 +148,8 @@ class VideoFeedViewModel @Inject constructor(
                                     commentCount = o.optInt("commentCount"),
                                     bookmarkCount = o.optInt("bookmarkCount"),
                                     topics = topics,
+                                    seriesId = o.optString("seriesId").takeIf { it.isNotBlank() && it != "null" },
+                                    seriesTitle = o.optString("seriesTitle").takeIf { it.isNotBlank() && it != "null" },
                                     linkedAppName = linkedApps.firstOrNull()?.name,
                                     linkedAppSlug = linkedApps.firstOrNull()?.slug,
                                     linkedApps = linkedApps,
@@ -281,6 +285,8 @@ class VideoFeedViewModel @Inject constructor(
                                     authorAvatar = absUrl(authorObj?.optString("avatar_url")),
                                     body = o.optString("body"),
                                     createdAt = o.optString("created_at").take(10),
+                                    likeCount = o.optInt("likeCount"),
+                                    liked = o.optBoolean("liked"),
                                 ),
                             )
                         }
@@ -300,12 +306,12 @@ class VideoFeedViewModel @Inject constructor(
         }
     }
 
-    fun sendComment(entry: HeikaVideoFeedEntry, body: String) {
+    fun sendComment(entry: HeikaVideoFeedEntry, body: String, parentId: String? = null) {
         val text = body.trim()
         if (text.isEmpty() || _state.value.commentSending) return
         _state.update { it.copy(commentSending = true) }
         viewModelScope.launch(HeikaCoroutineGuard) {
-            runCatching { repository.addComment(entry.id, text) }
+            runCatching { repository.addComment(entry.id, text, parentId) }
                 .onSuccess {
                     HeikaNoticeBus.show("评论已发布", HeikaNoticeKind.SUCCESS)
                     _state.update {
@@ -319,6 +325,30 @@ class VideoFeedViewModel @Inject constructor(
                 .onFailure { err ->
                     _state.update { it.copy(commentSending = false) }
                     HeikaNoticeBus.show(err.message ?: "请先登录后再评论", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun toggleCommentLike(postId: String, comment: VideoCommentUi) {
+        val nextLiked = !comment.liked
+        _state.update { st ->
+            val updated = st.commentsByPost[postId]?.map { c ->
+                if (c.id == comment.id) c.copy(liked = nextLiked, likeCount = (c.likeCount + if (nextLiked) 1 else -1).coerceAtLeast(0))
+                else c
+            } ?: return@update st
+            st.copy(commentsByPost = st.commentsByPost + (postId to updated))
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.setCommentLiked(comment.id, nextLiked) }
+                .onFailure {
+                    _state.update { st ->
+                        val reverted = st.commentsByPost[postId]?.map { c ->
+                            if (c.id == comment.id) c.copy(liked = comment.liked, likeCount = comment.likeCount)
+                            else c
+                        } ?: return@update st
+                        st.copy(commentsByPost = st.commentsByPost + (postId to reverted))
+                    }
+                    HeikaNoticeBus.show("请先登录后再点赞评论", HeikaNoticeKind.ERROR)
                 }
         }
     }

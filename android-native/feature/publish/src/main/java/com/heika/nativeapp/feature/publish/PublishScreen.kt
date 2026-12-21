@@ -200,11 +200,16 @@ fun PublishScreen(
     }
 
     val blockingOutcome = state.outcome?.status in setOf("UNKNOWN", "CHECKING")
-    BackHandler(enabled = state.publishing || blockingOutcome) { }
-    BackHandler(enabled = !state.loading && !state.publishing && !blockingOutcome) {
+    BackHandler(enabled = state.publishing) { }
+    BackHandler(enabled = !state.loading && !state.publishing) {
         when {
             sheet != null -> sheet = null
             imageManagerKey != null -> imageManagerKey = null
+            blockingOutcome -> {
+                HeikaNoticeBus.show("提交结果确认中，已保留本机记录")
+                viewModel.consumePublishedOutcome(reset = false)
+                onBack()
+            }
             state.outcome?.status == "FAILED" || state.outcome?.status == "REJECTED" -> viewModel.returnToEditor()
             state.outcome?.status == "PENDING_REVIEW" || state.outcome?.status == "PUBLISHED" -> {
                 viewModel.consumePublishedOutcome(reset = true); onBack()
@@ -560,7 +565,7 @@ fun PublishScreen(
                                     ) {
                                         Icon(HeikaIcons.Video, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                         Text(
-                                            if (state.videoBetaAllowed) "视频" else "视频 · Beta",
+                                            "视频 (Beta)",
                                             color = MaterialTheme.colorScheme.onSurface,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -594,16 +599,31 @@ fun PublishScreen(
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                             Text(vid.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             if (vid.uploading) {
-                                                LinearProgressIndicator(
-                                                    progress = { (vid.progressPercent / 100f).coerceIn(0f, 1f) },
-                                                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                                                )
-                                                Text("上传与压制中 ${vid.progressPercent}%", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                                if (vid.progressPercent >= 100) {
+                                                    LinearProgressIndicator(
+                                                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                                                    )
+                                                    Text("云端压制与生成封面中…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                                } else {
+                                                    LinearProgressIndicator(
+                                                        progress = { (vid.progressPercent / 100f).coerceIn(0f, 1f) },
+                                                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                                                    )
+                                                    Text("上传中 ${vid.progressPercent}%", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                                }
                                             } else if (vid.error != null) {
                                                 Text(vid.error, color = MaterialTheme.colorScheme.error, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             } else {
                                                 val mb = String.format(java.util.Locale.US, "%.1f MB", vid.sizeBytes / 1024f / 1024f)
                                                 Text("已就绪 · $mb", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                                            }
+                                        }
+                                        if (vid.error != null && vid.localFilePath != null) {
+                                            TextButton(
+                                                onClick = { viewModel.retryVideoUpload(com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL) },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                            ) {
+                                                Text("重试", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                                             }
                                         }
                                         TextButton(
@@ -735,33 +755,45 @@ fun PublishScreen(
                 }
             }
 
-            // 顶栏
-            BackHeader(
-                title = if (state.revisionMode) "修改作品" else "发布内容",
-                onBack = { viewModel.saveDraft(onBack) },
-                hazeState = hazeState,
-                modifier = Modifier.align(Alignment.TopCenter).zIndex(2f).statusBarsPadding(),
-                trailing = {
-                    if (state.revisionMode) {
-                        HeikaGlassHeaderAction(
-                            text = if (state.saving) "保存中" else "保存修改",
-                            enabled = !state.saving,
-                            hazeState = hazeState,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 11.5.sp,
-                            onClick = { if (!state.saving) viewModel.saveDraft() },
-                        )
-                    } else {
-                        HeikaGlassHeaderAction(
-                            text = "预览",
-                            onClick = { sheet = "preview" },
-                            hazeState = hazeState,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 12.sp,
-                        )
-                    }
-                },
-            )
+            // 顶栏（铺实底背景与底边分割线，避免正文滚动与状态栏重叠）
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f)),
+            ) {
+                BackHeader(
+                    title = if (state.revisionMode) "修改作品" else "发布内容",
+                    onBack = { viewModel.saveDraft(onBack) },
+                    hazeState = hazeState,
+                    modifier = Modifier.statusBarsPadding(),
+                    trailing = {
+                        if (state.revisionMode) {
+                            HeikaGlassHeaderAction(
+                                text = if (state.saving) "保存中" else "保存修改",
+                                enabled = !state.saving,
+                                hazeState = hazeState,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 11.5.sp,
+                                onClick = { if (!state.saving) viewModel.saveDraft() },
+                            )
+                        } else {
+                            HeikaGlassHeaderAction(
+                                text = "预览",
+                                onClick = { sheet = "preview" },
+                                hazeState = hazeState,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    },
+                )
+                androidx.compose.material3.HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
 
             // 底部悬浮操作栏
             Column(
@@ -1697,13 +1729,17 @@ private fun NativePublishOutcomePage(
         else -> "正在确认提交结果"
     }
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 24.dp, vertical = 18.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         BackHeader("发布结果", onBack = {
             when (outcome.status) {
                 "FAILED", "REJECTED" -> onEdit()
                 "PENDING_REVIEW", "PUBLISHED" -> onDone()
+                else -> {
+                    HeikaNoticeBus.show("提交结果确认中，已保留本机记录")
+                    onDone()
+                }
             }
         })
         Spacer(Modifier.weight(1f))

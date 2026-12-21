@@ -13,6 +13,7 @@ import {
   Copy,
   ExternalLink,
   Heart,
+  Layers,
   MessageCircle,
   MoreHorizontal,
   Pause,
@@ -35,6 +36,8 @@ type CommentRow = {
   id: string;
   body: string;
   created_at: string;
+  likeCount?: number;
+  liked?: boolean;
   author?: { id?: string; nickname?: string; avatar_url?: string | null } | null;
   profiles?: { nickname?: string; avatar_url?: string | null } | null;
 };
@@ -163,6 +166,27 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentInput, setCommentInput] = useState("");
   const [commentBusy, setCommentBusy] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<{ id: string; name: string } | null>(null);
+
+  // 自动连播下一条（持久化 localStorage）+ 双击点赞提示
+  const [autoplayNext, setAutoplayNext] = useState(false);
+  const [heartPulseKey, setHeartPulseKey] = useState<{ id: string; seq: number } | null>(null);
+  const lastTapRef = useRef<{ id: string; time: number } | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      setAutoplayNext(window.localStorage.getItem("heika-video-autoplay") === "1");
+    } catch { /* ignore */ }
+  }, []);
+
+  const toggleAutoplayNext = useCallback(() => {
+    setAutoplayNext((prev) => {
+      const next = !prev;
+      try { window.localStorage.setItem("heika-video-autoplay", next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
@@ -396,6 +420,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
 
   const openDrawer = useCallback(async (item: VideoFeedItem) => {
     setDrawerItem(item);
+    setReplyTarget(null);
     setComments([]);
     setCommentsLoading(true);
     try {
@@ -411,19 +436,43 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     }
   }, []);
 
+  const toggleCommentLike = useCallback(async (comment: CommentRow) => {
+    const wasLiked = Boolean(comment.liked);
+    const nextLiked = !wasLiked;
+    setComments((list) => list.map((c) => c.id === comment.id
+      ? { ...c, liked: nextLiked, likeCount: Math.max(0, (c.likeCount || 0) + (nextLiked ? 1 : -1)) }
+      : c));
+    try {
+      const res = nextLiked
+        ? await cloudRequest(`/api/v1/comments/${encodeURIComponent(comment.id)}/reactions`, { kind: "like" }, "POST")
+        : await cloudRequest(`/api/v1/comments/${encodeURIComponent(comment.id)}/reactions?kind=like`, undefined, "DELETE");
+      if (res === null) {
+        setComments((list) => list.map((c) => c.id === comment.id
+          ? { ...c, liked: wasLiked, likeCount: Math.max(0, (c.likeCount || 0) - (nextLiked ? 1 : -1)) }
+          : c));
+        showToast("请先登录后再点赞评论");
+      }
+    } catch {
+      setComments((list) => list.map((c) => c.id === comment.id
+        ? { ...c, liked: wasLiked, likeCount: Math.max(0, (c.likeCount || 0) - (nextLiked ? 1 : -1)) }
+        : c));
+    }
+  }, [showToast]);
+
   const submitComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!drawerItem || !commentInput.trim() || commentBusy) return;
     setCommentBusy(true);
     try {
-      const res = await cloudRequest(`/api/v1/posts/${encodeURIComponent(drawerItem.id)}/comments`, {
-        body: commentInput.trim(),
-      }, "POST");
+      const payload: { body: string; parent_id?: string } = { body: commentInput.trim() };
+      if (replyTarget?.id) payload.parent_id = replyTarget.id;
+      const res = await cloudRequest(`/api/v1/posts/${encodeURIComponent(drawerItem.id)}/comments`, payload, "POST");
       if (res === null) {
         showToast("请先登录后再评论");
         return;
       }
       setCommentInput("");
+      setReplyTarget(null);
       setCommentDeltaMap((p) => ({ ...p, [drawerItem.id]: (p[drawerItem.id] || 0) + 1 }));
       showToast("评论已发布");
       await openDrawer(drawerItem);
@@ -614,7 +663,24 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                       suppressClickRef.current = false;
                       return;
                     }
-                    togglePlay(item.id);
+                    const now = Date.now();
+                    const prevTap = lastTapRef.current;
+                    if (prevTap && prevTap.id === item.id && now - prevTap.time < 260) {
+                      if (singleTapTimerRef.current !== null) {
+                        window.clearTimeout(singleTapTimerRef.current);
+                        singleTapTimerRef.current = null;
+                      }
+                      lastTapRef.current = null;
+                      setHeartPulseKey({ id: item.id, seq: now });
+                      if (!likedMap[item.id]) void handleToggleLike(item);
+                      return;
+                    }
+                    lastTapRef.current = { id: item.id, time: now };
+                    if (singleTapTimerRef.current !== null) window.clearTimeout(singleTapTimerRef.current);
+                    singleTapTimerRef.current = window.setTimeout(() => {
+                      singleTapTimerRef.current = null;
+                      togglePlay(item.id);
+                    }, 230);
                   }}
                 >
                   {shouldMountVideo ? (
@@ -623,14 +689,28 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                       src={item.videoUrl}
                       poster={item.posterUrl || undefined}
                       playsInline
-                      loop
+                      loop={!autoplayNext}
                       muted={muted}
-                      preload={idx === activeIndex ? "auto" : "metadata"}
+                      preload={idx === activeIndex || idx === activeIndex + 1 ? "auto" : "metadata"}
+                      onEnded={() => {
+                        if (autoplayNext && idx === activeIndex) {
+                          const el = scrollerRef.current;
+                          if (el && el.clientHeight) {
+                            el.scrollTo({ top: (idx + 1) * el.clientHeight, behavior: "smooth" });
+                          }
+                        }
+                      }}
                       className="vf-video"
                     />
                   ) : item.posterUrl ? (
                     <img src={item.posterUrl} alt={item.title} className="vf-video" />
                   ) : null}
+
+                  {heartPulseKey?.id === item.id && (
+                    <span key={heartPulseKey.seq} className="vf-dbl-heart" aria-hidden="true">
+                      <Heart size={64} fill="currentColor" strokeWidth={0} />
+                    </span>
+                  )}
 
                   {isPaused && (
                     <span className="vf-pause-indicator" aria-hidden="true">
@@ -727,6 +807,13 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     </div>
                   )}
 
+                  {item.seriesId && item.seriesTitle && (
+                    <Link href={`/series/${encodeURIComponent(item.seriesId)}`} className="vf-series-pill">
+                      <Layers size={12} />
+                      <span>合集 · {item.seriesTitle}</span>
+                    </Link>
+                  )}
+
                   {primaryApp ? (
                     <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
                       {primaryApp.iconUrl && (
@@ -789,8 +876,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           <div className="vf-drawer hk-jelly-expand">
             <header className="vf-drawer-head">
               <strong>评论 ({Math.max(comments.length, drawerItem.commentCount + (commentDeltaMap[drawerItem.id] || 0))})</strong>
-              <button type="button" className="icon-button" aria-label="关闭" onClick={() => setDrawerItem(null)}>
-                <X size={18} />
+              <button type="button" className="vf-drawer-close" aria-label="关闭" onClick={() => setDrawerItem(null)}>
+                <X size={19} />
               </button>
             </header>
 
@@ -837,6 +924,26 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                             <span>{new Date(c.created_at).toLocaleDateString("zh-CN")}</span>
                           </div>
                           <p>{c.body}</p>
+                          <div className="vf-comment-foot">
+                            <button
+                              type="button"
+                              className="vf-comment-act"
+                              onClick={() => {
+                                setReplyTarget({ id: c.id, name });
+                                setCommentInput((cur) => cur.startsWith(`@${name} `) ? cur : `@${name} ${cur}`);
+                              }}
+                            >
+                              回复
+                            </button>
+                            <button
+                              type="button"
+                              className={`vf-comment-act${c.liked ? " is-liked" : ""}`}
+                              onClick={() => void toggleCommentLike(c)}
+                            >
+                              <Heart size={12} fill={c.liked ? "currentColor" : "none"} />
+                              <span>{c.likeCount || 0}</span>
+                            </button>
+                          </div>
                         </div>
                       </li>
                     );
@@ -844,6 +951,13 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 </ul>
               )}
             </div>
+
+            {replyTarget && (
+              <div className="vf-reply-bar">
+                <span>回复 @{replyTarget.name}</span>
+                <button type="button" onClick={() => setReplyTarget(null)}>取消</button>
+              </div>
+            )}
 
             <form className="vf-drawer-input" onSubmit={(e) => void submitComment(e)}>
               <input
@@ -879,8 +993,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           <div className="vf-more-sheet hk-jelly-expand">
             <header className="vf-drawer-head">
               <strong>分享给</strong>
-              <button type="button" className="icon-button" aria-label="关闭" onClick={() => setMoreItem(null)}>
-                <X size={18} />
+              <button type="button" className="vf-drawer-close" aria-label="关闭" onClick={() => setMoreItem(null)}>
+                <X size={19} />
               </button>
             </header>
 
@@ -936,6 +1050,16 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <span><ExternalLink size={20} /></span>
                 <small>查看详情</small>
               </Link>
+            </div>
+            <div className="vf-more-toggle-row">
+              <span>播完自动切换下一条</span>
+              <button
+                type="button"
+                className={`vf-more-toggle-btn${autoplayNext ? " is-on" : ""}`}
+                onClick={toggleAutoplayNext}
+              >
+                {autoplayNext ? "已开启" : "已关闭"}
+              </button>
             </div>
           </div>
         </div>,

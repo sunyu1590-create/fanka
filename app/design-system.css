@@ -5401,9 +5401,9 @@ img, video, canvas, iframe { max-width:100%; }
 }
 .discover-topic-chip small { color: color-mix(in srgb,var(--muted) 78%,transparent); font-size: 9px; }
 .discover-topic-chip:active { color: var(--ink); }
-.discover-feed-heading { margin: 17px 0 9px; }
+.discover-feed-heading { margin: 17px 0 9px; gap: 10px; align-items: baseline; }
 .discover-feed-heading h2 { color: var(--ink); font-size: 15px; font-weight: 630; letter-spacing: -.015em; }
-.discover-feed-heading>span { color: var(--muted); font-size: 10px; }
+.discover-feed-heading>span { color: var(--muted); font-size: 11px; margin-left: 2px; }
 .discover-page .feed-refresh {
   min-height: 32px;
   display: flex;

@@ -33,6 +33,8 @@ export type VideoFeedItem = {
   followingAuthor?: boolean;
   topics: string[];
   createdAt: string;
+  seriesId?: string | null;
+  seriesTitle?: string | null;
   linkedApp?: VideoLinkedApp | null;
   linkedApps?: VideoLinkedApp[];
 };
@@ -44,7 +46,9 @@ type PostRow = {
   title: string | null;
   body: string | null;
   image_url: string | null;
+  series_id?: string | null;
   created_at: string;
+  post_series?: { title?: string } | { title?: string }[] | null;
   interest_tags?: { name?: string } | { name?: string }[] | null;
   profiles?: { nickname?: string; avatar_url?: string | null } | { nickname?: string; avatar_url?: string | null }[] | null;
   post_like_stats?: { like_count?: number } | { like_count?: number }[] | null;
@@ -97,7 +101,7 @@ export async function GET(req: NextRequest) {
     const { data: posts, error: postsErr } = await admin
       .from("posts")
       .select(
-        "id,client_id,author_id,title,body,image_url,created_at,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url),post_like_stats(like_count)",
+        "id,client_id,author_id,title,body,image_url,series_id,created_at,post_series(title),interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url),post_like_stats(like_count)",
       )
       .in("id", postIds)
       .eq("status", "published")
@@ -220,6 +224,7 @@ export async function GET(req: NextRequest) {
         ? (posterUrlMap.get(vid.posterPath) || `/api/v1/media?path=${encodeURIComponent(vid.posterPath)}&redirect=1`)
         : (typeof p.image_url === "string" && p.image_url ? p.image_url : null);
       const linkedApps = appsMap.get(pid) || [];
+      const series = Array.isArray(p.post_series) ? p.post_series[0] : p.post_series;
       const authorId = String(p.author_id || "");
       return {
         id: pid,
@@ -241,6 +246,8 @@ export async function GET(req: NextRequest) {
         followingAuthor: Boolean(authorId && followingSet.has(authorId)),
         topics: topicsMap.get(pid) || [],
         createdAt: String(p.created_at || ""),
+        seriesId: p.series_id || null,
+        seriesTitle: series?.title || null,
         linkedApp: linkedApps[0] || null,
         linkedApps,
       };

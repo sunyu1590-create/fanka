@@ -11,7 +11,7 @@ import { bindFlipRetryListeners, enqueueFlipRetry } from "@/lib/flip-retry-queue
 import { applyQuietModeToDom, readExploreFeatureState, subscribeExploreFeatures, writeExploreFeatureState } from "@/lib/explore-features";
 import { isLightHexColor, useReadingBackground, useChatBackground } from "@/lib/readingBackground";
 import { IpChevronRight, IpDownload, IpLayers, IpSparkles, IpUpload } from "./apps/IconParkIcons";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   Home,
   Compass,
@@ -983,6 +983,8 @@ export default function Community({
     [localDraftCount, setLocalDraftCount] = useState(0),
     [draftBoxOpen, setDraftBoxOpen] = useState(false),
     [mineWorkMenuPost, setMineWorkMenuPost] = useState<Post | null>(null),
+    [discoverMediaFilter, setDiscoverMediaFilter] = useState<"all" | "video" | "resource">("all"),
+    [scheduledAt, setScheduledAt] = useState<string>(""),
     [missionsOpen, setMissionsOpen] = useState(false),
     [missionSummary, setMissionSummary] = useState(""),
     [decorOpen, setDecorOpen] = useState(false),
@@ -3908,7 +3910,7 @@ export default function Community({
       if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "submitting_content", step: "正在提交内容" });
       const item = channel === "ai"
         ? await cloudRequest("/api/v1/ai-space", { action: "submit", id: draft.cloudId, title, body, category: tag, topics: topics, contentType: contentType, resourceData, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi })
-        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, postKind, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi });
+        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, postKind, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi });
       if (!item) {
         if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "failed", error: "发布未获得服务端确认，请重试", step: "提交失败" });
         return;
@@ -5189,12 +5191,21 @@ export default function Community({
       const postsById = new Map(publicFeed.map((post) => [post.id, post]));
       return feedPostIds.flatMap((id) => {
         const post = postsById.get(id);
-        return post && !state.dismissed?.includes(post.id) && (category === "全部" || post.tag === category)
-          ? [post]
-          : [];
+        if (!post || state.dismissed?.includes(post.id)) return [];
+        if (category !== "全部" && post.tag !== category) return [];
+        if (discoverMediaFilter === "video" && !(post.video || (post.videos && post.videos.length > 0))) return [];
+        if (discoverMediaFilter === "resource") {
+          const hasRes = Boolean(
+            (post.resourceData && Object.keys(post.resourceData).length > 0) ||
+            post.channel === "ai" ||
+            (post.contentType && post.contentType !== "community_post"),
+          );
+          if (!hasRes) return [];
+        }
+        return [post];
       });
     },
-    [publicFeed, feedPostIds, category, state.dismissed],
+    [publicFeed, feedPostIds, category, state.dismissed, discoverMediaFilter],
   );
   const list = filtered.slice(0, page);
   useEffect(() => {
@@ -6607,6 +6618,8 @@ export default function Community({
           {topicEvents.length > 0 && <section className="topic-events-section" aria-labelledby="topic-events-title"><div className="topic-events-heading"><div><h2 id="topic-events-title">本期话题共创</h2></div><span>{topicEvents.length} 个进行中</span></div><div className="topic-event-list">{topicEvents.map((event) => <article className="topic-event-card" key={event.id}><div className="topic-event-mark">#{event.topic}</div><div className="topic-event-copy"><h3>{event.title}</h3><p>{event.description}</p><small>{event.participantCount} 人参与 · {event.postCount} 篇内容 · 截止 {new Date(event.ends_at).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}</small></div><button type="button" className={event.joined ? "joined" : ""} onClick={() => void joinTopicEvent(event)}>{event.joined ? "继续创作" : "加入共创"}</button></article>)}</div></section>}
           <div className="discover-sort" role="group" aria-label="发现排序">
             {["精选", "最新", "高分", "关注"].map((option) => <button key={option} type="button" className={sort === option ? "selected" : ""} aria-pressed={sort === option} onClick={() => { if (sort !== option) { setPublicFeed([]); setFeedPostIds([]); setFeedPage(0); setFeedTotal(0); setFeedHasMore(false); feedCursor.current = null; setFeedLoadedTag(null); setFeedLoadedSort(null); setPage(12); setSort(option); } }}>{option === "精选" ? "为你推荐" : option === "高分" ? "高评分" : option}</button>)}
+            <button type="button" className={discoverMediaFilter === "video" ? "selected" : ""} aria-pressed={discoverMediaFilter === "video"} onClick={() => setDiscoverMediaFilter((cur) => cur === "video" ? "all" : "video")}>视频</button>
+            <button type="button" className={discoverMediaFilter === "resource" ? "selected" : ""} aria-pressed={discoverMediaFilter === "resource"} onClick={() => setDiscoverMediaFilter((cur) => cur === "resource" ? "all" : "resource")}>含资源</button>
           </div>
           {sort === "关注" && !accountId && <p className="fineprint follow-feed-hint">登录并关注创作者后，这里会集中显示他们的新内容。</p>}
           <div className="section-head editorial-section-head discover-feed-heading">
@@ -6979,12 +6992,12 @@ export default function Community({
                       : <>审核服务暂时异常，系统将自动重试；原有作品不受影响。</>}
                   </p> : null}
                 </article>} /> : <div className="empty">{selectedSeriesId ? "这个系列还没有内容，发布时可以从系列菜单加入。" : "你发布的内容会以瀑布流卡片显示在这里。"}</div>}
-                {mineWorkMenuPost && (
-                  <div className="hk-poster-backdrop" role="dialog" aria-modal="true" aria-label="作品操作" onClick={(e) => { if (e.target === e.currentTarget) setMineWorkMenuPost(null); }}>
+                {mineWorkMenuPost && typeof document !== "undefined" && createPortal(
+                  <div className="hk-poster-backdrop" style={{ zIndex: 9400 }} role="dialog" aria-modal="true" aria-label="作品操作" onClick={(e) => { if (e.target === e.currentTarget) setMineWorkMenuPost(null); }}>
                     <div className="hk-poster-sheet hk-jelly-expand" style={{ maxWidth: 380 }}>
                       <header className="hk-poster-head">
                         <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mineWorkMenuPost.title || "未命名作品"}</strong>
-                        <button type="button" className="icon-button" aria-label="关闭" onClick={() => setMineWorkMenuPost(null)}><X size={18} /></button>
+                        <button type="button" className="hk-plain-close" aria-label="关闭" onClick={() => setMineWorkMenuPost(null)}><X size={18} /></button>
                       </header>
                       <div style={{ display: "grid", gap: 8 }}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.04)", fontSize: 12.5 }}>
@@ -7004,7 +7017,8 @@ export default function Community({
                         </button>
                       </div>
                     </div>
-                  </div>
+                  </div>,
+                  document.body,
                 )}
               </div>
             )}
@@ -8402,6 +8416,14 @@ export default function Community({
                     </button>
                   </div>
                 )}
+                {composerVideo?.status === "ready" && (
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, width: "fit-content", fontSize: 12, opacity: 0.82, cursor: "pointer" }}>
+                    <input type="file" accept="image/*" hidden disabled={isPublishing} onChange={(e) => { void chooseComposerImages(e.target.files); e.currentTarget.value = ""; }} />
+                    <span className="soft-button" style={{ minHeight: 28, padding: "0 11px", fontSize: 11.5 }}>
+                      {composerImages.length > 0 ? "已设自定义封面 · 更换" : "自选封面图（可选）"}
+                    </span>
+                  </label>
+                )}
                 {autoClassifyHint && composerVideo && (
                   <p className="composer-auto-classify-hint">{autoClassifyHint}</p>
                 )}
@@ -8413,6 +8435,16 @@ export default function Community({
                 <ComposerAttachments items={composerAttachments} quota={attachmentQuota} busy={attachmentBusy} error={attachmentError} progress={attachmentProgress} retryAvailable={attachmentRetryFiles.length > 0} onAdd={(files) => void addComposerAttachments(files)} onRetry={() => void retryComposerAttachments()} onRemove={(path) => void removeComposerAttachment(path)}/>
                 
                 <div className="composer-settings-group">
+                  <label className="composer-setting-row" style={{ cursor: "pointer" }}>
+                    <span>定时发布</span>
+                    <input
+                      type="datetime-local"
+                      value={scheduledAt}
+                      onChange={(e) => setScheduledAt(e.target.value)}
+                      style={{ background: "transparent", border: 0, color: "inherit", fontSize: 12, textAlign: "right", outline: "none" }}
+                      aria-label="定时发布时间"
+                    />
+                  </label>
                   <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("topics")}><span># 话题</span><small>{writeTopics.length ? writeTopics.map(topic=>`#${topic}`).join(" ") : "添加话题标签（最多 5 个）"}</small><ChevronRight size={16}/></button>
                   {writeTopics.length > 0 && (
                     <div className="composer-inline-topics" aria-label="当前话题">

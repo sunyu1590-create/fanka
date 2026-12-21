@@ -550,6 +550,9 @@ export async function POST(req: NextRequest) {
         post_kind: b.postKind === "help" ? "help" : "normal",
         image_url: typeof b.coverUrl === "string" ? (() => { try { const url = new URL(b.coverUrl); return ["https:", "http:"].includes(url.protocol) ? url.toString() : null; } catch { return null; } })() : null,
         resource_data: resourceData,
+        ...(typeof b.scheduledAt === "string" && b.scheduledAt && !Number.isNaN(Date.parse(b.scheduledAt))
+          ? { scheduled_at: new Date(b.scheduledAt).toISOString() }
+          : {}),
         ...(submissionKey ? { submission_key: submissionKey, submission_hash: submissionHash } : {}),
         ...(submissionKey ? { submission_completed_at: null } : {}),
       };

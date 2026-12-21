@@ -385,45 +385,71 @@ class PublishViewModel @Inject constructor(
                     ),
                 )
             }
-            runCatching {
-                repository.uploadVideo(uploadId, fileName, mime, localFile) { pct ->
-                    mutableState.update { cur ->
-                        val v = cur.video
-                        if (v != null && v.key == key) cur.copy(video = v.copy(progressPercent = pct.coerceIn(0, 99)))
-                        else cur
-                    }
-                }
-            }.onSuccess { data ->
-                val path = data.optString("path").takeIf(String::isNotBlank)
-                val rawPoster = data.optString("poster_url").takeIf { it.isNotBlank() && it != "null" }
-                val posterAbs = rawPoster?.let { u -> if (u.startsWith("http")) u else "${baseUrl.trimEnd('/')}$u" }
-                val compressedBytes = data.optLong("byte_size", localFile.length())
-                mutableState.update { cur ->
-                    val v = cur.video
-                    if (v != null && v.key == key) {
-                        cur.copy(
-                            video = v.copy(
-                                path = path,
-                                posterUrl = posterAbs,
-                                sizeBytes = compressedBytes,
-                                uploading = false,
-                                progressPercent = 100,
-                                error = null,
-                            ),
-                        )
-                    } else cur
-                }
-                HeikaNoticeBus.show("视频上传完成", HeikaNoticeKind.SUCCESS)
-                runAutoClassifyForVideo(fileName)
-            }.onFailure { err ->
-                val msg = err.message ?: "视频上传失败"
+            runVideoUpload(key, uploadId, fileName, mime, localFile, baseUrl)
+        }
+    }
+
+    fun retryVideoUpload(baseUrl: String) {
+        val v = mutableState.value.video ?: return
+        val localPath = v.localFilePath ?: return
+        val localFile = java.io.File(localPath)
+        if (!localFile.exists()) {
+            HeikaNoticeBus.show("本地视频副本已清理，请重新选择", HeikaNoticeKind.ERROR)
+            return
+        }
+        val uploadId = v.uploadId ?: UUID.randomUUID().toString()
+        mutableState.update { it.copy(video = v.copy(uploading = true, progressPercent = 2, error = null)) }
+        runVideoUpload(v.key, uploadId, v.name, v.mime, localFile, baseUrl)
+    }
+
+    private fun runVideoUpload(
+        key: String,
+        uploadId: String,
+        fileName: String,
+        mime: String,
+        localFile: java.io.File,
+        baseUrl: String,
+    ) {
+        uploads.enqueue(
+            key = key,
+            onFinalFailure = { err ->
+                val msg = err.message ?: "视频上传失败，点击重试"
                 mutableState.update { cur ->
                     val v = cur.video
                     if (v != null && v.key == key) cur.copy(video = v.copy(uploading = false, error = msg))
                     else cur
                 }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            },
+        ) {
+            val data = repository.uploadVideo(uploadId, fileName, mime, localFile) { pct ->
+                mutableState.update { cur ->
+                    val v = cur.video
+                    if (v != null && v.key == key) cur.copy(video = v.copy(progressPercent = pct.coerceIn(0, 100)))
+                    else cur
+                }
             }
+            val path = data.optString("path").takeIf(String::isNotBlank)
+            val rawPoster = data.optString("poster_url").takeIf { it.isNotBlank() && it != "null" }
+            val posterAbs = rawPoster?.let { u -> if (u.startsWith("http")) u else "${baseUrl.trimEnd('/')}$u" }
+            val compressedBytes = data.optLong("byte_size", localFile.length())
+            mutableState.update { cur ->
+                val v = cur.video
+                if (v != null && v.key == key) {
+                    cur.copy(
+                        video = v.copy(
+                            path = path,
+                            posterUrl = posterAbs,
+                            sizeBytes = compressedBytes,
+                            uploading = false,
+                            progressPercent = 100,
+                            error = null,
+                        ),
+                    )
+                } else cur
+            }
+            HeikaNoticeBus.show("视频上传完成", HeikaNoticeKind.SUCCESS)
+            runAutoClassifyForVideo(fileName)
         }
     }
 
@@ -458,8 +484,11 @@ class PublishViewModel @Inject constructor(
     fun removeVideo() {
         videoUploadJob?.cancel()
         videoUploadJob = null
-        val path = mutableState.value.video?.localFilePath
-        if (path != null) runCatching { java.io.File(path).delete() }
+        val v = mutableState.value.video
+        if (v != null) {
+            uploads.cancel(v.key)
+            if (v.localFilePath != null) runCatching { java.io.File(v.localFilePath).delete() }
+        }
         mutableState.update { it.copy(video = null, aiClassifyHint = null) }
     }
 

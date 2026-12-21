@@ -944,7 +944,17 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/posts/auto-classify", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
 
-    /** 帖子视频暂存上传（流式 File RequestBody，支持 ≤200 MB MP4/WebM 不 OOM）。 */
+    private val videoUploadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(180, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(240, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(360, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    /** 帖子视频暂存上传（流式 File RequestBody + 长超时独立客户端，支持 ≤200 MB MP4/WebM 不 OOM、不在云端压制时超时）。 */
     suspend fun uploadVideo(
         uploadId: String,
         fileName: String,
@@ -982,13 +992,19 @@ class HeikaRepository @Inject constructor(
             }
         }
         val token = auth.currentToken() ?: throw IOException("请先登录后继续")
-        val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/media", "Bearer $token", progressBody)
-        val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
-        val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
-        if (!response.isSuccessful || (root.has("error") && !root.isNull("error"))) {
-            throw IOException(root.optString("error").ifBlank { "视频上传失败（${response.code()}）" })
+        val req = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}/api/v1/media")
+            .header("Authorization", "Bearer $token")
+            .post(progressBody)
+            .build()
+        videoUploadClient.newCall(req).execute().use { response ->
+            val content = response.body?.string().orEmpty()
+            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            if (!response.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                throw IOException(root.optString("error").ifBlank { "视频上传失败（${response.code}）" })
+            }
+            (root.opt("data") as? JSONObject) ?: root
         }
-        (root.opt("data") as? JSONObject) ?: root
     }
 
     suspend fun myProfile(): JSONObject = withContext(Dispatchers.IO) {

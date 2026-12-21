@@ -720,8 +720,9 @@
   padding: 5px 9px 6px !important;
   background: var(--card-bg, var(--surface)) !important;
 }
-.heika-discovery-card .discovery-author-name { max-width: min(42vw, 170px); }
-.heika-discovery-card .discovery-post-actions { gap: 2px; }
+.heika-discovery-card .discovery-author { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; }
+.heika-discovery-card .discovery-author-name { max-width: min(46vw, 180px); min-width: 2.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heika-discovery-card .discovery-post-actions { flex: none; gap: 2px; }
 .heika-discovery-card .discovery-like { min-width: 30px; min-height: 30px; display: grid; place-items: center; }
 .heika-discovery-card .discovery-read { min-width: 30px; min-height: 30px; display: grid; place-items: center; }
 .heika-discovery-card .discovery-cover-title { -webkit-line-clamp: 2; }

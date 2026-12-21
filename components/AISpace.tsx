@@ -98,16 +98,27 @@ function ResourceCard({ post, saved, onOpen, onToggleSave }: {
         coverClassName="discovery-unified-cover ai-unified-cover"
         borderRadius={10}
       >
+        <div className="discovery-post-body">
+          <a
+            className="discovery-post-title"
+            href={`/p/${post.id}`}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              event.preventDefault();
+              onOpen(post, event.currentTarget);
+            }}
+          >{post.title}</a>
+        </div>
         <div className="discovery-post-meta ai-discovery-post-meta">
           <span className="discovery-author discovery-author-static">
             <span className="discovery-author-name">{post.author || "创作者"}</span>
-            <ProfileBadgeMarks badges={post.authorBadges || []} compact />
+            {post.authorBadges?.[0] && <ProfileBadgeMarks badges={[post.authorBadges[0]]} compact />}
           </span>
           <span className="discovery-post-actions">
             <button type="button" className={`discovery-like${saved ? " is-liked" : ""}`} aria-label={saved ? "取消收藏" : "收藏资源"} aria-pressed={saved} onClick={(event) => onToggleSave(post, event)}>
               <Bookmark size={15} fill={saved ? "currentColor" : "none"} aria-hidden="true" />
             </button>
-            <span className="discovery-like-count ai-resource-views">{post.viewCount || 0} 阅读</span>
+            <span className="discovery-like-count ai-resource-views">{post.viewCount || 0}</span>
             <a className="discovery-read" href={`/p/${post.id}`} aria-label={`打开详情：${post.title}`} onClick={(event) => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               event.preventDefault();

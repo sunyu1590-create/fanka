@@ -110,6 +110,8 @@ data class HeikaVideoFeedEntry(
     val commentCount: Int = 0,
     val bookmarkCount: Int = 0,
     val topics: List<String> = emptyList(),
+    val seriesId: String? = null,
+    val seriesTitle: String? = null,
     val linkedAppName: String? = null,
     val linkedAppSlug: String? = null,
     val linkedApps: List<VideoLinkedAppUi> = emptyList(),
@@ -149,13 +151,15 @@ fun VideoFeedScreen(
     onOpenArticle: (HeikaVideoFeedEntry) -> Unit = {},
     onOpenAuthor: (String) -> Unit,
     onOpenTopic: (String) -> Unit,
+    onOpenSeries: (String) -> Unit = {},
     onOpenLinkedApp: (String) -> Unit,
     onLike: (HeikaVideoFeedEntry) -> Unit,
     onBookmark: (HeikaVideoFeedEntry) -> Unit,
     onToggleFollow: (HeikaVideoFeedEntry) -> Unit = {},
     onShare: (HeikaVideoFeedEntry) -> Unit,
     onOpenComments: (HeikaVideoFeedEntry) -> Unit = {},
-    onSendComment: (HeikaVideoFeedEntry, String) -> Unit = { _, _ -> },
+    onSendComment: (HeikaVideoFeedEntry, String, String?) -> Unit = { _, _, _ -> },
+    onToggleCommentLike: (String, VideoCommentUi) -> Unit = { _, _ -> },
     onOpenMore: (HeikaVideoFeedEntry) -> Unit = {},
     onQuickShareContact: (HeikaVideoFeedEntry, VideoShareContactUi, () -> Unit) -> Unit = { _, _, _ -> },
 ) {
@@ -168,6 +172,18 @@ fun VideoFeedScreen(
     var isHolding2x by remember { mutableStateOf(false) }
     var expandedBodyIds by remember { mutableStateOf(setOf<String>()) }
     var commentDraft by remember { mutableStateOf("") }
+    var replyTarget by remember { mutableStateOf<VideoCommentUi?>(null) }
+    var lastTapMs by remember { mutableStateOf(0L) }
+    var showDblHeart by remember { mutableStateOf(false) }
+    val prefs = remember(context) { context.getSharedPreferences("heika_video", Context.MODE_PRIVATE) }
+    var autoplayNext by remember { mutableStateOf(prefs.getBoolean("autoplay_next", false)) }
+
+    LaunchedEffect(showDblHeart) {
+        if (showDblHeart) {
+            kotlinx.coroutines.delay(560L)
+            showDblHeart = false
+        }
+    }
 
     fun pauseIfNotFloating() {
         if (!controller.isFloating && controller.isPlaying) {
@@ -274,6 +290,16 @@ fun VideoFeedScreen(
             ),
             autoPlay = true,
         )
+    }
+
+    // 开启「播完自动切换下一条」时，播放到达末尾自动平滑滚动到下一条
+    LaunchedEffect(autoplayNext, pagerState.currentPage, controller.currentPositionMs, controller.durationMs, controller.isPlaying) {
+        if (!autoplayNext || isHolding2x || drawerEntry != null || moreEntry != null) return@LaunchedEffect
+        val dur = controller.durationMs
+        val pos = controller.currentPositionMs
+        if (dur > 1000L && !controller.isPlaying && !controller.isBuffering && pos >= dur - 350L && pagerState.currentPage < totalPages - 1) {
+            pagerState.animateScrollToPage(pagerState.currentPage + 1)
+        }
     }
 
     val railTextShadow = remember {
@@ -426,7 +452,15 @@ fun VideoFeedScreen(
                                         val dx = kotlin.math.abs(upQuick.position.x - down.position.x)
                                         val dy = kotlin.math.abs(upQuick.position.y - down.position.y)
                                         if (dx < 20f && dy < 20f) {
-                                            controller.togglePlayPause()
+                                            val now = android.os.SystemClock.uptimeMillis()
+                                            if (now - lastTapMs < 260L) {
+                                                lastTapMs = 0L
+                                                showDblHeart = true
+                                                if (entry.id !in likedIds) onLike(entry)
+                                            } else {
+                                                lastTapMs = now
+                                                controller.togglePlayPause()
+                                            }
                                         }
                                     } else {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -451,7 +485,21 @@ fun VideoFeedScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = isActive && !controller.isPlaying && !controller.isBuffering && !isHolding2x,
+                    visible = isActive && showDblHeart,
+                    enter = fadeIn(spring(stiffness = 520f)) + scaleIn(initialScale = 0.88f),
+                    exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 1.04f),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    Icon(
+                        imageVector = HeikaIcons.LikeFilled,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(64.dp),
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isActive && !controller.isPlaying && !controller.isBuffering && !isHolding2x && !showDblHeart,
                     enter = fadeIn(spring(stiffness = 500f)) + scaleIn(initialScale = 0.9f),
                     exit = fadeOut(spring(stiffness = 500f)) + scaleOut(targetScale = 0.94f),
                     modifier = Modifier.align(Alignment.Center),
@@ -654,6 +702,24 @@ fun VideoFeedScreen(
                                     },
                                 )
                             }
+                        }
+                    }
+                    if (!entry.seriesId.isNullOrBlank() && !entry.seriesTitle.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable {
+                                    pauseIfNotFloating()
+                                    onOpenSeries(entry.seriesId)
+                                }
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(HeikaIcons.Album, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                            Text("合集 · ${entry.seriesTitle}", color = Color.White, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (primaryApp != null) {
@@ -911,6 +977,36 @@ fun VideoFeedScreen(
                         onOpenArticle(target)
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("播完自动切换下一条", color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (autoplayNext) Color(0xFFF2F4F7) else Color.White.copy(alpha = 0.1f))
+                            .border(0.8.dp, if (autoplayNext) Color(0xFFF2F4F7) else Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
+                            .clickable {
+                                val next = !autoplayNext
+                                autoplayNext = next
+                                prefs.edit().putBoolean("autoplay_next", next).apply()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            if (autoplayNext) "已开启" else "已关闭",
+                            color = if (autoplayNext) Color(0xFF0B0D11) else Color.White.copy(alpha = 0.82f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1084,6 +1180,40 @@ fun VideoFeedScreen(
                                         }
                                     }
                                     Text(comment.body, fontSize = 13.5.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    ) {
+                                        Text(
+                                            "回复",
+                                            fontSize = 11.5.sp,
+                                            color = Color.White.copy(alpha = 0.56f),
+                                            modifier = Modifier.clickable {
+                                                replyTarget = comment
+                                                if (!commentDraft.startsWith("@${comment.authorName} ")) {
+                                                    commentDraft = "@${comment.authorName} $commentDraft"
+                                                }
+                                            },
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.clickable { onToggleCommentLike(activeDrawer.id, comment) },
+                                        ) {
+                                            Icon(
+                                                if (comment.liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
+                                                contentDescription = "赞",
+                                                tint = if (comment.liked) Color(0xFFFF5B6E) else Color.White.copy(alpha = 0.56f),
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                "${comment.likeCount}",
+                                                fontSize = 11.5.sp,
+                                                color = if (comment.liked) Color(0xFFFF5B6E) else Color.White.copy(alpha = 0.56f),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
@@ -1091,6 +1221,16 @@ fun VideoFeedScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+                replyTarget?.let { rt ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("回复 @${rt.authorName}", color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp)
+                        Text("取消", color = Color.White.copy(alpha = 0.7f), fontSize = 11.5.sp, modifier = Modifier.clickable { replyTarget = null })
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1118,8 +1258,10 @@ fun VideoFeedScreen(
                             .background(if (canSend) Color.White else Color.White.copy(alpha = 0.24f))
                             .clickable(enabled = canSend) {
                                 val text = commentDraft.trim()
+                                val parentId = replyTarget?.id
                                 commentDraft = ""
-                                onSendComment(activeDrawer, text)
+                                replyTarget = null
+                                onSendComment(activeDrawer, text, parentId)
                             },
                         contentAlignment = Alignment.Center,
                     ) {

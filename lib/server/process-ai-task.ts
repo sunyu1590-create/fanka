@@ -66,24 +66,31 @@ export async function processNextAiTask() {
     // 教程类保留步骤与限制，避免所有文章都被写成同一种通稿腔。
     const summaryStyle = detectSummaryStyle(task.title, task.body);
     const reviewPolicy = task.taskType === "review_pending" ? await loadReviewPolicy(admin) : { version: "4.0", systemPrompt: "", minReasonChars: 80, minSampleChars: 60, maxQualityScore: 55 };
+    const stripPunctuation = (text: string) => text.replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
     let qualityGate = true;
+    let isSingleVideoPost = false;
     if (task.taskType === "review_pending") {
-      const [postMeta, priorRejection] = await Promise.all([
+      const [postMeta, priorRejection, mediaRowsRes] = await Promise.all([
         admin.from("posts").select("post_kind").eq("id", task.postId).maybeSingle(),
         admin.from("post_rejections").select("id").eq("post_id", task.postId).limit(1).maybeSingle(),
+        admin.from("post_media").select("storage_path").eq("post_id", task.postId),
       ]);
-      // 求助帖与按驳回意见修改后的重提作品只做安全审核，不再因质量被驳回。
-      qualityGate = (postMeta.data as { post_kind?: string } | null)?.post_kind !== "help" && !priorRejection.data;
+      const mediaPaths = (mediaRowsRes.data || []).map((m) => String((m as { storage_path?: string }).storage_path || ""));
+      const videoCount = mediaPaths.filter((p) => /\.(?:mp4|webm)$/i.test(p)).length;
+      const imageCount = mediaPaths.filter((p) => p && !/\.(?:mp4|webm)$/i.test(p)).length;
+      isSingleVideoPost = videoCount === 1 && imageCount === 0;
+      // 求助帖、单视频作品与按驳回意见修改后的重提作品只做安全审核，豁免低质量驳回。
+      qualityGate = (postMeta.data as { post_kind?: string } | null)?.post_kind !== "help" && !priorRejection.data && !isSingleVideoPost;
     }
     const system = task.taskType === "review_pending"
-      ? `${reviewPolicy.systemPrompt}${qualityGate ? "" : "\n\n【本次特别规则】本篇为求助帖或作者按驳回意见修改后的重提作品，只做安全审核，禁止输出 reject_quality；无安全违规时必须输出 pass。"}`
+      ? `${reviewPolicy.systemPrompt}${qualityGate ? "" : isSingleVideoPost ? "\n\n【本次特别规则】本篇为单视频作品，豁免低质量内容拦截，仅做安全审核；无安全违规时必须输出 pass。" : "\n\n【本次特别规则】本篇为求助帖或作者按驳回意见修改后的重提作品，只做安全审核，禁止输出 reject_quality；无安全违规时必须输出 pass。"}`
       : task.taskType === "classification"
         ? CLASSIFICATION_PROMPT
       : summarySystemPrompt(summaryStyle);
     const messages: AiMessage[] = [
       { role: "system", content: system },
       { role: "user", content: task.taskType === "review_pending"
-        ? JSON.stringify({ title: task.title, channel: task.channel, originalText: task.body, qualityGate })
+        ? JSON.stringify({ title: stripPunctuation(task.title), channel: task.channel, originalText: stripPunctuation(task.body), qualityGate })
         : task.taskType === "classification"
           ? await classificationInput(admin, task)
           : JSON.stringify({ title: task.title, originalText: task.body }) },

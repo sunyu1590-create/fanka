@@ -388,6 +388,22 @@ html[data-turbo-mode="on"] .hk-jelly-expand {
 }
 
 /* ---- Swiss 分享海报弹层（预览优先 -> 保存/分享 -> 大图复用 openMediaViewer） ---- */
+.hk-plain-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.hk-plain-close:hover {
+  color: #fff;
+}
 .hk-poster-backdrop {
   position: fixed;
   inset: 0;

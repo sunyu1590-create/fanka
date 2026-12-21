@@ -103,8 +103,13 @@ export default function CardCover({
   }, []);
 
   const onHighError = useCallback(() => {
+    // 弱网/瞬时失败时自动静默重试一次，避免一闪就变成失败态。
+    if (retryAttempt === 0) {
+      setRetryAttempt(1);
+      return;
+    }
     setImgFailed(true);
-  }, []);
+  }, [retryAttempt]);
 
   const retryImage = useCallback(() => {
     setImgFailed(false);
@@ -176,7 +181,9 @@ export default function CardCover({
               }} />
             )}
             {imgFailed && source && (
-              <span className="unified-cover-error">图片暂时无法加载</span>
+              <span className="unified-cover-error" style={{ background: "radial-gradient(circle at 50% 42%, rgba(255,255,255,0.06), transparent 68%)" }}>
+                <span>图片暂时无法加载</span>
+              </span>
             )}
             {/* 封面表层元素：分类标签、评分等，绝对定位跟随图片容器 */}
             {overlay}
@@ -214,7 +221,9 @@ export default function CardCover({
               }} />
             )}
             {imgFailed && source && (
-              <span className="unified-cover-error">图片暂时无法加载</span>
+              <span className="unified-cover-error" style={{ background: "radial-gradient(circle at 50% 42%, rgba(255,255,255,0.06), transparent 68%)" }}>
+                <span>图片暂时无法加载</span>
+              </span>
             )}
             {overlay}
             {textOnly && title && (
