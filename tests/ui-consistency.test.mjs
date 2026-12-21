@@ -10,7 +10,7 @@ const read = async (path) =>
 const native = "android-native/app/src/main/java/com/heika/nativeapp";
 
 test("卡片图片缓存只接受稳定地址：临时地址丢弃，签名地址改走站内媒体路由", () => {
-  assert.equal(stableCardMediaUrl("blob:https://moonclean.shop/2f1c"), undefined);
+  assert.equal(stableCardMediaUrl("blob:https://heika.cloud/2f1c"), undefined);
   assert.equal(stableCardMediaUrl("file:///data/user/0/tmp.jpg"), undefined);
   assert.equal(stableCardMediaUrl(""), undefined);
 
@@ -54,8 +54,8 @@ test("历史缓存快照会把签名地址换成稳定地址，并用 images 回
   assert.ok(fixed.image?.startsWith("/api/v1/media?path="), fixed.image);
   assert.ok(fixed.images?.every((source) => source.startsWith("/api/v1/media?path=")));
 
-  assert.equal(cachedPostNeedsRefresh({ ...legacy, images: ["blob:https://moonclean.shop/x"] }), true);
-  assert.equal(normalizeCachedPost({ ...legacy, images: ["blob:https://moonclean.shop/x"] }).image, undefined);
+  assert.equal(cachedPostNeedsRefresh({ ...legacy, images: ["blob:https://heika.cloud/x"] }), true);
+  assert.equal(normalizeCachedPost({ ...legacy, images: ["blob:https://heika.cloud/x"] }).image, undefined);
 });
 
 test("封面双保险：云端版本字段、IndexedDB 缓存与 blob 不入库", async () => {

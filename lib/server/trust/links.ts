@@ -2,11 +2,11 @@
  * 站内链接统一解析
  *
  * 只信任服务端配置的官方主机名；使用标准 URL 解析器，禁止字符串 includes 判断。
- * 仿冒域名（moonc1ean.shop、moonclean.shop.evil.com、xn-- 同形字）一律不视为官方。
+ * 仿冒域名（he1ka.cloud、heika.cloud.evil.com、xn-- 同形字）一律不视为官方。
  */
 
 export const OFFICIAL_HOSTS: ReadonlySet<string> = new Set(
-  (process.env.OFFICIAL_HOSTS || "moonclean.shop,www.moonclean.shop")
+  (process.env.OFFICIAL_HOSTS || "heika.cloud,www.heika.cloud")
     .split(",")
     .map((host) => host.trim().toLowerCase())
     .filter(Boolean),
@@ -26,7 +26,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** 官方主域（用于生成规范链接） */
 export function officialOrigin(): string {
-  return process.env.OFFICIAL_ORIGIN || "https://moonclean.shop";
+  return process.env.OFFICIAL_ORIGIN || "https://heika.cloud";
 }
 
 /** 严格判断是否为官方主机：必须是完整主机名精确匹配 */
@@ -46,13 +46,13 @@ function normalizeHost(host: string): string {
 export function looksLikeSpoof(hostname: string): boolean {
   const host = normalizeHost(hostname);
   if (isOfficialHost(host)) return false;
-  if (!host.includes("moonclean")) return false;
-  // moonclean.shop.evil.com / moonclean-shop.com / www.moonclean.shop@evil.com 等
+  if (!host.includes("heika.cloud")) return false;
+  // heika.cloud.evil.com / heika-cloud.com / www.heika.cloud@evil.com 等
   return true;
 }
 
 function closestOfficial(host: string): string | null {
-  const base = "moonclean.shop";
+  const base = "heika.cloud";
   const stripped = host.replace(/^www\./, "");
   if (Math.abs(stripped.length - base.length) > 3) return null;
   let diff = 0;

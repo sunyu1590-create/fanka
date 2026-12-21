@@ -32,7 +32,7 @@ NOTES="第一条|第二条" bash scripts/build-native.sh
 
 已安装旧版的用户靠 `versionCode` 判断升级：`/api/v1/app-version` 返回的 `code` 大于本地 `BuildConfig.VERSION_CODE` 才会提示更新。因此 `versionCode` 必须单调递增，且新包必须用同一把发布密钥签名（`CN=HEIKA`），否则 Android 拒绝覆盖安装。
 
-默认入口为 `https://moonclean.shop/`。如需使用其他部署地址，在仓库的 **Settings → Secrets and variables → Actions → Variables** 设置 `HEIKA_WEB_URL`，值必须为可信 HTTPS 根地址；不要包含路径、查询参数或 fragment。构建会以此地址生成精确的 WebView Bridge 来源规则和 HTTPS Deep Link host。
+默认入口为 `https://heika.cloud/`。如需使用其他部署地址，在仓库的 **Settings → Secrets and variables → Actions → Variables** 设置 `HEIKA_WEB_URL`，值必须为可信 HTTPS 根地址；不要包含路径、查询参数或 fragment。构建会以此地址生成精确的 WebView Bridge 来源规则和 HTTPS Deep Link host。
 
 ## 本地构建
 
@@ -45,7 +45,7 @@ gradle --no-daemon -p android :app:assembleDebug
 自定义 Web 地址：
 
 ```bash
-gradle --no-daemon -p android -PheikaWebUrl=https://moonclean.shop/ :app:assembleDebug
+gradle --no-daemon -p android -PheikaWebUrl=https://heika.cloud/ :app:assembleDebug
 ```
 
 APK 位于 `android/app/build/outputs/apk/`。

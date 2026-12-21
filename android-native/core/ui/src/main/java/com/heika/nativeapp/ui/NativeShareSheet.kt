@@ -109,9 +109,9 @@ fun NativeShareSheet(
         onLoadContacts(query.takeIf { it.isNotBlank() })
     }
     val url = if (post.channel == "ai") {
-        "https://moonclean.shop/?aiPost=${post.id}&cloudId=${Uri.encode(post.cloudId)}"
+        "https://heika.cloud/?aiPost=${post.id}&cloudId=${Uri.encode(post.cloudId)}"
     } else {
-        "https://moonclean.shop/?post=${post.id}"
+        "https://heika.cloud/?post=${post.id}"
     }
     val cleanTitle = post.title.trim().trimEnd('。', '！', '？', '!', '?', '，', ',')
     val source = (post.aiSummary ?: post.body).replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim()

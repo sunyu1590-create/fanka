@@ -239,7 +239,7 @@ async function fetchDailyCardIds() {
 }
 
 function postShareUrl(post: Post) {
-  const origin = typeof location === "undefined" ? "https://moonclean.shop" : location.origin;
+  const origin = typeof location === "undefined" ? "https://heika.cloud" : location.origin;
   // 社区作品用独立详情地址，复制出去的链接刷新后仍是同一篇内容。
   return post.channel === "ai" && post.cloudId
     ? `${origin}/?aiPost=${post.id}&cloudId=${encodeURIComponent(post.cloudId)}`

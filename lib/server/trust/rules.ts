@@ -36,7 +36,7 @@ function docAskNear(text: string): boolean {
   }
   return false;
 }
-const OFFICIAL_DOMAIN = /moonclean\.shop/i;
+const OFFICIAL_DOMAIN = /heika\.cloud/i;
 
 const INSULT = /(傻[逼比屄B]|煞笔|沙比|脑残|废物|垃圾东西|去死|死全家|滚你|你妈|操你|草你|贱人|婊子|智障|弱智)/;
 const THREAT = /(弄死你|杀了你|找人收拾|等着瞧|曝光你|把你照片|人肉你|开盒|举报到你封号|不给你钱就|删帖费|封口费)/;

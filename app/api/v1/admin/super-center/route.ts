@@ -112,7 +112,7 @@ async function aiReviewsFor(db: ReturnType<typeof adminClient>, postIds: string[
 }
 
 function postUrl(clientId: number | null, id: string) {
-  const origin = process.env.OFFICIAL_ORIGIN || "https://moonclean.shop";
+  const origin = process.env.OFFICIAL_ORIGIN || "https://heika.cloud";
   return `${origin}/p/${clientId ?? id}`;
 }
 
@@ -208,7 +208,7 @@ async function locate(db: ReturnType<typeof adminClient>, raw: string): Promise<
       status: row.review_status as string,
       cover: (row.cover_url as string | null) ?? null,
       createdAt: (row.created_at as string) ?? null,
-      url: `${process.env.OFFICIAL_ORIGIN || "https://moonclean.shop"}/series/${id}`,
+      url: `${process.env.OFFICIAL_ORIGIN || "https://heika.cloud"}/series/${id}`,
       restrictions: restrictions.get(id) ?? [],
       aiReviews: [],
     });
@@ -252,7 +252,7 @@ async function locate(db: ReturnType<typeof adminClient>, raw: string): Promise<
       status: restriction?.active ? "restricted" : "active",
       cover: (row.avatar_url as string | null) ?? null,
       createdAt: (row.created_at as string) ?? null,
-      url: `${process.env.OFFICIAL_ORIGIN || "https://moonclean.shop"}/u/${id}`,
+      url: `${process.env.OFFICIAL_ORIGIN || "https://heika.cloud"}/u/${id}`,
       restrictions: restriction?.active
         ? [{ id: `account:${id}`, kind: "ban", reasonCode: "custom", reasonDetail: String(restriction.reason ?? ""), createdAt: String(row.created_at ?? ""), expiresAt: (restriction.restricted_until as string | null) ?? null }]
         : [],

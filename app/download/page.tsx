@@ -246,7 +246,7 @@ export default async function DownloadPage() {
 
         <div className={styles.footer}>
           <span>HEIKA · 黑卡</span>
-          <span>{manifest?.updated_at ? `更新于 ${dateLabel(manifest.updated_at)}` : 'moonclean.shop'}</span>
+          <span>{manifest?.updated_at ? `更新于 ${dateLabel(manifest.updated_at)}` : 'heika.cloud'}</span>
         </div>
       </div>
     </main>

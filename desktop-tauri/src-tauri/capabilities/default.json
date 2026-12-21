@@ -4,7 +4,7 @@
   "description": "Minimal desktop capabilities scoped to HEIKA main window",
   "windows": ["main"],
   "remote": {
-    "urls": ["https://moonclean.shop/*", "https://*.moonclean.shop/*"]
+    "urls": ["https://heika.cloud/*", "https://*.heika.cloud/*"]
   },
   "permissions": [
     "core:default",

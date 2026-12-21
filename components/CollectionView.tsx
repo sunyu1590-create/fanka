@@ -79,7 +79,7 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
 
   const sharePayload: SharePayload | null = useMemo(() => {
     if (!series) return null;
-    const url = typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}?series=${series.id}` : `https://moonclean.shop/?series=${series.id}`;
+    const url = typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}?series=${series.id}` : `https://heika.cloud/?series=${series.id}`;
     const blurb = (series.description || `${KIND_LABEL[series.kind] || "合集"} · ${series.publishedCount} 章`).slice(0, 80);
     return {
       title: series.title,

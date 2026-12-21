@@ -808,7 +808,7 @@ export default function TopicDetailClient({
             title: `#${topic.name}`,
             subtitle: topic.description || "围绕这个话题，发现新的内容与观察。",
             author: "黑卡话题广场",
-            url: typeof window !== "undefined" ? `${window.location.origin}${topicHref(topic.name)}` : `https://moonclean.shop${topicHref(topic.name)}`,
+            url: typeof window !== "undefined" ? `${window.location.origin}${topicHref(topic.name)}` : `https://heika.cloud${topicHref(topic.name)}`,
             coverUrl: topic.coverUrl || undefined,
             stats: [
               { label: "内容", value: formatTopicCount(topic.postCount) },

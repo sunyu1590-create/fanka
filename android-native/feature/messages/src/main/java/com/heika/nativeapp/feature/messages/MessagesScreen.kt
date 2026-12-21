@@ -2444,7 +2444,7 @@ private fun extractChatLinks(text: String): List<ChatLinkSpan> {
 private fun isHeikaInternalLink(url: String): Boolean {
     if (url.startsWith("/")) return true
     val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull().orEmpty()
-    return host == "moonclean.shop" || host.endsWith(".moonclean.shop")
+    return host == "heika.cloud" || host.endsWith(".heika.cloud")
 }
 
 /** 把 Markdown 链接 [文字](url) 归一成"文字 + 可点击区间"；纯链接时整条消息就是一张卡片。 */

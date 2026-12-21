@@ -6,7 +6,7 @@ plugins {
 }
 
 // 正式站点与来源白名单：只允许这一组可信 HTTPS 来源调用敏感 Bridge。
-val webUri = URI("https://moonclean.shop/")
+val webUri = URI("https://heika.cloud/")
 val normalizedWebUrl = webUri.toString()
 
 // Lite 使用独立签名变量名，避免误用标准版签名导致升级串包。
@@ -34,7 +34,7 @@ android {
         resourceConfigurations += listOf("zh", "en")
         buildConfigField("String", "WEB_APP_URL", "\"$normalizedWebUrl\"")
         buildConfigField("String", "WEB_APP_ORIGIN", "\"${webUri.scheme}://${webUri.rawAuthority}\"")
-        buildConfigField("String", "WEB_APP_HOSTS", "\"moonclean.shop,www.moonclean.shop\"")
+        buildConfigField("String", "WEB_APP_HOSTS", "\"heika.cloud,www.heika.cloud\"")
         buildConfigField("String", "BRIDGE_PROTOCOL_VERSION_TEXT", "\"2\"")
         buildConfigField("String", "VERSION_CODE_TEXT", "\"2\"")
         manifestPlaceholders["webHost"] = webUri.host

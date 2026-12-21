@@ -3,7 +3,7 @@
 > 本文件由 Antigravity 在每次会话自动加载。保持精简；详细流程放 `.agents/rules/`。
 
 ## 项目
-- Next.js 15.5 App Router + React 19 + TypeScript strict；生产站点 https://moonclean.shop。
+- Next.js 15.5 App Router + React 19 + TypeScript strict；生产站点 https://heika.cloud。
 - 数据/认证：自建 Supabase，同域 `/auth/v1`、`/rest/v1`、`/storage/v1`；Postgres 容器 `supabase-db`。
 - 关键目录：`app/`（页面与 `/api/v1` 路由）、`components/`、`lib/`、`supabase/migrations/`、`scripts/`、`android-native/`。
 - 版本：`package.json` + `lib/release-notes.ts`。当前 Web **2.78.18**；Android **2.38.9 (117)**，默认不构建 APK。

@@ -5,12 +5,12 @@
 - 代码：Next.js 15 / React 19 / TypeScript；商城页面由 `app/store/[[...slug]]/page.tsx` 进入 `Community`，核心业务页在 `components/store/StorePage.tsx`（原为 1,353 行单组件）。样式集中于 `app/store.css`。
 - 商城 API：`GET/POST /api/v1/store`；管理员 API：`GET/POST /api/v1/admin/store`；上传与受控下载分别由 `/api/v1/store/upload`、`/api/v1/store/download` 处理。
 - 原商城模型和 RPC 定义在 `supabase/migrations/20261204010000_store_20.sql`；另有商品分享类型和创作者收益索引修正迁移。
-- 起始本机基线：`npm test` 171/171 通过。当前账号连接的 Supabase 项目缺少商城表；但后续只读探测发现 `moonclean.shop` 的商城 API 确实返回现存商品，所以该 Supabase 项目不能被当作生产站点的数据库。两者实际是否同一 Supabase 项目尚未证实。
+- 起始本机基线：`npm test` 171/171 通过。当前账号连接的 Supabase 项目缺少商城表；但后续只读探测发现 `heika.cloud` 的商城 API 确实返回现存商品，所以该 Supabase 项目不能被当作生产站点的数据库。两者实际是否同一 Supabase 项目尚未证实。
 
 ### 最新 main 上的只读线上核验
 
 - GitHub `origin/main` 当前提交：`917bed4f3a08d4c9381505aff13508d7b6ad6111`；本次工作分支以该提交为基线。
-- 账号连接的 Supabase 项目 `dnotobyltytpgplfimzo`：`ACTIVE_HEALTHY`，Postgres 17.11，区域 `ap-northeast-1`；最新 migration API 版本为 `20261120221500`，public schema 中没有 `store_*` 表。线上公开 client config 只返回同域网关 `moonclean.shop`，无法从中确认其服务端连接的真实 Supabase 项目，因此不得将 MCP 项目结果外推为生产 DB 事实。
+- 账号连接的 Supabase 项目 `dnotobyltytpgplfimzo`：`ACTIVE_HEALTHY`，Postgres 17.11，区域 `ap-northeast-1`；最新 migration API 版本为 `20261120221500`，public schema 中没有 `store_*` 表。线上公开 client config 只返回同域网关 `heika.cloud`，无法从中确认其服务端连接的真实 Supabase 项目，因此不得将 MCP 项目结果外推为生产 DB 事实。
 - 当前 Supabase 授权账号只列出上述一个项目；仓库未配置可读的部署环境文件，无法独立比对 Ubuntu 服务端实际使用的 Supabase 项目 ID。
 - 生产站点只读 smoke test：`GET /` 返回 200；`GET /api/v1/store?view=home` 返回 200 并返回 3 个在售商品；商品详情 GET 返回 200、商品状态为 `on_sale`；首个精选封面 HEAD 返回 200 `image/png`；匿名钱包与管理员概览请求均返回 401。未记录或回显接口中的短期签名图片 URL。
 - 生产商城配置仍是 `mode=test`、`pointsPerYuan=100`、`exchangeVersion=1`、`minWithdrawPoints=1000`。这是当前线上旧配置，不是本次尚未部署的 1:1 代码/迁移结果；不得在未核对旧资产之前直接切换。

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Android 工程 | 没有 Android 目录、Gradle 工程、Activity、WebView 或 Manifest | 新建单 Activity Kotlin 容器；WebView 由 Activity 持有并按生命周期销毁/恢复 |
 | Web 工程 | Next.js 15 App Router、React 19、TypeScript；`Community.tsx` 承载翻卡、发现、资料、评论、私信、发布和页面动画 | 保留成熟的 Web 业务，不重复实现原生业务界面 |
-| Web 入口 | Vercel 项目 `fanka` 的生产域名为 `https://moonclean.shop/`；备用域名为 `https://fanka-two.vercel.app/` | 默认加载生产域名；Bridge 来源精确匹配构建时业务源 |
+| Web 入口 | Vercel 项目 `fanka` 的生产域名为 `https://heika.cloud/`；备用域名为 `https://fanka-two.vercel.app/` | 默认加载生产域名；Bridge 来源精确匹配构建时业务源 |
 | 身份认证 | `browserDb()` 创建 Supabase JS 客户端；Web 端读取 Supabase Auth 会话并在 API 请求中使用 Bearer Token | 沿用 WebView 自己的 Web 存储和 Supabase 会话刷新；不向原生层暴露 Token |
 | 内容和草稿缓存 | 页面有 `localStorage` 状态，发布图片草稿使用 IndexedDB；没有 Service Worker | 保留现有 Web 缓存；WebView 使用标准 HTTP 缓存，不增加重复原生图片缓存 |
 | 图片和文件 | 页面直接加载图片；Web 发布使用文件输入、IndexedDB 备份和现有 API 上传 | 原生仅提供系统文件选择器给 WebView 文件输入；文件内容仍由 Web 业务上传 |
@@ -31,7 +31,7 @@
 ## 风险与边界
 
 - `README.md` 将当前状态描述为纯浏览器演示、未接 Auth；`docs/upgrade-status.md` 则称生产 Vercel/Supabase 已部署并应用迁移。文档对生产状态不一致，本阶段未读取任何密钥值，也不修改数据库；发布前需以当前生产配置和数据库状态复核。
-- Android App 依赖网络和 `moonclean.shop` 部署状态；离线时显示可重试错误页。
+- Android App 依赖网络和 `heika.cloud` 部署状态；离线时显示可重试错误页。
 - 仓库没有 FCM 凭据或服务端设备绑定协议，Android 13 通知权限本身不能产生远程推送。后台接收和退出/切换账号后的 Token 解绑需要后续后端与 Firebase 配置。
 - 使用系统文件选择器，无额外共享存储权限；当前没有专门的相机采集或下载管理实现。
 - 本环境未发现 Android SDK、ADB 或模拟器，不能在此运行真实设备生命周期、键盘、通知权限或弱网验收。

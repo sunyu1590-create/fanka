@@ -859,7 +859,7 @@ fun PostDetailScreen(
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(reading.panel)
                                             .clickable(enabled = app.available && app.slug.isNotBlank()) {
-                                                onOpenAppLink("https://moonclean.shop/apps/${app.slug}")
+                                                onOpenAppLink("https://heika.cloud/apps/${app.slug}")
                                             }
                                             .padding(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1019,7 +1019,7 @@ fun PostDetailScreen(
                         })
                         DropdownMenuItem(text = { Text("复制链接") }, leadingIcon = { Icon(HeikaIcons.Copy, null) }, onClick = {
                             moreOpen = false
-                            val url = if (current.channel == "ai") "https://moonclean.shop/?aiPost=${current.id}&cloudId=${android.net.Uri.encode(current.cloudId)}" else "https://moonclean.shop/?post=${current.id}"
+                            val url = if (current.channel == "ai") "https://heika.cloud/?aiPost=${current.id}&cloudId=${android.net.Uri.encode(current.cloudId)}" else "https://heika.cloud/?post=${current.id}"
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("HEIKA 内容链接", url))
                             viewModel.showNotice("链接已复制")
                         })

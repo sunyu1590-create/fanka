@@ -1271,7 +1271,7 @@ fun FeedCard(
             }
             Box(
                 Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).clickable {
-                    val url = if (post.channel == "ai") "https://moonclean.shop/?aiPost=${post.id}&cloudId=${android.net.Uri.encode(post.cloudId)}" else "https://moonclean.shop/?post=${post.id}"
+                    val url = if (post.channel == "ai") "https://heika.cloud/?aiPost=${post.id}&cloudId=${android.net.Uri.encode(post.cloudId)}" else "https://heika.cloud/?post=${post.id}"
                     val summary = (post.aiSummary ?: post.body).replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(120)
                     com.heika.nativeapp.ui.HeikaShareBus.open(
                         com.heika.nativeapp.ui.HeikaSharePayload(

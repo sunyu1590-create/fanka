@@ -16,7 +16,7 @@ test("Protected Store files and store_settings remain untouched (zero intrusion)
 });
 
 test("ISO/IEC 18004 QR Code encoder produces valid matrices with finder patterns and dark module", () => {
-  const url = "https://moonclean.shop/apps/heika-studio";
+  const url = "https://heika.cloud/apps/heika-studio";
   const m = buildQrMatrix(url);
   assert.ok(m.length >= 21 && (m.length - 21) % 4 === 0, `Invalid QR size: ${m.length}`);
   assert.equal(m.length, m[0].length, "QR matrix must be square");
@@ -33,19 +33,19 @@ test("ISO/IEC 18004 QR Code encoder produces valid matrices with finder patterns
   // Determinism
   assert.deepEqual(m, buildQrMatrix(url));
   // Long URL scales up version cleanly
-  const longM = buildQrMatrix("https://moonclean.shop/apps/very-long-application-slug-with-utm-tracking?ref=heika_poster&template=showcase");
+  const longM = buildQrMatrix("https://heika.cloud/apps/very-long-application-slug-with-utm-tracking?ref=heika_poster&template=showcase");
   assert.ok(longM.length > m.length);
 });
 
 test("Official link parser and canonical helpers support /apps/<slug> and /apps/developers/<slug>", () => {
-  const appParsed = parseOfficialLink("https://moonclean.shop/apps/demo-tool");
+  const appParsed = parseOfficialLink("https://heika.cloud/apps/demo-tool");
   assert.equal(appParsed.ok, true);
   if (appParsed.ok) {
     assert.equal(appParsed.target.kind, "app");
     if (appParsed.target.kind === "app") assert.equal(appParsed.target.slug, "demo-tool");
   }
 
-  const devParsed = parseOfficialLink("https://moonclean.shop/apps/developers/heika-lab");
+  const devParsed = parseOfficialLink("https://heika.cloud/apps/developers/heika-lab");
   assert.equal(devParsed.ok, true);
   if (devParsed.ok) {
     assert.equal(devParsed.target.kind, "developer");
@@ -53,7 +53,7 @@ test("Official link parser and canonical helpers support /apps/<slug> and /apps/
   }
 
   // Reserved sub-routes must not be misparsed as app slugs
-  const reserved = parseOfficialLink("https://moonclean.shop/apps/discover");
+  const reserved = parseOfficialLink("https://heika.cloud/apps/discover");
   assert.equal(reserved.ok, false);
 
   assert.match(canonicalAppLink("demo-tool"), /\/apps\/demo-tool$/);

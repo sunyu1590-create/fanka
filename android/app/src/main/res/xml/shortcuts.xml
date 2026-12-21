@@ -7,7 +7,7 @@
         android:shortcutLongLabel="@string/shortcut_today_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:data="https://moonclean.shop/"
+            android:data="https://heika.cloud/"
             android:targetPackage="com.heika.community"
             android:targetClass="com.heika.android.MainActivity" />
     </shortcut>

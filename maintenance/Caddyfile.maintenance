@@ -3,7 +3,7 @@
 #   docker cp Caddyfile.maintenance caddy:/tmp/Caddyfile.maintenance
 #   docker exec caddy caddy validate --config /tmp/Caddyfile.maintenance --adapter caddyfile
 #   docker exec caddy caddy reload --config /tmp/Caddyfile.maintenance --adapter caddyfile
-moonclean.shop {
+heika.cloud {
 	encode gzip
 
 	header {
@@ -41,6 +41,6 @@ moonclean.shop {
 	}
 }
 
-www.moonclean.shop {
-	redir https://moonclean.shop{uri} permanent
+www.heika.cloud {
+	redir https://heika.cloud{uri} permanent
 }

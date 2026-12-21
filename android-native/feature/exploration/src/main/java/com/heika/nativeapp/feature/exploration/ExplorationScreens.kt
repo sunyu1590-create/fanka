@@ -890,7 +890,7 @@ fun CoExploreScreen(
                                 }, label = "co-explore-status") { status ->
                                     Text(status, color = if (state.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 }
-                                TextButton(onClick = { shareText(context, "和我一起探索黑卡", "https://moonclean.shop/?room=${state.inviteCode}") }) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text("邀请") }
+                                TextButton(onClick = { shareText(context, "和我一起探索黑卡", "https://heika.cloud/?room=${state.inviteCode}") }) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text("邀请") }
                             }
                             Text("邀请码  ${state.inviteCode}", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1017,7 +1017,7 @@ fun StoryChainListScreen(onBack: () -> Unit, onOpen: (String) -> Unit, viewModel
                     Text(chain.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 7.dp))
                     Text(chain.prompt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     Text("${chain.entries.size} 段续写 · 打开故事", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                    TextButton(onClick = { shareText(context, chain.title, "https://moonclean.shop/?chain=${chain.id}") }) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text("分享接龙") }
+                    TextButton(onClick = { shareText(context, chain.title, "https://heika.cloud/?chain=${chain.id}") }) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text("分享接龙") }
                 }
             }
         }
@@ -1033,7 +1033,7 @@ fun StoryChainDetailScreen(chainId: String, onBack: () -> Unit, onSeedPost: (Str
     val chain = state.items.firstOrNull { it.id == chainId }
     LaunchedEffect(viewModel, chainId, state.items.isEmpty()) { if (state.items.none { it.id == chainId }) viewModel.load() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("故事内容", onBack) { androidx.compose.material3.IconButton(onClick = { shareText(context, chain?.title ?: "黑卡故事接龙", "https://moonclean.shop/?chain=$chainId") }) { androidx.compose.material3.Icon(HeikaIcons.Share, "分享接龙") } }
+        BackHeader("故事内容", onBack) { androidx.compose.material3.IconButton(onClick = { shareText(context, chain?.title ?: "黑卡故事接龙", "https://heika.cloud/?chain=$chainId") }) { androidx.compose.material3.Icon(HeikaIcons.Share, "分享接龙") } }
         if (chain == null && state.loading) HeikaPulsePage(cards = 2, cardHeight = 110.dp)
         else if (chain == null) Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center) {
             InlineError(state.error ?: "接龙暂时不可用") { viewModel.load(force = true) }

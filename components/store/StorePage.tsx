@@ -861,7 +861,7 @@ export default function StorePage({ accountId, route, onRouteChange, onBackToOri
     if (!detail) return null;
     const product = detail.product;
     const price = detailPricePoints > 0 ? `${detailPricePoints.toLocaleString("zh-CN")} 黑卡币` : "免费";
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://moonclean.shop";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://heika.cloud";
     return {
       title: product.title,
       blurb: [detail.category?.name, price].filter(Boolean).join(" · "),

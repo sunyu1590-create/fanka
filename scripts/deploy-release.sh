@@ -74,9 +74,9 @@ enable_maintenance() {
   docker exec caddy caddy validate --config /tmp/Caddyfile.maintenance --adapter caddyfile >/dev/null
   docker exec caddy caddy reload --config /tmp/Caddyfile.maintenance --adapter caddyfile
   sleep 1
-  curl -fsSI https://moonclean.shop/__maintenance_probe | grep -qi '^x-maintenance: 1' \
+  curl -fsSI https://heika.cloud/__maintenance_probe | grep -qi '^x-maintenance: 1' \
     || die "维护页未生效（探针缺少 X-Maintenance 头）"
-  curl -fsS "https://moonclean.shop/__progress?t=$(date +%s)" | grep -q '"percent"' \
+  curl -fsS "https://heika.cloud/__progress?t=$(date +%s)" | grep -q '"percent"' \
     || die "维护页已生效，但实时进度接口不可用"
   echo "维护页已生效，实时进度接口正常"
 }
@@ -85,7 +85,7 @@ disable_maintenance() {
   log "切回正常站点"
   docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
   sleep 1
-  if curl -fsSI https://moonclean.shop/ | grep -qi '^x-maintenance:'; then
+  if curl -fsSI https://heika.cloud/ | grep -qi '^x-maintenance:'; then
     echo "WARN: 正常配置已加载，但响应仍带维护头" >&2
     return 1
   fi
@@ -327,12 +327,12 @@ disable_maintenance
 progress sub 1 3
 
 progress detail "检查接口 /api/v1/apps?view=home"
-API_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://moonclean.shop/api/v1/apps?view=home")
+API_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://heika.cloud/api/v1/apps?view=home")
 echo "API -> $API_CODE"
 progress sub 2 3
 
 progress detail "检查安装包下载地址"
-APK_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://moonclean.shop/dl/heika-native-latest.apk")
+APK_CODE=$(curl -s -o /dev/null -w '%{http_code}' "https://heika.cloud/dl/heika-native-latest.apk")
 echo "APK -> $APK_CODE"
 [ "$API_CODE" = "200" ] || die "接口返回 $API_CODE"
 [ "$APK_CODE" = "200" ] || die "安装包下载返回 $APK_CODE"
@@ -404,8 +404,8 @@ printf '%-12s %6ss  （%d 分 %d 秒）\n' "总计" "$TOTAL" $((TOTAL / 60)) $((
 tail -n 120 "$TIMING_LOG" > "$TIMING_LOG.tmp" && mv "$TIMING_LOG.tmp" "$TIMING_LOG"
 
 log "验收"
-code=$(curl -s -o /dev/null -w '%{http_code}' https://moonclean.shop/)
-echo "https://moonclean.shop/ -> $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' https://heika.cloud/)
+echo "https://heika.cloud/ -> $code"
 [ "$code" = "200" ] || die "站点返回 $code"
 
 echo

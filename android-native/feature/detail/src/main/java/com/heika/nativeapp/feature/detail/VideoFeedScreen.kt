@@ -982,7 +982,7 @@ fun VideoFeedScreen(
                     }
                     MoreActionItem(HeikaIcons.Copy, "复制链接") {
                         val linkKey = if (activeMore.clientId > 0) activeMore.clientId.toString() else activeMore.id
-                        val shareUrl = "https://moonclean.shop/videos?start=$linkKey"
+                        val shareUrl = "https://heika.cloud/videos?start=$linkKey"
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("HEIKA 视频链接", shareUrl))
                         HeikaNoticeBus.show("视频链接已复制", HeikaNoticeKind.SUCCESS)

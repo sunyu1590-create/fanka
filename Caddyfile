@@ -15,7 +15,7 @@
 	respond 444
 }
 
-moonclean.shop {
+heika.cloud {
 	encode gzip
 	import security_headers
 
@@ -98,6 +98,6 @@ moonclean.shop {
 	reverse_proxy app:3000
 }
 
-www.moonclean.shop {
-	redir https://moonclean.shop{uri} permanent
+www.heika.cloud {
+	redir https://heika.cloud{uri} permanent
 }

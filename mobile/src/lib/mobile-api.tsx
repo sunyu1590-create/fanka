@@ -4,7 +4,7 @@ import { NativeModules, Platform } from "react-native";
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearUserCache } from "./local-store";
 
-const DEFAULT_API_BASE = "https://moonclean.shop";
+const DEFAULT_API_BASE = "https://heika.cloud";
 export const API_BASE = (() => {
   const configured = process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_API_BASE;
   try {

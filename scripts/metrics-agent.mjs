@@ -971,7 +971,7 @@ function metricDetail(metric, value, metrics, services) {
 
 /** 读取本机 HTTPS 证书剩余天数；连不上就留空，不猜测。 */
 async function probeCertificate() {
-  const target = process.env.HEIKA_CERT_HOST || "moonclean.shop";
+  const target = process.env.HEIKA_CERT_HOST || "heika.cloud";
   const [host, portRaw] = target.split(":");
   const port = Number(portRaw || 443);
   const tls = await import("node:tls");

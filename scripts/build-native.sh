@@ -118,7 +118,7 @@ echo "== 6/6 清理旧包 =="
 find "$DL" -maxdepth 1 -name "heika-native-*-code*.apk" ! -name "heika-native-$NAME-code$CODE.apk" -print -delete
 
 echo
-echo "完成：https://moonclean.shop/dl/heika-native-latest.apk"
+echo "完成：https://heika.cloud/dl/heika-native-latest.apk"
 echo "版本：$NAME (code $CODE)  $((SIZE / 1024 / 1024)) MB"
 echo "SHA-256：$SHA"
 ls -lh "$DL" | tail -6

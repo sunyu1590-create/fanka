@@ -4,7 +4,7 @@
 
 - 本次以仓库远端 `main` 的 `2cc2d607`（2026-11-08）为起点。该提交包含现有 Android WebView 容器、P0/P1 原生桥接和发现页图片优化；本阶段没有重写业务页。
 - Android 配置沿用 `applicationId com.heika.community`、versionCode `8`、versionName `2.2.2`、JDK 17、AGP 8.10.1、Kotlin 2.1.20、compile/target SDK 35。CI 使用 Gradle 8.11.1。
-- Android WebView 启动地址固定为 `https://moonclean.shop/`；Bridge 与 WebView 精确允许 `moonclean.shop`、`www.moonclean.shop` 和仓库既有文档记录的备用 `fanka-two.vercel.app`，Actions 不再接受任意 URL 覆写。
+- Android WebView 启动地址固定为 `https://heika.cloud/`；Bridge 与 WebView 精确允许 `heika.cloud`、`www.heika.cloud` 和仓库既有文档记录的备用 `fanka-two.vercel.app`，Actions 不再接受任意 URL 覆写。
 - 本地容器没有 Android SDK、Gradle、adb 或模拟器，无法在本地构建或采集 Android 冷启动、PSS、帧率及 WebView 崩溃数据。当前分支 GitHub Actions run #31 已完成 Web 与 Android 校验并产出 APK；设备性能数据仍待 Android 设备验证。
 
 ## 代码审查结果
@@ -22,7 +22,7 @@
 
 - 已复核启动代码：`bridgeSupported` 表示当前 Android WebView 是否支持 WebMessageListener，并不表示网站脚本一定成功完成 Bridge 握手。之前 `onPageCommitVisible` 在该值为 true 时不关闭遮罩；若页面脚本未发出 `bridge.ready`，网页即使已经提交也会一直被遮挡，最终落入 20 秒“暂时无法连接”提示。
 - 已改为仅在精确允许的三个 HEIKA HTTPS origin 内导航和注入 Bridge。首屏提交后若 2 秒内没有 Bridge ready，会记录 `web_bridge_ready_timeout` 并显示已提交的网页；真实主文档网络错误、HTTP 错误与 SSL 错误仍显示重试页，并增加只含 host/错误码的阶段日志。
-- Vercel 只读核验：`moonclean.shop` 已验证并绑定到 `fanka` 项目；请求返回 HTTP 200，首页与 Next.js 主 JS 包均可读取。当前分支 SHA `73bbd5d` 的 Vercel 部署状态为 READY，但 `target=null` 且只有预览别名；PR 未合并前生产代码不会包含本分支改动。线上探测未观察到跨 origin 重定向。该结果不替代用户手机上的运营商网络与 WebView 真机验证。
+- Vercel 只读核验：`heika.cloud` 已验证并绑定到 `fanka` 项目；请求返回 HTTP 200，首页与 Next.js 主 JS 包均可读取。当前分支 SHA `73bbd5d` 的 Vercel 部署状态为 READY，但 `target=null` 且只有预览别名；PR 未合并前生产代码不会包含本分支改动。线上探测未观察到跨 origin 重定向。该结果不替代用户手机上的运营商网络与 WebView 真机验证。
 
 ## 同机 Web 端基线
 

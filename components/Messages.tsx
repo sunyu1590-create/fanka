@@ -2655,8 +2655,8 @@ function extractWebLinks(text: string): Array<{ url: string; start: number; end:
 
 function resolveWebInternalTarget(rawUrl: string): { type: string; id: string; siteLabel: string; fallbackTitle: string; sub: string; isInternal: boolean; host: string } {
   try {
-    const u = new URL(rawUrl, typeof window !== "undefined" ? window.location.origin : "https://moonclean.shop");
-    const isInternal = u.hostname === "moonclean.shop" || u.hostname.endsWith(".moonclean.shop") || rawUrl.startsWith("/");
+    const u = new URL(rawUrl, typeof window !== "undefined" ? window.location.origin : "https://heika.cloud");
+    const isInternal = u.hostname === "heika.cloud" || u.hostname.endsWith(".heika.cloud") || rawUrl.startsWith("/");
     const aiPost = u.searchParams.get("aiPost");
     const post = u.searchParams.get("post");
     const series = u.searchParams.get("series");

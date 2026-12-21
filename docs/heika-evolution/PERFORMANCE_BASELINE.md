@@ -78,7 +78,7 @@
 
 | 探测 | 结果 |
 |---|---|
-| https://moonclean.shop | 200 |
+| https://heika.cloud | 200 |
 | 容器内健康接口（经 Caddy 内网） | 401（鉴权正确拦截） |
 
 ---

@@ -820,7 +820,7 @@ fun TopicDetailScreen(
                         .size(38.dp)
                         .clip(CircleShape)
                         .clickable {
-                            val shareUrl = "https://moonclean.shop/topic/${Uri.encode(displayTitle)}"
+                            val shareUrl = "https://heika.cloud/topic/${Uri.encode(displayTitle)}"
                             HeikaShareBus.open(
                                 HeikaSharePayload(
                                     sheetTitle = "分享话题",

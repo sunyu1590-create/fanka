@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val webUri = URI("https://moonclean.shop/")
+val webUri = URI("https://heika.cloud/")
 val normalizedWebUrl = webUri.toString()
 
 // Release signing comes from environment variables: no keystore or password is
@@ -32,7 +32,7 @@ android {
         versionName = "2.4.0"
         buildConfigField("String", "WEB_APP_URL", "\"$normalizedWebUrl\"")
         buildConfigField("String", "WEB_APP_ORIGIN", "\"${webUri.scheme}://${webUri.rawAuthority}\"")
-        buildConfigField("String", "WEB_APP_HOSTS", "\"moonclean.shop,www.moonclean.shop\"")
+        buildConfigField("String", "WEB_APP_HOSTS", "\"heika.cloud,www.heika.cloud\"")
         manifestPlaceholders["webHost"] = webUri.host
     }
 

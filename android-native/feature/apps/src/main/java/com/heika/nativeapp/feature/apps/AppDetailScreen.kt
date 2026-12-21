@@ -383,7 +383,7 @@ fun AppDetailScreen(
                             val latestVerName = app.versions.firstOrNull { it.latest }?.name
                                 ?: app.versions.firstOrNull()?.name
                                 ?: "1.0.0"
-                            val appUrl = "https://moonclean.shop/apps/${app.slug}"
+                            val appUrl = "https://heika.cloud/apps/${app.slug}"
                             val primaryChannelUrl = app.channels.firstOrNull { !it.url.isNullOrBlank() }?.url ?: appUrl
                             Column(
                                 modifier = Modifier

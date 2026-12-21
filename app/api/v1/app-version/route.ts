@@ -26,8 +26,8 @@ export async function GET(_req: NextRequest) {
         min_sdk: native.min_sdk || 0,
         updated: native.updated || manifest.updated_at || null,
         notes: native.notes || [],
-        page: "https://moonclean.shop/download",
-        apk: native.file ? `https://moonclean.shop/dl/${native.file}` : null,
+        page: "https://heika.cloud/download",
+        apk: native.file ? `https://heika.cloud/dl/${native.file}` : null,
       };
     } catch {
       return null;

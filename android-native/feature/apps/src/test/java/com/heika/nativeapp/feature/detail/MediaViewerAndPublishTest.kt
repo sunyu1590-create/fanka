@@ -26,10 +26,10 @@ class MediaViewerAndPublishTest {
     @Test
     fun mediaItem_andFloatingVideoItem_preserveMetadata() {
         val item = HeikaMediaItem(
-            url = "https://moonclean.shop/media/demo.mp4",
+            url = "https://heika.cloud/media/demo.mp4",
             isVideo = true,
             title = "演示视频",
-            posterUrl = "https://moonclean.shop/media/poster.webp",
+            posterUrl = "https://heika.cloud/media/poster.webp",
             fileSizeBytes = 2_097_152L,
             savedPercent = 42,
             width = 1920,

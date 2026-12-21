@@ -9,7 +9,7 @@ test("canonical Android client uses the current HTTPS API host", async () => {
   const repository = await read("android-native/core/data/src/main/java/com/heika/nativeapp/data/HeikaRepository.kt");
 
   assert.match(gradle, /API_BASE_URL/);
-  assert.match(gradle, /https:\/\/moonclean\.shop/);
+  assert.match(gradle, /https:\/\/heika\.cloud/);
   assert.match(repository, /API_BASE_URL/);
   assert.doesNotMatch(gradle, /vercel\.app/);
   assert.doesNotMatch(repository, /vercel\.app/);

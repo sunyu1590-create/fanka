@@ -22,8 +22,8 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-const HOME_URL: &str = "https://moonclean.shop/";
-const APPS_URL: &str = "https://moonclean.shop/apps";
+const HOME_URL: &str = "https://heika.cloud/";
+const APPS_URL: &str = "https://heika.cloud/apps";
 const DESKTOP_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 HEIKA-Desktop/0.2.0";
 
 struct DesktopState {
@@ -144,8 +144,8 @@ fn is_internal_url(url: &Url) -> bool {
         "about" | "data" | "blob" | "tauri" => true,
         "http" | "https" => {
             let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-            host == "moonclean.shop"
-                || host.ends_with(".moonclean.shop")
+            host == "heika.cloud"
+                || host.ends_with(".heika.cloud")
                 || host == "154.40.44.120"
                 || host.ends_with(".supabase.co")
         }

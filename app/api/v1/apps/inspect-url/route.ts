@@ -81,7 +81,7 @@ async function fetchPublicText(startUrl: string, maxBytes: number): Promise<{ fi
       method: "GET",
       redirect: "manual",
       headers: {
-        "User-Agent": "HEIKA-AppInspector/1.0 (+https://moonclean.shop)",
+        "User-Agent": "HEIKA-AppInspector/1.0 (+https://heika.cloud)",
         Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5",
       },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),

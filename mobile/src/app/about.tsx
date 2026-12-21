@@ -10,7 +10,7 @@ import { useTheme } from "../lib/theme";
 import { clearTransientCache, getTransientCacheStats, type TransientCacheStats } from "../lib/local-store";
 import { getNativeNotificationPermission, requestNativeNotificationPermission } from "../lib/native-notifications";
 
-const WEB_URL = "https://moonclean.shop";
+const WEB_URL = "https://heika.cloud";
 const GITHUB_URL = "https://github.com/sunyu1590-create/fanka";
 const CLEARABLE_CACHE_PREFIX = "heika:native-cache:v1:feed:";
 
@@ -90,7 +90,7 @@ export default function AboutScreen() {
     </View>
 
     <GroupTitle title="探索黑卡" colors={colors} />
-    <FeatureRow icon="↗" title="访问网页版" subtitle="在系统浏览器中打开 moonclean.shop" colors={colors} onPress={() => void openExternal(WEB_URL)} />
+    <FeatureRow icon="↗" title="访问网页版" subtitle="在系统浏览器中打开 heika.cloud" colors={colors} onPress={() => void openExternal(WEB_URL)} />
     <FeatureRow icon="⌘" title="GitHub 项目" subtitle="查看黑卡公开项目与代码" colors={colors} onPress={() => void openExternal(GITHUB_URL)} />
     <GroupTitle title="应用管理" colors={colors} />
     <FeatureRow icon="◉" title="通知与权限" subtitle={permission === null ? "正在读取系统权限…" : permission.granted ? "Android 系统通知已开启" : "Android 系统通知未开启"} accessory={permission === null ? "…" : permission.granted ? "已开启" : "去设置"} colors={colors} onPress={() => void handleNotification()} />

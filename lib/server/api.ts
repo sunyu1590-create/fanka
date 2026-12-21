@@ -222,7 +222,7 @@ export function dbError(error: { message: string; code?: string } | null) {
 
 // 图片统一由站点域名分发：Caddy 把 /storage/* 反向代理到 Supabase Storage，
 // 客户端因此不必跨境直连存储节点（这是原生端图片间歇性加载失败的主因）。
-const PUBLIC_BASE = (process.env.PUBLIC_BASE_URL || "https://moonclean.shop").replace(/\/$/, "");
+const PUBLIC_BASE = (process.env.PUBLIC_BASE_URL || "https://heika.cloud").replace(/\/$/, "");
 function storageOrigin() {
   return (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "");
 }

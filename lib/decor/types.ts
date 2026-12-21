@@ -242,7 +242,7 @@ export function safeImage(value: unknown): string {
   if (DATA_IMAGE.test(trimmed)) return trimmed;
   if (!ALLOWED_IMAGE.test(trimmed)) return "";
   // 只接受本站存储与相对路径，拒绝任意外部资源。
-  if (/^https:\/\//i.test(trimmed) && !/^https:\/\/[^/]*(?:moonclean\.shop|supabase\.co)\//i.test(trimmed)) return "";
+  if (/^https:\/\//i.test(trimmed) && !/^https:\/\/[^/]*(?:heika\.cloud|supabase\.co)\//i.test(trimmed)) return "";
   return trimmed.slice(0, 512);
 }
 

@@ -69,7 +69,7 @@ class AppUpdateViewModel @Inject constructor(
                 code = code,
                 notes = notes,
                 sizeBytes = payload.optLong("size"),
-                pageUrl = payload.optString("page").ifBlank { "https://moonclean.shop/download" },
+                pageUrl = payload.optString("page").ifBlank { "https://heika.cloud/download" },
             )
         }
     }
@@ -77,7 +77,7 @@ class AppUpdateViewModel @Inject constructor(
     fun consumeManualMessage() { mutableManualMessage.value = null }
 
     fun openDownloadPage() {
-        val target = mutableUpdate.value?.pageUrl ?: "https://moonclean.shop/download"
+        val target = mutableUpdate.value?.pageUrl ?: "https://heika.cloud/download"
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }

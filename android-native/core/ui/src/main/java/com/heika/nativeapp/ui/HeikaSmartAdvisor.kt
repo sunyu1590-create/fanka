@@ -320,7 +320,7 @@ object HeikaSmartAdvisor {
         if (urlMatch != null) {
             val rawUrl = urlMatch.value.trimEnd('.', ',', ';', ')', ']', '>', '"', '\'', '。', '，', '）')
             val lower = rawUrl.lowercase()
-            val isHeikaHost = lower.contains("moonclean.shop") || lower.contains("heika")
+            val isHeikaHost = lower.contains("heika.cloud") || lower.contains("heika")
             val hasHeikaPath = Regex("/(?:posts|p|apps|u|series|mall|store|collection)/?", RegexOption.IGNORE_CASE).containsMatchIn(lower)
             if (isHeikaHost || hasHeikaPath) {
                 HeikaNoticeBus.showSmart(

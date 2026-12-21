@@ -146,7 +146,7 @@ async function canReadAppMedia(path: string, viewerUserId: string | null): Promi
     if (await isViewerAuthorizedForDraft(app?.owner_user_id)) return true;
   }
 
-  // 兜底匹配历史绝对 URL 截图（如 https://moonclean.shop/api/v1/media?path=...&redirect=1）
+  // 兜底匹配历史绝对 URL 截图（如 https://heika.cloud/api/v1/media?path=...&redirect=1）
   const { data: shotsFallback } = await admin
     .from("app_revisions")
     .select("id,screenshots,apps!app_revisions_app_id_fkey!inner(status,public_revision_id,owner_user_id)")

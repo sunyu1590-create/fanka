@@ -73,7 +73,7 @@ function noticeFor(
       recipient: "对方描述的高收益机会可能是诈骗。不要支付押金或提供银行卡。",
     },
     phishing: {
-      sender: "消息里的链接疑似仿冒黑卡。官方不会用非 moonclean.shop 域名要求你登录。",
+      sender: "消息里的链接疑似仿冒黑卡。官方不会用非 heika.cloud 域名要求你登录。",
       recipient: "链接疑似仿冒或钓鱼。请勿输入账号、密码或验证码。",
     },
     credential_request: {

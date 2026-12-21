@@ -282,7 +282,7 @@ class AppsPublishViewModel @Inject constructor(
                 features = listOf("纯本地 Markdown 存储", "实时大纲导航与双链图谱", "暗夜画廊沉浸阅读"),
                 privacySummary = "全部笔记数据默认存储在用户本地设备，不上传云端。",
                 channels = listOf(
-                    PublishChannelDraft("web_app", "Web 在线体验", "https://moonclean.shop/apps"),
+                    PublishChannelDraft("web_app", "Web 在线体验", "https://heika.cloud/apps"),
                     PublishChannelDraft("github", "GitHub 开源仓库", "https://github.com/heika-dev/inkbox"),
                 ),
                 versionName = "1.0.0",

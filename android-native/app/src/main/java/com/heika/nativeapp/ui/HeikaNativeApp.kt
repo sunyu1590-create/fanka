@@ -911,7 +911,7 @@ fun HeikaNativeApp(
                         onQuickShareContact = videoVm::quickSendToContact,
                         onShare = { video ->
                             val linkKey = if (video.clientId > 0) video.clientId.toString() else video.id
-                            val shareUrl = "https://moonclean.shop/videos?start=${Uri.encode(linkKey)}"
+                            val shareUrl = "https://heika.cloud/videos?start=${Uri.encode(linkKey)}"
                             HeikaShareBus.open(
                                 HeikaSharePayload(
                                     sheetTitle = "分享视频",
@@ -1845,7 +1845,7 @@ private fun HeikaPost.destination(): HeikaDestination =
     else HeikaDestination.CommunityPost(id, cloudId)
 
 private fun shareNativeApp(context: android.content.Context, app: HeikaAppItem) {
-    val url = "https://moonclean.shop/apps/${Uri.encode(app.slug)}"
+    val url = "https://heika.cloud/apps/${Uri.encode(app.slug)}"
     val summary = app.tagline.ifBlank { app.description }.take(180)
     val text = listOf(app.name, summary, app.developer?.name?.takeIf { it.isNotBlank() }?.let { "开发者：$it" }.orEmpty(), url).filter(String::isNotBlank).joinToString("\n")
     HeikaShareBus.open(
@@ -1963,9 +1963,9 @@ private fun AppsNativePathHost(
 
 private fun shareNativePost(context: android.content.Context, post: HeikaPost) {
     val url = if (post.channel == "ai") {
-        "https://moonclean.shop/?aiPost=${post.id}&cloudId=${Uri.encode(post.cloudId)}"
+        "https://heika.cloud/?aiPost=${post.id}&cloudId=${Uri.encode(post.cloudId)}"
     } else {
-        "https://moonclean.shop/?post=${post.id}"
+        "https://heika.cloud/?post=${post.id}"
     }
     val summary = post.aiSummary ?: post.body.replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(180)
     val text = listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n")
@@ -1985,7 +1985,7 @@ private fun shareNativePost(context: android.content.Context, post: HeikaPost) {
 }
 
 private fun shareNativeCollection(context: android.content.Context, collection: HeikaCollection) {
-    val url = "https://moonclean.shop/?series=${Uri.encode(collection.id)}"
+    val url = "https://heika.cloud/?series=${Uri.encode(collection.id)}"
     val summary = collection.description.take(180)
     val text = listOf(collection.title, "${collection.kindLabel} · ${collection.statusLabel} · ${collection.publishedCount} 章", summary, "作者：${collection.creatorName}", url)
         .filter(String::isNotBlank)

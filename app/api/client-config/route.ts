@@ -10,8 +10,8 @@ function isPublicSupabaseKey(key: string) {
   } catch { return false; }
 }
 
-const FALLBACK_GATEWAY = "https://moonclean.shop";
-const TRUSTED_PROD_HOSTS = new Set(["moonclean.shop", "www.moonclean.shop"]);
+const FALLBACK_GATEWAY = "https://heika.cloud";
+const TRUSTED_PROD_HOSTS = new Set(["heika.cloud", "www.heika.cloud"]);
 const TRUSTED_DEV_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 /**
@@ -21,7 +21,7 @@ function gatewayOrigin(request: Request) {
   const rawHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim().toLowerCase() || "";
   const hostOnly = rawHost.split(":")[0] || "";
   if (TRUSTED_PROD_HOSTS.has(hostOnly)) {
-    return "https://moonclean.shop";
+    return "https://heika.cloud";
   }
   if (process.env.NODE_ENV !== "production" && TRUSTED_DEV_HOSTS.has(hostOnly)) {
     const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "http" ? "http" : "https";

@@ -1125,7 +1125,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
         })
         content.addView(sectionLabel("黑卡 HEIKA"))
         content.addView(TextView(this).apply {
-            text = "由独立开发者持续维护。内容服务连接 moonclean.shop；应用原生能力由 Android 安全桥接提供。"
+            text = "由独立开发者持续维护。内容服务连接 heika.cloud；应用原生能力由 Android 安全桥接提供。"
             textSize = 12f
             setTextColor(Color.rgb(160, 168, 172))
             setLineSpacing(dp(3).toFloat(), 1f)

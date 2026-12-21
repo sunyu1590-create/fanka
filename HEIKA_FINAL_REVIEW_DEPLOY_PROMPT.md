@@ -13,7 +13,7 @@
 - 管理后台：网页管理组件位于 `components/AdminModeration.tsx`、`components/AdminAITasks.tsx` 等；API 位于 `app/api/v1/admin/`。本次没有新增原生 Android AI 资源管理中心。
 - AI 服务：服务端统一调用 `lib/server/ai-provider.ts`；后台队列处理在 `lib/server/process-ai-task.ts`，轮询进程为 `scripts/ai-task-worker.mjs`，容器定义在 `docker-compose.yml`。
 - 当前代码使用 Supabase SDK 访问认证、Postgres 和 Storage；DeepSeek 密钥通过 AES-256-GCM 加密后存入 `@vercel/blob` 私有对象。此处是代码依赖事实，不代表网站托管在 Vercel。
-- 当前仓库配置的部署形态是 Docker Compose 中的 `app`、`ai-worker`、`caddy`，反代规则见 `Caddyfile`。仓库配置的域名是 `moonclean.shop`。部署前必须在目标腾讯云 Ubuntu 主机核实实际容器、目录、镜像、域名、挂载、回滚镜像及数据库版本，不要直接假定它们仍然一致。
+- 当前仓库配置的部署形态是 Docker Compose 中的 `app`、`ai-worker`、`caddy`，反代规则见 `Caddyfile`。仓库配置的域名是 `heika.cloud`。部署前必须在目标腾讯云 Ubuntu 主机核实实际容器、目录、镜像、域名、挂载、回滚镜像及数据库版本，不要直接假定它们仍然一致。
 - 网站版本 `2.51.0`；原生应用版本 `2.12.0`，`versionCode` 为 `66`。变更说明见 `lib/release-notes.ts`。
 
 ### 仅有变量名，没有可用密钥

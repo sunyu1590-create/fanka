@@ -126,7 +126,7 @@ fi
 echo "== 8/8 状态 =="
 docker compose ps
 docker inspect fanka --format 'container image={{.Image}} restarts={{.RestartCount}}'
-curl -s -o /dev/null -w "https://moonclean.shop -> %{http_code}\n" https://moonclean.shop || true
+curl -s -o /dev/null -w "https://heika.cloud -> %{http_code}\n" https://heika.cloud || true
 REMOTE
 
 echo "部署完成：$VERSION"

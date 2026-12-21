@@ -79,7 +79,7 @@ export function ensureClientSafetyPrefs() {
 /** 仿冒官方、内网 IP 等高风险链接属于核心防护，即使关闭外链提示也仍然提醒。 */
 export function isSuspiciousExternalHost(host: string): boolean {
   const lower = host.toLowerCase();
-  if (lower.includes("moonclean") && lower !== "moonclean.shop" && lower !== "www.moonclean.shop") return true;
+  if (lower.includes("heika.cloud") && lower !== "heika.cloud" && lower !== "www.heika.cloud") return true;
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(lower)) return true;
   return false;
 }
@@ -88,7 +88,7 @@ export function shouldGuardExternalHref(href: string): boolean {
   if (!/^https?:/i.test(href)) return false;
   if (cached.link_protection !== false) return true;
   try {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://moonclean.shop";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://heika.cloud";
     const target = new URL(href, origin);
     if (target.origin === origin) return false;
     return isSuspiciousExternalHost(target.hostname);

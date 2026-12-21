@@ -67,7 +67,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; points?: stri
       "查询与更正：在「我的 → 编辑资料」中查看并修改昵称、头像、简介与绑定手机号。",
       "导出与删除：删除单条内容，或通过邮箱联系我们申请导出与删除账号数据。",
       "撤回授权：撤回消息推送、个性化推荐等可选授权，撤回不影响此前基于授权已进行的处理。",
-      "注销账号：发送邮件至 hello@moonclean.shop 申请注销，注销后账号将无法恢复。",
+      "注销账号：发送邮件至 hello@heika.cloud 申请注销，注销后账号将无法恢复。",
     ],
   },
   {
@@ -90,7 +90,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; points?: stri
     title: "九、政策更新与联系方式",
     paragraphs: [
       "本政策如有更新，我们会通过站内公告或邮件提示，重大变更会提前告知。继续使用即表示接受更新后的政策。",
-      "如有疑问或需行使权利，请联系 hello@moonclean.shop。",
+      "如有疑问或需行使权利，请联系 hello@heika.cloud。",
     ],
   },
 ];

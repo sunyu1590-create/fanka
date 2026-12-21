@@ -251,7 +251,7 @@ export async function renderSharePoster(
   ctx.fillStyle = "#7f8995";
   ctx.font = "400 22px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
   const metaLine = [input.meta, input.url].filter(Boolean).join(" · ");
-  const shortMeta = wrapText(ctx, metaLine, innerW - 120, 1)[0] || "moonclean.shop";
+  const shortMeta = wrapText(ctx, metaLine, innerW - 120, 1)[0] || "heika.cloud";
   ctx.fillText(shortMeta, pad, footY + 86);
 
   onProgress?.({ percent: 90, label: "导出预览图" });

@@ -105,7 +105,7 @@ export default function CreatorBentoShowcase({
   if (!hasContent && !isOwner) return null;
 
   const profileUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/u/${userId}` : `https://moonclean.shop/u/${userId}`;
+    typeof window !== "undefined" ? `${window.location.origin}/u/${userId}` : `https://heika.cloud/u/${userId}`;
 
   return (
     <section

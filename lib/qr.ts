@@ -142,7 +142,7 @@ function formatBits(mask: number): number {
 }
 
 export function buildQrMatrix(text: string): boolean[][] {
-  const bytes = new TextEncoder().encode(text || "https://moonclean.shop/apps");
+  const bytes = new TextEncoder().encode(text || "https://heika.cloud/apps");
   const ver = pickVersion(bytes.length);
   const size = ver * 4 + 17;
   const codewords = encodeCodewords(bytes, ver);

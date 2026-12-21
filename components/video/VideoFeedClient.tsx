@@ -875,7 +875,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const copyVideoLink = useCallback(async (item: VideoFeedItem) => {
     const shareUrl = typeof window !== "undefined"
       ? `${window.location.origin}/videos?start=${encodeURIComponent(item.clientId ?? item.id)}`
-      : `https://moonclean.shop/videos?start=${encodeURIComponent(item.clientId ?? item.id)}`;
+      : `https://heika.cloud/videos?start=${encodeURIComponent(item.clientId ?? item.id)}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       showToast("视频链接已复制");
@@ -910,7 +910,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     if (!shareItem) return null;
     const shareUrl = typeof window !== "undefined"
       ? `${window.location.origin}/videos?start=${encodeURIComponent(shareItem.clientId ?? shareItem.id)}`
-      : `https://moonclean.shop/videos?start=${encodeURIComponent(shareItem.clientId ?? shareItem.id)}`;
+      : `https://heika.cloud/videos?start=${encodeURIComponent(shareItem.clientId ?? shareItem.id)}`;
     return {
       title: shareItem.title || "黑卡视频",
       blurb: shareItem.body.slice(0, 80),

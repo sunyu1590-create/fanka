@@ -66,7 +66,7 @@ class VideoFeedViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(VideoFeedUiState())
     val state = _state.asStateFlow()
-    private var apiBase: String = "https://moonclean.shop"
+    private var apiBase: String = "https://heika.cloud"
 
     private fun absUrl(raw: String?): String? {
         val u = raw?.takeIf { it.isNotBlank() && it != "null" } ?: return null

@@ -434,7 +434,7 @@ private fun ProductDetailView(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             RoundIconButton(if (detail.favorited) HeikaIcons.StarFilled else HeikaIcons.StarOutline) { onFavorite() }
                             RoundIconButton(HeikaIcons.Share) {
-                                val link = "https://moonclean.shop/store/${product.id}"
+                                val link = "https://heika.cloud/store/${product.id}"
                                 runCatching {
                                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "${product.title}\n$link")

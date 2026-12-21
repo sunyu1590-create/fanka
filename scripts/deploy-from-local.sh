@@ -481,5 +481,5 @@ HEAD_SHA="$(git rev-parse HEAD)"
 ssh "${SSH_OPTS[@]}" "$HOST" "echo '$HEAD_SHA' > /home/ubuntu/.last-release-sha && echo '$VERSION' > /home/ubuntu/.last-release-tag"
 
 echo "== 5/5 线上健康验收 =="
-ssh "${SSH_OPTS[@]}" "$HOST" 'for u in / /api/v1/apps?view=home /dl/heika-native-latest.apk; do printf "%s -> %s\n" "$u" "$(curl -s -o /dev/null -w %{http_code} "https://moonclean.shop$u")"; done'
+ssh "${SSH_OPTS[@]}" "$HOST" 'for u in / /api/v1/apps?view=home /dl/heika-native-latest.apk; do printf "%s -> %s\n" "$u" "$(curl -s -o /dev/null -w %{http_code} "https://heika.cloud$u")"; done'
 echo "本地构建直传发版完成：Web $VERSION"

@@ -26,7 +26,7 @@ The app version is `2.0.0` (Android version code `3`) for the native phase-two r
 
 ## API configuration
 
-The default API endpoint is `https://moonclean.shop`. Override it at build time with `EXPO_PUBLIC_API_BASE_URL` if the production domain changes. The app reads the public Supabase Auth configuration from `/api/client-config`; no service-role key is included in the app.
+The default API endpoint is `https://heika.cloud`. Override it at build time with `EXPO_PUBLIC_API_BASE_URL` if the production domain changes. The app reads the public Supabase Auth configuration from `/api/client-config`; no service-role key is included in the app.
 
 ```sh
 npm install

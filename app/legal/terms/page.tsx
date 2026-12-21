@@ -76,7 +76,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; points?: stri
     id: "contact",
     title: "八、联系我们",
     paragraphs: [
-      "如对本协议有任何疑问，或需要行使协议项下的权利，可通过邮箱 hello@moonclean.shop 与我们联系，我们将在收到后尽快回复。",
+      "如对本协议有任何疑问，或需要行使协议项下的权利，可通过邮箱 hello@heika.cloud 与我们联系，我们将在收到后尽快回复。",
     ],
   },
 ];
