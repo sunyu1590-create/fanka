@@ -227,6 +227,9 @@ function storageOrigin() {
   return (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "");
 }
 export function publicStorageUrl(url: string) {
+  if (/^https?:\/\/(?:www\.)?moonclean\.shop(?=\/|$)/i.test(url)) {
+    return url.replace(/^https?:\/\/(?:www\.)?moonclean\.shop/i, PUBLIC_BASE);
+  }
   const from = storageOrigin();
   if (!from || !url.startsWith(`${from}/storage/v1/object/`)) return url;
   return `${PUBLIC_BASE}${url.slice(from.length)}`;

@@ -2872,8 +2872,9 @@ html, body, .app, .page, .detail, .modal, .topic-detail-page, .moderation-page,
 }
 
 /* Discovery controls, private bookmark collections, and the creator dashboard. */
-.discover-sort { display:flex; align-items:center; gap:7px; margin:0 0 16px; }
-.discover-sort button,.collection-chips>button,.collection-chip>button:first-child { min-height:34px; padding:0 12px; border:1px solid var(--line); border-radius:3px; background:transparent; color:var(--muted); font-size:11px; transition:background-color var(--motion-fast),color var(--motion-fast),border-color var(--motion-fast); }
+.discover-sort { display:flex; align-items:center; gap:7px; margin:0 0 16px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+.discover-sort::-webkit-scrollbar { display:none; }
+.discover-sort button,.collection-chips>button,.collection-chip>button:first-child { flex:0 0 auto; white-space:nowrap; min-height:34px; padding:0 12px; border:1px solid var(--line); border-radius:3px; background:transparent; color:var(--muted); font-size:11px; transition:background-color var(--motion-fast),color var(--motion-fast),border-color var(--motion-fast); }
 .discover-sort button.selected,.collection-chips button.selected { background:var(--card); border-color:var(--action); color:var(--ink); }
 .collection-toolbar { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px; margin:14px 0 10px; }
 .collection-search,.collection-create { min-width:0; min-height:40px; display:flex; align-items:center; gap:8px; padding:0 10px; border:1px solid var(--line); background:var(--surface); color:var(--muted); }
