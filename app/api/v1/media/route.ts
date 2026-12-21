@@ -7,14 +7,15 @@ import { verifyStoredMedia, upsertMediaAsset, sha256Hex } from "@/lib/server/med
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { adminClient } from "@/lib/server/admin-client";
-import { compressUploadedVideo } from "@/lib/server/video-compression";
+import { compressUploadedVideo, MAX_COMPRESSED_VIDEO_BYTES, MAX_RAW_VIDEO_BYTES } from "@/lib/server/video-compression";
+import { getVideoBetaAccess } from "@/lib/server/video-beta";
 
 export const runtime = "nodejs";
 
-const MAX_VIDEO_BYTES = 60 * 1024 * 1024;
+const MAX_VIDEO_BYTES = MAX_RAW_VIDEO_BYTES;
 
 const validImage = async (file: File) => {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 4 * 1024 * 1024 || !file.size) throw new ApiError(400, "仅支持不超过 4 MB 的 JPG、PNG、WebP 图片");
+  if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type) || file.size > 4 * 1024 * 1024 || !file.size) throw new ApiError(400, "仅支持不超过 4 MB 的 JPG、PNG、WebP、GIF 图片");
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const jpg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   const png = bytes.slice(0, 8).join(",") === "137,80,78,71,13,10,26,10";
@@ -25,7 +26,7 @@ const validImage = async (file: File) => {
 
 const validVideo = async (file: File) => {
   if (!["video/mp4", "video/webm"].includes(file.type) || file.size > MAX_VIDEO_BYTES || !file.size) {
-    throw new ApiError(400, "仅支持不超过 60 MB 的 MP4、WebM 演示视频");
+    throw new ApiError(400, "仅支持不超过 200 MB 的 MP4、WebM 视频（时长不限，上传后自动压制至 40 MB 内）");
   }
   const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const mp4 = bytes.length >= 8 && String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]) === "ftyp";
@@ -240,14 +241,24 @@ export async function POST(req: NextRequest) {
     const revisionMode = form.has("revision_post_id");
     const stagingMode = !revisionMode && !form.has("post_id") && form.get("staging") === "1";
     const uploadId = uuid(form.get("upload_id"), "上传编号");
-    const isVideoUpload = ["video/mp4", "video/webm"].includes(file.type) || form.get("kind") === "app_video";
+    const mediaKind = String(form.get("kind") || "");
+    const isVideoUpload = ["video/mp4", "video/webm"].includes(file.type) || mediaKind === "app_video" || mediaKind === "post_video";
 
     if (isVideoUpload) {
-      if (!stagingMode) throw new ApiError(400, "演示视频仅支持应用发布暂存上传");
+      if (mediaKind !== "app_video") {
+        const beta = await getVideoBetaAccess(user!.id);
+        if (!beta.allowed) {
+          throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
+        }
+      }
+      if (!stagingMode && mediaKind !== "post_video") throw new ApiError(400, "视频仅支持暂存上传或帖子视频模式");
       await validVideo(file);
       const inputExt: "mp4" | "webm" = file.type === "video/webm" ? "webm" : "mp4";
       const rawSource = Buffer.from(await file.arrayBuffer());
       const optimized = await compressUploadedVideo(rawSource, inputExt);
+      if (optimized.finalBytes > MAX_COMPRESSED_VIDEO_BYTES) {
+        throw new ApiError(413, "压缩后视频仍超过 40 MB，请尝试降低原视频分辨率或码率后重试");
+      }
       const videoPath = `${user!.id}/${uploadId}.${optimized.ext}`;
       const bucket = mediaBucketForPath(videoPath);
       const source = optimized.buffer;

@@ -7,6 +7,18 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.79.2",
+    date: "2026.12.21",
+    notes: [
+      { category: "新功能", text: "新增抖音式沉浸视频模式（/videos 与首页视频筛选入口）：无弹幕、上下滑刷流、关联应用/链接与「先正文后评论」抽屉" },
+      { category: "新功能", text: "视频模式分享接入官方 SharePanel / NativeShareSheet，悬浮小窗复用统一查看器与单实例 ExoPlayer" },
+      { category: "新功能", text: "视频发布 Beta 灰度权限与 HKV 邀请码自动解锁；后台支持手动授权与批量生成邀请码" },
+      { category: "体验优化", text: "视频压制管线升级：原片放宽至 200 MB（时长不限），按时长动态码率压制至 ≤ 40 MB" },
+      { category: "新功能", text: "AI 自动识别标题/正文分类并回填话题（无文字时提醒手动选择）；发布页说明统一收纳至顶栏 ? 图标" },
+      { category: "体验优化", text: "Android 端新增液态玻璃 VideoFeedScreen（iOS 阻尼 VerticalPager 上下滑切视频）" },
+    ],
+  },
+  {
     version: "2.79.1",
     date: "2026.12.21",
     notes: [

@@ -177,6 +177,7 @@ const SettingsHome = dynamic(() => import("./SettingsHome"), { loading: () => <d
 import type { SettingsDetail } from "./SettingsHome";
 const CuratedPlaybackSettings = dynamic(() => import("./CuratedPlaybackSettings"), { loading: () => <div className="empty">正在加载…</div> });
 const PostChangelogErrata = dynamic(() => import("./PostChangelogErrata"), { loading: () => null });
+import ComposerHelpSheet from "./ComposerHelpSheet";
 const MotionSettings = dynamic(() => import("./MotionSettings"), { loading: () => <div className="empty">正在加载…</div> });
 import { closeNativeWebView } from "@/lib/native-bridge";
 import { readMotionSettings, motionDuration, prefersReducedMotion, type MotionSettings as MotionSettingsValue } from "@/lib/motion";
@@ -6358,6 +6359,7 @@ export default function Community({
               </button>
             ))}
             {hiddenCategoryCount > 0 && <button type="button" className="discover-category-more" aria-expanded={categoryOverflowOpen} onClick={() => setCategoryOverflowOpen((open) => !open)}>{categoryOverflowOpen ? "收起分类" : `更多分类${hiddenCategoryCount ? ` ${hiddenCategoryCount}` : ""}`}<ChevronDown size={13} aria-hidden="true"/></button>}
+            <Link href="/videos" className="discover-category-more" aria-label="进入视频模式">视频</Link>
           </div>
           <div className="discover-bar-actions">
 <div className="discover-top-actions discover-bar-group">
@@ -7766,6 +7768,7 @@ export default function Community({
               <button type="button" className="composer-back" onClick={() => void closeComposer()} aria-label="返回"><ArrowLeft size={19}/><span>返回</span></button>
               <strong>创作内容</strong>
               <div className="composer-topbar-actions">
+                <ComposerHelpSheet />
                 <button type="button" className="composer-draft-button" onClick={() => { void flushComposerDraft.current().catch(() => {}); setDraftBoxOpen(true); }}>草稿箱{localDraftCount > 0 && <small>{localDraftCount}</small>}</button>
                 <button type="button" className="composer-preview-button" onClick={() => setComposerPanel("preview")}>预览</button>
               </div>
@@ -8124,9 +8127,8 @@ export default function Community({
                       <span className="composer-media-choice-mark">{composerImages.length ? `${composerImages.length}/9` : "选择"}</span>
                     </label>
                   </div>
-                  <p className="composer-media-hint">选图或粘贴截图后自动转码上传 · 失败可单张重试或点 × 取消</p>
                 </section>
-                {composerImages.length > 0 && <><ComposerMediaStrip images={composerImages} coverIndex={coverIndex} busy={isPublishing} onSelect={setComposerMediaId} onRetry={(id) => void retryComposerImage(id)} onRemove={(id) => { const idx = composerImages.findIndex((item) => item.id === id); if (idx >= 0) void removeComposerImage(idx); }} onMove={reorderComposerImages} onAdd={(files) => void chooseComposerImages(files)}/><p className="composer-media-tip">长按或拖动排序 · 点击图片可设封面或替换</p></>}
+                {composerImages.length > 0 && <ComposerMediaStrip images={composerImages} coverIndex={coverIndex} busy={isPublishing} onSelect={setComposerMediaId} onRetry={(id) => void retryComposerImage(id)} onRemove={(id) => { const idx = composerImages.findIndex((item) => item.id === id); if (idx >= 0) void removeComposerImage(idx); }} onMove={reorderComposerImages} onAdd={(files) => void chooseComposerImages(files)}/>}
                 {imageUploadProgress && imageUploadProgress.phase !== "done" && <div className="composer-upload-progress" role="status" aria-live="polite">
                   <div><span>{imageUploadProgress.phase === "processing" ? "服务器正在生成缩略图…" : `正在上传图片 ${imageUploadProgress.done}/${imageUploadProgress.total}`}</span><b>{imageUploadProgress.percent}%</b></div>
                   <progress max={100} value={imageUploadProgress.percent} aria-label={`图片上传 ${imageUploadProgress.percent}%`}/>

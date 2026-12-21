@@ -36,11 +36,12 @@ type VideoProbe = {
   width: number | null;
   height: number | null;
   bitrate: number | null;
+  durationSec: number | null;
 };
 
 async function probeVideo(filePath: string): Promise<VideoProbe> {
   if (!(await isFfprobeAvailable())) {
-    return { codec: null, audioCodec: null, width: null, height: null, bitrate: null };
+    return { codec: null, audioCodec: null, width: null, height: null, bitrate: null, durationSec: null };
   }
   try {
     const { stdout } = await execFileAsync(
@@ -56,20 +57,32 @@ async function probeVideo(filePath: string): Promise<VideoProbe> {
     );
     const parsed = JSON.parse(stdout || "{}") as {
       streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number }>;
-      format?: { bit_rate?: string };
+      format?: { bit_rate?: string; duration?: string };
     };
     const v = parsed.streams?.find((s) => s.codec_type === "video");
     const a = parsed.streams?.find((s) => s.codec_type === "audio");
+    const dur = parsed.format?.duration ? Number(parsed.format.duration) : NaN;
     return {
       codec: v?.codec_name?.toLowerCase() || null,
       audioCodec: a?.codec_name?.toLowerCase() || null,
       width: typeof v?.width === "number" ? v.width : null,
       height: typeof v?.height === "number" ? v.height : null,
       bitrate: parsed.format?.bit_rate ? Number(parsed.format.bit_rate) : null,
+      durationSec: Number.isFinite(dur) && dur > 0 ? dur : null,
     };
   } catch {
-    return { codec: null, audioCodec: null, width: null, height: null, bitrate: null };
+    return { codec: null, audioCodec: null, width: null, height: null, bitrate: null, durationSec: null };
   }
+}
+
+export const MAX_COMPRESSED_VIDEO_BYTES = 40 * 1024 * 1024;
+export const MAX_RAW_VIDEO_BYTES = 200 * 1024 * 1024;
+
+export function computeTargetVideoBitrateKbps(durationSec: number | null | undefined, maxBytes = MAX_COMPRESSED_VIDEO_BYTES, audioKbps = 64): number {
+  if (!durationSec || !Number.isFinite(durationSec) || durationSec <= 0) return 1100;
+  // 留 12% 容器与码率波动余量，确保长时间视频也严格压入 ≤ 40 MB
+  const totalKbps = Math.floor((maxBytes * 8 * 0.88) / (durationSec * 1000));
+  return Math.max(200, Math.min(1400, totalKbps - audioKbps));
 }
 
 export type VideoCompressionResult = {
@@ -84,10 +97,11 @@ export type VideoCompressionResult = {
 };
 
 /**
- * 高效服务端视频压制管线：
- * 1. 若视频已是 H.264/AAC、≤1280px 且码率低于 1.8Mbps，仅做 faststart 封装避免重复损耗；
- * 2. 否则使用 libx264 veryfast + CRF 26 + yuv420p + 720p 上限 + AAC 96k + faststart 极速转码；
- * 3. 若环境未安装 ffmpeg 或转码失败/变大，自动优雅降级保留原文件，绝不阻塞发布。
+ * 高效服务端视频压制管线（支持最大 200 MB 原片、时长不限，目标压入 ≤ 40 MB）：
+ * 1. 若视频已是 H.264/AAC、≤1280px、≤40 MB 且码率低于 900kbps，仅做 faststart 封装避免二次损耗；
+ * 2. 否则按时长动态计算目标码率上限，使用 libx264 medium + CRF 28 + yuv420p + 30fps + AAC 64k + faststart；
+ * 3. 若首轮仍超 40 MB，自动触发二轮强压（960px + CRF 32 + AAC 48k）；
+ * 4. 若环境未安装 ffmpeg 或转码异常，优雅降级保留原文件（未超上限时）。
  */
 export async function compressUploadedVideo(
   source: Buffer,
@@ -123,30 +137,59 @@ export async function compressUploadedVideo(
       (!meta.audioCodec || meta.audioCodec === "aac") &&
       maxSide > 0 &&
       maxSide <= 1280 &&
-      originalBytes <= 8 * 1024 * 1024 &&
+      originalBytes <= MAX_COMPRESSED_VIDEO_BYTES &&
       meta.bitrate !== null &&
-      meta.bitrate <= 1_800_000;
+      meta.bitrate <= 900_000;
+
+    const targetKbps = computeTargetVideoBitrateKbps(meta.durationSec, MAX_COMPRESSED_VIDEO_BYTES, 64);
 
     const args = alreadyCompact
-      ? ["-y", "-i", inPath, "-c", "copy", "-movflags", "+faststart", outPath]
+      ? ["-y", "-i", inPath, "-c", "copy", "-map_metadata", "-1", "-movflags", "+faststart", outPath]
       : [
           "-y",
           "-i", inPath,
           "-vf", "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+          "-r", "30",
           "-c:v", "libx264",
-          "-preset", "veryfast",
-          "-crf", "26",
+          "-preset", "medium",
+          "-crf", "28",
+          "-maxrate", `${targetKbps}k`,
+          "-bufsize", `${targetKbps * 2}k`,
           "-pix_fmt", "yuv420p",
           "-c:a", "aac",
-          "-b:a", "96k",
+          "-b:a", "64k",
+          "-map_metadata", "-1",
           "-movflags", "+faststart",
           outPath,
         ];
 
-    await execFileAsync("ffmpeg", args, { timeout: 90_000, maxBuffer: 4 * 1024 * 1024 });
-    const outBuffer = await readFile(outPath);
+    await execFileAsync("ffmpeg", args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 });
+    let outBuffer = await readFile(outPath);
 
-    // 转码后严格比原文件小（或仅做了 faststart 优化封装）才采用输出文件。
+    // 二轮强压兜底：若仍超出 40 MB 硬目标，收紧至 960px + CRF 32 + AAC 48k
+    if (!alreadyCompact && outBuffer.byteLength > MAX_COMPRESSED_VIDEO_BYTES) {
+      const tightKbps = Math.max(160, Math.floor(targetKbps * 0.68));
+      const pass2Args = [
+        "-y",
+        "-i", inPath,
+        "-vf", "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+        "-r", "24",
+        "-c:v", "libx264",
+        "-preset", "medium",
+        "-crf", "32",
+        "-maxrate", `${tightKbps}k`,
+        "-bufsize", `${tightKbps * 2}k`,
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "48k",
+        "-map_metadata", "-1",
+        "-movflags", "+faststart",
+        outPath,
+      ];
+      await execFileAsync("ffmpeg", pass2Args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 });
+      outBuffer = await readFile(outPath);
+    }
+
     const useOutput = outBuffer.byteLength > 0 && (outBuffer.byteLength < originalBytes || alreadyCompact);
     if (!useOutput) {
       return {
