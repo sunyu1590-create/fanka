@@ -454,7 +454,8 @@ export async function POST(req: NextRequest) {
       const clientId = b.id === undefined || b.id === null || b.id === "" ? null : Number(b.id);
       if (clientId !== null && (!Number.isSafeInteger(clientId) || clientId < 1)) throw new ApiError(400, "草稿编号无效");
       const title = textField(b.title, "标题", 1, 80);
-      const body = publishMedia.videos.length ? String(b.body ?? "").trim().slice(0, 5000) : textField(b.body, "正文", 1, 5000);
+      const rawBody = String(b.body ?? "").trim().slice(0, 5000);
+      const body = publishMedia.videos.length ? (rawBody || title) : textField(b.body, "正文", 1, 5000);
       const checkedTopics = validateTopicNames(b.topics);
       if (checkedTopics.error) throw new ApiError(400, checkedTopics.error);
       const submissionKey = clientId === null ? suppliedSubmissionKey : null;

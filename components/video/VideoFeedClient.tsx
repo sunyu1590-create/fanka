@@ -24,7 +24,7 @@ import SharePanel from "@/components/SharePanel";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { LinkedAppsStrip } from "@/components/apps/LinkedAppsStrip";
 import { openMediaViewer } from "@/lib/media-viewer";
-import { cloudRequest } from "@/lib/cloud";
+import { cloudRequest, publicRequest } from "@/lib/cloud";
 import type { VideoFeedItem } from "@/app/api/v1/posts/video-feed/route";
 import "./video-feed.css";
 
@@ -83,10 +83,10 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   useEffect(() => {
     let alive = true;
     const qs = startId ? `?startId=${encodeURIComponent(startId)}` : "";
-    void cloudRequest(`/api/v1/posts/video-feed${qs}`)
+    void publicRequest<{ items?: VideoFeedItem[] }>(`/api/v1/posts/video-feed${qs}`)
       .then((res) => {
         if (!alive) return;
-        const list = (res as { items?: VideoFeedItem[] })?.items || [];
+        const list = res?.items || [];
         if (list.length > 0) setItems(list);
       })
       .catch(() => {})
@@ -144,11 +144,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     setComments([]);
     setCommentsLoading(true);
     try {
-      const res = (await cloudRequest(`/api/v1/posts/${encodeURIComponent(item.id)}/comments`)) as {
+      const res = await publicRequest<{
         items?: CommentRow[];
         comments?: CommentRow[];
-      };
-      setComments(res.items || res.comments || []);
+      }>(`/api/v1/posts/${encodeURIComponent(item.id)}/comments`);
+      setComments(res?.items || res?.comments || []);
     } catch {
       setComments([]);
     } finally {

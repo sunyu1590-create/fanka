@@ -2451,12 +2451,23 @@ export default function Community({
     if (source) detailSource.current = source;
     // 每次打开详情都重新显示登录提示条（关闭状态按本次浏览会话计）。
     setDetailHintClosed(false);
+    const candidate = resolvedPost || all.find((p) => p.id === id);
     if (
       transitionBusy.current ||
       detail !== null ||
-      (!resolvedPost && !all.some((p) => p.id === id))
+      !candidate
     )
       return;
+    // 纯视频作品（有视频且无配图）直接进入黑卡沉浸视频模式（抖音式上下滑）
+    const candidateHasImages = Boolean(candidate.image) || Boolean(candidate.images && candidate.images.length > 0);
+    const candidateHasVideo = Boolean(candidate.video) || Boolean(candidate.videos && candidate.videos.length > 0);
+    if (candidateHasVideo && !candidateHasImages && candidate.status !== "draft" && candidate.status !== "pending_review") {
+      const startKey = candidate.cloudId || String(candidate.id);
+      if (typeof window !== "undefined") {
+        window.location.assign(`/videos?start=${encodeURIComponent(startKey)}`);
+      }
+      return;
+    }
     if (pageTransition.current || pageTransitionQueue.current.length) {
       // Keep a card click made during stacked page transitions. The transition
       // completion callback drains queued navigation first; resume only after the

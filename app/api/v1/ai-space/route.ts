@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
     const hasVideoPath = Array.isArray(body.mediaPaths) && body.mediaPaths.some((p) => typeof p === "string" && /\.(?:mp4|webm)$/i.test(p));
     const title = action === "submit" ? textField(body.title, "标题", 1, 80) : String(body.title || "").trim().slice(0, 80) || "新建 AI 内容";
     const content = action === "submit"
-      ? (hasVideoPath ? String(body.body ?? "").trim().slice(0, 5000) : textField(body.body, "正文", 1, 5000))
+      ? (hasVideoPath ? (String(body.body ?? "").trim().slice(0, 5000) || title) : textField(body.body, "正文", 1, 5000))
       : String(body.body || "").trim().slice(0, 5000) || "待补充正文";
     const categoryName = typeof body.category === "string" ? body.category.trim() : "";
     if (!categoryName) throw new ApiError(400, "请选择 AI 分类");
