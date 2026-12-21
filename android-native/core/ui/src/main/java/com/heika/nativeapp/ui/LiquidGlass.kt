@@ -23,6 +23,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.mutableStateOf
@@ -954,8 +955,9 @@ fun HeikaLiquidSwitch(
     val trackH = 28.dp
     val pad = 3.dp
     val knobH = trackH - pad * 2
-    // 轻快微 Q 弹的苹果式开关阻尼：水滴滑行利落有弹性，不再厚重拖沓
+    // 舒展丝滑的苹果式开关阻尼：起步稍缓、整体时长 +0.25s，回弹仅微幅克制保持视觉舒适
     val speedScale = HeikaMotion.speedScale(motion.speed)
+    val switchEasing = CubicBezierEasing(0.32f, 0.08f, 0.24f, 1f)
     val flightStretch = remember { Animatable(0f) }
     var lastChecked by remember { mutableStateOf(checked) }
     LaunchedEffect(checked, reduced) {
@@ -966,8 +968,8 @@ fun HeikaLiquidSwitch(
                 flightStretch.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(
-                        durationMillis = (140 * speedScale).toInt().coerceIn(85, 210),
-                        easing = FastOutSlowInEasing,
+                        durationMillis = (390 * speedScale).toInt().coerceIn(240, 520),
+                        easing = switchEasing,
                     ),
                 )
             } else {
@@ -975,10 +977,10 @@ fun HeikaLiquidSwitch(
             }
         }
     }
-    val stretchedW = (knobH.value + 4.8f * (0.4f + 0.6f * jelly.coerceAtMost(1.2f))).dp
-    val flightExtraW = (flightStretch.value * 4.5f).dp
-    val damping = (0.76f - 0.08f * jelly.coerceAtMost(1.2f)).coerceIn(0.64f, 0.78f)
-    val switchStiff = (460f / speedScale).coerceIn(320f, 680f)
+    val stretchedW = (knobH.value + 4.2f * (0.4f + 0.6f * jelly.coerceAtMost(1.2f))).dp
+    val flightExtraW = (flightStretch.value * 3.6f).dp
+    val damping = (0.82f - 0.06f * jelly.coerceAtMost(1.2f)).coerceIn(0.74f, 0.84f)
+    val switchStiff = (300f / speedScale).coerceIn(210f, 440f)
     val knobW by animateDpAsState(
         targetValue = (if (pressed && enabled && !reduced) stretchedW else knobH) + flightExtraW,
         animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = switchStiff),
@@ -986,33 +988,33 @@ fun HeikaLiquidSwitch(
     )
     val knobOffsetX by animateDpAsState(
         targetValue = if (checked) trackW - knobW - pad else pad,
-        animationSpec = if (reduced) tween(60) else spring(dampingRatio = damping, stiffness = switchStiff * 0.96f),
+        animationSpec = if (reduced) tween(60) else spring(dampingRatio = damping, stiffness = switchStiff * 0.94f),
         label = "lswitch-ox",
     )
     val trackScale by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.032f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.045f)
+            (1f + 0.028f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.04f)
         } else 1f,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.76f, stiffness = switchStiff),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.82f, stiffness = switchStiff),
         label = "lswitch-track-scale",
     )
     val knobScaleY by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.12f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.16f)
+            (1f + 0.09f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.13f)
         } else 1f,
         animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = switchStiff),
         label = "lswitch-knob-sy",
     )
     val knobScaleX by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) {
-            (1f + 0.08f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.12f)
+            (1f + 0.06f * bloom.coerceAtMost(1.2f)).coerceIn(1f, 1.09f)
         } else 1f,
         animationSpec = if (reduced) tween(0) else spring(dampingRatio = damping, stiffness = switchStiff),
         label = "lswitch-knob-sx",
     )
     val knobElevation by animateDpAsState(
         targetValue = if (pressed && enabled && !reduced && bloom > 0.01f) 5.dp else 2.5.dp,
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.78f, stiffness = switchStiff),
+        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.82f, stiffness = switchStiff),
         label = "lswitch-knob-elev",
     )
     val trackColor by animateColorAsState(
@@ -1020,7 +1022,10 @@ fun HeikaLiquidSwitch(
             checked -> if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
             else -> if (dark) Color(0xFF39393D) else Color(0xFFE5E5EA)
         }.copy(alpha = if (enabled) 1f else 0.45f),
-        animationSpec = tween(120),
+        animationSpec = if (reduced) tween(60) else tween(
+            durationMillis = (370 * speedScale).toInt().coerceIn(220, 490),
+            easing = switchEasing,
+        ),
         label = "lswitch-track",
     )
     val knobBg = if (pressed) Color.White.copy(alpha = 0.80f) else Color.White

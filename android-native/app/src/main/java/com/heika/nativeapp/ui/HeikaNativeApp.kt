@@ -1745,6 +1745,7 @@ private fun NavGraphBuilder.heikaDepthRoute(
         Box(
             Modifier
                 .fillMaxSize()
+                .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
                 .clipToBounds()
                 .heikaGaussianBlur(blurRadius, enabled = blurRadius > 0.1.dp),
         ) {

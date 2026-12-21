@@ -96,6 +96,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -274,7 +275,7 @@ fun MessagesScreen(
         }
         AnimatedContent(
             targetState = chatPaneKey,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
             transitionSpec = {
                 val forward = chatPaneRank(targetState) >= chatPaneRank(initialState)
                 val spec = if (!chatUseDepthPush) {
@@ -328,7 +329,7 @@ fun MessagesScreen(
             val inboxHazeState = rememberHazeState()
             val showInboxChrome = state.error?.contains("登录") != true
             val floatingHeaderHeight = if (showInboxChrome) 166.dp else 64.dp
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 // 底层可滚动内容区：挂载 hazeSource，使会话列表滚入顶部「消息」胶囊与搜索栏后方时产生实时液态玻璃折射。
                 Box(Modifier.fillMaxSize().hazeSource(inboxHazeState)) {
                     if (!showInboxChrome) {

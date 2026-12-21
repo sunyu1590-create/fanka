@@ -127,7 +127,7 @@ fun SearchScreen(
     val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
     var gridMode by rememberSaveable { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -116,7 +116,7 @@ fun EditProfileNativeScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding(),
     ) {
         Row(
             Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp),

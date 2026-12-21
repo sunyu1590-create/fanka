@@ -210,7 +210,7 @@ fun BackgroundCenterScreen(
         else -> onUpdateChat
     }
     val previewPalette = heikaReadingPalette(activeConfig)
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader("背景装扮", onBack)
         com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
             labels = sceneLabels,
@@ -278,7 +278,7 @@ fun ReadingBackgroundScreen(
     onBack: () -> Unit,
 ) {
     val previewPalette = heikaReadingPalette(config)
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader("阅读背景", onBack)
         Column(
             Modifier

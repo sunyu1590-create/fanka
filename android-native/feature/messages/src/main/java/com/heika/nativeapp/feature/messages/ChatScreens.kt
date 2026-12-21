@@ -194,7 +194,7 @@ internal fun ChatSettingsScreen(
         "ambient" -> "极光氛围"
         else -> "跟随默认"
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ChatSubHeader("聊天设置", onBack)
         LazyColumn(
             Modifier.weight(1f),
@@ -685,7 +685,7 @@ fun ChatBackgroundSettingsScreen(
     val peerBubbleBg = if (customActive) previewPalette.panel.copy(alpha = 0.86f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
     val peerBubbleFg = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface
     val timeColor = if (customActive) previewPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         ChatSubHeader("聊天背景", onBack)
         LazyColumn(
             Modifier.weight(1f),
