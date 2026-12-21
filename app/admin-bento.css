@@ -2543,7 +2543,7 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   border-radius: 999px !important;
   background: #F5F6FA !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42), 0 0 1px rgba(0, 0, 0, 0.24) !important;
-  transition: transform 0.26s cubic-bezier(0.34, 1.45, 0.64, 1) !important;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):checked {
   background: #3FD19C !important;
@@ -2704,7 +2704,7 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   background: #F5F6FA;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.40);
   transform: translateX(16px);
-  transition: transform 0.26s cubic-bezier(0.34, 1.45, 0.64, 1);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .admin-shell .cc-feature.off .cc-feature__track {
   background: rgba(255, 255, 255, 0.13);

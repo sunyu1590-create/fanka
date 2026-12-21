@@ -42,7 +42,7 @@ const imagePaths = (path: string) => {
   const [, folder, basename] = match;
   return { original: path, thumbnail: `${folder}${basename}-480.webp`, retina: `${folder}${basename}-960.webp` };
 };
-const validMediaPath = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(?:480|960))?\.(?:jpg|png|webp|gif|mp4|webm)$/i;
+const validMediaPath = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(?:480|960|poster))?\.(?:jpg|png|webp|gif|mp4|webm)$/i;
 
 async function findMedia(db: Awaited<ReturnType<typeof context>>["db"], path: string, publishedOnly = false) {
   if (!validMediaPath.test(path)) throw new ApiError(400, "媒体路径无效");
@@ -101,7 +101,7 @@ function matchesAppMediaPath(candidate: unknown, targetPath: string): boolean {
 async function canReadAppMedia(path: string, viewerUserId: string | null): Promise<boolean> {
   if (!validMediaPath.test(path)) return false;
   const admin = adminClient();
-  const fileId = (path.split("/")[1] || "").replace(/-(?:480|960)\.webp$/i, "").replace(/\.[a-z0-9]+$/i, "");
+  const fileId = (path.split("/")[1] || "").replace(/-(?:480|960|poster)\.webp$/i, "").replace(/\.[a-z0-9]+$/i, "");
   if (!fileId) return false;
 
   const { data: rows } = await admin

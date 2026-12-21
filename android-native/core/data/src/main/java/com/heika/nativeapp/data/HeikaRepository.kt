@@ -6,6 +6,7 @@ import com.heika.nativeapp.db.DailyStateEntity
 import com.heika.nativeapp.db.FeedCache
 import com.heika.nativeapp.db.HeikaCacheDao
 import com.heika.nativeapp.feature.home.DailyDeckLogic
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -16,6 +17,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -912,6 +914,81 @@ class HeikaRepository @Inject constructor(
 
     suspend fun toggleCreatorFollow(creatorId: String): JSONObject = withContext(Dispatchers.IO) {
         request("/api/v1/creator-follows", method = "POST", body = JSONObject().put("creatorId", creatorId).toString(), authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 沉浸视频流列表（登录态自动附带点赞/收藏/关注状态与直签海报 URL）。 */
+    suspend fun videoFeed(startId: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        val qs = if (startId.isNotBlank()) "?startId=${encode(startId)}" else ""
+        request("/api/v1/posts/video-feed$qs", includeSession = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 视频 Beta 发布权限状态。 */
+    suspend fun videoBetaStatus(): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/video-beta", authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 核销视频 Beta 邀请码（HKV-）。 */
+    suspend fun redeemVideoBetaCode(code: String): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/video-beta", method = "POST", body = JSONObject().put("code", code.trim().uppercase()).toString(), authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** AI 自动分类建议（视频标题/正文/文件名）。 */
+    suspend fun autoClassifyPost(title: String, body: String, fileName: String = "", availableCategories: List<String> = emptyList()): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("title", title)
+            .put("body", body)
+            .put("fileName", fileName)
+        if (availableCategories.isNotEmpty()) {
+            payload.put("availableCategories", JSONArray(availableCategories))
+        }
+        request("/api/v1/posts/auto-classify", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 帖子视频暂存上传（流式 File RequestBody，支持 ≤200 MB MP4/WebM 不 OOM）。 */
+    suspend fun uploadVideo(
+        uploadId: String,
+        fileName: String,
+        mimeType: String,
+        file: File,
+        onProgress: (Int) -> Unit = {},
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val size = file.length()
+        require(size in 1L..(200L * 1024L * 1024L)) { "单个视频须小于 200 MB" }
+        val safeMime = (if (mimeType.equals("video/webm", ignoreCase = true)) "video/webm" else "video/mp4").toMediaType()
+        val requestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, file.asRequestBody(safeMime))
+            .addFormDataPart("upload_id", uploadId)
+            .addFormDataPart("kind", "post_video")
+            .addFormDataPart("staging", "1")
+            .addFormDataPart("task_key", "android:video:$uploadId")
+            .addFormDataPart("client_type", "android")
+            .addFormDataPart("client_version", BuildConfig.VERSION_NAME)
+            .build()
+        val progressBody = object : RequestBody() {
+            override fun contentType() = requestBody.contentType()
+            override fun contentLength() = requestBody.contentLength()
+            override fun writeTo(sink: BufferedSink) {
+                val total = contentLength()
+                var written = 0L
+                val counting = object : ForwardingSink(sink) {
+                    override fun write(source: Buffer, byteCount: Long) {
+                        super.write(source, byteCount)
+                        written += byteCount
+                        if (total > 0L) onProgress(((written * 100L) / total).toInt().coerceIn(0, 100))
+                    }
+                }.buffer()
+                requestBody.writeTo(counting)
+                counting.flush()
+            }
+        }
+        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/media", "Bearer $token", progressBody)
+        val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
+        val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+        if (!response.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+            throw IOException(root.optString("error").ifBlank { "视频上传失败（${response.code()}）" })
+        }
+        (root.opt("data") as? JSONObject) ?: root
     }
 
     suspend fun myProfile(): JSONObject = withContext(Dispatchers.IO) {

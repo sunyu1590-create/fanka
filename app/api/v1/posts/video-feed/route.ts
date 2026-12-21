@@ -1,8 +1,17 @@
 import { NextRequest } from "next/server";
 import { context, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
+import { signPostMedia } from "@/lib/server/media";
 
 export const dynamic = "force-dynamic";
+
+export type VideoLinkedApp = {
+  slug: string;
+  name: string;
+  iconUrl: string | null;
+  tagline?: string;
+  pricingType?: string;
+};
 
 export type VideoFeedItem = {
   id: string;
@@ -19,9 +28,13 @@ export type VideoFeedItem = {
   likeCount: number;
   commentCount: number;
   bookmarkCount: number;
+  liked?: boolean;
+  saved?: boolean;
+  followingAuthor?: boolean;
   topics: string[];
   createdAt: string;
-  linkedApp?: { slug: string; name: string; iconUrl: string | null } | null;
+  linkedApp?: VideoLinkedApp | null;
+  linkedApps?: VideoLinkedApp[];
 };
 
 type PostRow = {
@@ -57,13 +70,13 @@ export async function GET(req: NextRequest) {
       return { items: [] as VideoFeedItem[], viewerId: user?.id || null };
     }
 
-    const videoByPost = new Map<string, { path: string; poster: string | null }>();
+    const videoByPost = new Map<string, { path: string; posterPath: string | null }>();
     for (const m of mediaRows || []) {
       const pid = String(m.post_id || "");
       if (!pid || videoByPost.has(pid)) continue;
       videoByPost.set(pid, {
         path: String(m.storage_path),
-        poster: m.thumbnail_path ? `/api/v1/media?path=${encodeURIComponent(String(m.thumbnail_path))}&redirect=1` : null,
+        posterPath: m.thumbnail_path ? String(m.thumbnail_path) : null,
       });
     }
 
@@ -98,13 +111,15 @@ export async function GET(req: NextRequest) {
 
     const validPosts = (posts || []) as unknown as PostRow[];
     const loadedIds = validPosts.map((p) => String(p.id));
+    const authorIds = [...new Set(validPosts.map((p) => String(p.author_id || "")).filter(Boolean))];
+    const posterPaths = [...new Set(loadedIds.map((pid) => videoByPost.get(pid)?.posterPath).filter((p): p is string => Boolean(p)))];
 
-    const [topicRes, linkRes, commentRes, bookmarkRes] = await Promise.all([
+    const [topicRes, linkRes, commentRes, bookmarkRes, posterSignRes, myLikeRes, mySaveRes, myFollowRes] = await Promise.all([
       loadedIds.length
         ? admin.from("post_topics").select("post_id,interest_tags!post_topics_topic_id_fkey(name)").in("post_id", loadedIds)
         : Promise.resolve({ data: [] }),
       loadedIds.length
-        ? admin.from("post_app_links").select("post_id,apps(slug,name,icon_url)").in("post_id", loadedIds).limit(50)
+        ? admin.from("post_app_links").select("post_id,sort_order,apps(id,slug,status,pricing_type,public_revision_id,name,icon_url)").in("post_id", loadedIds).order("sort_order", { ascending: true }).limit(80)
         : Promise.resolve({ data: [] }),
       loadedIds.length
         ? admin.from("comments").select("post_id").in("post_id", loadedIds).eq("status", "visible").is("deleted_at", null)
@@ -112,7 +127,27 @@ export async function GET(req: NextRequest) {
       loadedIds.length
         ? admin.from("bookmarks").select("post_id").in("post_id", loadedIds)
         : Promise.resolve({ data: [] }),
+      posterPaths.length
+        ? signPostMedia(admin, posterPaths, 604800)
+        : Promise.resolve({ data: [], error: null }),
+      user && loadedIds.length
+        ? admin.from("user_interactions").select("post_id").eq("user_id", user.id).eq("liked", true).in("post_id", loadedIds)
+        : Promise.resolve({ data: [] }),
+      user && loadedIds.length
+        ? admin.from("bookmarks").select("post_id").eq("user_id", user.id).in("post_id", loadedIds)
+        : Promise.resolve({ data: [] }),
+      user && authorIds.length
+        ? admin.from("creator_follows").select("creator_id").eq("follower_id", user.id).in("creator_id", authorIds)
+        : Promise.resolve({ data: [] }),
     ]);
+
+    const posterUrlMap = new Map<string, string>();
+    for (const item of posterSignRes.data || []) {
+      if (item.path && item.signedUrl) posterUrlMap.set(item.path, item.signedUrl);
+    }
+    const likedSet = new Set<string>(((myLikeRes.data || []) as Array<{ post_id: string }>).map((r) => String(r.post_id)));
+    const savedSet = new Set<string>(((mySaveRes.data || []) as Array<{ post_id: string }>).map((r) => String(r.post_id)));
+    const followingSet = new Set<string>(((myFollowRes.data || []) as Array<{ creator_id: string }>).map((r) => String(r.creator_id)));
 
     const topicsMap = new Map<string, string[]>();
     for (const row of (topicRes.data || []) as Array<{ post_id: string; interest_tags?: { name?: string } | { name?: string }[] | null }>) {
@@ -123,13 +158,55 @@ export async function GET(req: NextRequest) {
       topicsMap.set(row.post_id, list);
     }
 
-    const appMap = new Map<string, { slug: string; name: string; iconUrl: string | null }>();
-    for (const row of (linkRes.data || []) as Array<{ post_id: string; apps?: { slug?: string; name?: string; icon_url?: string | null } | { slug?: string; name?: string; icon_url?: string | null }[] | null }>) {
-      if (appMap.has(row.post_id)) continue;
+    type LinkedRow = {
+      post_id: string;
+      apps?: {
+        id?: string;
+        slug?: string;
+        status?: string;
+        pricing_type?: string;
+        public_revision_id?: string | null;
+        name?: string;
+        icon_url?: string | null;
+      } | Array<{
+        id?: string;
+        slug?: string;
+        status?: string;
+        pricing_type?: string;
+        public_revision_id?: string | null;
+        name?: string;
+        icon_url?: string | null;
+      }> | null;
+    };
+    const linkRows = (linkRes.data || []) as LinkedRow[];
+    const revIds = [...new Set(linkRows.map((row) => {
+      const a = Array.isArray(row.apps) ? row.apps[0] : row.apps;
+      return a?.public_revision_id || null;
+    }).filter((id): id is string => Boolean(id)))];
+    const revMap = new Map<string, { name?: string; tagline?: string; icon_url?: string | null }>();
+    if (revIds.length) {
+      const { data: revs } = await admin.from("app_revisions").select("id,name,tagline,icon_url").in("id", revIds);
+      for (const r of revs || []) revMap.set(String(r.id), r);
+    }
+
+    const appsMap = new Map<string, VideoLinkedApp[]>();
+    for (const row of linkRows) {
       const aObj = Array.isArray(row.apps) ? row.apps[0] : row.apps;
-      if (aObj?.slug && aObj?.name) {
-        appMap.set(row.post_id, { slug: aObj.slug, name: aObj.name, iconUrl: aObj.icon_url || null });
+      if (!aObj?.slug) continue;
+      const rev = aObj.public_revision_id ? revMap.get(String(aObj.public_revision_id)) : null;
+      const name = rev?.name || aObj.name || aObj.slug;
+      const iconUrl = rev?.icon_url ?? aObj.icon_url ?? null;
+      const list = appsMap.get(row.post_id) || [];
+      if (!list.some((item) => item.slug === aObj.slug)) {
+        list.push({
+          slug: aObj.slug,
+          name,
+          iconUrl,
+          tagline: rev?.tagline || "",
+          pricingType: aObj.pricing_type || undefined,
+        });
       }
+      appsMap.set(row.post_id, list);
     }
 
     const commentCounts = new Map<string, number>();
@@ -148,6 +225,11 @@ export async function GET(req: NextRequest) {
       const prof = Array.isArray(p.profiles) ? p.profiles[0] : p.profiles;
       const tag = Array.isArray(p.interest_tags) ? p.interest_tags[0] : p.interest_tags;
       const stats = Array.isArray(p.post_like_stats) ? p.post_like_stats[0] : p.post_like_stats;
+      const posterUrl = vid.posterPath
+        ? (posterUrlMap.get(vid.posterPath) || `/api/v1/media?path=${encodeURIComponent(vid.posterPath)}&redirect=1`)
+        : (typeof p.image_url === "string" && p.image_url ? p.image_url : null);
+      const linkedApps = appsMap.get(pid) || [];
+      const authorId = String(p.author_id || "");
       return {
         id: pid,
         clientId: p.client_id ?? null,
@@ -155,17 +237,21 @@ export async function GET(req: NextRequest) {
         body: String(p.body || ""),
         category: String(tag?.name || ""),
         videoUrl: `/api/v1/media?path=${encodeURIComponent(vid.path)}&redirect=1`,
-        posterUrl: vid.poster || (typeof p.image_url === "string" && p.image_url ? p.image_url : null),
+        posterUrl,
         isVideoOnly: !hasImages.has(pid) && !p.image_url,
-        authorId: String(p.author_id || ""),
+        authorId,
         authorName: prof?.nickname || "黑卡创作者",
         authorAvatar: prof?.avatar_url || null,
         likeCount: Number(stats?.like_count || 0),
         commentCount: commentCounts.get(pid) || 0,
         bookmarkCount: bookmarkCounts.get(pid) || 0,
+        liked: likedSet.has(pid),
+        saved: savedSet.has(pid),
+        followingAuthor: Boolean(authorId && followingSet.has(authorId)),
         topics: topicsMap.get(pid) || [],
         createdAt: String(p.created_at || ""),
-        linkedApp: appMap.get(pid) || null,
+        linkedApp: linkedApps[0] || null,
+        linkedApps,
       };
     });
 

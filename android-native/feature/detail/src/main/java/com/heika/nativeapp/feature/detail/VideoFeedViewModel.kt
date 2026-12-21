@@ -1,0 +1,373 @@
+package com.heika.nativeapp.feature.detail
+
+import androidx.compose.runtime.Stable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.heika.nativeapp.data.HeikaRepository
+import com.heika.nativeapp.ui.HeikaCoroutineGuard
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaNoticeKind
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+@Stable
+data class VideoLinkedAppUi(
+    val slug: String,
+    val name: String,
+    val iconUrl: String? = null,
+    val tagline: String = "",
+)
+
+@Stable
+data class VideoCommentUi(
+    val id: String,
+    val authorName: String,
+    val authorAvatar: String? = null,
+    val body: String,
+    val createdAt: String = "",
+)
+
+@Stable
+data class VideoShareContactUi(
+    val id: String,
+    val nickname: String,
+    val avatarUrl: String? = null,
+)
+
+@Stable
+data class VideoFeedUiState(
+    val items: List<HeikaVideoFeedEntry> = emptyList(),
+    val viewerId: String? = null,
+    val startIndex: Int = 0,
+    val loading: Boolean = true,
+    val likedIds: Set<String> = emptySet(),
+    val likeDeltas: Map<String, Int> = emptyMap(),
+    val savedIds: Set<String> = emptySet(),
+    val saveDeltas: Map<String, Int> = emptyMap(),
+    val followingAuthorIds: Set<String> = emptySet(),
+    val commentsByPost: Map<String, List<VideoCommentUi>> = emptyMap(),
+    val commentDeltas: Map<String, Int> = emptyMap(),
+    val commentsLoadingPostId: String? = null,
+    val commentSending: Boolean = false,
+    val shareContacts: List<VideoShareContactUi> = emptyList(),
+    val contactsLoading: Boolean = false,
+)
+
+@HiltViewModel
+class VideoFeedViewModel @Inject constructor(
+    private val repository: HeikaRepository,
+) : ViewModel() {
+    private val _state = MutableStateFlow(VideoFeedUiState())
+    val state = _state.asStateFlow()
+    private var apiBase: String = "https://moonclean.shop"
+
+    private fun absUrl(raw: String?): String? {
+        val u = raw?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+        return if (u.startsWith("http://") || u.startsWith("https://")) u else "$apiBase$u"
+    }
+
+    fun loadFeed(startId: String, baseUrl: String) {
+        apiBase = baseUrl.trimEnd('/')
+        _state.update { it.copy(loading = true) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.videoFeed(startId) }
+                .onSuccess { data ->
+                    val viewerId = data.optString("viewerId").takeIf { it.isNotBlank() && it != "null" }
+                    val arr = data.optJSONArray("items")
+                    val liked = mutableSetOf<String>()
+                    val saved = mutableSetOf<String>()
+                    val following = mutableSetOf<String>()
+                    val list = buildList {
+                        if (arr != null) for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val id = o.optString("id")
+                            if (id.isBlank()) continue
+                            val videoUrl = absUrl(o.optString("videoUrl")) ?: continue
+                            val posterUrl = absUrl(o.optString("posterUrl"))
+                            val authorId = o.optString("authorId")
+                            val topicsArr = o.optJSONArray("topics")
+                            val topics = buildList {
+                                if (topicsArr != null) for (t in 0 until topicsArr.length()) {
+                                    topicsArr.optString(t).takeIf(String::isNotBlank)?.let(::add)
+                                }
+                            }
+                            val appsArr = o.optJSONArray("linkedApps")
+                            val linkedApps = buildList {
+                                if (appsArr != null) for (a in 0 until appsArr.length()) {
+                                    val ao = appsArr.optJSONObject(a) ?: continue
+                                    val slug = ao.optString("slug").takeIf(String::isNotBlank) ?: continue
+                                    val name = ao.optString("name").ifBlank { slug }
+                                    add(
+                                        VideoLinkedAppUi(
+                                            slug = slug,
+                                            name = name,
+                                            iconUrl = absUrl(ao.optString("iconUrl")),
+                                            tagline = ao.optString("tagline"),
+                                        ),
+                                    )
+                                }
+                            }.ifEmpty {
+                                o.optJSONObject("linkedApp")?.let { ao ->
+                                    val slug = ao.optString("slug").takeIf(String::isNotBlank)
+                                    val name = ao.optString("name").takeIf(String::isNotBlank)
+                                    if (slug != null && name != null) {
+                                        listOf(
+                                            VideoLinkedAppUi(
+                                                slug = slug,
+                                                name = name,
+                                                iconUrl = absUrl(ao.optString("iconUrl")),
+                                                tagline = ao.optString("tagline"),
+                                            ),
+                                        )
+                                    } else emptyList()
+                                } ?: emptyList()
+                            }
+                            if (o.optBoolean("liked")) liked += id
+                            if (o.optBoolean("saved")) saved += id
+                            if (authorId.isNotBlank() && o.optBoolean("followingAuthor")) following += authorId
+                            val clientId = if (o.has("clientId") && !o.isNull("clientId")) o.optInt("clientId") else 0
+                            add(
+                                HeikaVideoFeedEntry(
+                                    id = id,
+                                    clientId = clientId,
+                                    title = o.optString("title"),
+                                    body = o.optString("body"),
+                                    videoUrl = videoUrl,
+                                    posterUrl = posterUrl,
+                                    authorId = authorId,
+                                    authorName = o.optString("authorName", "黑卡创作者"),
+                                    authorAvatar = absUrl(o.optString("authorAvatar")),
+                                    likeCount = o.optInt("likeCount"),
+                                    commentCount = o.optInt("commentCount"),
+                                    bookmarkCount = o.optInt("bookmarkCount"),
+                                    topics = topics,
+                                    linkedAppName = linkedApps.firstOrNull()?.name,
+                                    linkedAppSlug = linkedApps.firstOrNull()?.slug,
+                                    linkedApps = linkedApps,
+                                ),
+                            )
+                        }
+                    }
+                    val startIdx = if (startId.isNotBlank()) {
+                        list.indexOfFirst { it.id == startId || (it.clientId > 0 && it.clientId.toString() == startId) }
+                            .coerceAtLeast(0)
+                    } else 0
+                    _state.update {
+                        it.copy(
+                            items = list,
+                            viewerId = viewerId,
+                            startIndex = startIdx,
+                            loading = false,
+                            likedIds = liked,
+                            savedIds = saved,
+                            followingAuthorIds = following,
+                        )
+                    }
+                }
+                .onFailure {
+                    _state.update { it.copy(loading = false) }
+                }
+        }
+    }
+
+    fun toggleLike(entry: HeikaVideoFeedEntry) {
+        if (entry.clientId <= 0) {
+            HeikaNoticeBus.show("该作品暂不支持点赞")
+            return
+        }
+        val wasLiked = entry.id in _state.value.likedIds
+        val next = !wasLiked
+        _state.update {
+            it.copy(
+                likedIds = if (next) it.likedIds + entry.id else it.likedIds - entry.id,
+                likeDeltas = it.likeDeltas + (entry.id to ((it.likeDeltas[entry.id] ?: 0) + if (next) 1 else -1)),
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.setPostInteraction(entry.clientId, "like", next) }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(
+                            likedIds = if (wasLiked) it.likedIds + entry.id else it.likedIds - entry.id,
+                            likeDeltas = it.likeDeltas + (entry.id to ((it.likeDeltas[entry.id] ?: 0) - if (next) 1 else -1)),
+                        )
+                    }
+                    HeikaNoticeBus.show(err.message ?: "请先登录后再点赞", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun toggleBookmark(entry: HeikaVideoFeedEntry) {
+        if (entry.clientId <= 0) {
+            HeikaNoticeBus.show("该作品暂不支持收藏")
+            return
+        }
+        val wasSaved = entry.id in _state.value.savedIds
+        val next = !wasSaved
+        _state.update {
+            it.copy(
+                savedIds = if (next) it.savedIds + entry.id else it.savedIds - entry.id,
+                saveDeltas = it.saveDeltas + (entry.id to ((it.saveDeltas[entry.id] ?: 0) + if (next) 1 else -1)),
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.setPostInteraction(entry.clientId, "bookmark", next) }
+                .onSuccess {
+                    HeikaNoticeBus.show(if (next) "已收藏" else "已取消收藏", HeikaNoticeKind.SUCCESS)
+                }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(
+                            savedIds = if (wasSaved) it.savedIds + entry.id else it.savedIds - entry.id,
+                            saveDeltas = it.saveDeltas + (entry.id to ((it.saveDeltas[entry.id] ?: 0) - if (next) 1 else -1)),
+                        )
+                    }
+                    HeikaNoticeBus.show(err.message ?: "请先登录后再收藏", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun toggleFollow(entry: HeikaVideoFeedEntry) {
+        if (entry.authorId.isBlank()) return
+        if (_state.value.viewerId == entry.authorId) return
+        val wasFollowing = entry.authorId in _state.value.followingAuthorIds
+        val next = !wasFollowing
+        _state.update {
+            it.copy(
+                followingAuthorIds = if (next) it.followingAuthorIds + entry.authorId else it.followingAuthorIds - entry.authorId,
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.toggleCreatorFollow(entry.authorId) }
+                .onSuccess { res ->
+                    val confirmed = res.optBoolean("following", next)
+                    _state.update {
+                        it.copy(
+                            followingAuthorIds = if (confirmed) it.followingAuthorIds + entry.authorId else it.followingAuthorIds - entry.authorId,
+                        )
+                    }
+                    HeikaNoticeBus.show(if (confirmed) "已关注 ${entry.authorName}" else "已取消关注", HeikaNoticeKind.SUCCESS)
+                }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(
+                            followingAuthorIds = if (wasFollowing) it.followingAuthorIds + entry.authorId else it.followingAuthorIds - entry.authorId,
+                        )
+                    }
+                    HeikaNoticeBus.show(err.message ?: "请先登录后再关注", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun loadComments(postId: String) {
+        _state.update { it.copy(commentsLoadingPostId = postId) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.comments(postId, page = 1, sort = "new") }
+                .onSuccess { data ->
+                    val arr = data.optJSONArray("items")
+                    val list = buildList {
+                        if (arr != null) for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val authorObj = o.optJSONObject("author") ?: o.optJSONObject("profiles")
+                            add(
+                                VideoCommentUi(
+                                    id = o.optString("id"),
+                                    authorName = authorObj?.optString("nickname")?.takeIf(String::isNotBlank) ?: "黑卡成员",
+                                    authorAvatar = absUrl(authorObj?.optString("avatar_url")),
+                                    body = o.optString("body"),
+                                    createdAt = o.optString("created_at").take(10),
+                                ),
+                            )
+                        }
+                    }
+                    _state.update {
+                        it.copy(
+                            commentsByPost = it.commentsByPost + (postId to list),
+                            commentsLoadingPostId = if (it.commentsLoadingPostId == postId) null else it.commentsLoadingPostId,
+                        )
+                    }
+                }
+                .onFailure {
+                    _state.update {
+                        it.copy(commentsLoadingPostId = if (it.commentsLoadingPostId == postId) null else it.commentsLoadingPostId)
+                    }
+                }
+        }
+    }
+
+    fun sendComment(entry: HeikaVideoFeedEntry, body: String) {
+        val text = body.trim()
+        if (text.isEmpty() || _state.value.commentSending) return
+        _state.update { it.copy(commentSending = true) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.addComment(entry.id, text) }
+                .onSuccess {
+                    HeikaNoticeBus.show("评论已发布", HeikaNoticeKind.SUCCESS)
+                    _state.update {
+                        it.copy(
+                            commentSending = false,
+                            commentDeltas = it.commentDeltas + (entry.id to ((it.commentDeltas[entry.id] ?: 0) + 1)),
+                        )
+                    }
+                    loadComments(entry.id)
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(commentSending = false) }
+                    HeikaNoticeBus.show(err.message ?: "请先登录后再评论", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun loadShareContacts() {
+        _state.update { it.copy(contactsLoading = true) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.shareContacts(null) }
+                .onSuccess { data ->
+                    val arr = data.optJSONArray("items")
+                    val list = buildList {
+                        if (arr != null) for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val id = o.optString("id").takeIf(String::isNotBlank) ?: continue
+                            add(
+                                VideoShareContactUi(
+                                    id = id,
+                                    nickname = o.optString("nickname").ifBlank { "探索者" },
+                                    avatarUrl = absUrl(o.optString("avatar_url")),
+                                ),
+                            )
+                        }
+                    }.take(12)
+                    _state.update { it.copy(shareContacts = list, contactsLoading = false) }
+                }
+                .onFailure {
+                    _state.update { it.copy(contactsLoading = false) }
+                }
+        }
+    }
+
+    fun quickSendToContact(entry: HeikaVideoFeedEntry, contact: VideoShareContactUi, onDone: () -> Unit) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching {
+                repository.sendShare(
+                    resourceType = "post",
+                    resourceId = entry.id,
+                    note = "",
+                    peerIds = listOf(contact.id),
+                    idempotencyKey = UUID.randomUUID().toString(),
+                )
+            }
+                .onSuccess {
+                    HeikaNoticeBus.show("已发送给 ${contact.nickname}", HeikaNoticeKind.SUCCESS)
+                    onDone()
+                }
+                .onFailure { err ->
+                    HeikaNoticeBus.show(err.message ?: "请先登录再私信分享", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+}

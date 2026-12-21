@@ -28,9 +28,9 @@ export type MotionSettings = {
 
 export const PRESS_BLOOM_PRESETS: ReadonlyArray<{ id: string; label: string; value: number }> = [
   { id: "off", label: "关闭", value: 0 },
-  { id: "soft", label: "轻盈", value: 0.55 },
-  { id: "standard", label: "标准", value: 1 },
-  { id: "strong", label: "强力果冻", value: 1.45 },
+  { id: "soft", label: "轻柔", value: 0.45 },
+  { id: "standard", label: "标准", value: 0.8 },
+  { id: "strong", label: "清晰", value: 1.1 },
 ];
 
 export const DEFAULT_MOTION: MotionSettings = {
@@ -38,14 +38,14 @@ export const DEFAULT_MOTION: MotionSettings = {
   speed: "standard",
   glass: true,
   highRefresh: false,
-  pressBloom: 1,
+  pressBloom: 0.8,
   turboMode: false,
   depthPushBlur: false,
 };
 
 export function clampPressBloom(value: unknown): number {
   const num = typeof value === "number" && Number.isFinite(value) ? value : DEFAULT_MOTION.pressBloom;
-  return Math.max(0, Math.min(1.6, Math.round(num * 100) / 100));
+  return Math.max(0, Math.min(1.15, Math.round(num * 100) / 100));
 }
 
 const KEY = "heika-motion-v2";

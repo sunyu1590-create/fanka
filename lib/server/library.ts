@@ -144,10 +144,12 @@ export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partia
 export async function presentMany(db: SupabaseClient, rows: LibraryRow[]) {
   const media = rows.flatMap((row) => row.post_media || []);
   const originalPaths = [...new Set(media.map((item) => item.storage_path))];
-  const variantPaths = [...new Set(media.flatMap((item) => isVideoMediaPath(item.storage_path) ? [] : [
-    item.thumbnail_path || mediaVariantPath(item.storage_path, 480),
-    item.retina_thumbnail_path || mediaVariantPath(item.storage_path, 960),
-  ].filter((path): path is string => Boolean(path))))];
+  const variantPaths = [...new Set(media.flatMap((item) => isVideoMediaPath(item.storage_path)
+    ? [item.thumbnail_path, item.retina_thumbnail_path].filter((path): path is string => Boolean(path))
+    : [
+      item.thumbnail_path || mediaVariantPath(item.storage_path, 480),
+      item.retina_thumbnail_path || mediaVariantPath(item.storage_path, 960),
+    ].filter((path): path is string => Boolean(path))))];
   const [originals, variants] = await Promise.all([
     signPostMedia(db, originalPaths, 604800),
     signPostMedia(db, variantPaths, 604800),
@@ -166,10 +168,12 @@ export async function presentMany(db: SupabaseClient, rows: LibraryRow[]) {
 export async function presentFeedMany(db: SupabaseClient, rows: LibraryRow[]) {
   const media = rows.flatMap((row) => row.post_media || []);
   const originalPaths = [...new Set(media.map((item) => item.storage_path))];
-  const variantPaths = [...new Set(media.flatMap((item) => isVideoMediaPath(item.storage_path) ? [] : [
-    item.thumbnail_path || mediaVariantPath(item.storage_path, 480),
-    item.retina_thumbnail_path || mediaVariantPath(item.storage_path, 960),
-  ].filter((path): path is string => Boolean(path))))];
+  const variantPaths = [...new Set(media.flatMap((item) => isVideoMediaPath(item.storage_path)
+    ? [item.thumbnail_path, item.retina_thumbnail_path].filter((path): path is string => Boolean(path))
+    : [
+      item.thumbnail_path || mediaVariantPath(item.storage_path, 480),
+      item.retina_thumbnail_path || mediaVariantPath(item.storage_path, 960),
+    ].filter((path): path is string => Boolean(path))))];
   const [originals, variants] = await Promise.all([
     signPostMedia(db, originalPaths, 604800),
     signPostMedia(db, variantPaths, 604800),

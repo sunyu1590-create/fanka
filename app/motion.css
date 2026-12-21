@@ -35,18 +35,18 @@
   --ease-close: cubic-bezier(.32, .72, .20, 1);
   --ease-expand: cubic-bezier(.25, .80, .25, 1);
   --ease-spatial: cubic-bezier(.22, .78, .18, 1);
-  --ease-jelly: cubic-bezier(.34, 1.56, .64, 1);
+  --ease-jelly: cubic-bezier(.22, 1, .36, 1);
 
-  /* 按压膨大物理令牌（与 Android 原生端 pressBloomStrength 对齐） */
+  /* 按压物理令牌：克制收敛，无 Q 弹过冲，保留利落微反馈 */
   --press-bloom: 1;
-  --press-scale-btn: calc(1 + 0.075 * var(--press-bloom));
-  --press-scale-icon: calc(1 + 0.125 * var(--press-bloom));
-  --press-scale-bar: calc(1 + 0.032 * var(--press-bloom));
-  --press-scale-lens: calc(1 + 0.20 * var(--press-bloom));
-  --press-scale-knob-x: calc(1 + 0.14 * var(--press-bloom));
-  --press-scale-knob-y: calc(1 + 0.24 * var(--press-bloom));
-  --press-shadow-pop: 0 8px 22px rgba(0, 0, 0, 0.28);
-  --press-shadow-knob: 0 4px 12px rgba(0, 0, 0, 0.34);
+  --press-scale-btn: calc(1 + 0.015 * var(--press-bloom));
+  --press-scale-icon: calc(1 + 0.03 * var(--press-bloom));
+  --press-scale-bar: calc(1 + 0.008 * var(--press-bloom));
+  --press-scale-lens: calc(1 + 0.04 * var(--press-bloom));
+  --press-scale-knob-x: calc(1 + 0.03 * var(--press-bloom));
+  --press-scale-knob-y: calc(1 + 0.05 * var(--press-bloom));
+  --press-shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.2);
+  --press-shadow-knob: 0 2px 6px rgba(0, 0, 0, 0.26);
 
   /* 固态玻璃：收敛至对低性能电脑友好的 8–12px 档位 */
   --glass-blur-nav: 12px;
@@ -208,19 +208,14 @@ html[data-motion-mode="lite"] .apps-bottom-bar {
   will-change: transform;
 }
 
-/* ---- 高频按钮与控件：统一按压膨大 + 弹簧回弹（对齐 Android 原生端 iOS 液态玻璃手感） ---- */
+/* ---- 高频按钮与控件：克制微反馈（无过冲回弹） ---- */
 :where(button, .soft-button, .primary-button, .load-button, .icon-button, .compose, .bar-icon, .icon-action, .apps-icon-btn, .apps-fab-plus, .hk-topic-btn, .search-v3-view-btn, .search-v3-sort-chip, .search-v3-seg-item, .hk-topic-tab, .hk-topic-seg-btn, .apps-pill, .apps-filter-chip, .apps-seg-btn, .apps-bottom-item):not(:disabled) {
-  transition: transform calc(220ms * var(--motion-scale)) var(--ease-jelly),
-              box-shadow calc(180ms * var(--motion-scale)) var(--ease-standard),
+  transition: transform calc(140ms * var(--motion-scale)) var(--ease-standard),
+              box-shadow calc(150ms * var(--motion-scale)) var(--ease-standard),
               opacity var(--motion-press) var(--ease-standard),
               background-color var(--motion-press) var(--ease-standard),
               border-color var(--motion-press) var(--ease-standard),
               color var(--motion-press) var(--ease-standard);
-}
-@media (hover: hover) and (pointer: fine) {
-  html:not([data-motion-mode="lite"]):not([data-motion-mode="reduce"]) :where(button, .soft-button, .primary-button, .icon-button):not(:disabled):hover {
-    transform: translateY(-1px);
-  }
 }
 
 /* 单按钮 / 图标按钮按压膨大 */
@@ -250,8 +245,8 @@ html:not([data-motion-mode="reduce"]):not([data-press-bloom="off"]) :where(.sear
 .hk-topic-tabs,
 .search-v3-view-toggle {
   overflow: visible !important;
-  transition: transform calc(220ms * var(--motion-scale)) var(--ease-jelly),
-              box-shadow calc(180ms * var(--motion-scale)) var(--ease-standard);
+  transition: transform calc(150ms * var(--motion-scale)) var(--ease-standard),
+              box-shadow calc(150ms * var(--motion-scale)) var(--ease-standard);
 }
 html:not([data-motion-mode="reduce"]):not([data-press-bloom="off"]) :where(.apps-bottom-bar, .apps-seg-group, .hk-topic-tabs, .search-v3-view-toggle, .search-v3-seg-wrap, .motion-preview-bar-pill):has(:active) {
   transform: scale(var(--press-scale-bar));
@@ -264,17 +259,17 @@ html:not([data-motion-mode="reduce"]):not([data-press-bloom="off"]) .apps-bottom
   box-shadow: var(--press-shadow-pop);
 }
 
-/* 全站开关（.toggle-switch / .motion-switch）：轨道轻微增大 + 滑块膨大突破上下边界 */
+/* ---- 开关：利落滑动与轻微反馈 ---- */
 .toggle-switch,
 .motion-switch {
   overflow: visible !important;
   transition: background-color var(--motion-toggle) var(--ease-standard),
-              transform calc(220ms * var(--motion-scale)) var(--ease-jelly);
+              transform calc(140ms * var(--motion-scale)) var(--ease-standard);
 }
 .toggle-switch i,
 .motion-switch i {
-  transition: transform calc(220ms * var(--motion-scale)) var(--ease-jelly),
-              box-shadow calc(180ms * var(--motion-scale)) var(--ease-standard),
+  transition: transform calc(160ms * var(--motion-scale)) var(--ease-standard),
+              box-shadow calc(150ms * var(--motion-scale)) var(--ease-standard),
               background-color var(--motion-press) var(--ease-standard);
 }
 html:not([data-motion-mode="reduce"]):not([data-press-bloom="off"]) .toggle-switch:not(:disabled):active,
@@ -369,14 +364,13 @@ html[data-depth-push-blur="on"]:not([data-turbo-mode="on"]) .modal-backdrop {
   -webkit-backdrop-filter: blur(10px) saturate(118%);
 }
 
-/* ---- 果冻展开与通用骨架微光 ---- */
+/* ---- 克制展开动效与通用骨架微光（无弹跳） ---- */
 @keyframes hk-jelly-pop {
-  0% { opacity: 0; transform: scale(0.92) translateY(8px); }
-  68% { opacity: 1; transform: scale(1.018) translateY(-1px); }
+  0% { opacity: 0; transform: scale(0.975) translateY(6px); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 .hk-jelly-expand {
-  animation: hk-jelly-pop calc(240ms * var(--motion-scale)) var(--ease-jelly) both;
+  animation: hk-jelly-pop calc(180ms * var(--motion-scale)) var(--ease-standard) both;
 }
 html[data-motion-mode="reduce"] .hk-jelly-expand,
 html[data-turbo-mode="on"] .hk-jelly-expand {

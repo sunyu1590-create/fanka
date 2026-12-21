@@ -858,6 +858,7 @@ fun NativeEntityShareSheet(
                 if (!payload.thumbUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = payload.thumbUrl,
+                        imageLoader = LocalHeikaImageLoader.current,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(46.dp, 56.dp).clip(RoundedCornerShape(8.dp)),

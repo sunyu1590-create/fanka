@@ -8,14 +8,18 @@ import {
   ArrowLeft,
   ArrowUp,
   Bookmark,
+  Check,
   ChevronRight,
+  Copy,
   ExternalLink,
   Heart,
   MessageCircle,
+  MoreHorizontal,
   Pause,
   PictureInPicture2,
   Play,
   Plus,
+  RotateCcw,
   Share2,
   Volume2,
   VolumeX,
@@ -23,15 +27,23 @@ import {
 } from "lucide-react";
 import SharePanel from "@/components/SharePanel";
 import { openMediaViewer } from "@/lib/media-viewer";
-import { cloudRequest, publicRequest } from "@/lib/cloud";
-import type { VideoFeedItem } from "@/app/api/v1/posts/video-feed/route";
+import { cloudFetch, cloudRequest, publicRequest } from "@/lib/cloud";
+import type { VideoFeedItem, VideoLinkedApp } from "@/app/api/v1/posts/video-feed/route";
 import "./video-feed.css";
 
 type CommentRow = {
   id: string;
   body: string;
   created_at: string;
+  author?: { id?: string; nickname?: string; avatar_url?: string | null } | null;
   profiles?: { nickname?: string; avatar_url?: string | null } | null;
+};
+
+type ShareContact = {
+  id: string;
+  nickname: string;
+  avatar_url?: string | null;
+  can_message?: boolean;
 };
 
 function fmtCount(n: number): string {
@@ -44,6 +56,12 @@ function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function linkedAppsOf(item: VideoFeedItem): VideoLinkedApp[] {
+  if (Array.isArray(item.linkedApps) && item.linkedApps.length > 0) return item.linkedApps;
+  if (item.linkedApp) return [item.linkedApp];
+  return [];
 }
 
 /** 独立进度条组件：自己监听 video timeupdate，不触发父级 VideoFeedClient 重绘（彻底消除 SharePanel/抽屉抖动） */
@@ -113,20 +131,33 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const fromPage = searchParams.get("from") || "";
 
   const [items, setItems] = useState<VideoFeedItem[]>(initialItems);
+  const [viewerId, setViewerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(initialItems.length === 0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [muted, setMuted] = useState(false);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [speed2xId, setSpeed2xId] = useState<string | null>(null);
   const [expandedBodyMap, setExpandedBodyMap] = useState<Record<string, boolean>>({});
+
+  // 真实后端态：点赞 / 收藏 / 关注（按 id 或 authorId 同步）
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
+  const [likeDeltaMap, setLikeDeltaMap] = useState<Record<string, number>>({});
   const [savedMap, setSavedMap] = useState<Record<string, boolean>>({});
+  const [saveDeltaMap, setSaveDeltaMap] = useState<Record<string, number>>({});
+  const [followMap, setFollowMap] = useState<Record<string, boolean>>({});
+  const [commentDeltaMap, setCommentDeltaMap] = useState<Record<string, number>>({});
   const [toast, setToast] = useState("");
 
-  // 分享（通过 Portal 渲染，避免父层 overflow/backdrop 抖动）
+  // 分享面板（通过 Portal 渲染，避免父层 overflow/backdrop 抖动）
   const [shareItem, setShareItem] = useState<VideoFeedItem | null>(null);
 
-  // 纯净评论抽屉
+  // 抖音式「更多」面板（最近好友 + 分享 / 小窗 / 复制链接 / 查看详情）
+  const [moreItem, setMoreItem] = useState<VideoFeedItem | null>(null);
+  const [recentContacts, setRecentContacts] = useState<ShareContact[]>([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
+  const [quickSendingId, setQuickSendingId] = useState<string | null>(null);
+
+  // 纯净评论抽屉（若有关联应用则置顶展示资源卡片，不展示正文与标点）
   const [drawerItem, setDrawerItem] = useState<VideoFeedItem | null>(null);
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
@@ -144,6 +175,26 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? "" : cur)), 2400);
   }, []);
+
+  const hydrateFromFeed = useCallback((list: VideoFeedItem[]) => {
+    const nextLiked: Record<string, boolean> = {};
+    const nextSaved: Record<string, boolean> = {};
+    const nextFollow: Record<string, boolean> = {};
+    for (const item of list) {
+      if (typeof item.liked === "boolean") nextLiked[item.id] = item.liked;
+      if (typeof item.saved === "boolean") nextSaved[item.id] = item.saved;
+      if (item.authorId && typeof item.followingAuthor === "boolean") {
+        nextFollow[item.authorId] = item.followingAuthor;
+      }
+    }
+    setLikedMap((prev) => ({ ...prev, ...nextLiked }));
+    setSavedMap((prev) => ({ ...prev, ...nextSaved }));
+    setFollowMap((prev) => ({ ...prev, ...nextFollow }));
+  }, []);
+
+  useEffect(() => {
+    if (initialItems.length > 0) hydrateFromFeed(initialItems);
+  }, [initialItems, hydrateFromFeed]);
 
   const handleBack = useCallback(() => {
     if (fromPage === "mine") {
@@ -164,11 +215,15 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   useEffect(() => {
     let alive = true;
     const qs = startId ? `?startId=${encodeURIComponent(startId)}` : "";
-    void publicRequest<{ items?: VideoFeedItem[] }>(`/api/v1/posts/video-feed${qs}`)
+    void publicRequest<{ items?: VideoFeedItem[]; viewerId?: string | null }>(`/api/v1/posts/video-feed${qs}`)
       .then((res) => {
         if (!alive) return;
+        setViewerId(res?.viewerId ?? null);
         const list = res?.items || [];
-        if (list.length > 0) setItems(list);
+        if (list.length > 0) {
+          setItems(list);
+          hydrateFromFeed(list);
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -177,13 +232,14 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     return () => {
       alive = false;
     };
-  }, [startId]);
+  }, [startId, hydrateFromFeed]);
 
   const handleScroll = useCallback(() => {
     const el = scrollerRef.current;
     if (!el || !el.clientHeight) return;
     const next = Math.round(el.scrollTop / el.clientHeight);
-    const clamped = Math.max(0, Math.min(items.length - 1, next));
+    // 允许滑到末尾「当前已刷完」占位页（index === items.length）
+    const clamped = Math.max(0, Math.min(items.length, next));
     if (clamped !== activeIndex) setActiveIndex(clamped);
   }, [activeIndex, items.length]);
 
@@ -234,6 +290,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, []);
 
   const onStagePointerDown = useCallback((id: string, e: React.PointerEvent) => {
+    if (moreItem || drawerItem || shareItem) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     suppressClickRef.current = false;
     pointerStartRef.current = { x: e.clientX, y: e.clientY };
@@ -251,7 +308,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setSpeed2xId(id);
       if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(14);
     }, 300);
-  }, []);
+  }, [moreItem, drawerItem, shareItem]);
 
   const onStagePointerMove = useCallback((e: React.PointerEvent) => {
     const start = pointerStartRef.current;
@@ -260,6 +317,82 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       clearLongPress();
     }
   }, [clearLongPress]);
+
+  // 真实接口：点赞
+  const handleToggleLike = useCallback(async (item: VideoFeedItem) => {
+    if (!item.clientId) {
+      showToast("该作品暂不支持点赞");
+      return;
+    }
+    const prev = Boolean(likedMap[item.id]);
+    const next = !prev;
+    setLikedMap((p) => ({ ...p, [item.id]: next }));
+    setLikeDeltaMap((p) => ({ ...p, [item.id]: (p[item.id] || 0) + (next ? 1 : -1) }));
+    try {
+      const res = await cloudRequest("/api/v1/library-state", {
+        action: "like",
+        id: item.clientId,
+        value: next,
+      }, "POST");
+      if (res === null) {
+        setLikedMap((p) => ({ ...p, [item.id]: prev }));
+        setLikeDeltaMap((p) => ({ ...p, [item.id]: (p[item.id] || 0) - (next ? 1 : -1) }));
+        showToast("请先登录后再点赞");
+      }
+    } catch (err) {
+      setLikedMap((p) => ({ ...p, [item.id]: prev }));
+      setLikeDeltaMap((p) => ({ ...p, [item.id]: (p[item.id] || 0) - (next ? 1 : -1) }));
+      showToast(err instanceof Error ? err.message : "点赞失败");
+    }
+  }, [likedMap, showToast]);
+
+  // 真实接口：收藏
+  const handleToggleSave = useCallback(async (item: VideoFeedItem) => {
+    const prev = Boolean(savedMap[item.id]);
+    const next = !prev;
+    setSavedMap((p) => ({ ...p, [item.id]: next }));
+    setSaveDeltaMap((p) => ({ ...p, [item.id]: (p[item.id] || 0) + (next ? 1 : -1) }));
+    try {
+      const res = next
+        ? await cloudRequest("/api/v1/me/bookmarks", { post_id: item.id }, "POST")
+        : await cloudRequest(`/api/v1/me/bookmarks?post_id=${encodeURIComponent(item.id)}`, undefined, "DELETE");
+      if (res === null) {
+        setSavedMap((p) => ({ ...p, [item.id]: prev }));
+        setSaveDeltaMap((p) => ({ ...p, [item.id]: (p[item.id] || 0) - (next ? 1 : -1) }));
+        showToast("请先登录后再收藏");
+        return;
+      }
+      showToast(next ? "已收藏" : "已取消收藏");
+    } catch (err) {
+      setSavedMap((p) => ({ ...p, [item.id]: prev }));
+      setSaveDeltaMap((p) => ({ ...p, [item.id]: (p[item.id] || 0) - (next ? 1 : -1) }));
+      showToast(err instanceof Error ? err.message : "收藏失败");
+    }
+  }, [savedMap, showToast]);
+
+  // 真实接口：关注作者
+  const handleToggleFollow = useCallback(async (item: VideoFeedItem, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!item.authorId) return;
+    if (viewerId && viewerId === item.authorId) return;
+    const prev = Boolean(followMap[item.authorId]);
+    setFollowMap((p) => ({ ...p, [item.authorId]: !prev }));
+    try {
+      const res = await cloudRequest("/api/v1/creator-follows", { creatorId: item.authorId }, "POST") as { following?: boolean } | null;
+      if (res === null) {
+        setFollowMap((p) => ({ ...p, [item.authorId]: prev }));
+        showToast("请先登录后再关注");
+        return;
+      }
+      const confirmed = Boolean(res?.following);
+      setFollowMap((p) => ({ ...p, [item.authorId]: confirmed }));
+      showToast(confirmed ? `已关注 ${item.authorName}` : "已取消关注");
+    } catch (err) {
+      setFollowMap((p) => ({ ...p, [item.authorId]: prev }));
+      showToast(err instanceof Error ? err.message : "操作失败");
+    }
+  }, [followMap, showToast, viewerId]);
 
   const openDrawer = useCallback(async (item: VideoFeedItem) => {
     setDrawerItem(item);
@@ -283,10 +416,15 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     if (!drawerItem || !commentInput.trim() || commentBusy) return;
     setCommentBusy(true);
     try {
-      await cloudRequest(`/api/v1/posts/${encodeURIComponent(drawerItem.id)}/comments`, {
+      const res = await cloudRequest(`/api/v1/posts/${encodeURIComponent(drawerItem.id)}/comments`, {
         body: commentInput.trim(),
       }, "POST");
+      if (res === null) {
+        showToast("请先登录后再评论");
+        return;
+      }
       setCommentInput("");
+      setCommentDeltaMap((p) => ({ ...p, [drawerItem.id]: (p[drawerItem.id] || 0) + 1 }));
       showToast("评论已发布");
       await openDrawer(drawerItem);
     } catch (err) {
@@ -296,12 +434,73 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     }
   };
 
+  // 打开抖音式「更多」面板并拉取最近黑卡好友
+  const openMoreSheet = useCallback((item: VideoFeedItem) => {
+    setMoreItem(item);
+    setContactsLoading(true);
+    void cloudFetch("/api/v1/share?view=contacts", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        const list = Array.isArray(json?.data?.items) ? (json.data.items as ShareContact[]) : [];
+        setRecentContacts(list.slice(0, 12));
+      })
+      .catch(() => setRecentContacts([]))
+      .finally(() => setContactsLoading(false));
+  }, []);
+
+  const quickSendToContact = useCallback(async (contact: ShareContact) => {
+    if (!moreItem || quickSendingId) return;
+    setQuickSendingId(contact.id);
+    try {
+      const res = await cloudFetch("/api/v1/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send",
+          resourceType: "post",
+          resourceId: moreItem.id,
+          note: "",
+          targets: [{ peerId: contact.id }],
+          idempotencyKey: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || "发送失败");
+      showToast(`已发送给 ${contact.nickname}`);
+      setMoreItem(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "请先登录再私信分享");
+    } finally {
+      setQuickSendingId(null);
+    }
+  }, [moreItem, quickSendingId, showToast]);
+
+  const copyVideoLink = useCallback(async (item: VideoFeedItem) => {
+    const shareUrl = typeof window !== "undefined"
+      ? `${window.location.origin}/videos?start=${encodeURIComponent(item.clientId ?? item.id)}`
+      : `https://moonclean.shop/videos?start=${encodeURIComponent(item.clientId ?? item.id)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast("视频链接已复制");
+    } catch {
+      showToast("无法访问剪贴板");
+    }
+    setMoreItem(null);
+  }, [showToast]);
+
   const openMiniPlayer = useCallback((item: VideoFeedItem) => {
+    setMoreItem(null);
     openMediaViewer({
       items: [{ url: item.videoUrl, type: "video", poster: item.posterUrl || undefined, title: item.title }],
       index: 0,
       group: "video-feed",
     });
+  }, []);
+
+  const replayFromTop = useCallback(() => {
+    const el = scrollerRef.current;
+    if (el) el.scrollTo({ top: 0, behavior: "smooth" });
+    setActiveIndex(0);
   }, []);
 
   const extractFirstLink = (body: string): string | null => {
@@ -328,6 +527,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [shareItem]);
 
   const closeShare = useCallback(() => setShareItem(null), []);
+  const drawerApps = drawerItem ? linkedAppsOf(drawerItem) : [];
 
   return (
     <div className="vf-root" role="application" aria-label="黑卡视频模式">
@@ -383,10 +583,16 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             const isPaused = Boolean(pausedMap[item.id]);
             const liked = Boolean(likedMap[item.id]);
             const saved = Boolean(savedMap[item.id]);
+            const isSelf = Boolean(viewerId && viewerId === item.authorId);
+            const following = Boolean(item.authorId && followMap[item.authorId]);
             const firstLink = extractFirstLink(item.body);
             const bodyExpanded = Boolean(expandedBodyMap[item.id]);
             const hasLongBody = item.body && item.body.trim() !== item.title.trim();
             const articleHref = `/p/${encodeURIComponent(String(item.clientId ?? item.id))}?view=article`;
+            const likeShown = Math.max(0, item.likeCount + (likeDeltaMap[item.id] || 0));
+            const saveShown = Math.max(0, item.bookmarkCount + (saveDeltaMap[item.id] || 0));
+            const commentShown = Math.max(0, item.commentCount + (commentDeltaMap[item.id] || 0));
+            const primaryApp = linkedAppsOf(item)[0] || null;
 
             return (
               <section key={item.id} className="vf-slide" aria-label={item.title || "视频"}>
@@ -433,50 +639,56 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   )}
                 </div>
 
-                {/* 右侧竖排操作栏 */}
+                {/* 右侧竖排极简操作栏（对标抖音：大头像 + 黑卡关注按钮 + 纯图标 + 「更多」） */}
                 <aside className="vf-rail" aria-label="视频操作">
-                  <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-avatar-wrap" aria-label={item.authorName}>
-                    {item.authorAvatar ? (
-                      <img src={item.authorAvatar} alt={item.authorName} />
-                    ) : (
-                      <span>{item.authorName.slice(0, 1)}</span>
+                  <div className="vf-avatar-slot">
+                    <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-avatar-wrap" aria-label={item.authorName}>
+                      {item.authorAvatar ? (
+                        <img src={item.authorAvatar} alt={item.authorName} />
+                      ) : (
+                        <span>{item.authorName.slice(0, 1)}</span>
+                      )}
+                    </Link>
+                    {!isSelf && item.authorId && (
+                      <button
+                        type="button"
+                        className={`vf-follow-dot${following ? " is-following" : ""}`}
+                        aria-label={following ? "已关注" : `关注 ${item.authorName}`}
+                        onClick={(e) => void handleToggleFollow(item, e)}
+                      >
+                        {following ? <Check size={11} strokeWidth={2.8} /> : <Plus size={12} strokeWidth={2.8} />}
+                      </button>
                     )}
-                    <i className="vf-follow-dot" aria-hidden="true"><Plus size={10} /></i>
-                  </Link>
+                  </div>
 
                   <button
                     type="button"
                     className={`vf-rail-btn${liked ? " is-liked" : ""}`}
                     aria-label="点赞"
-                    onClick={() => setLikedMap((p) => ({ ...p, [item.id]: !p[item.id] }))}
+                    onClick={() => void handleToggleLike(item)}
                   >
-                    <Heart size={24} fill={liked ? "currentColor" : "none"} />
-                    <span>{fmtCount(item.likeCount + (liked ? 1 : 0))}</span>
+                    <Heart size={26} fill={liked ? "currentColor" : "none"} />
+                    <span>{fmtCount(likeShown)}</span>
                   </button>
 
                   <button type="button" className="vf-rail-btn" aria-label="评论" onClick={() => void openDrawer(item)}>
-                    <MessageCircle size={24} />
-                    <span>{fmtCount(item.commentCount)}</span>
+                    <MessageCircle size={26} />
+                    <span>{fmtCount(commentShown)}</span>
                   </button>
 
                   <button
                     type="button"
                     className={`vf-rail-btn${saved ? " is-saved" : ""}`}
                     aria-label="收藏"
-                    onClick={() => setSavedMap((p) => ({ ...p, [item.id]: !p[item.id] }))}
+                    onClick={() => void handleToggleSave(item)}
                   >
-                    <Bookmark size={24} fill={saved ? "currentColor" : "none"} />
-                    <span>{fmtCount(item.bookmarkCount + (saved ? 1 : 0))}</span>
+                    <Bookmark size={25} fill={saved ? "currentColor" : "none"} />
+                    <span>{fmtCount(saveShown)}</span>
                   </button>
 
-                  <button type="button" className="vf-rail-btn" aria-label="分享" onClick={() => setShareItem(item)}>
-                    <Share2 size={23} />
-                    <span>分享</span>
-                  </button>
-
-                  <button type="button" className="vf-rail-btn" aria-label="小窗播放" onClick={() => openMiniPlayer(item)}>
-                    <PictureInPicture2 size={21} />
-                    <span>小窗</span>
+                  <button type="button" className="vf-rail-btn" aria-label="更多" onClick={() => openMoreSheet(item)}>
+                    <MoreHorizontal size={26} />
+                    <span>更多</span>
                   </button>
                 </aside>
 
@@ -515,12 +727,12 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     </div>
                   )}
 
-                  {item.linkedApp ? (
-                    <Link href={`/apps/${encodeURIComponent(item.linkedApp.slug)}`} className="vf-attach-bar">
-                      {item.linkedApp.iconUrl && (
-                        <img src={item.linkedApp.iconUrl} alt="" className="vf-attach-icon" />
+                  {primaryApp ? (
+                    <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
+                      {primaryApp.iconUrl && (
+                        <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" />
                       )}
-                      <span>应用 · {item.linkedApp.name}</span>
+                      <span>应用 · {primaryApp.name}</span>
                       <ChevronRight size={14} />
                     </Link>
                   ) : firstLink ? (
@@ -542,10 +754,30 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
               </section>
             );
           })}
+
+          {/* 末尾占位页：滑到最后一个视频后继续滑动 → 提示「当前已刷完」 */}
+          <section className="vf-slide vf-end-slide" aria-label="当前已刷完">
+            <div className="vf-end-card">
+              <span className="vf-end-badge" aria-hidden="true">
+                <Check size={22} strokeWidth={2.4} />
+              </span>
+              <h3>当前已刷完</h3>
+              <p>已看完本轮 {items.length} 条视频</p>
+              <div className="vf-end-actions">
+                <button type="button" className="vf-end-btn is-primary" onClick={replayFromTop}>
+                  <RotateCcw size={14} />
+                  <span>从头再看</span>
+                </button>
+                <Link href="/?tab=discover" className="vf-end-btn">
+                  返回发现
+                </Link>
+              </div>
+            </div>
+          </section>
         </div>
       )}
 
-      {/* 纯净评论抽屉（对齐详情页评论 UI，发送改为极简向上箭头） */}
+      {/* 纯净评论抽屉：若作者关联了应用，仅置顶展示资源卡片（不展示正文与标点） */}
       {drawerItem && typeof document !== "undefined" && createPortal(
         <div
           className="vf-drawer-backdrop"
@@ -556,13 +788,35 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         >
           <div className="vf-drawer hk-jelly-expand">
             <header className="vf-drawer-head">
-              <strong>评论 ({comments.length || drawerItem.commentCount})</strong>
+              <strong>评论 ({Math.max(comments.length, drawerItem.commentCount + (commentDeltaMap[drawerItem.id] || 0))})</strong>
               <button type="button" className="icon-button" aria-label="关闭" onClick={() => setDrawerItem(null)}>
                 <X size={18} />
               </button>
             </header>
 
             <div className="vf-drawer-scroll">
+              {drawerApps.length > 0 && (
+                <div className="vf-resource-stack" aria-label="作者关联资源">
+                  {drawerApps.map((app) => (
+                    <Link
+                      key={app.slug}
+                      href={`/apps/${encodeURIComponent(app.slug)}`}
+                      className="vf-resource-card"
+                      onClick={() => setDrawerItem(null)}
+                    >
+                      <span className="vf-resource-icon">
+                        {app.iconUrl ? <img src={app.iconUrl} alt="" /> : app.name.slice(0, 1)}
+                      </span>
+                      <span className="vf-resource-info">
+                        <small>{drawerItem.authorName} 发布资源</small>
+                        <strong>{app.name}</strong>
+                      </span>
+                      <span className="vf-resource-cta">获取</span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+
               {commentsLoading ? (
                 <p className="vf-drawer-muted">加载评论中…</p>
               ) : comments.length === 0 ? (
@@ -570,15 +824,12 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
               ) : (
                 <ul className="vf-comment-list detail-comment-list">
                   {comments.map((c) => {
-                    const name = c.profiles?.nickname || "黑卡成员";
+                    const name = c.author?.nickname || c.profiles?.nickname || "黑卡成员";
+                    const avatar = c.author?.avatar_url || c.profiles?.avatar_url || null;
                     return (
                       <li key={c.id} className="vf-comment-item detail-comment-row">
                         <span className="vf-comment-avatar" aria-hidden="true">
-                          {c.profiles?.avatar_url ? (
-                            <img src={c.profiles.avatar_url} alt="" />
-                          ) : (
-                            name.slice(0, 1)
-                          )}
+                          {avatar ? <img src={avatar} alt="" /> : name.slice(0, 1)}
                         </span>
                         <div className="vf-comment-content">
                           <div className="vf-comment-meta">
@@ -611,6 +862,81 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <ArrowUp size={17} strokeWidth={2.4} />
               </button>
             </form>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* 抖音式「更多」面板：最近好友 + 分享 / 小窗 / 复制链接 / 查看详情 */}
+      {moreItem && typeof document !== "undefined" && createPortal(
+        <div
+          className="vf-drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="分享与更多"
+          onClick={(e) => { if (e.target === e.currentTarget) setMoreItem(null); }}
+        >
+          <div className="vf-more-sheet hk-jelly-expand">
+            <header className="vf-drawer-head">
+              <strong>分享给</strong>
+              <button type="button" className="icon-button" aria-label="关闭" onClick={() => setMoreItem(null)}>
+                <X size={18} />
+              </button>
+            </header>
+
+            <div className="vf-more-contacts">
+              {contactsLoading ? (
+                <span className="vf-drawer-muted">加载最近联系人…</span>
+              ) : recentContacts.length === 0 ? (
+                <span className="vf-drawer-muted">点击下方「分享」发送给好友或导出海报</span>
+              ) : (
+                recentContacts.map((contact) => (
+                  <button
+                    key={contact.id}
+                    type="button"
+                    className="vf-contact-chip"
+                    disabled={quickSendingId === contact.id}
+                    onClick={() => void quickSendToContact(contact)}
+                  >
+                    <span className="vf-contact-avatar">
+                      {contact.avatar_url ? <img src={contact.avatar_url} alt="" /> : contact.nickname.slice(0, 1)}
+                    </span>
+                    <small>{contact.nickname}</small>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="vf-more-actions">
+              <button
+                type="button"
+                className="vf-more-action"
+                onClick={() => {
+                  const target = moreItem;
+                  setMoreItem(null);
+                  setShareItem(target);
+                }}
+              >
+                <span><Share2 size={20} /></span>
+                <small>分享 / 海报</small>
+              </button>
+              <button type="button" className="vf-more-action" onClick={() => openMiniPlayer(moreItem)}>
+                <span><PictureInPicture2 size={20} /></span>
+                <small>小窗播放</small>
+              </button>
+              <button type="button" className="vf-more-action" onClick={() => void copyVideoLink(moreItem)}>
+                <span><Copy size={20} /></span>
+                <small>复制链接</small>
+              </button>
+              <Link
+                href={`/p/${encodeURIComponent(String(moreItem.clientId ?? moreItem.id))}?view=article`}
+                className="vf-more-action"
+                onClick={() => setMoreItem(null)}
+              >
+                <span><ExternalLink size={20} /></span>
+                <small>查看详情</small>
+              </Link>
+            </div>
           </div>
         </div>,
         document.body,

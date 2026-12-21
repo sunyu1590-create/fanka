@@ -224,6 +224,14 @@ fun PublishScreen(
         }
     }
     LaunchedEffect(state.channel) { viewModel.refreshAttachmentQuota() }
+    LaunchedEffect(Unit) { viewModel.checkVideoBeta() }
+    var showVideoBetaDialog by remember { mutableStateOf(false) }
+    var videoBetaCodeInput by remember { mutableStateOf("") }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            viewModel.addVideo(uri, com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL)
+        }
+    }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia((9 - state.images.size).coerceAtLeast(1))) { uris ->
         scope.launch(HeikaCoroutineGuard) {
             for (uri in uris) {
@@ -518,29 +526,98 @@ fun PublishScreen(
                             }
                         }
 
-                        // 4) 图片条：点击进入图片管理
+                        // 4) 媒体：图片（最多 9 张）+ 视频（Beta，≤200 MB）
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("图片与封面", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    Text("${state.images.size}/9", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                    Text("媒体", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text("${state.images.size}/9 图 · ${if (state.video != null) 1 else 0}/1 视频", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                                 }
-                                if (state.images.isEmpty()) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(
+                                        Modifier.weight(1f).height(58.dp).publishCard(RoundedCornerShape(12.dp))
+                                            .clickable { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                                            .padding(horizontal = 13.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                    ) {
+                                        Icon(HeikaIcons.Image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                        Text("图片", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Row(
+                                        Modifier.weight(1f).height(58.dp).publishCard(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                if (state.videoBetaAllowed) {
+                                                    videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                                                } else {
+                                                    videoBetaCodeInput = ""
+                                                    showVideoBetaDialog = true
+                                                }
+                                            }
+                                            .padding(horizontal = 13.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                    ) {
+                                        Icon(HeikaIcons.Video, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                        Text(
+                                            if (state.videoBetaAllowed) "视频" else "视频 · Beta",
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                                state.video?.let { vid ->
                                     Row(
                                         Modifier.fillMaxWidth().publishCard(RoundedCornerShape(12.dp))
-                                            .clickable { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                                            .padding(horizontal = 13.dp, vertical = 12.dp),
+                                            .padding(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Icon(HeikaIcons.Image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text("添加图片", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                            Text("最多 9 张 · JPG / PNG / WebP · 本地自动压缩", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                                        Box(
+                                            Modifier.size(64.dp, 46.dp).clip(RoundedCornerShape(8.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (!vid.posterUrl.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = vid.posterUrl,
+                                                    imageLoader = com.heika.nativeapp.ui.LocalHeikaImageLoader.current,
+                                                    contentDescription = vid.name,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                Icon(HeikaIcons.Video, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                            }
                                         }
-                                        Icon(HeikaIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(vid.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (vid.uploading) {
+                                                LinearProgressIndicator(
+                                                    progress = { (vid.progressPercent / 100f).coerceIn(0f, 1f) },
+                                                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                                                )
+                                                Text("上传与压制中 ${vid.progressPercent}%", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                            } else if (vid.error != null) {
+                                                Text(vid.error, color = MaterialTheme.colorScheme.error, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            } else {
+                                                val mb = String.format(java.util.Locale.US, "%.1f MB", vid.sizeBytes / 1024f / 1024f)
+                                                Text("已就绪 · $mb", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { viewModel.removeVideo() },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(if (vid.uploading) "取消" else "移除", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
-                                } else {
+                                }
+                                state.aiClassifyHint?.let { hint ->
+                                    Text(hint, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                                }
+                                if (state.images.isNotEmpty()) {
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                         state.images.forEach { image ->
                                             val isCover = state.images.firstOrNull()?.key == image.key
@@ -1383,6 +1460,41 @@ fun PublishScreen(
                     }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") } },
+            )
+        }
+        if (showVideoBetaDialog) {
+            HeikaAlertDialog(
+                onDismissRequest = { if (!state.videoBetaBusy) showVideoBetaDialog = false },
+                title = { Text("视频发布 · Beta") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("输入 HKV- 邀请码解锁视频上传（≤200 MB，自动压制至 40 MB 内）。", fontSize = 12.sp)
+                        OutlinedTextField(
+                            value = videoBetaCodeInput,
+                            onValueChange = { videoBetaCodeInput = it.uppercase().take(32) },
+                            placeholder = { Text("HKV-XXXX-XXXX") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        state.videoBetaError?.let { err ->
+                            Text(err, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !state.videoBetaBusy && videoBetaCodeInput.trim().length >= 4,
+                        onClick = {
+                            viewModel.redeemVideoBeta(videoBetaCodeInput) {
+                                showVideoBetaDialog = false
+                                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                            }
+                        },
+                    ) { Text(if (state.videoBetaBusy) "校验中…" else "解锁并选择视频") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !state.videoBetaBusy, onClick = { showVideoBetaDialog = false }) { Text("取消") }
+                },
             )
         }
         if (state.showLeaveDialog) {

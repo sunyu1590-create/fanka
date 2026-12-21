@@ -62,6 +62,20 @@ data class PublishLinkedApp(
     val priceCoins: Int = 0,
 )
 
+data class PendingVideo(
+    val key: String,
+    val name: String,
+    val mime: String,
+    val sizeBytes: Long,
+    val path: String? = null,
+    val posterUrl: String? = null,
+    val uploading: Boolean = false,
+    val progressPercent: Int = 0,
+    val error: String? = null,
+    val localFilePath: String? = null,
+    val uploadId: String? = null,
+)
+
 data class PublishState(
     val title: String = "", val body: String = "", val topicText: String = "", val topicSuggestions: List<String> = emptyList(), val categories: List<HeikaCategory> = emptyList(),
     val channel: String = "community", val contentType: String = "knowledge_article", val resourceData: Map<String, String> = emptyMap(),
@@ -95,6 +109,13 @@ data class PublishState(
     val linkedApps: List<PublishLinkedApp> = emptyList(),
     // 话题搜索面板候选（服务端搜索结果）。
     val topicChoices: List<String> = emptyList(),
+    // 视频 Beta 与视频附件（≤200 MB，上传后服务端压制至 40 MB 内并提取首帧封面）。
+    val video: PendingVideo? = null,
+    val videoBetaAllowed: Boolean = false,
+    val videoBetaChecked: Boolean = false,
+    val videoBetaBusy: Boolean = false,
+    val videoBetaError: String? = null,
+    val aiClassifyHint: String? = null,
 )
 
 data class PublishOutcome(
@@ -243,6 +264,201 @@ class PublishViewModel @Inject constructor(
         mutableState.update { it.copy(pollQuestion = "", pollOptions = listOf("", ""), error = null) }
         needsServerSync = true
         scheduleSave(); scheduleSnapshot()
+    }
+
+    private var videoUploadJob: Job? = null
+
+    fun checkVideoBeta() = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (mutableState.value.videoBetaChecked) return@launch
+        runCatching { repository.videoBetaStatus() }
+            .onSuccess { res ->
+                mutableState.update {
+                    it.copy(videoBetaAllowed = res.optBoolean("allowed", false), videoBetaChecked = true, videoBetaError = null)
+                }
+            }
+            .onFailure {
+                mutableState.update { it.copy(videoBetaChecked = true) }
+            }
+    }
+
+    fun redeemVideoBeta(code: String, onSuccess: () -> Unit = {}) {
+        val clean = code.trim().uppercase()
+        if (clean.length < 4 || mutableState.value.videoBetaBusy) return
+        mutableState.update { it.copy(videoBetaBusy = true, videoBetaError = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.redeemVideoBetaCode(clean) }
+                .onSuccess {
+                    mutableState.update {
+                        it.copy(videoBetaAllowed = true, videoBetaChecked = true, videoBetaBusy = false, videoBetaError = null)
+                    }
+                    HeikaNoticeBus.show("已解锁视频发布 Beta 权限", HeikaNoticeKind.SUCCESS)
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "邀请码无效或已失效"
+                    mutableState.update { it.copy(videoBetaBusy = false, videoBetaError = msg) }
+                    HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun addVideo(uri: android.net.Uri, baseUrl: String) {
+        if (mutableState.value.video?.uploading == true) {
+            HeikaNoticeBus.show("当前已有视频正在上传")
+            return
+        }
+        val uploadId = UUID.randomUUID().toString()
+        val key = "vid-$uploadId"
+        mutableState.update {
+            it.copy(
+                video = PendingVideo(
+                    key = key,
+                    name = "视频文件",
+                    mime = "video/mp4",
+                    sizeBytes = 0L,
+                    uploading = true,
+                    progressPercent = 2,
+                    uploadId = uploadId,
+                ),
+                error = null,
+            )
+        }
+        videoUploadJob?.cancel()
+        videoUploadJob = viewModelScope.launch(HeikaCoroutineGuard) {
+            val copyResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val mime = resolver.getType(uri)?.takeIf { it.equals("video/webm", ignoreCase = true) } ?: "video/mp4"
+                    val ext = if (mime.equals("video/webm", ignoreCase = true)) "webm" else "mp4"
+                    var displayName = "video.$ext"
+                    resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) c.getString(idx)?.takeIf(String::isNotBlank)?.let { displayName = it }
+                        }
+                    }
+                    val dir = java.io.File(context.cacheDir, "heika-video-upload").apply { mkdirs() }
+                    val dest = java.io.File(dir, "$uploadId.$ext")
+                    val maxBytes = 200L * 1024L * 1024L
+                    var total = 0L
+                    resolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) {
+                                    dest.delete()
+                                    error("视频不能超过 200 MB")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                        }
+                    } ?: error("无法读取所选视频")
+                    if (total <= 0L) {
+                        dest.delete()
+                        error("视频文件为空")
+                    }
+                    Triple(displayName, mime, dest)
+                }
+            }
+            val (fileName, mime, localFile) = copyResult.getOrElse { err ->
+                val msg = err.message ?: "无法读取所选视频"
+                mutableState.update { it.copy(video = null, error = msg) }
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+                return@launch
+            }
+            mutableState.update {
+                it.copy(
+                    video = PendingVideo(
+                        key = key,
+                        name = fileName,
+                        mime = mime,
+                        sizeBytes = localFile.length(),
+                        uploading = true,
+                        progressPercent = 4,
+                        localFilePath = localFile.absolutePath,
+                        uploadId = uploadId,
+                    ),
+                )
+            }
+            runCatching {
+                repository.uploadVideo(uploadId, fileName, mime, localFile) { pct ->
+                    mutableState.update { cur ->
+                        val v = cur.video
+                        if (v != null && v.key == key) cur.copy(video = v.copy(progressPercent = pct.coerceIn(0, 99)))
+                        else cur
+                    }
+                }
+            }.onSuccess { data ->
+                val path = data.optString("path").takeIf(String::isNotBlank)
+                val rawPoster = data.optString("poster_url").takeIf { it.isNotBlank() && it != "null" }
+                val posterAbs = rawPoster?.let { u -> if (u.startsWith("http")) u else "${baseUrl.trimEnd('/')}$u" }
+                val compressedBytes = data.optLong("byte_size", localFile.length())
+                mutableState.update { cur ->
+                    val v = cur.video
+                    if (v != null && v.key == key) {
+                        cur.copy(
+                            video = v.copy(
+                                path = path,
+                                posterUrl = posterAbs,
+                                sizeBytes = compressedBytes,
+                                uploading = false,
+                                progressPercent = 100,
+                                error = null,
+                            ),
+                        )
+                    } else cur
+                }
+                HeikaNoticeBus.show("视频上传完成", HeikaNoticeKind.SUCCESS)
+                runAutoClassifyForVideo(fileName)
+            }.onFailure { err ->
+                val msg = err.message ?: "视频上传失败"
+                mutableState.update { cur ->
+                    val v = cur.video
+                    if (v != null && v.key == key) cur.copy(video = v.copy(uploading = false, error = msg))
+                    else cur
+                }
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            }
+        }
+    }
+
+    private fun runAutoClassifyForVideo(fileName: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val current = mutableState.value
+        val cats = current.categories.map { it.name }
+        runCatching {
+            repository.autoClassifyPost(current.title, current.body, fileName, cats)
+        }.onSuccess { res ->
+            val suggested = res.optString("category").takeIf { it.isNotBlank() && it != "null" }
+            if (suggested != null && cats.contains(suggested)) {
+                val topicsArr = res.optJSONArray("topics")
+                val suggestedTopics = buildList {
+                    if (topicsArr != null) for (i in 0 until topicsArr.length()) {
+                        topicsArr.optString(i).takeIf(String::isNotBlank)?.let(::add)
+                    }
+                }
+                mutableState.update { cur ->
+                    val nextTopicText = if (cur.topicText.isBlank() && suggestedTopics.isNotEmpty()) {
+                        suggestedTopics.joinToString(" ")
+                    } else cur.topicText
+                    cur.copy(
+                        category = suggested,
+                        topicText = nextTopicText,
+                        aiClassifyHint = "AI 已建议分类：$suggested",
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeVideo() {
+        videoUploadJob?.cancel()
+        videoUploadJob = null
+        val path = mutableState.value.video?.localFilePath
+        if (path != null) runCatching { java.io.File(path).delete() }
+        mutableState.update { it.copy(video = null, aiClassifyHint = null) }
     }
 
     fun setLinkedApps(apps: List<PublishLinkedApp>) {
@@ -818,6 +1034,8 @@ class PublishViewModel @Inject constructor(
 
     private suspend fun submitContent(current: PublishState, submissionKey: String?): JSONObject {
         val topics = parseTopics(current.topicText)
+        val mergedMediaPaths = (current.mediaPaths + listOfNotNull(current.video?.path)).distinct()
+        val effectiveBody = if (current.body.isBlank() && current.video?.path != null) current.title.trim() else current.body
         return if (current.channel == "ai") {
             val resource = JSONObject()
             current.resourceData.forEach { (key, value) ->
@@ -829,13 +1047,13 @@ class PublishViewModel @Inject constructor(
                 action = "submit",
                 id = current.draftCloudId,
                 title = current.title,
-                body = current.body,
+                body = effectiveBody,
                 category = current.category,
                 contentType = current.contentType,
                 resourceData = resource,
                 usageScenarios = current.usageScenarios,
                 topics = topics,
-                mediaPaths = current.mediaPaths,
+                mediaPaths = mergedMediaPaths,
                 attachments = current.attachments.map { it.toJson() },
                 routeConfirmed = current.routeSource == "ai",
                 submissionKey = submissionKey.takeIf { current.draftCloudId.isNullOrBlank() },
@@ -847,7 +1065,7 @@ class PublishViewModel @Inject constructor(
                 .put("options", JSONArray(current.pollOptions.map(String::trim).filter(String::isNotBlank)))
             else null
             repository.publishDraft(
-                current.draftId, current.title, current.body, current.category, topics, current.mediaPaths,
+                current.draftId, current.title, effectiveBody, current.category, topics, mergedMediaPaths,
                 current.attachments.map { it.toJson() }, current.seriesId.takeIf(String::isNotBlank),
                 routeConfirmed = current.routeSource == "ai",
                 submissionKey = submissionKey.takeIf { current.draftId == null },
@@ -993,9 +1211,11 @@ class PublishViewModel @Inject constructor(
     fun requestPublish() = viewModelScope.launch(HeikaCoroutineGuard) {
         var current = mutableState.value
         if (current.publishing || current.saving || current.attachmentBusy) return@launch
+        val hasReadyVideo = current.video?.path != null
         val problem = when {
             current.title.isBlank() -> "标题不能为空"
-            current.body.isBlank() -> "正文内容不能为空"
+            current.body.isBlank() && !hasReadyVideo -> "正文内容不能为空"
+            current.video?.uploading == true -> "视频正在上传中，请稍候"
             current.category.isBlank() -> "请选择内容分类"
             current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的图片后重试"
             current.channel == "community" && (current.pollQuestion.isNotBlank() || current.pollOptions.any { it.isNotBlank() }) &&
@@ -1008,7 +1228,8 @@ class PublishViewModel @Inject constructor(
         current = mutableState.value
         val routedProblem = when {
             current.title.isBlank() -> "标题不能为空"
-            current.body.isBlank() -> "正文内容不能为空"
+            current.body.isBlank() && current.video?.path == null -> "正文内容不能为空"
+            current.video?.uploading == true -> "视频正在上传中，请稍候"
             current.category.isBlank() -> "请选择内容分类"
             current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的图片后重试"
             current.channel == "community" && (current.pollQuestion.isNotBlank() || current.pollOptions.any { it.isNotBlank() }) &&
@@ -1055,7 +1276,7 @@ class PublishViewModel @Inject constructor(
                     mutableState.update { it.copy(error = "标题不能为空") }
                     return@launch
                 }
-                current.body.isBlank() -> {
+                current.body.isBlank() && current.video?.path == null -> {
                     mutableState.update { it.copy(error = "正文内容不能为空") }
                     return@launch
                 }
