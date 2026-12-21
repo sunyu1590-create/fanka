@@ -147,7 +147,7 @@ fun LiquidGlassSettingsScreen(
     val stretchX = (if (draggingSample) 1f + velocityStretch else 1f) * pressScale
     val squishY = (if (draggingSample) 1f - velocityStretch * 0.65f else 1f) * pressScale
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader(
             "液态玻璃效果",
             onBack,

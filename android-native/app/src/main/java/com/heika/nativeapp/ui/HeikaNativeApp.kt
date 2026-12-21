@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -436,7 +437,7 @@ fun HeikaNativeApp(
                 }
                 CompositionLocalProvider(
                     LocalHeikaDepthConfig provides HeikaNavDepthConfig(
-                        blurEnabled = useDepthPush && depthBlurActive && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
+                        blurEnabled = motionSettings.depthTransitionBlur && useDepthPush && depthBlurActive && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
                         durationMs = depthDurationMs,
                     ),
                 ) {
@@ -1523,7 +1524,7 @@ fun HeikaNativeApp(
                     route = "destination-error?message={message}",
                     arguments = listOf(navArgument("message") { type = NavType.StringType; defaultValue = "目标页面无法打开" }),
                 ) { entry ->
-                    Column(Modifier.fillMaxSize().statusBarsPadding().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
+                    Column(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background).statusBarsPadding()) {
                         BackHeader("页面无法打开", { nav.popBackStack() })
                         androidx.compose.material3.Text(
                             entry.arguments?.getString("message") ?: "目标页面无法打开",
@@ -1744,6 +1745,7 @@ private fun NavGraphBuilder.heikaDepthRoute(
         Box(
             Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .heikaGaussianBlur(blurRadius, enabled = blurRadius > 0.1.dp),
         ) {
             scope.content(entry)

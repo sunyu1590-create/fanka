@@ -144,7 +144,7 @@ fun NativeWebScreen(
         callback?.onReceiveValue(uris)
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         if (showHeader) {
             BackHeader(
                 title = title,

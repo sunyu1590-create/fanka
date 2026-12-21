@@ -46,6 +46,7 @@ class SettingsViewModel @Inject constructor(
     fun setLiquidGlassPreset(presetId: String) = viewModelScope.launch { preferences.setLiquidGlassPreset(presetId) }
     fun setLiquidGlassConfig(config: com.heika.nativeapp.ui.LiquidGlassConfig) = viewModelScope.launch { preferences.setLiquidGlassConfig(config) }
     fun setTurboPerformance(enabled: Boolean) = viewModelScope.launch { preferences.setTurboPerformance(enabled) }
+    fun setDepthTransitionBlur(enabled: Boolean) = viewModelScope.launch { preferences.setDepthTransitionBlur(enabled) }
     fun setSmartPrompts(enabled: Boolean) = viewModelScope.launch { preferences.setSmartPrompts(enabled) }
     fun setDataSaver(enabled: Boolean) = viewModelScope.launch { preferences.setDataSaver(enabled) }
     fun dismissSmartPrompt(key: String) = viewModelScope.launch { preferences.dismissSmartPrompt(key) }

@@ -89,7 +89,7 @@ fun AppsDeveloperProfileScreen(
 
     LaunchedEffect(slug) { viewModel.load(slug) }
 
-    Box(modifier = Modifier.fillMaxSize().statusBarsPadding().background(p.bg)) {
+    Box(modifier = Modifier.fillMaxSize().background(p.bg).statusBarsPadding()) {
         Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

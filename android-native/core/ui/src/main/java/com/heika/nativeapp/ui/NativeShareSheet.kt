@@ -410,8 +410,70 @@ private fun SharePosterBlock(
     val scope = rememberCoroutineScope()
     var template by remember { mutableStateOf(SharePosterTemplate.Showcase) }
     var exporting by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<SharePosterProgress?>(null) }
     var posterFile by remember { mutableStateOf<File?>(null) }
+
+    suspend fun saveToGallery(file: File): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolver = context.contentResolver
+            val name = "HEIKA_${template.name.lowercase()}_${System.currentTimeMillis()}.png"
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/HEIKA")
+                    put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext false
+            resolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { inputStream -> inputStream.copyTo(out) }
+            } ?: return@withContext false
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun performSave(file: File) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            val ok = saveToGallery(file)
+            saving = false
+            if (ok) {
+                onRecord("poster-save")
+                HeikaNoticeBus.show("已保存到相册（Pictures/HEIKA）", HeikaNoticeKind.SUCCESS)
+            } else {
+                HeikaNoticeBus.show("保存相册失败，请尝试直接分享", HeikaNoticeKind.ERROR)
+            }
+        }
+    }
+
+    val legacyPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val file = posterFile
+        if (granted && file != null) performSave(file)
+        else if (!granted) HeikaNoticeBus.show("需要存储权限才能保存到相册，或直接点击分享")
+    }
+
+    fun requestSaveToGallery(file: File) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            performSave(file)
+        } else {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) performSave(file)
+            else legacyPermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
 
     fun sharePoster(file: File) {
         runCatching {
@@ -428,19 +490,19 @@ private fun SharePosterBlock(
         }
     }
 
-    fun export() {
+    fun generatePreview() {
         if (exporting) return
         exporting = true
-        progress = SharePosterProgress(4, "准备导出")
+        progress = SharePosterProgress(4, "准备生成")
         scope.launch {
             try {
+                // 仅写入应用私有缓存生成预览，无需权限，也不自动弹出系统分享或写入相册。
                 val file = SharePosterRenderer.render(context, input, template, onProgress = { next ->
                     withContext(Dispatchers.Main) { progress = next }
                 })
                 posterFile = file
-                sharePoster(file)
             } catch (_: Exception) {
-                HeikaNoticeBus.show("海报导出失败，请尝试复制链接")
+                HeikaNoticeBus.show("海报生成失败，请尝试复制链接")
             } finally {
                 exporting = false
                 progress = null
@@ -488,11 +550,13 @@ private fun SharePosterBlock(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     enabled = !exporting,
-                ) { export() },
+                ) { generatePreview() },
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (exporting) "正在生成 ${progress?.percent ?: 0}%" else "保存高清海报",
+                if (exporting) "正在生成 ${progress?.percent ?: 0}%"
+                else if (posterFile != null) "重新生成海报"
+                else "生成高清海报",
                 color = palette.title,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -514,14 +578,40 @@ private fun SharePosterBlock(
                 }
             }
         }
-        if (posterFile != null) {
+        val readyFile = posterFile
+        if (readyFile != null) {
             AsyncImage(
-                model = posterFile,
+                model = readyFile,
                 contentDescription = "分享海报预览",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).clip(RoundedCornerShape(10.dp)),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(8.dp)),
             )
-            Text("已生成，可再次点击保存或分享到其他应用", color = palette.muted, fontSize = 10.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp))
+                        .background(palette.title)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = !saving,
+                        ) { requestSaveToGallery(readyFile) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (saving) "正在保存…" else "保存到相册", color = palette.panel, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                }
+                Box(
+                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp))
+                        .background(palette.panel)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { sharePoster(readyFile) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("分享海报", color = palette.title, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Text("预览仅存于临时缓存；点击「保存到相册」才会写入设备（Android 10+ 免权限）。", color = palette.muted, fontSize = 10.sp)
         }
     }
 }

@@ -61,6 +61,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val motionGlassKey = booleanPreferencesKey("motion_glass")
     private val motionHapticsKey = booleanPreferencesKey("motion_haptics")
     private val turboPerformanceKey = booleanPreferencesKey("turbo_performance_mode")
+    private val depthTransitionBlurKey = booleanPreferencesKey("depth_transition_blur")
     private val smartPromptsKey = booleanPreferencesKey("smart_prompts_enabled")
     private val dataSaverKey = booleanPreferencesKey("data_saver_enabled")
     private val smartDismissedKey = stringPreferencesKey("smart_prompt_dismissed_keys")
@@ -115,6 +116,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             turboPerformance = value[turboPerformanceKey] ?: false,
             smartPrompts = value[smartPromptsKey] ?: true,
             dataSaver = value[dataSaverKey] ?: false,
+            depthTransitionBlur = value[depthTransitionBlurKey] ?: false,
         )
     }
     val smartDismissedKeys: Flow<Set<String>> = dataStore.data.map { prefs ->
@@ -263,6 +265,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     suspend fun setMotionGlass(value: Boolean) { dataStore.edit { it[motionGlassKey] = value } }
     suspend fun setMotionHaptics(value: Boolean) { dataStore.edit { it[motionHapticsKey] = value } }
     suspend fun setTurboPerformance(value: Boolean) { dataStore.edit { it[turboPerformanceKey] = value } }
+    suspend fun setDepthTransitionBlur(value: Boolean) { dataStore.edit { it[depthTransitionBlurKey] = value } }
     suspend fun setSmartPrompts(value: Boolean) { dataStore.edit { it[smartPromptsKey] = value } }
     suspend fun setDataSaver(value: Boolean) { dataStore.edit { it[dataSaverKey] = value } }
     suspend fun markAutoPerfChecked() { dataStore.edit { it[autoPerfCheckedKey] = true } }
@@ -279,7 +282,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }
     suspend fun resetSmartPrompts() { dataStore.edit { it.remove(smartDismissedKey) } }
     suspend fun resetMotionSettings() { dataStore.edit { prefs ->
-        prefs.remove(motionModeKey); prefs.remove(motionSpeedKey); prefs.remove(motionGlassKey); prefs.remove(motionHapticsKey); prefs.remove(turboPerformanceKey)
+        prefs.remove(motionModeKey); prefs.remove(motionSpeedKey); prefs.remove(motionGlassKey); prefs.remove(motionHapticsKey); prefs.remove(turboPerformanceKey); prefs.remove(depthTransitionBlurKey)
     } }
     suspend fun setFontChoice(value: String) { dataStore.edit { it[fontChoiceKey] = HeikaFontCatalog.normalize(value) } }
     suspend fun setBodyTextScale(value: Float) { dataStore.edit { it[bodyTextScaleKey] = value.coerceIn(0.85f, 1.35f) } }

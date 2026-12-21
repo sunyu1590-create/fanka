@@ -165,7 +165,7 @@ fun AccountScreen(
             AccountFlow.EMAIL_CODE -> viewModel.signInWithEmailCode(latestEmail, latestCode, "", "")
         }
     }
-    Box(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),

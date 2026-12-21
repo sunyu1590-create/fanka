@@ -201,6 +201,7 @@ data class HeikaMotionSettings(
     val turboPerformance: Boolean = false,
     val smartPrompts: Boolean = true,
     val dataSaver: Boolean = false,
+    val depthTransitionBlur: Boolean = false,
 )
 
 val LocalHeikaMotion = staticCompositionLocalOf { HeikaMotionSettings() }

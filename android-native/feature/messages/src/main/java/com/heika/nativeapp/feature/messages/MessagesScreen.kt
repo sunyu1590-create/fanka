@@ -22,8 +22,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -233,7 +241,7 @@ fun MessagesScreen(
             .filterNot { it in hiddenChatImages }
             .distinct()
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         chatImagePreview?.let { previewUrl ->
             val previewUrls = if (chatImageUrls.isEmpty()) listOf(previewUrl) else chatImageUrls
             val previewIndex = previewUrls.indexOf(previewUrl).coerceAtLeast(0)
@@ -250,8 +258,46 @@ fun MessagesScreen(
                 }
             }
         }
-        if (overlay != null) {
-            when (overlay) {
+        val chatMotionSettings = LocalHeikaMotion.current
+        val chatDepthMs = HeikaMotion.scaled(260, chatMotionSettings.mode, chatMotionSettings.speed).coerceIn(110, 420)
+        val chatQuickMs = HeikaMotion.scaled(HeikaMotion.quick, chatMotionSettings.mode, chatMotionSettings.speed)
+        val chatUseDepthPush = HeikaMotion.normalizeMode(chatMotionSettings.mode) != "reduce" && !chatMotionSettings.turboPerformance
+        val chatPaneKey = when {
+            overlay != null -> "overlay:${overlay!!.name}"
+            state.activeId != null -> "chat:${state.activeId}"
+            else -> "inbox"
+        }
+        fun chatPaneRank(k: String): Int = when {
+            k.startsWith("overlay:") -> 2
+            k.startsWith("chat:") -> 1
+            else -> 0
+        }
+        AnimatedContent(
+            targetState = chatPaneKey,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                val forward = chatPaneRank(targetState) >= chatPaneRank(initialState)
+                val spec = if (!chatUseDepthPush) {
+                    fadeIn(tween(chatQuickMs, easing = HeikaMotion.openEasing)) togetherWith
+                        fadeOut(tween(chatQuickMs, easing = HeikaMotion.closeEasing))
+                } else if (forward) {
+                    slideInHorizontally(tween(chatDepthMs, easing = HeikaMotion.openEasing)) { it } togetherWith
+                        (slideOutHorizontally(tween(chatDepthMs, easing = HeikaMotion.spatialEasing)) { -(it * 0.24f).toInt() } +
+                            scaleOut(tween(chatDepthMs, easing = HeikaMotion.spatialEasing), targetScale = 0.94f) +
+                            fadeOut(tween(chatDepthMs, easing = HeikaMotion.spatialEasing), targetAlpha = 0.78f))
+                } else {
+                    (slideInHorizontally(tween(chatDepthMs, easing = HeikaMotion.spatialEasing)) { -(it * 0.24f).toInt() } +
+                        scaleIn(tween(chatDepthMs, easing = HeikaMotion.spatialEasing), initialScale = 0.94f) +
+                        fadeIn(tween(chatDepthMs, easing = HeikaMotion.spatialEasing), initialAlpha = 0.78f)) togetherWith
+                        slideOutHorizontally(tween(chatDepthMs, easing = HeikaMotion.closeEasing)) { it }
+                }
+                spec.apply { targetContentZIndex = if (forward) 1f else -1f }
+            },
+            label = "chat_depth_pane",
+        ) { paneKey ->
+        if (paneKey.startsWith("overlay:")) {
+            val activeOverlay = runCatching { ChatOverlay.valueOf(paneKey.removePrefix("overlay:")) }.getOrNull() ?: overlay
+            when (activeOverlay) {
                 ChatOverlay.Settings -> ChatSettingsScreen(
                     state = state,
                     onBack = { overlay = null },
@@ -278,7 +324,7 @@ fun MessagesScreen(
                 }
                 null -> Unit
             }
-        } else if (state.activeId == null) {
+        } else if (paneKey == "inbox") {
             val inboxHazeState = rememberHazeState()
             val showInboxChrome = state.error?.contains("登录") != true
             val floatingHeaderHeight = if (showInboxChrome) 166.dp else 64.dp
@@ -430,14 +476,6 @@ fun MessagesScreen(
                             }
                         }
                         var moreMenuOpen by remember { mutableStateOf(false) }
-                        var morePopupMounted by remember { mutableStateOf(false) }
-                        LaunchedEffect(moreMenuOpen) {
-                            if (moreMenuOpen) morePopupMounted = true
-                            else {
-                                kotlinx.coroutines.delay(150)
-                                morePopupMounted = false
-                            }
-                        }
                         Box {
                             HeikaLiquidGlassIconButton(onClick = { moreMenuOpen = !moreMenuOpen }, hazeState = inboxHazeState, size = 36.dp) {
                                 Icon(HeikaIcons.More, "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
@@ -445,7 +483,7 @@ fun MessagesScreen(
                             if (state.pendingRequestCount > 0 || state.notificationUnread > 0) {
                                 Box(Modifier.padding(top = 4.dp, end = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).align(Alignment.TopEnd))
                             }
-                            if (morePopupMounted) {
+                            if (moreMenuOpen) {
                                 Popup(
                                     alignment = Alignment.TopEnd,
                                     offset = androidx.compose.ui.unit.IntOffset(0, 0),
@@ -1070,7 +1108,7 @@ fun MessagesScreen(
                         HeikaLiquidGlassIconButton(onClick = { overlayQuery = ""; searchScope = state.activeId; overlay = ChatOverlay.Search }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
                             Icon(HeikaIcons.Search, "搜索聊天记录", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
                         }
-                        HeikaLiquidGlassIconButton(onClick = { if (peer != null) overlay = ChatOverlay.Settings }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
+                        HeikaLiquidGlassIconButton(onClick = { overlay = ChatOverlay.Settings }, hazeState = chatHaze, size = 38.dp, glassEnabled = chatGlassActive) {
                             Icon(HeikaIcons.More, "会话设置", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onBackground)
                         }
                     }
@@ -1282,6 +1320,7 @@ fun MessagesScreen(
                 )
             }
         }
+        } // end AnimatedContent(chat_depth_pane)
     }
     conversationActionTarget?.let { item ->
         ModalBottomSheet(

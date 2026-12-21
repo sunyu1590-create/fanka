@@ -44,6 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(201, "2026.12.21", listOf("分享海报改为先生成临时预览再按需选择「保存到相册」或「分享海报」，Android 10+ 走分区存储免申请任何权限", "聊天页列表 / 会话 / 聊天设置补齐 iOS 景深左右推进转场，修复聊天页右上角「•••」因会话信息未就绪而无反应及列表菜单旧延迟竞态", "「设置 → 动效与材质」新增「推进/返回页面景深模糊」开关（默认关闭，开启后在 Android 12+ 且非极速模式下启用）", "全站统一修复 16 处页面状态栏背景修饰符顺序，彻底消除打开设置页等顶部出现的小方块与穿模")),
     NativeRelease(200, "2026.12.21", listOf("收紧全系共享元素可打断弹簧刚度并补上收敛阈值，保留轻微 Q 弹同时彻底消除刚点进去下滑时文字/封面拖影悬停", "分享海报 3 种版式全面重构为国际主义瑞士风（4:5 比例）：移除所有顶部胶囊、外框、正文卡片框与左侧竖线，底部品牌文案与二维码上下边缘精准齐平消除空行", "全站二/三/四级推进界面统一升级为 iOS 景深推进转场（新页面从右向左非线性覆盖滑入，原界面视差左退、微缩压暗并叠加轻度景深模糊；主底栏切换与连续共享元素转场保持独立不打架；自动兼容极速性能模式与老旧系统）")),
     NativeRelease(199, "2026.12.21", listOf("全系共享元素升级为连续可打断弹簧（支持打开/返回中途反复打断无缝衔接，跟随速度档位与极速性能模式）", "修复合集详情打开时被刷新截断：新增第 0 帧合集预览快照、统一封面缓存 key 并关闭过渡 crossfade，杜绝骨架硬切与重解码闪烁", "修复应用中心打开详情无动画/瞬开：打通 AppsNativePathHost 共享转场作用域，补齐第 0 帧应用预览快照，修复评价刷新整页闪回 loading，并补全热门排行与推荐分区共享元素及来源隔离", "统一 NavHost 帖子 / 合集 / 应用详情三类共享元素转场时序，避免短淡出提前覆盖飞行动画")),
     NativeRelease(198, "2026.12.20", listOf("修复发现页「最近翻开的卡」、推荐位与瀑布流共享元素同 key 冲突（引入单源来源登记表，杜绝灰块、跳闪与卡死无法返回，并修复 client- 前缀跳转）", "全站合集封面（AI 专区热门合集、合集频道 7 大分区）与合集详情竖版封面接入连贯共享元素转场动画", "应用中心「本周精选」与「常用应用」图标、标题及副标题接入平滑共享元素转场，并按来源隔离避免同页重复应用冲突", "优化顶部「未保存草稿继续编辑」智能提醒：应用中心首页避让筛选标签行、接入速度档位联动动画，并持久化「不再提示」状态")),
@@ -720,7 +721,7 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
         }
         "$coreAcknowledgements\n\n$bundled"
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader("关于黑卡", onBack)
         LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item {

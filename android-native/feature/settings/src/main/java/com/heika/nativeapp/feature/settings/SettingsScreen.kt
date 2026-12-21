@@ -475,7 +475,7 @@ fun SettingsScreen(
     val searchHits = remember(trimmedQuery, adminAccess) {
         if (trimmedQuery.isBlank()) emptyList() else searchSettings(trimmedQuery, adminAccess == true)
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader("设置", onBack)
         SettingsSearchField(query = query, onQueryChange = { query = it.take(24) })
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 110.dp)) {
@@ -761,7 +761,7 @@ fun SettingsDetailScreen(
         else -> "设置"
     }
     CompositionLocalProvider(LocalSettingsHighlight provides focusQuery.takeIf { it.isNotBlank() }) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader(title, onBack)
         if (focusQuery.isNotBlank()) {
             Text(
@@ -939,6 +939,13 @@ fun SettingsDetailScreen(
                                 "关闭液态玻璃折射与装饰动效，仅保留单层轻量模糊，降低发热与掉帧",
                                 motionSettings.turboPerformance,
                                 viewModel::setTurboPerformance,
+                            )
+                            SettingsDivider()
+                            SettingsToggleRow(
+                                "推进/返回页面景深模糊",
+                                "默认关闭；开启后推进与返回时底层页面叠加模糊（需 Android 12+ 且关闭极速性能模式）",
+                                motionSettings.depthTransitionBlur,
+                                viewModel::setDepthTransitionBlur,
                             )
                             SettingsDivider()
                             SettingsToggleRow(

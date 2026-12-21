@@ -108,7 +108,7 @@ fun DecorCenterScreen(
         if (mineSection == "submissions") viewModel.load("mine")
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader(
             title = "装扮中心",
             onBack = onBack,

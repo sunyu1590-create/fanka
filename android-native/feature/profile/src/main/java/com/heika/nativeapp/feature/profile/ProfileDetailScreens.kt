@@ -84,7 +84,7 @@ fun DraftBoxScreen(
     var deleteTarget by remember { mutableStateOf<HeikaPost?>(null) }
     LaunchedEffect(Unit) { if (state.profile == null) viewModel.load(null) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader("草稿箱", onBack)
         if (state.drafts.isEmpty() && !state.loading) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -138,7 +138,7 @@ fun ManageWorksScreen(
     // 草稿已独立到草稿箱二级页，此处只展示已提交内容（需求 7：彻底分离）
     val allWorks = state.posts
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader("作品管理", onBack)
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
