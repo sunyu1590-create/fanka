@@ -2,15 +2,22 @@ package com.heika.nativeapp.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +45,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -48,6 +57,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.heika.nativeapp.BuildConfig
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import androidx.navigation.NavDeepLink
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -400,6 +414,32 @@ fun HeikaNativeApp(
                 val navControlMs = HeikaMotion.scaled(HeikaMotion.control, motionSettings.mode, motionSettings.speed)
                 val navTransitionMs = HeikaMotion.scaled(HeikaMotion.transition, motionSettings.mode, motionSettings.speed)
                 val navSpatialMs = HeikaMotion.scaled(HeikaMotion.spatial, motionSettings.mode, motionSettings.speed)
+                val isReduceMode = HeikaMotion.normalizeMode(motionSettings.mode) == "reduce"
+                val useDepthPush = !isReduceMode && !motionSettings.turboPerformance
+                val depthDurationMs = HeikaMotion.scaled(260, motionSettings.mode, motionSettings.speed).coerceIn(110, 420)
+                val latestSharedEnabled by rememberUpdatedState(sharedEnabled)
+                var depthBlurActive by remember { mutableStateOf(false) }
+                DisposableEffect(nav) {
+                    var lastRoute: String? = nav.currentBackStackEntry?.destination?.route ?: "home"
+                    val listener = NavController.OnDestinationChangedListener { _, dest, _ ->
+                        val nextRoute = dest.route.orEmpty()
+                        val prev = lastRoute.orEmpty()
+                        val isAppsTabPair = isAppsTabRoute(prev) && isAppsTabRoute(nextRoute)
+                        val isMainTabPair = prev in mainTabRoutes && nextRoute in mainTabRoutes
+                        val isSharedPair = latestSharedEnabled &&
+                            (isSharedForwardTransition(prev, nextRoute) || isSharedPopTransition(prev, nextRoute))
+                        depthBlurActive = prev.isNotBlank() && prev != nextRoute && !isAppsTabPair && !isMainTabPair && !isSharedPair
+                        lastRoute = nextRoute
+                    }
+                    nav.addOnDestinationChangedListener(listener)
+                    onDispose { nav.removeOnDestinationChangedListener(listener) }
+                }
+                CompositionLocalProvider(
+                    LocalHeikaDepthConfig provides HeikaNavDepthConfig(
+                        blurEnabled = useDepthPush && depthBlurActive && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S,
+                        durationMs = depthDurationMs,
+                    ),
+                ) {
                 NavHost(
                     navController = nav,
                     startDestination = "home",
@@ -413,18 +453,16 @@ fun HeikaNativeApp(
                         val to = targetState.destination.route.orEmpty()
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
-                        } else if (from in aiResourceRoutes || to in aiResourceRoutes) {
-                            fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
                             // 目标页背景先落位，剩下的连续感交给共享元素；快速淡入避免和飞行抢注意力。
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
-                        } else when (pageTransition) {
-                            "crossfade" -> fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
-                            "shared" -> fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
-                            else -> fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing)) +
-                                slideInVertically(tween(navTransitionMs, easing = HeikaMotion.spatialEasing)) { it / 36 }
+                        } else if (useDepthPush) {
+                            // iOS 景深推进：二/三/四级页面从右向左非线性覆盖滑入整屏
+                            slideInHorizontally(tween(depthDurationMs, easing = HeikaMotion.openEasing)) { it }
+                        } else {
+                            fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         }
                     },
                     exitTransition = {
@@ -432,18 +470,18 @@ fun HeikaNativeApp(
                         val to = targetState.destination.route.orEmpty()
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                        } else if (from in aiResourceRoutes || to in aiResourceRoutes) {
-                            fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
                         } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
                             // 源页只做柔和淡出且时长覆盖弹簧飞行，避免提前消失或位移和飞行的元素打架。
                             fadeOut(tween(navSpatialMs, easing = HeikaMotion.spatialEasing))
-                        } else when (pageTransition) {
-                            "crossfade" -> fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
-                            "shared" -> fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
-                            else -> fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing)) +
-                                slideOutVertically(tween(navControlMs, easing = HeikaMotion.spatialEasing)) { -it / 48 }
+                        } else if (useDepthPush) {
+                            // 原界面视差左退 + 景深微缩 + 轻微压暗（高斯模糊由 heikaDepthRoute 在 PostExit 层驱动）
+                            slideOutHorizontally(tween(depthDurationMs, easing = HeikaMotion.spatialEasing)) { -(it * 0.24f).toInt() } +
+                                scaleOut(tween(depthDurationMs, easing = HeikaMotion.spatialEasing), targetScale = 0.94f) +
+                                fadeOut(tween(depthDurationMs, easing = HeikaMotion.spatialEasing), targetAlpha = 0.78f)
+                        } else {
+                            fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
                         }
                     },
                     popEnterTransition = {
@@ -451,17 +489,17 @@ fun HeikaNativeApp(
                         val to = targetState.destination.route.orEmpty()
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
-                        } else if (from in aiResourceRoutes || to in aiResourceRoutes) {
-                            fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
-                        } else when (pageTransition) {
-                            "crossfade" -> fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
-                            "shared" -> fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
-                            else -> fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing)) +
-                                slideInVertically(tween(navControlMs, easing = HeikaMotion.spatialEasing)) { -it / 48 }
+                        } else if (useDepthPush) {
+                            // 返回时原界面从左侧视差回位 + 景深放大还原
+                            slideInHorizontally(tween(depthDurationMs, easing = HeikaMotion.spatialEasing)) { -(it * 0.24f).toInt() } +
+                                scaleIn(tween(depthDurationMs, easing = HeikaMotion.spatialEasing), initialScale = 0.94f) +
+                                fadeIn(tween(depthDurationMs, easing = HeikaMotion.spatialEasing), initialAlpha = 0.78f)
+                        } else {
+                            fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         }
                     },
                     popExitTransition = {
@@ -469,21 +507,19 @@ fun HeikaNativeApp(
                         val to = targetState.destination.route.orEmpty()
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                        } else if (from in aiResourceRoutes || to in aiResourceRoutes) {
-                            fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                        } else when (pageTransition) {
-                            "crossfade" -> fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                            "shared" -> fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                            else -> fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing)) +
-                                slideOutVertically(tween(navQuickMs, easing = HeikaMotion.spatialEasing)) { it / 36 }
+                        } else if (useDepthPush) {
+                            // 返回时顶层页面向右滑出
+                            slideOutHorizontally(tween(depthDurationMs, easing = HeikaMotion.closeEasing)) { it }
+                        } else {
+                            fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         }
                     },
                 ) {
-                composable("home") {
+                heikaDepthRoute("home") {
                     HomeScreen(
                         onSearch = { openDestination(HeikaDestination.Search) },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
@@ -498,7 +534,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled && !mainTabSwitchActive,
                     )
                 }
-                composable("discovery") {
+                heikaDepthRoute("discovery") {
                     DiscoveryScreen(
                         onSearch = { openDestination(HeikaDestination.Search) },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
@@ -516,7 +552,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled && !mainTabSwitchActive,
                     )
                 }
-                composable("messages") {
+                heikaDepthRoute("messages") {
                     MessagesScreen(
                         onBack = { nav.popBackStack() },
                         onProfile = { id -> openDestination(HeikaDestination.UserProfile(id)) },
@@ -528,7 +564,7 @@ fun HeikaNativeApp(
                         onOpenContent = openSharedContent,
                     )
                 }
-                composable("profile") {
+                heikaDepthRoute("profile") {
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel()
                     val visibleEntry by nav.currentBackStackEntryAsState()
                     LaunchedEffect(visibleEntry?.destination?.route) {
@@ -565,7 +601,7 @@ fun HeikaNativeApp(
                         viewModel = profileViewModel,
                     )
                 }
-                composable("search") {
+                heikaDepthRoute("search") {
                     SearchScreen(
                         onBack = { nav.popBackStack() },
                         onPost = openPost,
@@ -582,7 +618,7 @@ fun HeikaNativeApp(
                     )
                 }
                 // HEIKA APPS 原生应用中心：100% Jetpack Compose 原生实现 + 液态玻璃材质。
-                composable(
+                heikaDepthRoute(
                     route = "apps?path={path}",
                     arguments = listOf(
                         navArgument("path") { type = NavType.StringType; defaultValue = "/apps?app=1" },
@@ -618,7 +654,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                composable("apps-home") {
+                heikaDepthRoute("apps-home") {
                     AppsHomeScreen(
                         onOpenDiscover = { q, cat, sort, os, ch ->
                             navigateAppsTab(
@@ -637,7 +673,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "apps-discover?q={q}&category={category}&sort={sort}&openSource={openSource}&channel={channel}",
                     arguments = listOf(
                         navArgument("q") { type = NavType.StringType; defaultValue = "" },
@@ -663,7 +699,7 @@ fun HeikaNativeApp(
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "apps-detail/{slug}",
                     arguments = listOf(navArgument("slug") { type = NavType.StringType }),
                 ) { entry ->
@@ -680,7 +716,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                composable("apps-acquisitions") {
+                heikaDepthRoute("apps-acquisitions") {
                     AppsAcquisitionsScreen(
                         onOpenHome = { navigateAppsTab("apps-home") },
                         onOpenDiscover = { navigateAppsTab("apps-discover?q=&category=&sort=latest&openSource=false&channel=") },
@@ -691,7 +727,7 @@ fun HeikaNativeApp(
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
                     )
                 }
-                composable("apps-developer") {
+                heikaDepthRoute("apps-developer") {
                     AppsDeveloperScreen(
                         onOpenHome = { navigateAppsTab("apps-home") },
                         onOpenDiscover = { navigateAppsTab("apps-discover?q=&category=&sort=latest&openSource=false&channel=") },
@@ -706,7 +742,7 @@ fun HeikaNativeApp(
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "apps-publish?appId={appId}",
                     arguments = listOf(navArgument("appId") { type = NavType.StringType; defaultValue = "" }),
                 ) { entry ->
@@ -723,7 +759,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "apps-web-publish?path={path}",
                     arguments = listOf(
                         navArgument("path") {
@@ -750,7 +786,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "apps-developer-profile/{slug}",
                     arguments = listOf(navArgument("slug") { type = NavType.StringType }),
                 ) { entry ->
@@ -761,7 +797,7 @@ fun HeikaNativeApp(
                         onOpenAppDetail = { appSlug -> nav.navigate("apps-detail/${Uri.encode(appSlug)}") },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "mall?path={path}",
                     arguments = listOf(
                         navArgument("path") { type = NavType.StringType; defaultValue = "/store?app=1" },
@@ -784,14 +820,14 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("ai-resources") {
+                heikaDepthRoute("ai-resources") {
                     AiResourceCenterScreen(
                         onBack = { nav.popBackStack() },
                         onSearch = { nav.navigate("ai-resources/search") },
                         onSelectType = { type -> nav.navigate("ai-resources/type/$type") },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "ai-resources/type/{type}",
                     arguments = listOf(navArgument("type") { type = NavType.StringType }),
                 ) { entry ->
@@ -807,7 +843,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "ai-resources/search?type={type}",
                     arguments = listOf(navArgument("type") { type = NavType.StringType; defaultValue = "" }),
                 ) { entry ->
@@ -822,7 +858,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = postDetailRoute,
                     arguments = listOf(navArgument("postKey") { type = NavType.StringType }),
                 ) { entry ->
@@ -846,7 +882,7 @@ fun HeikaNativeApp(
                         onOpenAppLink = { link -> openSharedContent(link) },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "collection/{seriesId}",
                     arguments = listOf(navArgument("seriesId") { type = NavType.StringType }),
                 ) { entry ->
@@ -871,7 +907,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "user/{userId}",
                     arguments = listOf(navArgument("userId") { type = NavType.StringType }),
                 ) { entry ->
@@ -891,7 +927,7 @@ fun HeikaNativeApp(
                         sharedElementsEnabled = sharedEnabled,
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "conversation/{conversationId}",
                     arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
                 ) { entry ->
@@ -903,7 +939,7 @@ fun HeikaNativeApp(
                         onOpenContent = openSharedContent,
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "new-conversation/{userId}",
                     arguments = listOf(navArgument("userId") { type = NavType.StringType }),
                 ) { entry ->
@@ -915,7 +951,7 @@ fun HeikaNativeApp(
                         onOpenContent = openSharedContent,
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "publish?channel={channel}&draftId={draftId}",
                     arguments = listOf(
                         navArgument("channel") { type = NavType.StringType; defaultValue = "community" },
@@ -933,10 +969,10 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("feedback") {
+                heikaDepthRoute("feedback") {
                     FeedbackScreen(onBack = { nav.popBackStack() }, onLogin = { nav.navigate("account") })
                 }
-                composable("membership") {
+                heikaDepthRoute("membership") {
                     val membershipWebVm: WebContainerViewModel = hiltViewModel()
                     val webState by membershipWebVm.state.collectAsState()
                     NativeWebScreen(
@@ -950,7 +986,7 @@ fun HeikaNativeApp(
                         onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
                     )
                 }
-                composable("support") {
+                heikaDepthRoute("support") {
                     val supportWebVm: WebContainerViewModel = hiltViewModel()
                     val webState by supportWebVm.state.collectAsState()
                     NativeWebScreen(
@@ -964,10 +1000,10 @@ fun HeikaNativeApp(
                         onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
                     )
                 }
-                composable("membership-redeem") {
+                heikaDepthRoute("membership-redeem") {
                     MembershipRedeemScreen(onBack = { nav.popBackStack() }, onLogin = { nav.navigate("account") })
                 }
-                composable("notifications") {
+                heikaDepthRoute("notifications") {
                     NotificationsScreen(
                         onBack = { nav.popBackStack() },
                         onLogin = { nav.navigate("account") },
@@ -987,7 +1023,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("settings") {
+                heikaDepthRoute("settings") {
                     val openSettingsSection: (String, String?) -> Unit = { section, focus ->
                         when (section) {
                             "about" -> nav.navigate("about")
@@ -1016,7 +1052,7 @@ fun HeikaNativeApp(
                         onSearchResult = { section, focus -> openSettingsSection(section, focus) },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "topics?tab={tab}",
                     arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "hot" }),
                 ) { entry ->
@@ -1027,7 +1063,7 @@ fun HeikaNativeApp(
                         onOpenTopic = { name -> nav.navigate("topic/${Uri.encode(name)}") },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "topic/{name}",
                     arguments = listOf(navArgument("name") { type = NavType.StringType }),
                 ) { entry ->
@@ -1043,14 +1079,14 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("network-diagnostic") {
+                heikaDepthRoute("network-diagnostic") {
                     NetworkDiagnosticScreen(
                         onBack = { nav.popBackStack() },
                         onOpenFeedback = { nav.navigate("feedback") },
                         viewModel = networkRegionNoticeViewModel,
                     )
                 }
-                composable("liquid-glass-settings") {
+                heikaDepthRoute("liquid-glass-settings") {
                     val settingsVm: SettingsViewModel = hiltViewModel()
                     val glassCfg by settingsVm.liquidGlassConfig.collectAsState()
                     com.heika.nativeapp.feature.settings.LiquidGlassSettingsScreen(
@@ -1061,7 +1097,7 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable("background-center") {
+                heikaDepthRoute("background-center") {
                     val settingsVm: SettingsViewModel = hiltViewModel()
                     val globalBg by settingsVm.globalBackground.collectAsState()
                     val homeBg by settingsVm.homeBackground.collectAsState()
@@ -1082,7 +1118,7 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable("global-bg") {
+                heikaDepthRoute("global-bg") {
                     val settingsVm: SettingsViewModel = hiltViewModel()
                     val globalBg by settingsVm.globalBackground.collectAsState()
                     ReadingBackgroundScreen(
@@ -1091,7 +1127,7 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable("home-bg") {
+                heikaDepthRoute("home-bg") {
                     val settingsVm: SettingsViewModel = hiltViewModel()
                     val homeBg by settingsVm.homeBackground.collectAsState()
                     ReadingBackgroundScreen(
@@ -1100,7 +1136,7 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable("discover-bg") {
+                heikaDepthRoute("discover-bg") {
                     val settingsVm: SettingsViewModel = hiltViewModel()
                     val discoverBg by settingsVm.discoverBackground.collectAsState()
                     ReadingBackgroundScreen(
@@ -1109,7 +1145,7 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable("reading-bg") {
+                heikaDepthRoute("reading-bg") {
                     val settingsVm: SettingsViewModel = hiltViewModel()
                     val readingBg by settingsVm.readingBackground.collectAsState()
                     ReadingBackgroundScreen(
@@ -1118,7 +1154,7 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable("chat-bg") {
+                heikaDepthRoute("chat-bg") {
                     val settingsVm: SettingsViewModel = hiltViewModel()
                     val chatBg by settingsVm.chatBackground.collectAsState()
                     com.heika.nativeapp.feature.messages.ChatBackgroundSettingsScreen(
@@ -1127,7 +1163,7 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "decor-center/{initial}",
                     arguments = listOf(navArgument("initial") { type = NavType.StringType }),
                 ) { entry ->
@@ -1138,7 +1174,7 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "web/{feature}",
                     arguments = listOf(navArgument("feature") { type = NavType.StringType }),
                 ) { entry ->
@@ -1166,7 +1202,7 @@ fun HeikaNativeApp(
                 }
                 // 通用网页页：只给「明确的一个网页子路由」用（当前是合集封面编辑器）。
                 // 页面自带完整顶栏，原生不再叠一层返回键；关闭与保存由桥接事件回传。
-                composable(
+                heikaDepthRoute(
                     route = "webpage?path={path}",
                     arguments = listOf(
                         navArgument("path") { type = NavType.StringType; defaultValue = "/?app=1" },
@@ -1200,7 +1236,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "settings/{section}?focus={focus}",
                     arguments = listOf(
                         navArgument("section") { type = NavType.StringType },
@@ -1220,7 +1256,7 @@ fun HeikaNativeApp(
                         onSection = { section -> nav.navigate("settings/$section") },
                     )
                 }
-                composable("edit-profile") {
+                heikaDepthRoute("edit-profile") {
                     // 兼容旧深链：编辑资料统一直达网页全屏编辑页（与 edit-profile-web 同一实现），
                     // 不再进入内容受限的原生简版编辑页。
                     val webViewModel: WebContainerViewModel = hiltViewModel()
@@ -1244,7 +1280,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("edit-profile-web") {
+                heikaDepthRoute("edit-profile-web") {
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
                     val currentEntry by nav.currentBackStackEntryAsState()
@@ -1266,7 +1302,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("admin/web") {
+                heikaDepthRoute("admin/web") {
                     // 网页版管理后台：与「编辑个人资料」同一套应用内网页容器，
                     // 会话通过桥接带入；若当前账号没有管理员权限，页面内会显示登录引导，
                     // 允许在网页里手动用管理员账号授权后继续，不需要退出重进 APP。
@@ -1287,7 +1323,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("exploration") {
+                heikaDepthRoute("exploration") {
                     val openRecord: (com.heika.nativeapp.feature.exploration.CalendarRecord) -> Unit = { record ->
                         val post = record.post
                         if (post != null) openPost(post)
@@ -1306,7 +1342,7 @@ fun HeikaNativeApp(
                         onRecord = openRecord,
                     )
                 }
-                composable("exploration/recap") {
+                heikaDepthRoute("exploration/recap") {
                     ExplorationRecapScreen(
                         onBack = { nav.popBackStack() },
                         onRecord = { record ->
@@ -1317,19 +1353,19 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("exploration/tasks") {
+                heikaDepthRoute("exploration/tasks") {
                     ExplorationDailyTasksScreen(onBack = { nav.popBackStack() }, onCompleteMission = { missionKey ->
                         mainTabSwitchActive = true
                         navigateTopLevel(nav, if (missionKey == "flip_two") "home" else "discovery")
                     })
                 }
-                composable("exploration/rewards") {
+                heikaDepthRoute("exploration/rewards") {
                     ExplorationRewardsScreen(onBack = { nav.popBackStack() })
                 }
-                composable("exploration/events") {
+                heikaDepthRoute("exploration/events") {
                     ExplorationEventsScreen(onBack = { nav.popBackStack() })
                 }
-                composable("exploration/calendar") {
+                heikaDepthRoute("exploration/calendar") {
                     ExplorationCalendarScreen(
                         onBack = { nav.popBackStack() },
                         sharedTransitionScope = sharedTransitionScope,
@@ -1343,7 +1379,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "exploration/co-explore?inviteCode={inviteCode}",
                     arguments = listOf(navArgument("inviteCode") { type = NavType.StringType; defaultValue = "" }),
                 ) { entry ->
@@ -1358,7 +1394,7 @@ fun HeikaNativeApp(
                     )
                 }
                 navigation(startDestination = "exploration/chains", route = "exploration/chains-graph") {
-                    composable("exploration/chains") { entry ->
+                    heikaDepthRoute("exploration/chains") { entry ->
                         val graphEntry = remember(entry) { nav.getBackStackEntry("exploration/chains-graph") }
                         val chainsViewModel: ExplorationChainsViewModel = hiltViewModel(graphEntry)
                         StoryChainListScreen(
@@ -1367,7 +1403,7 @@ fun HeikaNativeApp(
                             viewModel = chainsViewModel,
                         )
                     }
-                    composable(
+                    heikaDepthRoute(
                         route = "exploration/chains/{chainId}",
                         arguments = listOf(navArgument("chainId") { type = NavType.StringType }),
                     ) { entry ->
@@ -1381,22 +1417,22 @@ fun HeikaNativeApp(
                         )
                     }
                 }
-                composable("manage-works") {
+                heikaDepthRoute("manage-works") {
                     val currentEntry by nav.currentBackStackEntryAsState()
                     val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
                     ManageWorksScreen(onBack = { nav.popBackStack() }, onEdit = { post -> nav.navigate("publish?channel=${post.channel}&draftId=${post.id}") }, viewModel = profileViewModel)
                 }
-                composable("drafts") {
+                heikaDepthRoute("drafts") {
                     val currentEntry by nav.currentBackStackEntryAsState()
                     val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
                     DraftBoxScreen(onBack = { nav.popBackStack() }, onEdit = { post -> nav.navigate("publish?channel=${post.channel}&draftId=${post.id}") }, viewModel = profileViewModel)
                 }
-                composable("about") {
+                heikaDepthRoute("about") {
                     AboutScreen(onBack = { nav.popBackStack() }, onFeedback = { openDestination(HeikaDestination.Feedback) })
                 }
-                composable("account") {
+                heikaDepthRoute("account") {
                     AccountScreen(
                         onBack = { nav.popBackStack() },
                         onSignedIn = { nav.popBackStack() },
@@ -1410,7 +1446,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("legal-terms") {
+                heikaDepthRoute("legal-terms") {
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
                     NativeWebScreen(
@@ -1424,7 +1460,7 @@ fun HeikaNativeApp(
                         onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
                     )
                 }
-                composable("legal-privacy") {
+                heikaDepthRoute("legal-privacy") {
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
                     NativeWebScreen(
@@ -1438,7 +1474,7 @@ fun HeikaNativeApp(
                         onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
                     )
                 }
-                composable("signup-web") {
+                heikaDepthRoute("signup-web") {
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val signupViewModel: SignupWebViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
@@ -1469,7 +1505,7 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                composable("help-register") {
+                heikaDepthRoute("help-register") {
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
                     NativeWebScreen(
@@ -1483,7 +1519,7 @@ fun HeikaNativeApp(
                         onEvent = { type, _ -> if (type == "close") nav.popBackStack() },
                     )
                 }
-                composable(
+                heikaDepthRoute(
                     route = "destination-error?message={message}",
                     arguments = listOf(navArgument("message") { type = NavType.StringType; defaultValue = "目标页面无法打开" }),
                 ) { entry ->
@@ -1495,6 +1531,7 @@ fun HeikaNativeApp(
                             color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
                 }
                 }
                 }
@@ -1673,6 +1710,43 @@ fun HeikaNativeApp(
                     },
                 )
             }
+        }
+    }
+}
+
+private data class HeikaNavDepthConfig(
+    val blurEnabled: Boolean = false,
+    val durationMs: Int = 260,
+)
+
+private val LocalHeikaDepthConfig = staticCompositionLocalOf { HeikaNavDepthConfig() }
+
+/**
+ * 统一的二/三/四级推进路由封装：仅在非共享元素、非 Tab 切换的推进转场期间
+ * 对处于 PostExit（退居底层）的页面施加 GPU 高斯模糊（Android 12+），
+ * 静止与共享元素转场时 enabled = false，零额外渲染层开销。
+ */
+private fun NavGraphBuilder.heikaDepthRoute(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    deepLinks: List<NavDeepLink> = emptyList(),
+    content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) {
+    composable(route = route, arguments = arguments, deepLinks = deepLinks) { entry ->
+        val scope = this
+        val cfg = LocalHeikaDepthConfig.current
+        val shouldBlur = cfg.blurEnabled && scope.transition.targetState == EnterExitState.PostExit
+        val blurRadius by animateDpAsState(
+            targetValue = if (shouldBlur) 7.dp else 0.dp,
+            animationSpec = tween(cfg.durationMs, easing = HeikaMotion.spatialEasing),
+            label = "nav_depth_blur",
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .heikaGaussianBlur(blurRadius, enabled = blurRadius > 0.1.dp),
+        ) {
+            scope.content(entry)
         }
     }
 }

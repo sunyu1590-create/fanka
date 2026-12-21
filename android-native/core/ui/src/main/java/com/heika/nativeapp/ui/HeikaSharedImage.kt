@@ -122,14 +122,20 @@ internal fun heikaSharedBoundsSpec(
     if (motion.turboPerformance || HeikaMotion.normalizeMode(motion.mode) == "reduce") {
         return snap()
     }
-    val speedScale = HeikaMotion.speedScale(motion.speed)
-    // 弹簧周期大致与 1/sqrt(stiffness) 成正比，按速度倍率平方反比缩放刚度。
-    val baseStiffness = if (isText) 420f else 360f
-    val scaledStiffness = (baseStiffness / (speedScale * speedScale)).coerceIn(110f, 1600f)
-    val damping = if (isText) 0.94f else 0.86f
+    // 温和线性速度倍率：避免平方衰减导致默认「舒适」档刚度过低、滑入后拖影悬停。
+    val speedFactor = when (HeikaMotion.normalizeSpeed(motion.speed)) {
+        "fast" -> 0.68f
+        "calm" -> 1.28f
+        else -> 1f
+    }
+    val baseStiffness = if (isText) 720f else 580f
+    val scaledStiffness = (baseStiffness / speedFactor).coerceIn(360f, 1250f)
+    // 图片保留轻微微 Q 弹落位感；文字/作者行阻尼略高，更快锁回原位避免滑动时压住正文。
+    val damping = if (isText) 0.88f else 0.80f
     return spring(
         dampingRatio = damping,
         stiffness = scaledStiffness,
+        visibilityThreshold = Rect(1.5f, 1.5f, 1.5f, 1.5f),
     )
 }
 
