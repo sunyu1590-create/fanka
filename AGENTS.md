@@ -22,6 +22,7 @@
 - 不擅自改版本号；发版必须同时改 `package.json` 与 `lib/release-notes.ts`，并由用户确认。
 - 数据库迁移只增不减；破坏性 DDL 先征得同意并写回滚方案。
 - 不动 `android/`、`android-lite/`，除非任务明确涉及。
+- 手机网页媒体查看规范：凡已有统一图片查看器、视频查看器或动效图组件，必须直接复用（`openMediaViewer()` + `ImageViewerHost`、`ProgressiveImage` 等，详见 `.agents/rules/ui.md`），严禁自行新增查看器或使用原生 `<video controls>` / `requestFullscreen()`。
 
 ## 部署
 - 只有用户明确说「部署 / 上线」才操作服务器。
