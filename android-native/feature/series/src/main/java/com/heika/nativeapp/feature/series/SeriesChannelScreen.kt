@@ -62,6 +62,7 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaPulseBlock
 import com.heika.nativeapp.ui.HeikaPulseLine
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.HeikaSeriesPreview
 import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaElasticPress
@@ -158,6 +159,9 @@ fun SeriesChannelPane(
                             sharedElementsEnabled = sharedElementsEnabled,
                         ) {
                             HeikaSharedSourceTracker.selectSeries(lead.id, "series-featured")
+                            HeikaSharedSourceTracker.putSeriesPreview(
+                                HeikaSeriesPreview(lead.id, lead.title, lead.coverUrl, "合集", lead.chapters, lead.followCount),
+                            )
                             onOpenSeries(lead.id)
                         }
                         if (rest.isNotEmpty()) {
@@ -170,6 +174,9 @@ fun SeriesChannelPane(
                                         sharedElementsEnabled = sharedElementsEnabled,
                                     ) {
                                         HeikaSharedSourceTracker.selectSeries(card.id, "series-mini")
+                                        HeikaSharedSourceTracker.putSeriesPreview(
+                                            HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                        )
                                         onOpenSeries(card.id)
                                     }
                                 }
@@ -197,6 +204,9 @@ fun SeriesChannelPane(
                                 sharedElementsEnabled = sharedElementsEnabled,
                             ) {
                                 HeikaSharedSourceTracker.selectSeries(card.id, "series-trending")
+                                HeikaSharedSourceTracker.putSeriesPreview(
+                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                )
                                 onOpenSeries(card.id)
                             }
                         }
@@ -226,6 +236,9 @@ fun SeriesChannelPane(
                                 sharedElementsEnabled = sharedElementsEnabled,
                             ) {
                                 HeikaSharedSourceTracker.selectSeries(card.id, "series-continue")
+                                HeikaSharedSourceTracker.putSeriesPreview(
+                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                )
                                 onOpenSeries(card.id)
                             }
                         }
@@ -269,6 +282,9 @@ fun SeriesChannelPane(
                                 sharedElementsEnabled = sharedElementsEnabled,
                             ) {
                                 HeikaSharedSourceTracker.selectSeries(card.id, "series-updated")
+                                HeikaSharedSourceTracker.putSeriesPreview(
+                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                )
                                 onOpenSeries(card.id)
                             }
                             if (index < updatedList.lastIndex) {
@@ -306,6 +322,9 @@ fun SeriesChannelPane(
                                 sharedElementsEnabled = sharedElementsEnabled,
                             ) {
                                 HeikaSharedSourceTracker.selectSeries(card.id, "series-rec")
+                                HeikaSharedSourceTracker.putSeriesPreview(
+                                    HeikaSeriesPreview(resolved.id, resolved.title, resolved.coverUrl, "合集", resolved.chapters, resolved.followCount),
+                                )
                                 onOpenSeries(card.id)
                             }
                         }
@@ -361,6 +380,9 @@ fun SeriesChannelPane(
                             sharedElementsEnabled = sharedElementsEnabled,
                         ) {
                             HeikaSharedSourceTracker.selectSeries(card.id, "series-all")
+                            HeikaSharedSourceTracker.putSeriesPreview(
+                                HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                            )
                             onOpenSeries(card.id)
                         }
                     }
@@ -454,7 +476,7 @@ private fun SeriesCover(
         val cover = card.coverUrl
         if (cover != null && !failed) {
             val request = remember(context, cover, card.id) {
-                heikaSmallCoverRequest(context, cover, card.id, "series-card-cover")
+                heikaSmallCoverRequest(context, cover, card.id, "series-cover", crossfadeMs = 0)
             }
             AsyncImage(
                 model = request,

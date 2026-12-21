@@ -68,6 +68,7 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.heikaElasticPress
+import com.heika.nativeapp.ui.HeikaAppPreview
 import com.heika.nativeapp.ui.heikaSharedAppIcon
 import com.heika.nativeapp.ui.heikaSharedAppText
 import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
@@ -284,11 +285,17 @@ fun AppsHomeScreen(
                                                 sharedElementsEnabled = sharedElementsEnabled,
                                                 onOpen = {
                                                     HeikaSharedSourceTracker.selectApp(primary.slug, "apps-hero")
+                                                    HeikaSharedSourceTracker.putAppPreview(
+                                                        HeikaAppPreview(primary.slug, primary.name, primary.tagline, primary.iconUrl, primary.developer?.name ?: "独立开发者", primary.openSource),
+                                                    )
                                                     onOpenAppDetail(primary.slug)
                                                 },
                                                 onCta = {
                                                     viewModel.quickAcquireHint(primary)
                                                     HeikaSharedSourceTracker.selectApp(primary.slug, "apps-hero")
+                                                    HeikaSharedSourceTracker.putAppPreview(
+                                                        HeikaAppPreview(primary.slug, primary.name, primary.tagline, primary.iconUrl, primary.developer?.name ?: "独立开发者", primary.openSource),
+                                                    )
                                                     onOpenAppDetail(primary.slug)
                                                 },
                                             )
@@ -297,7 +304,14 @@ fun AppsHomeScreen(
                                             FeatureCollectionCard(
                                                 apps = collection,
                                                 width = cardWidth,
-                                                onOpen = { onOpenAppDetail(collection.first().slug) },
+                                                onOpen = {
+                                                    val target = collection.first()
+                                                    HeikaSharedSourceTracker.selectApp(target.slug, "")
+                                                    HeikaSharedSourceTracker.putAppPreview(
+                                                        HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: "独立开发者", target.openSource),
+                                                    )
+                                                    onOpenAppDetail(target.slug)
+                                                },
                                                 onBrowse = { onOpenDiscover("", "", "featured", false, "") },
                                             )
                                         }
@@ -305,7 +319,14 @@ fun AppsHomeScreen(
                                             FeatureRankingCard(
                                                 apps = ranking,
                                                 width = cardWidth,
-                                                onOpen = { onOpenAppDetail(ranking.first().slug) },
+                                                onOpen = {
+                                                    val target = ranking.first()
+                                                    HeikaSharedSourceTracker.selectApp(target.slug, "")
+                                                    HeikaSharedSourceTracker.putAppPreview(
+                                                        HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: "独立开发者", target.openSource),
+                                                    )
+                                                    onOpenAppDetail(target.slug)
+                                                },
                                                 onAll = { onOpenDiscover("", "", "popular", false, "") },
                                             )
                                         }
@@ -355,6 +376,9 @@ fun AppsHomeScreen(
                                                             .width(68.dp)
                                                             .clickable {
                                                                 HeikaSharedSourceTracker.selectApp(app.slug, "apps-common")
+                                                                HeikaSharedSourceTracker.putAppPreview(
+                                                                    HeikaAppPreview(app.slug, app.name, app.tagline, app.iconUrl, app.developer?.name ?: "独立开发者", app.openSource),
+                                                                )
                                                                 onOpenAppDetail(app.slug)
                                                             },
                                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -475,9 +499,22 @@ fun AppsHomeScreen(
                                                 rank = idx + 1,
                                                 app = item,
                                                 acquired = item.slug in state.acquiredSlugs,
-                                                onClick = { onOpenAppDetail(item.slug) },
+                                                sharedTransitionScope = sharedTransitionScope,
+                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                sharedElementsEnabled = sharedElementsEnabled,
+                                                onClick = {
+                                                    HeikaSharedSourceTracker.selectApp(item.slug, "apps-trending")
+                                                    HeikaSharedSourceTracker.putAppPreview(
+                                                        HeikaAppPreview(item.slug, item.name, item.tagline, item.iconUrl, item.developer?.name ?: "独立开发者", item.openSource),
+                                                    )
+                                                    onOpenAppDetail(item.slug)
+                                                },
                                                 onQuickClick = {
                                                     viewModel.quickAcquireHint(item)
+                                                    HeikaSharedSourceTracker.selectApp(item.slug, "apps-trending")
+                                                    HeikaSharedSourceTracker.putAppPreview(
+                                                        HeikaAppPreview(item.slug, item.name, item.tagline, item.iconUrl, item.developer?.name ?: "独立开发者", item.openSource),
+                                                    )
                                                     onOpenAppDetail(item.slug)
                                                 },
                                             )
@@ -492,6 +529,9 @@ fun AppsHomeScreen(
                             AppHomeSectionBlock(
                                 section = sec,
                                 acquiredSlugs = state.acquiredSlugs,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                sharedElementsEnabled = sharedElementsEnabled,
                                 onOpenApp = onOpenAppDetail,
                                 onOpenMore = {
                                     val openSrc = sec.key == "open_source"
@@ -906,11 +946,15 @@ private fun HeroFeaturedCard(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun TrendingAppRow(
     rank: Int,
     app: HeikaAppItem,
     acquired: Boolean,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     onClick: () -> Unit,
     onQuickClick: () -> Unit = onClick,
 ) {
@@ -931,9 +975,38 @@ private fun TrendingAppRow(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.width(18.dp),
         )
-        AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
+        Box(
+            Modifier.heikaSharedAppIcon(
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                slug = app.slug,
+                isDetail = false,
+                enabled = sharedElementsEnabled,
+                sourceCornerRadius = 10.dp,
+                targetCornerRadius = 16.dp,
+                sourceTag = "apps-trending",
+            ),
+        ) {
+            AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(app.name, color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                app.name,
+                modifier = Modifier.heikaSharedAppText(
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    slug = app.slug,
+                    part = "title",
+                    isDetail = false,
+                    enabled = sharedElementsEnabled,
+                    sourceTag = "apps-trending",
+                ),
+                color = p.ink,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val ratingLabel = if (app.ratingCount > 0) String.format("%.1f", app.rating) + "分" else null
             val meta = buildList {
                 if (app.openSource) add("开源")
@@ -961,14 +1034,19 @@ private fun TrendingAppRow(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun AppHomeSectionBlock(
     section: AppSection,
     acquiredSlugs: Set<String>,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     onOpenApp: (String) -> Unit,
     onOpenMore: () -> Unit,
 ) {
     val p = rememberAppsPalette()
+    val sectionTag = "apps-sec-${section.key}"
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -994,17 +1072,52 @@ private fun AppHomeSectionBlock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
-                    .clickable { onOpenApp(app.slug) },
+                    .clickable {
+                        HeikaSharedSourceTracker.selectApp(app.slug, sectionTag)
+                        HeikaSharedSourceTracker.putAppPreview(
+                            HeikaAppPreview(app.slug, app.name, app.tagline, app.iconUrl, app.developer?.name ?: "独立开发者", app.openSource),
+                        )
+                        onOpenApp(app.slug)
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
+                Box(
+                    Modifier.heikaSharedAppIcon(
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        slug = app.slug,
+                        isDetail = false,
+                        enabled = sharedElementsEnabled,
+                        sourceCornerRadius = 10.dp,
+                        targetCornerRadius = 16.dp,
+                        sourceTag = sectionTag,
+                    ),
+                ) {
+                    AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
+                }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(app.name, color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            app.name,
+                            modifier = Modifier.heikaSharedAppText(
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                slug = app.slug,
+                                part = "title",
+                                isDetail = false,
+                                enabled = sharedElementsEnabled,
+                                sourceTag = sectionTag,
+                            ),
+                            color = p.ink,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         if (app.openSource) AppTier3Badge("开源")
                     }
                     val ratingLabel = if (app.ratingCount > 0) " · " + String.format("%.1f", app.rating) + "分" else ""

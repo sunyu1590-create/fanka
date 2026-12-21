@@ -3,6 +3,10 @@ package com.heika.nativeapp.ui
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
@@ -18,18 +22,38 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.heika.nativeapp.data.HeikaPost
 
+data class HeikaSeriesPreview(
+    val id: String,
+    val title: String,
+    val coverUrl: String?,
+    val kindLabel: String = "合集",
+    val chapters: Int = 0,
+    val followCount: Int = 0,
+)
+
+data class HeikaAppPreview(
+    val slug: String,
+    val name: String,
+    val tagline: String,
+    val iconUrl: String?,
+    val developerName: String = "独立开发者",
+    val openSource: Boolean = false,
+)
+
 /**
- * 共享元素来源登记表（按内容类型记录最近一次点击的来源标签）。
+ * 共享元素来源登记表（按内容类型记录最近一次点击的来源标签 + 第 0 帧预览快照）。
  *
- * 列表页同屏可能出现同一条内容的多个副本（例如「最近翻开的卡」与下方「为你推荐」瀑布流、
- * 或应用中心「本周精选」与「常用应用」）。为不同槽位分配独立的 sourceTag key，
- * 并在跳转前登记本次点击来源，详情页只绑定到被点击的那个唯一 key，
- * 从根本上杜绝 Jetpack Compose SharedTransitionScope 同 key 冲突导致的灰块、跳闪与卡死。
+ * 1) 为同屏可能重复出现的槽位分配独立 sourceTag key，并在跳转前登记本次点击来源，
+ *    从根本上杜绝 Jetpack Compose SharedTransitionScope 同 key 冲突导致的灰块、跳闪与卡死。
+ * 2) 跳转前写入轻量预览快照（类似帖子 sharedPosts），确保合集 / 应用详情第 0 帧就挂载
+ *    共享元素节点，不会等接口返回才突然冒出或截断转场。
  */
 object HeikaSharedSourceTracker {
     private val postSources = mutableStateMapOf<String, String>()
     private val seriesSources = mutableStateMapOf<String, String>()
     private val appSources = mutableStateMapOf<String, String>()
+    private val seriesPreviews = mutableStateMapOf<String, HeikaSeriesPreview>()
+    private val appPreviews = mutableStateMapOf<String, HeikaAppPreview>()
 
     fun selectPost(postKey: String, sourceTag: String = "") {
         val k = postKey.trim().lowercase()
@@ -47,6 +71,18 @@ object HeikaSharedSourceTracker {
 
     fun seriesSource(seriesId: String): String = seriesSources[seriesId.trim().lowercase()].orEmpty()
 
+    fun putSeriesPreview(preview: HeikaSeriesPreview) {
+        val k = preview.id.trim().lowercase()
+        if (k.isEmpty()) return
+        seriesPreviews[k] = preview
+        if (seriesPreviews.size > 60) {
+            seriesPreviews.keys.firstOrNull { it != k }?.let(seriesPreviews::remove)
+        }
+    }
+
+    fun seriesPreview(seriesId: String): HeikaSeriesPreview? =
+        seriesPreviews[seriesId.trim().lowercase()]
+
     fun selectApp(slug: String, sourceTag: String = "") {
         val k = slug.trim().lowercase()
         if (k.isEmpty()) return
@@ -55,11 +91,46 @@ object HeikaSharedSourceTracker {
 
     fun appSource(slug: String): String = appSources[slug.trim().lowercase()].orEmpty()
 
+    fun putAppPreview(preview: HeikaAppPreview) {
+        val k = preview.slug.trim().lowercase()
+        if (k.isEmpty()) return
+        appPreviews[k] = preview
+        if (appPreviews.size > 60) {
+            appPreviews.keys.firstOrNull { it != k }?.let(appPreviews::remove)
+        }
+    }
+
+    fun appPreview(slug: String): HeikaAppPreview? =
+        appPreviews[slug.trim().lowercase()]
+
     fun scopedKey(prefix: String, id: String, sourceTag: String): String {
         val cleanId = id.trim().lowercase()
         val cleanTag = sourceTag.trim().lowercase()
         return if (cleanTag.isEmpty()) "$prefix-$cleanId" else "$prefix-$cleanTag-$cleanId"
     }
+}
+
+/**
+ * 连续可打断共享元素边界弹簧：
+ * 相比固定时长的 tween，spring 在动画中途再次触发打开/返回/切换时能够无缝继承
+ * 当前位置与速度，不会跳帧、不会倒放生硬，且完整跟随速度档位与极速性能模式。
+ */
+internal fun heikaSharedBoundsSpec(
+    motion: HeikaMotionSettings,
+    isText: Boolean = false,
+): androidx.compose.animation.core.FiniteAnimationSpec<Rect> {
+    if (motion.turboPerformance || HeikaMotion.normalizeMode(motion.mode) == "reduce") {
+        return snap()
+    }
+    val speedScale = HeikaMotion.speedScale(motion.speed)
+    // 弹簧周期大致与 1/sqrt(stiffness) 成正比，按速度倍率平方反比缩放刚度。
+    val baseStiffness = if (isText) 420f else 360f
+    val scaledStiffness = (baseStiffness / (speedScale * speedScale)).coerceIn(110f, 1600f)
+    val damping = if (isText) 0.94f else 0.86f
+    return spring(
+        dampingRatio = damping,
+        stiffness = scaledStiffness,
+    )
 }
 
 /** Canonical key shared by every card source and its post detail destination. */
@@ -86,16 +157,18 @@ fun Modifier.heikaSharedPostImage(
     val resolvedTag = if (isDetail) HeikaSharedSourceTracker.postSource(postKey) else sourceTag
     val sharedKey = HeikaSharedSourceTracker.scopedKey("post-image", postKey, resolvedTag)
     val clip = remember(sharedKey, isDetail, sourceCornerRadius) { MorphingCardClip(isDetail, sourceCornerRadius) }
-    // Motion 2.0：共享元素时长跟随速度档位，但曲线与空间关系完全保留原有实现。
+    // Motion 2.0：连续可打断弹簧跟随速度档位与极速性能模式，支持中途反复开合无缝衔接。
     val motion = LocalHeikaMotion.current
-    val morphMs = HeikaMotion.scaled(HeikaMotion.morph, motion.mode, motion.speed)
+    val boundsSpec = remember(motion.mode, motion.speed, motion.turboPerformance) {
+        heikaSharedBoundsSpec(motion, isText = false)
+    }
     return with(sharedTransitionScope) {
         this@heikaSharedPostImage.sharedElement(
             sharedContentState = rememberSharedContentState(sharedKey),
             animatedVisibilityScope = animatedVisibilityScope,
             boundsTransform = { initial, target ->
                 clip.record(initial, target)
-                tween(morphMs, easing = HeikaMotion.spatialEasing)
+                boundsSpec
             },
             clipInOverlayDuringTransition = clip,
         )
@@ -124,14 +197,16 @@ fun Modifier.heikaSharedSeriesCover(
         )
     }
     val motion = LocalHeikaMotion.current
-    val morphMs = HeikaMotion.scaled(HeikaMotion.morph, motion.mode, motion.speed)
+    val boundsSpec = remember(motion.mode, motion.speed, motion.turboPerformance) {
+        heikaSharedBoundsSpec(motion, isText = false)
+    }
     return with(sharedTransitionScope) {
         this@heikaSharedSeriesCover.sharedElement(
             sharedContentState = rememberSharedContentState(sharedKey),
             animatedVisibilityScope = animatedVisibilityScope,
             boundsTransform = { initial, target ->
                 clip.record(initial, target)
-                tween(morphMs, easing = HeikaMotion.spatialEasing)
+                boundsSpec
             },
             clipInOverlayDuringTransition = clip,
         )
@@ -161,14 +236,16 @@ fun Modifier.heikaSharedAppIcon(
         )
     }
     val motion = LocalHeikaMotion.current
-    val morphMs = HeikaMotion.scaled(HeikaMotion.morph, motion.mode, motion.speed)
+    val boundsSpec = remember(motion.mode, motion.speed, motion.turboPerformance) {
+        heikaSharedBoundsSpec(motion, isText = false)
+    }
     return with(sharedTransitionScope) {
         this@heikaSharedAppIcon.sharedElement(
             sharedContentState = rememberSharedContentState(sharedKey),
             animatedVisibilityScope = animatedVisibilityScope,
             boundsTransform = { initial, target ->
                 clip.record(initial, target)
-                tween(morphMs, easing = HeikaMotion.spatialEasing)
+                boundsSpec
             },
             clipInOverlayDuringTransition = clip,
         )
@@ -191,12 +268,14 @@ fun Modifier.heikaSharedAppText(
     val resolvedTag = if (isDetail) HeikaSharedSourceTracker.appSource(slug) else sourceTag
     val sharedKey = HeikaSharedSourceTracker.scopedKey("app-$part", slug, resolvedTag)
     val motion = LocalHeikaMotion.current
-    val morphMs = HeikaMotion.scaled(HeikaMotion.morph, motion.mode, motion.speed)
+    val boundsSpec = remember(motion.mode, motion.speed, motion.turboPerformance) {
+        heikaSharedBoundsSpec(motion, isText = true)
+    }
     return with(sharedTransitionScope) {
         this@heikaSharedAppText.sharedBounds(
             sharedContentState = rememberSharedContentState(sharedKey),
             animatedVisibilityScope = animatedVisibilityScope,
-            boundsTransform = { _, _ -> tween(morphMs, easing = HeikaMotion.spatialEasing) },
+            boundsTransform = { _, _ -> boundsSpec },
             zIndexInOverlay = 0.6f,
         )
     }
@@ -221,12 +300,14 @@ fun Modifier.heikaSharedPostMeta(
 ): Modifier {
     if (!enabled) return this
     val motion = LocalHeikaMotion.current
-    val morphMs = HeikaMotion.scaled(HeikaMotion.morph, motion.mode, motion.speed)
+    val boundsSpec = remember(motion.mode, motion.speed, motion.turboPerformance) {
+        heikaSharedBoundsSpec(motion, isText = true)
+    }
     return with(sharedTransitionScope) {
         this@heikaSharedPostMeta.sharedElement(
             sharedContentState = rememberSharedContentState(sharedKey),
             animatedVisibilityScope = animatedVisibilityScope,
-            boundsTransform = { _, _ -> tween(morphMs, easing = HeikaMotion.spatialEasing) },
+            boundsTransform = { _, _ -> boundsSpec },
             // 压在封面图之上，避免文字飞到一半被图片盖住。
             zIndexInOverlay = 0.5f,
         )

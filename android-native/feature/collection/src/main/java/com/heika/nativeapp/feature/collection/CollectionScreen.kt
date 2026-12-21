@@ -63,6 +63,8 @@ import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaLiquidSwitch
 import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
+import com.heika.nativeapp.ui.HeikaSeriesPreview
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.HeikaSpacing
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
@@ -157,6 +159,7 @@ fun CollectionScreen(
 
     val hazeState = rememberHazeState()
     val dark = LocalHeikaDark.current
+    val preview = remember(seriesId) { seriesId?.let(HeikaSharedSourceTracker::seriesPreview) }
     var headerScrolled by remember { mutableStateOf(false) }
     LaunchedEffect(manageMode) { if (manageMode) headerScrolled = false }
     val topInsetPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HeikaSpacing.headerHeight + 6.dp
@@ -165,6 +168,18 @@ fun CollectionScreen(
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
             when {
+                collection == null && preview != null -> CollectionPreviewBody(
+                    preview = preview,
+                    imageLoader = imageLoader,
+                    topPadding = topInsetPadding,
+                    bottomPadding = bottomInsetPadding,
+                    loading = state.loading,
+                    error = state.error,
+                    onRetry = { seriesId?.let { viewModel.load(it, force = true) } },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    sharedElementsEnabled = sharedElementsEnabled,
+                )
                 state.loading && collection == null -> Box(Modifier.fillMaxSize().padding(top = topInsetPadding, start = 20.dp, end = 20.dp)) {
                     HeikaPulseRow(Modifier.fillMaxWidth(), height = 96.dp)
                 }
@@ -727,7 +742,7 @@ private fun CollectionSummary(
                         val context = LocalContext.current
                         var coverFailed by remember(cover) { mutableStateOf(false) }
                         val request = remember(context, cover, collection.id) {
-                            heikaSmallCoverRequest(context, cover, collection.id, "collection-cover")
+                            heikaSmallCoverRequest(context, cover, collection.id, "series-cover", crossfadeMs = 0)
                         }
                         if (!coverFailed) {
                             AsyncImage(
@@ -791,6 +806,11 @@ private fun CollectionSummary(
 
 @Composable
 private fun CoverFallback(collection: HeikaCollection) {
+    CoverFallbackContent(collection.kindLabel)
+}
+
+@Composable
+private fun CoverFallbackContent(kindLabel: String) {
     Box(
         Modifier.fillMaxSize().background(
             Brush.linearGradient(
@@ -804,7 +824,145 @@ private fun CoverFallback(collection: HeikaCollection) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(HeikaIcons.List, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-            Text(collection.kindLabel, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, letterSpacing = 1.sp)
+            Text(kindLabel, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, letterSpacing = 1.sp)
+        }
+    }
+}
+
+/**
+ * 第 0 帧合集预览骨架：在详情接口返回前就用完全一致的封面尺寸和 sharedElement key 挂载，
+ * 避免进入动画期间因 collection == null 先渲染骨架、接口回来再硬切截断转场。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun CollectionPreviewBody(
+    preview: HeikaSeriesPreview,
+    imageLoader: coil3.ImageLoader,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope?,
+    animatedVisibilityScope: AnimatedVisibilityScope?,
+    sharedElementsEnabled: Boolean,
+) {
+    val bgColor = MaterialTheme.colorScheme.background
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            preview.coverUrl?.let { cover ->
+                val context = LocalContext.current
+                val bgReq = remember(context, cover, preview.id) {
+                    heikaSmallCoverRequest(context, cover, preview.id, "series-cover", crossfadeMs = 0)
+                }
+                AsyncImage(
+                    model = bgReq,
+                    contentDescription = null,
+                    imageLoader = imageLoader,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize().blur(26.dp),
+                    alpha = 0.34f,
+                )
+                Box(
+                    Modifier.matchParentSize().background(
+                        Brush.verticalGradient(
+                            listOf(bgColor.copy(alpha = 0.25f), bgColor.copy(alpha = 0.72f), bgColor),
+                        ),
+                    ),
+                )
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = topPadding, start = 20.dp, end = 20.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(
+                        Modifier
+                            .width(96.dp)
+                            .aspectRatio(0.75f)
+                            .heikaSharedSeriesCover(
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                seriesId = preview.id,
+                                isDetail = true,
+                                enabled = sharedElementsEnabled,
+                                sourceCornerRadius = 9.dp,
+                            )
+                            .shadow(10.dp, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                    ) {
+                        val cover = preview.coverUrl
+                        if (cover != null) {
+                            val context = LocalContext.current
+                            var failed by remember(cover) { mutableStateOf(false) }
+                            val req = remember(context, cover, preview.id) {
+                                heikaSmallCoverRequest(context, cover, preview.id, "series-cover", crossfadeMs = 0)
+                            }
+                            if (!failed) {
+                                AsyncImage(
+                                    model = req,
+                                    contentDescription = "${preview.title}封面",
+                                    imageLoader = imageLoader,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onError = { failed = true },
+                                )
+                            } else {
+                                CoverFallbackContent(preview.kindLabel)
+                            }
+                        } else {
+                            CoverFallbackContent(preview.kindLabel)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                preview.kindLabel,
+                                Modifier.clip(RoundedCornerShape(5.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .13f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            if (preview.chapters > 0) {
+                                Text("· ${preview.chapters} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                            }
+                        }
+                        Text(
+                            preview.title,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 24.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (preview.followCount > 0) {
+                            Text("${preview.followCount} 人收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (loading) {
+                repeat(3) {
+                    HeikaPulseRow(Modifier.fillMaxWidth(), height = 56.dp)
+                }
+            } else if (error != null) {
+                Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                TextButton(onClick = onRetry) { Text("重试") }
+            }
         }
     }
 }

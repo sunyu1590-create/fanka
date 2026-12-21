@@ -88,6 +88,7 @@ import com.heika.nativeapp.ui.HeikaMarkdown
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.data.HeikaAppItem
+import com.heika.nativeapp.ui.HeikaAppPreview
 import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaIcons
@@ -96,6 +97,7 @@ import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.heikaLikePop
 import com.heika.nativeapp.ui.heikaSharedAppIcon
@@ -138,6 +140,7 @@ fun AppDetailScreen(
         label = "app_hero_tint",
     )
     val iconUrlForTint = state.detail?.app?.iconUrl
+    val preview = remember(slug) { HeikaSharedSourceTracker.appPreview(slug) }
     val imgLoader = LocalHeikaImageLoader.current
     LaunchedEffect(iconUrlForTint, isDark) {
         if (iconUrlForTint.isNullOrBlank()) {
@@ -226,6 +229,100 @@ fun AppDetailScreen(
                 .hazeSource(hazeState),
         ) {
             when {
+                state.detail == null && preview != null -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(
+                            top = rememberAppsTopContentPadding(78.dp),
+                            start = 16.dp,
+                            end = 16.dp,
+                            bottom = rememberAppsBottomContentPadding(96.dp),
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .heikaSharedAppIcon(
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                    slug = preview.slug,
+                                    isDetail = true,
+                                    enabled = sharedElementsEnabled,
+                                    sourceCornerRadius = 10.dp,
+                                    targetCornerRadius = 16.dp,
+                                )
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(0.6.dp, if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+                        ) {
+                            AppSquircleIcon(preview.iconUrl, preview.name, size = 68.dp, cornerRadius = 16.dp)
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                preview.name,
+                                modifier = Modifier.heikaSharedAppText(
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                    slug = preview.slug,
+                                    part = "title",
+                                    isDetail = true,
+                                    enabled = sharedElementsEnabled,
+                                ),
+                                color = p.ink,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                preview.tagline,
+                                modifier = Modifier.heikaSharedAppText(
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                    slug = preview.slug,
+                                    part = "tagline",
+                                    isDetail = true,
+                                    enabled = sharedElementsEnabled,
+                                ),
+                                color = p.ink2,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(preview.developerName, color = p.ink2, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                if (preview.openSource) AppTier3Badge("开源")
+                            }
+                        }
+                    }
+                    if (state.loading) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(color = p.gold, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text("正在加载应用详情…", color = p.ink3, fontSize = 12.sp)
+                        }
+                    } else if (state.error != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(state.error ?: "加载失败", color = p.ink3, fontSize = 12.5.sp)
+                            Box(
+                                Modifier.height(36.dp).clip(RoundedCornerShape(999.dp)).background(p.surface2).clickable { viewModel.load(slug) }.padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("重试", color = p.ink, fontSize = 12.5.sp) }
+                        }
+                    }
+                }
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(

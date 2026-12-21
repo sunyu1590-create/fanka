@@ -55,8 +55,9 @@ class AppDetailViewModel @Inject constructor(
         if (slug.isBlank()) return
         viewModelScope.launch(HeikaCoroutineGuard) {
             _state.update {
+                val sameLoaded = it.detail?.app?.slug == slug
                 it.copy(
-                    loading = true,
+                    loading = !sameLoaded,
                     slug = slug,
                     installLater = slug in local.installLaterSlugs(),
                     error = null,

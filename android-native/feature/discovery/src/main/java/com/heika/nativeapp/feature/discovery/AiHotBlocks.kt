@@ -55,6 +55,7 @@ import com.heika.nativeapp.data.HeikaSeriesCard
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaPulseBlock
+import com.heika.nativeapp.ui.HeikaSeriesPreview
 import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.heikaSharedSeriesCover
 import com.heika.nativeapp.ui.HeikaRadii
@@ -149,6 +150,9 @@ fun AiHotSections(
                             sharedElementsEnabled = sharedElementsEnabled,
                         ) {
                             HeikaSharedSourceTracker.selectSeries(card.id, "ai-series")
+                            HeikaSharedSourceTracker.putSeriesPreview(
+                                HeikaSeriesPreview(card.id, card.title, card.coverUrl, "AI 合集", card.chapters, card.followCount),
+                            )
                             onOpenSeries(card.id)
                         }
                     }
@@ -272,7 +276,7 @@ private fun AiSeriesCard(
                 var failed by remember(card.id) { mutableStateOf(false) }
                 if (!failed) {
                     val request = remember(context, cover, card.id) {
-                        heikaSmallCoverRequest(context, cover, card.id, "ai-series-cover")
+                        heikaSmallCoverRequest(context, cover, card.id, "series-cover", crossfadeMs = 0)
                     }
                     AsyncImage(
                         model = request,

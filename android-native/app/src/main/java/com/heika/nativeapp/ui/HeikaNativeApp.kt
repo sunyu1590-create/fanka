@@ -3,6 +3,7 @@ package com.heika.nativeapp.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -408,13 +409,15 @@ fun HeikaNativeApp(
                     modifier = Modifier.fillMaxSize()
                         .imePadding(),
                     enterTransition = {
-                        if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
+                        val from = initialState.destination.route.orEmpty()
+                        val to = targetState.destination.route.orEmpty()
+                        if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
-                        } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
+                        } else if (from in aiResourceRoutes || to in aiResourceRoutes) {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
-                        } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
+                        } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
-                        } else if (sharedEnabled && initialState.destination.route.orEmpty() in sharedCardSourceRoutes && targetState.destination.route == postDetailRoute) {
+                        } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
                             // 目标页背景先落位，剩下的连续感交给共享元素；快速淡入避免和飞行抢注意力。
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else when (pageTransition) {
@@ -425,15 +428,16 @@ fun HeikaNativeApp(
                         }
                     },
                     exitTransition = {
-                        if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
+                        val from = initialState.destination.route.orEmpty()
+                        val to = targetState.destination.route.orEmpty()
+                        if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                        } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
+                        } else if (from in aiResourceRoutes || to in aiResourceRoutes) {
                             fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
-                        } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
+                        } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
-                        } else if (sharedEnabled && initialState.destination.route.orEmpty() in sharedCardSourceRoutes && targetState.destination.route == postDetailRoute) {
-                            // 源页只做淡出，连"轻微后退"的缩放也去掉：连贯感交给共享元素，
-                            // 背景层任何位移都会和飞行的封面打架，看起来像两套动画。
+                        } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
+                            // 源页只做柔和淡出且时长覆盖弹簧飞行，避免提前消失或位移和飞行的元素打架。
                             fadeOut(tween(navSpatialMs, easing = HeikaMotion.spatialEasing))
                         } else when (pageTransition) {
                             "crossfade" -> fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
@@ -443,13 +447,15 @@ fun HeikaNativeApp(
                         }
                     },
                     popEnterTransition = {
-                        if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
+                        val from = initialState.destination.route.orEmpty()
+                        val to = targetState.destination.route.orEmpty()
+                        if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
-                        } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
+                        } else if (from in aiResourceRoutes || to in aiResourceRoutes) {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
-                        } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
+                        } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
-                        } else if (sharedEnabled && initialState.destination.route == postDetailRoute && targetState.destination.route.orEmpty() in sharedCardSourceRoutes) {
+                        } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         } else when (pageTransition) {
                             "crossfade" -> fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
@@ -459,13 +465,15 @@ fun HeikaNativeApp(
                         }
                     },
                     popExitTransition = {
-                        if (isAppsTabRoute(initialState.destination.route) && isAppsTabRoute(targetState.destination.route)) {
+                        val from = initialState.destination.route.orEmpty()
+                        val to = targetState.destination.route.orEmpty()
+                        if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                        } else if (initialState.destination.route.orEmpty() in aiResourceRoutes || targetState.destination.route.orEmpty() in aiResourceRoutes) {
+                        } else if (from in aiResourceRoutes || to in aiResourceRoutes) {
                             fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
-                        } else if (initialState.destination.route.orEmpty() in mainTabRoutes && targetState.destination.route.orEmpty() in mainTabRoutes) {
+                        } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                        } else if (sharedEnabled && initialState.destination.route == postDetailRoute && targetState.destination.route.orEmpty() in sharedCardSourceRoutes) {
+                        } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else when (pageTransition) {
                             "crossfade" -> fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
@@ -605,6 +613,9 @@ fun HeikaNativeApp(
                         onOpenWebPublish = { webPath ->
                             nav.navigate("apps-web-publish?path=${Uri.encode(webPath)}")
                         },
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = this,
+                        sharedElementsEnabled = sharedEnabled,
                     )
                 }
                 composable("apps-home") {
@@ -1667,8 +1678,21 @@ fun HeikaNativeApp(
 }
 
 private const val postDetailRoute = "post/{postKey}"
+private const val collectionDetailRoute = "collection/{seriesId}"
+private const val appDetailRoute = "apps-detail/{slug}"
 private val aiResourceRoutes = setOf("ai-resources", "ai-resources/type/{type}", "ai-resources/search?type={type}")
 private val sharedCardSourceRoutes = setOf("home", "discovery", "profile", "user/{userId}", "search", "ai-resources/type/{type}", "ai-resources/search?type={type}", "exploration/calendar", "exploration/co-explore?inviteCode={inviteCode}")
+private val sharedSeriesSourceRoutes = setOf("home", "discovery", "profile", "user/{userId}", "search")
+private fun isSharedAppSourceRoute(route: String): Boolean =
+    route.startsWith("apps?") || route == "apps-home" || route.startsWith("apps-discover") || route == "apps-acquisitions" || route == "apps-developer" || route == "search"
+private fun isSharedForwardTransition(from: String, to: String): Boolean =
+    (to == postDetailRoute && from in sharedCardSourceRoutes) ||
+        (to == collectionDetailRoute && from in sharedSeriesSourceRoutes) ||
+        (to == appDetailRoute && isSharedAppSourceRoute(from))
+private fun isSharedPopTransition(from: String, to: String): Boolean =
+    (from == postDetailRoute && to in sharedCardSourceRoutes) ||
+        (from == collectionDetailRoute && to in sharedSeriesSourceRoutes) ||
+        (from == appDetailRoute && isSharedAppSourceRoute(to))
 
 private fun HeikaPost.destination(): HeikaDestination =
     if (channel == "ai") HeikaDestination.AiResource(id, cloudId)
@@ -1710,6 +1734,9 @@ private fun AppsNativePathHost(
     onOpenMall: () -> Unit,
     onOpenSearch: () -> Unit = {},
     onOpenWebPublish: (String) -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
 ) {
     val parsed = remember(rawPath) { runCatching { Uri.parse(rawPath) }.getOrNull() }
     val segs = remember(parsed) { parsed?.pathSegments.orEmpty().filter { it.isNotBlank() } }
@@ -1726,6 +1753,9 @@ private fun AppsNativePathHost(
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
             onOpenSearch = onOpenSearch,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            sharedElementsEnabled = sharedElementsEnabled,
         )
         sub[0] == "discover" -> AppsDiscoverScreen(
             initialQuery = parsed?.getQueryParameter("q").orEmpty(),
@@ -1778,6 +1808,9 @@ private fun AppsNativePathHost(
             onOpenDeveloperProfile = onOpenDeveloperProfile,
             onOpenPost = onOpenPost,
             onShareApp = onShareApp,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            sharedElementsEnabled = sharedElementsEnabled,
         )
     }
 }
