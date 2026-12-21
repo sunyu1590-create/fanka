@@ -1,6 +1,8 @@
 package com.heika.nativeapp.feature.publish
 
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaNoticeKind
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel

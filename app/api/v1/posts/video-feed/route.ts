@@ -119,7 +119,7 @@ export async function GET(req: NextRequest) {
         ? admin.from("post_topics").select("post_id,interest_tags!post_topics_topic_id_fkey(name)").in("post_id", loadedIds)
         : Promise.resolve({ data: [] }),
       loadedIds.length
-        ? admin.from("post_app_links").select("post_id,sort_order,apps(id,slug,status,pricing_type,public_revision_id,name,icon_url)").in("post_id", loadedIds).order("sort_order", { ascending: true }).limit(80)
+        ? admin.from("post_app_links").select("post_id,sort_order,apps(id,slug,status,pricing_type,public_revision_id)").in("post_id", loadedIds).order("sort_order", { ascending: true }).limit(80)
         : Promise.resolve({ data: [] }),
       loadedIds.length
         ? admin.from("comments").select("post_id").in("post_id", loadedIds).eq("status", "visible").is("deleted_at", null)
@@ -158,25 +158,16 @@ export async function GET(req: NextRequest) {
       topicsMap.set(row.post_id, list);
     }
 
+    type LinkedAppRef = {
+      id?: string;
+      slug?: string;
+      status?: string;
+      pricing_type?: string;
+      public_revision_id?: string | null;
+    };
     type LinkedRow = {
       post_id: string;
-      apps?: {
-        id?: string;
-        slug?: string;
-        status?: string;
-        pricing_type?: string;
-        public_revision_id?: string | null;
-        name?: string;
-        icon_url?: string | null;
-      } | Array<{
-        id?: string;
-        slug?: string;
-        status?: string;
-        pricing_type?: string;
-        public_revision_id?: string | null;
-        name?: string;
-        icon_url?: string | null;
-      }> | null;
+      apps?: LinkedAppRef | LinkedAppRef[] | null;
     };
     const linkRows = (linkRes.data || []) as LinkedRow[];
     const revIds = [...new Set(linkRows.map((row) => {
@@ -194,8 +185,8 @@ export async function GET(req: NextRequest) {
       const aObj = Array.isArray(row.apps) ? row.apps[0] : row.apps;
       if (!aObj?.slug) continue;
       const rev = aObj.public_revision_id ? revMap.get(String(aObj.public_revision_id)) : null;
-      const name = rev?.name || aObj.name || aObj.slug;
-      const iconUrl = rev?.icon_url ?? aObj.icon_url ?? null;
+      const name = rev?.name || aObj.slug;
+      const iconUrl = rev?.icon_url ?? null;
       const list = appsMap.get(row.post_id) || [];
       if (!list.some((item) => item.slug === aObj.slug)) {
         list.push({
