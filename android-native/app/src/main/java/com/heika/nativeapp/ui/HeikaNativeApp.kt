@@ -907,6 +907,8 @@ fun HeikaNativeApp(
                         onOpenComments = { video -> videoVm.loadComments(video.id) },
                         onSendComment = videoVm::sendComment,
                         onToggleCommentLike = videoVm::toggleCommentLike,
+                        onDeleteComment = videoVm::deleteComment,
+                        onTogglePinComment = videoVm::togglePinComment,
                         onOpenMore = { videoVm.loadShareContacts() },
                         onQuickShareContact = videoVm::quickSendToContact,
                         onShare = { video ->

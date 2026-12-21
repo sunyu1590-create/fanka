@@ -1,8 +1,10 @@
 package com.heika.nativeapp.feature.detail
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
@@ -15,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +49,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -53,11 +58,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -161,6 +169,8 @@ fun VideoFeedScreen(
     onOpenComments: (HeikaVideoFeedEntry) -> Unit = {},
     onSendComment: (HeikaVideoFeedEntry, String, String?) -> Unit = { _, _, _ -> },
     onToggleCommentLike: (String, VideoCommentUi) -> Unit = { _, _ -> },
+    onDeleteComment: (String, VideoCommentUi) -> Unit = { _, _ -> },
+    onTogglePinComment: (String, VideoCommentUi) -> Unit = { _, _ -> },
     onOpenMore: (HeikaVideoFeedEntry) -> Unit = {},
     onQuickShareContact: (HeikaVideoFeedEntry, VideoShareContactUi, () -> Unit) -> Unit = { _, _, _ -> },
 ) {
@@ -177,7 +187,42 @@ fun VideoFeedScreen(
     var lastTapMs by remember { mutableStateOf(0L) }
     var showDblHeart by remember { mutableStateOf(false) }
     val prefs = remember(context) { context.getSharedPreferences("heika_video", Context.MODE_PRIVATE) }
+    val posPrefs = remember(context) { context.getSharedPreferences("heika_video_pos", Context.MODE_PRIVATE) }
     var autoplayNext by remember { mutableStateOf(prefs.getBoolean("autoplay_next", false)) }
+    var wifiOnlyPreload by remember { mutableStateOf(prefs.getBoolean("wifi_only_preload", false)) }
+    var playbackSpeed by remember { mutableFloatStateOf(prefs.getFloat("playback_speed", 1f).coerceIn(0.75f, 2f)) }
+    var fillMode by remember { mutableStateOf(prefs.getBoolean("fill_mode", false)) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var cleanMode by remember { mutableStateOf(false) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var zoomOffset by remember { mutableStateOf(Offset.Zero) }
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubMs by remember { mutableLongStateOf(0L) }
+    var cacheSizeLabel by remember { mutableStateOf("计算中…") }
+    var confirmDeleteCommentId by remember { mutableStateOf<String?>(null) }
+
+    // 全屏横版视频自动切换横屏，退出恢复原方向
+    DisposableEffect(isFullscreen, controller.videoWidth, controller.videoHeight) {
+        val activity = context as? Activity
+        val origOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (isFullscreen && controller.videoWidth > controller.videoHeight && controller.videoWidth > 0) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        onDispose {
+            if (isFullscreen) activity?.requestedOrientation = origOrientation
+        }
+    }
+
+    LaunchedEffect(moreEntry) {
+        if (moreEntry != null) {
+            val bytes = controller.videoCacheSizeBytes()
+            cacheSizeLabel = if (bytes >= 1024L * 1024L) {
+                String.format("%.1f MB", bytes / 1048576.0)
+            } else {
+                String.format("%.0f KB", (bytes / 1024.0).coerceAtLeast(0.0))
+            }
+        }
+    }
 
     LaunchedEffect(showDblHeart) {
         if (showDblHeart) {
@@ -223,6 +268,9 @@ fun VideoFeedScreen(
         when {
             moreEntry != null -> moreEntry = null
             drawerEntry != null -> drawerEntry = null
+            isFullscreen -> isFullscreen = false
+            cleanMode -> cleanMode = false
+            zoomScale > 1.05f -> { zoomScale = 1f; zoomOffset = Offset.Zero }
             else -> exitAndStop()
         }
     }
@@ -274,12 +322,14 @@ fun VideoFeedScreen(
         snapAnimationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
     )
 
-    LaunchedEffect(pagerState.currentPage, items) {
+    LaunchedEffect(pagerState.currentPage, items, wifiOnlyPreload) {
         val current = items.getOrNull(pagerState.currentPage)
-        controller.setSpeed(1f)
+        zoomScale = 1f
+        zoomOffset = Offset.Zero
+        scrubbing = false
+        controller.setSpeed(playbackSpeed)
         isHolding2x = false
         if (current == null) {
-            // 滑到「当前已刷完」占位页：自动暂停视频与声音
             pauseIfNotFloating()
             return@LaunchedEffect
         }
@@ -294,10 +344,33 @@ fun VideoFeedScreen(
             ),
             autoPlay = true,
         )
-        // 仅预取下一条视频开头片段（Wi-Fi 2MB / 蜂窝 512KB），兼顾秒开与省流量
-        items.getOrNull(pagerState.currentPage + 1)?.let { next ->
-            val nextUrl = next.hlsUrl?.takeIf(String::isNotBlank) ?: next.videoUrl
-            controller.preloadPrefix(nextUrl)
+        // 断点续播（长视频 > 30s）
+        val savedSec = posPrefs.getInt(current.id, 0)
+        if (savedSec >= 3) {
+            kotlinx.coroutines.delay(500L)
+            val dur = controller.durationMs
+            if (dur >= 30_000L && savedSec * 1000L < dur - 4_000L) {
+                controller.seekTo(savedSec * 1000L)
+                HeikaNoticeBus.show("已恢复至 ${savedSec / 60}:${"%02d".format(savedSec % 60)}", HeikaNoticeKind.INFO)
+            }
+        }
+        // 滑动缓存窗口：保留最近 3 条 + 分级预加载下 3 条（支持 HLS 首片预热）
+        val windowUrls = items.map { it.hlsUrl?.takeIf(String::isNotBlank) ?: it.videoUrl }
+        controller.updateVideoFeedWindow(pagerState.currentPage, windowUrls, wifiOnlyPreload)
+    }
+
+    // 定期保存长视频播放进度（>30s）
+    LaunchedEffect(pagerState.currentPage, controller.currentPositionMs, controller.durationMs) {
+        val current = items.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
+        val dur = controller.durationMs
+        val pos = controller.currentPositionMs
+        if (dur >= 30_000L && pos >= 3_000L) {
+            val sec = (pos / 1000L).toInt()
+            if (pos >= dur - 4_000L) {
+                posPrefs.edit().remove(current.id).apply()
+            } else if (sec % 2 == 0) {
+                posPrefs.edit().putInt(current.id, sec).apply()
+            }
         }
     }
 
@@ -324,6 +397,7 @@ fun VideoFeedScreen(
             state = pagerState,
             flingBehavior = flingBehavior,
             beyondViewportPageCount = 1,
+            userScrollEnabled = !isFullscreen && zoomScale <= 1.02f && !isHolding2x,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             if (page >= items.size) {
@@ -441,17 +515,38 @@ fun VideoFeedScreen(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 useController = false
-                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                resizeMode = if (fillMode) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 player = controller.player()
                             }
                         },
                         update = { view ->
+                            val targetResize = if (fillMode) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            if (view.resizeMode != targetResize) view.resizeMode = targetResize
                             if (view.player !== controller.player()) {
                                 view.player = controller.player()
                             }
                         },
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = zoomScale,
+                                scaleY = zoomScale,
+                                translationX = zoomOffset.x,
+                                translationY = zoomOffset.y,
+                            )
+                            .pointerInput(entry.id) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val nextScale = (zoomScale * zoom).coerceIn(1f, 4f)
+                                    if (nextScale > 1.02f || zoomScale > 1.02f) {
+                                        zoomScale = nextScale
+                                        val maxOff = 420f * (nextScale - 1f)
+                                        zoomOffset = if (nextScale <= 1.02f) Offset.Zero else Offset(
+                                            (zoomOffset.x + pan.x).coerceIn(-maxOff, maxOff),
+                                            (zoomOffset.y + pan.y).coerceIn(-maxOff, maxOff),
+                                        )
+                                    }
+                                }
+                            }
                             .pointerInput(entry.id, drawerEntry != null, moreEntry != null) {
                                 if (drawerEntry != null || moreEntry != null) return@pointerInput
                                 awaitEachGesture {
@@ -539,7 +634,7 @@ fun VideoFeedScreen(
                 }
 
                 // 右侧竖排操作栏：去透明胶囊背景，放大头像 + 黑卡关注按钮 + 纯图标 + 「更多」
-                Column(
+                if (!cleanMode && !isFullscreen) Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
@@ -643,7 +738,7 @@ fun VideoFeedScreen(
                 }
 
                 // 左下角信息区：@作者 → 标题 + 折叠正文 + 「详情 ↗」 → 话题 → 关联应用
-                Column(
+                if (!cleanMode && !isFullscreen) Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .navigationBarsPadding()
@@ -773,22 +868,68 @@ fun VideoFeedScreen(
                     }
                 }
 
-                if (isActive) {
-                    HeikaMediaProgressBar(
-                        progress = if (controller.isBuffering) null else progress,
+                if (isActive && !cleanMode) {
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
                             .fillMaxWidth(),
-                        height = 3.dp,
-                    )
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (scrubbing && controller.durationMs > 0L) {
+                            val sec = (scrubMs / 1000L).toInt()
+                            val tot = (controller.durationMs / 1000L).toInt()
+                            Box(
+                                modifier = Modifier
+                                    .padding(bottom = 4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xE6101318))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    "${sec / 60}:${"%02d".format(sec % 60)} / ${tot / 60}:${"%02d".format(tot % 60)}",
+                                    color = Color.White,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        if (controller.isBuffering || controller.durationMs <= 0L) {
+                            HeikaMediaProgressBar(
+                                progress = if (controller.isBuffering) null else progress,
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 3.dp,
+                            )
+                        } else {
+                            Slider(
+                                value = if (scrubbing) (scrubMs.toFloat() / controller.durationMs.toFloat()).coerceIn(0f, 1f) else progress,
+                                onValueChange = { frac ->
+                                    if (!scrubbing) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scrubbing = true
+                                    scrubMs = (frac * controller.durationMs).toLong()
+                                },
+                                onValueChangeFinished = {
+                                    controller.seekTo(scrubMs)
+                                    scrubbing = false
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.24f),
+                                ),
+                                modifier = Modifier.fillMaxWidth().height(20.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // 顶栏极简悬浮导航：左上始终返回上一页并停播，中间「返回发现 / 视频」
-        Row(
+        // 顶栏极简悬浮导航：左上始终返回上一页并停播，中间「返回发现 / 视频」，右上全屏与静音
+        if (!cleanMode) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
@@ -831,13 +972,59 @@ fun VideoFeedScreen(
                 }
             }
 
-            HeikaLiquidGlassIconButton(onClick = { controller.toggleMute() }, hazeState = null, size = 40.dp) {
-                Icon(
-                    if (controller.isMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
-                    contentDescription = "静音切换",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                HeikaLiquidGlassBox(hazeState = null, shape = RoundedCornerShape(999.dp)) {
+                    Text(
+                        if (isFullscreen) "退出" else "全屏",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { isFullscreen = !isFullscreen }
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                    )
+                }
+                HeikaLiquidGlassIconButton(onClick = { controller.toggleMute() }, hazeState = null, size = 40.dp) {
+                    Icon(
+                        if (controller.isMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
+                        contentDescription = "静音切换",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        if (cleanMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, end = 14.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xB8101318))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
+                    .clickable { cleanMode = false }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("退出清屏", color = Color.White, fontSize = 12.sp)
+            }
+        }
+
+        if (zoomScale > 1.04f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 56.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xCC101318))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
+                    .clickable { zoomScale = 1f; zoomOffset = Offset.Zero }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text("${String.format("%.1f", zoomScale)}× · 复位", color = Color.White, fontSize = 12.sp)
             }
         }
 
@@ -997,6 +1184,115 @@ fun VideoFeedScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                // 固定倍速档位
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("倍速", color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { sp ->
+                            val selected = kotlin.math.abs(playbackSpeed - sp) < 0.05f
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) Color(0xFFF2F4F7) else Color.White.copy(alpha = 0.1f))
+                                    .clickable {
+                                        playbackSpeed = sp
+                                        prefs.edit().putFloat("playback_speed", sp).apply()
+                                        controller.setSpeed(sp)
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    if (sp == 1f) "1×" else "${sp}×",
+                                    color = if (selected) Color(0xFF0B0D11) else Color.White.copy(alpha = 0.85f),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("清屏模式（隐藏界面）", color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (cleanMode) Color(0xFFF2F4F7) else Color.White.copy(alpha = 0.1f))
+                            .clickable { cleanMode = !cleanMode; moreEntry = null }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(if (cleanMode) "退出" else "开启", color = if (cleanMode) Color(0xFF0B0D11) else Color.White.copy(alpha = 0.82f), fontSize = 11.5.sp)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("画面比例", color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (fillMode) Color(0xFFF2F4F7) else Color.White.copy(alpha = 0.1f))
+                            .clickable {
+                                val next = !fillMode
+                                fillMode = next
+                                prefs.edit().putBoolean("fill_mode", next).apply()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(if (fillMode) "铺满屏幕" else "完整显示", color = if (fillMode) Color(0xFF0B0D11) else Color.White.copy(alpha = 0.82f), fontSize = 11.5.sp)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("仅 Wi-Fi 预加载下 3 条", color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (wifiOnlyPreload) Color(0xFFF2F4F7) else Color.White.copy(alpha = 0.1f))
+                            .clickable {
+                                val next = !wifiOnlyPreload
+                                wifiOnlyPreload = next
+                                prefs.edit().putBoolean("wifi_only_preload", next).apply()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(if (wifiOnlyPreload) "已开启" else "已关闭", color = if (wifiOnlyPreload) Color(0xFF0B0D11) else Color.White.copy(alpha = 0.82f), fontSize = 11.5.sp)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("视频缓存：$cacheSizeLabel", color = Color.White.copy(alpha = 0.72f), fontSize = 12.5.sp)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.1f))
+                            .clickable {
+                                scope.launch {
+                                    controller.clearVideoCache()
+                                    cacheSizeLabel = "0 KB"
+                                    HeikaNoticeBus.show("已清理视频缓存", HeikaNoticeKind.SUCCESS)
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text("清理缓存", color = Color.White.copy(alpha = 0.88f), fontSize = 11.5.sp)
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1191,8 +1487,22 @@ fun VideoFeedScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(comment.authorName, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(comment.authorName, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f))
+                                            if (comment.pinned) {
+                                                Text(
+                                                    "作者置顶",
+                                                    fontSize = 10.sp,
+                                                    color = Color(0xFFF2F4F7),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(Color.White.copy(alpha = 0.16f))
+                                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
                                         if (comment.createdAt.isNotBlank()) {
                                             Text(comment.createdAt, fontSize = 11.sp, color = Color.White.copy(alpha = 0.45f))
                                         }
@@ -1230,6 +1540,39 @@ fun VideoFeedScreen(
                                                 fontSize = 11.5.sp,
                                                 color = if (comment.liked) Color(0xFFFF5B6E) else Color.White.copy(alpha = 0.56f),
                                             )
+                                        }
+                                        val isPostAuthor = viewerId != null && viewerId == activeDrawer.authorId
+                                        val canDelete = viewerId != null && (isPostAuthor || (comment.authorId.isNotBlank() && viewerId == comment.authorId))
+                                        if (isPostAuthor) {
+                                            Text(
+                                                if (comment.pinned) "取消置顶" else "置顶",
+                                                fontSize = 11.5.sp,
+                                                color = Color.White.copy(alpha = 0.62f),
+                                                modifier = Modifier.clickable { onTogglePinComment(activeDrawer.id, comment) },
+                                            )
+                                        }
+                                        if (canDelete) {
+                                            if (confirmDeleteCommentId == comment.id) {
+                                                Text(
+                                                    "确认删除",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = Color(0xFFFF6B6B),
+                                                    modifier = Modifier.clickable {
+                                                        confirmDeleteCommentId = null
+                                                        onDeleteComment(activeDrawer.id, comment)
+                                                    },
+                                                )
+                                            } else {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    modifier = Modifier.clickable { confirmDeleteCommentId = comment.id },
+                                                ) {
+                                                    Icon(HeikaIcons.Delete, contentDescription = "删除", tint = Color.White.copy(alpha = 0.52f), modifier = Modifier.size(12.dp))
+                                                    Text("删除", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.56f))
+                                                }
+                                            }
                                         }
                                     }
                                 }

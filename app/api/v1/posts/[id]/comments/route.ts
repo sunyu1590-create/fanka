@@ -14,8 +14,12 @@ export async function GET(req: NextRequest, { params }: Params) {
     const limit = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get("limit")) || 30));
     const start = (page - 1) * limit;
     const hotWindow = 100;
-    let query = db.from("comments").select("id,author_id,parent_id,body,created_at", { count: "exact" })
-      .eq("post_id", postId).eq("status", "visible").order("created_at", { ascending: false }).order("id", { ascending: true });
+    let query = db.from("comments").select("id,author_id,parent_id,body,created_at,pinned,pinned_at", { count: "exact" })
+      .eq("post_id", postId).eq("status", "visible").is("deleted_at", null)
+      .order("pinned", { ascending: false })
+      .order("pinned_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true });
     if (sort === "new") query = query.range(start, start + limit - 1);
     else query = query.limit(hotWindow);
     const { data, error, count } = await query;
@@ -43,7 +47,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       liked: ownLikes.has(comment.id),
     }));
     if (sort === "hot") {
-      result = result.sort((a, b) => b.likeCount - a.likeCount || b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)).slice(start, start + limit);
+      result = result.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.likeCount - a.likeCount || b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)).slice(start, start + limit);
     }
     const total = count || 0;
     const hasMore = sort === "hot" ? start + result.length < Math.min(total, hotWindow) : start + comments.length < total;

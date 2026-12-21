@@ -224,6 +224,16 @@ class FloatingVideoController(context: Context) {
         cache.preloadPrefix(url, maxBytes = if (url.contains(".m3u8", ignoreCase = true)) 64L * 1024 else budget)
     }
 
+    fun updateVideoFeedWindow(currentIndex: Int, urls: List<String>, wifiOnlyNext3: Boolean) {
+        mediaCache?.updateVideoFeedWindow(currentIndex, urls, wifiOnlyNext3)
+    }
+
+    suspend fun videoCacheSizeBytes(): Long = mediaCache?.sizeBytes() ?: 0L
+
+    suspend fun clearVideoCache() {
+        mediaCache?.clear()
+    }
+
     fun player(): ExoPlayer {
         val existing = exoPlayer
         if (existing != null) return existing

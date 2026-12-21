@@ -1,3 +1,105 @@
-import {NextRequest} from 'next/server';
-import {context,uuid,dbError,respond} from '@/lib/server/api';
-export async function DELETE(req:NextRequest,{params}:{params:Promise<{id:string}>}){return respond(async()=>{const {db,user}=await context(req);const {data,error}=await db.from('comments').delete().eq('id',uuid((await params).id)).eq('author_id',user!.id).select('id').single();dbError(error);return data})}
+import { NextRequest } from "next/server";
+import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
+
+type Params = { params: Promise<{ id: string }> };
+
+async function isAdminOrStaff(userId: string): Promise<boolean> {
+  const admin = adminClient();
+  const { data } = await admin.from("profiles").select("role").eq("id", userId).maybeSingle();
+  return data?.role === "admin" || data?.role === "moderator";
+}
+
+/**
+ * 删除评论（支持评论本人 / 视频或帖子作者 / 管理员软删）。
+ */
+export async function DELETE(req: NextRequest, { params }: Params) {
+  return respond(async () => {
+    const { user } = await context(req);
+    const commentId = uuid((await params).id);
+    const admin = adminClient();
+
+    const { data: comment, error: cErr } = await admin
+      .from("comments")
+      .select("id,post_id,author_id,status,deleted_at")
+      .eq("id", commentId)
+      .maybeSingle();
+    dbError(cErr);
+    if (!comment || comment.deleted_at) throw new ApiError(404, "评论不存在或已删除");
+
+    const { data: post } = await admin
+      .from("posts")
+      .select("id,author_id")
+      .eq("id", comment.post_id)
+      .maybeSingle();
+
+    const isCommentOwner = comment.author_id === user!.id;
+    const isPostAuthor = Boolean(post && post.author_id === user!.id);
+    const staff = isCommentOwner || isPostAuthor ? false : await isAdminOrStaff(user!.id);
+
+    if (!isCommentOwner && !isPostAuthor && !staff) {
+      throw new ApiError(403, "无权删除该评论");
+    }
+
+    const nowIso = new Date().toISOString();
+    const { error: delErr } = await admin
+      .from("comments")
+      .update({ status: "deleted", deleted_at: nowIso, pinned: false, pinned_at: null })
+      .eq("id", commentId);
+    dbError(delErr);
+    return { id: commentId, deleted: true };
+  });
+}
+
+/**
+ * 作者置顶 / 取消置顶评论（仅帖子作者或管理员可操作；单帖仅保留一条置顶）。
+ */
+export async function PATCH(req: NextRequest, { params }: Params) {
+  return respond(async () => {
+    const { user } = await context(req);
+    const commentId = uuid((await params).id);
+    const body = await jsonBody(req);
+    const pinned = Boolean(body.pinned);
+    const admin = adminClient();
+
+    const { data: comment, error: cErr } = await admin
+      .from("comments")
+      .select("id,post_id,parent_id,status,deleted_at")
+      .eq("id", commentId)
+      .maybeSingle();
+    dbError(cErr);
+    if (!comment || comment.deleted_at || comment.status !== "visible") {
+      throw new ApiError(404, "评论不存在或已删除");
+    }
+
+    const { data: post } = await admin
+      .from("posts")
+      .select("id,author_id")
+      .eq("id", comment.post_id)
+      .maybeSingle();
+    const isPostAuthor = Boolean(post && post.author_id === user!.id);
+    const staff = isPostAuthor ? false : await isAdminOrStaff(user!.id);
+    if (!isPostAuthor && !staff) {
+      throw new ApiError(403, "仅作者或管理员可以置顶评论");
+    }
+
+    if (pinned) {
+      await admin
+        .from("comments")
+        .update({ pinned: false, pinned_at: null })
+        .eq("post_id", comment.post_id)
+        .eq("pinned", true)
+        .neq("id", commentId);
+    }
+
+    const nowIso = pinned ? new Date().toISOString() : null;
+    const { data: updated, error: uErr } = await admin
+      .from("comments")
+      .update({ pinned, pinned_at: nowIso })
+      .eq("id", commentId)
+      .select("id,pinned,pinned_at")
+      .single();
+    dbError(uErr);
+    return updated;
+  });
+}

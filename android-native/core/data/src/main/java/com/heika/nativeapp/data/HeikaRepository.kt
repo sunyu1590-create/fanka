@@ -373,6 +373,16 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/comments/${encode(commentId)}", method = "DELETE", authenticated = true) as? JSONObject ?: JSONObject()
     }
 
+    suspend fun pinComment(commentId: String, pinned: Boolean): JSONObject = withContext(Dispatchers.IO) {
+        require(isUuid(commentId)) { "评论编号无效" }
+        request(
+            "/api/v1/comments/${encode(commentId)}",
+            method = "PATCH",
+            body = JSONObject().put("pinned", pinned).toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
     suspend fun deletePost(postId: String): JSONObject = withContext(Dispatchers.IO) {
         require(isUuid(postId)) { "内容编号无效" }
         request("/api/v1/posts/${encode(postId)}", method = "DELETE", authenticated = true) as? JSONObject ?: JSONObject()

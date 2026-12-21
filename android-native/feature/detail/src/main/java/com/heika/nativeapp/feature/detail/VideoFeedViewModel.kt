@@ -26,10 +26,12 @@ data class VideoLinkedAppUi(
 @Stable
 data class VideoCommentUi(
     val id: String,
+    val authorId: String = "",
     val authorName: String,
     val authorAvatar: String? = null,
     val body: String,
     val createdAt: String = "",
+    val pinned: Boolean = false,
     val likeCount: Int = 0,
     val liked: Boolean = false,
 )
@@ -283,10 +285,12 @@ class VideoFeedViewModel @Inject constructor(
                             add(
                                 VideoCommentUi(
                                     id = o.optString("id"),
+                                    authorId = o.optString("author_id").ifBlank { authorObj?.optString("id").orEmpty() },
                                     authorName = authorObj?.optString("nickname")?.takeIf(String::isNotBlank) ?: "黑卡成员",
                                     authorAvatar = absUrl(authorObj?.optString("avatar_url")),
                                     body = o.optString("body"),
                                     createdAt = o.optString("created_at").take(10),
+                                    pinned = o.optBoolean("pinned", false),
                                     likeCount = o.optInt("likeCount"),
                                     liked = o.optBoolean("liked"),
                                 ),
@@ -351,6 +355,45 @@ class VideoFeedViewModel @Inject constructor(
                         st.copy(commentsByPost = st.commentsByPost + (postId to reverted))
                     }
                     HeikaNoticeBus.show("请先登录后再点赞评论", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun deleteComment(postId: String, comment: VideoCommentUi) {
+        val prevList = _state.value.commentsByPost[postId] ?: return
+        _state.update { st ->
+            st.copy(
+                commentsByPost = st.commentsByPost + (postId to prevList.filterNot { it.id == comment.id }),
+                commentDeltas = st.commentDeltas + (postId to ((st.commentDeltas[postId] ?: 0) - 1)),
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.deleteComment(comment.id) }
+                .onSuccess {
+                    HeikaNoticeBus.show("评论已删除", HeikaNoticeKind.SUCCESS)
+                }
+                .onFailure { err ->
+                    _state.update { st ->
+                        st.copy(
+                            commentsByPost = st.commentsByPost + (postId to prevList),
+                            commentDeltas = st.commentDeltas + (postId to ((st.commentDeltas[postId] ?: 0) + 1)),
+                        )
+                    }
+                    HeikaNoticeBus.show(err.message ?: "删除评论失败", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun togglePinComment(postId: String, comment: VideoCommentUi) {
+        val nextPinned = !comment.pinned
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repository.pinComment(comment.id, nextPinned) }
+                .onSuccess {
+                    HeikaNoticeBus.show(if (nextPinned) "已设为作者置顶" else "已取消置顶", HeikaNoticeKind.SUCCESS)
+                    loadComments(postId)
+                }
+                .onFailure { err ->
+                    HeikaNoticeBus.show(err.message ?: "操作失败", HeikaNoticeKind.ERROR)
                 }
         }
     }

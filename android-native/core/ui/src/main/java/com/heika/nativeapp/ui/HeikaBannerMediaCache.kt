@@ -34,8 +34,8 @@ class HeikaBannerMediaCache @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     companion object {
-        /** 与网页端视频预算保持同一量级（96MB），按平台略有差异。 */
-        private const val MAX_BYTES = 96L * 1024 * 1024
+        /** 扩至 160 MB 以稳定保留最近 3 条 + 预加载下 3 条视频缓存。 */
+        private const val MAX_BYTES = 160L * 1024 * 1024
         private const val DIR = "heika-banner-media"
     }
 
@@ -133,6 +133,86 @@ class HeikaBannerMediaCache @Inject constructor(
                     ByteArray(CacheWriter.DEFAULT_BUFFER_SIZE_BYTES),
                     listener,
                 ).cache()
+            }
+        }
+        synchronized(lock) { preloadJobs[key] = job }
+        job.invokeOnCompletion { synchronized(lock) { preloadJobs.remove(key) } }
+        return job
+    }
+
+    /**
+     * 滑动窗口缓存管理（视频流专用）：
+     * - 保留 [currentIndex - 3, currentIndex + 3] 窗口，离开窗口自动取消预取；
+     * - Wi-Fi（或未开启「仅 Wi-Fi」时）：预加载下 3 条（+1: 2.5MB, +2: 1.5MB, +3: 1MB）；
+     * - 蜂窝且关闭「仅 Wi-Fi」时：仅轻预取 +1（512KB）；
+     * - 遇到 .m3u8 自动预取 master.m3u8 + 首档子列表 + 首片 seg_000.ts，切页秒开。
+     */
+    fun updateVideoFeedWindow(currentIndex: Int, urls: List<String>, wifiOnlyNext3: Boolean = false) {
+        if (urls.isEmpty()) return
+        val keepRange = (currentIndex - 3).coerceAtLeast(0)..(currentIndex + 3).coerceAtMost(urls.lastIndex)
+        val keepUrls = keepRange.mapNotNull { urls.getOrNull(it)?.takeIf(String::isNotBlank) }.toSet()
+
+        synchronized(lock) {
+            val staleKeys = preloadJobs.keys.filter { key ->
+                val rawUrl = key.substringBefore("#prefix=").substringBefore("#hls")
+                rawUrl !in keepUrls
+            }
+            staleKeys.forEach { k -> preloadJobs.remove(k)?.cancel() }
+        }
+
+        val wifi = isWifi()
+        if (wifiOnlyNext3 && !wifi) return
+
+        val budgets = if (wifi) {
+            listOf(1 to 2_621_440L, 2 to 1_572_864L, 3 to 1_048_576L)
+        } else {
+            listOf(1 to 524_288L)
+        }
+        for ((offset, bytes) in budgets) {
+            val url = urls.getOrNull(currentIndex + offset)?.takeIf(String::isNotBlank) ?: continue
+            if (url.contains(".m3u8", ignoreCase = true)) {
+                preloadHlsStart(url)
+            } else {
+                preloadPrefix(url, maxBytes = bytes)
+            }
+        }
+    }
+
+    /** 预取 HLS 主清单 + 首个清晰度子清单 + 第一片 .ts（约 150–400 KB），保障秒出首帧。 */
+    private fun preloadHlsStart(masterUrl: String): Job? {
+        val key = "$masterUrl#hls"
+        synchronized(lock) {
+            preloadJobs[key]?.takeIf { it.isActive }?.let { return it }
+        }
+        val job = scope.launch(HeikaCoroutineGuard) {
+            runCatching {
+                val base = masterUrl.substringBeforeLast('/') + "/"
+                val masterText = java.net.URL(masterUrl).openStream().bufferedReader().use { it.readText() }
+                val subRel = masterText.lineSequence()
+                    .map(String::trim)
+                    .firstOrNull { it.isNotEmpty() && !it.startsWith("#") && it.endsWith(".m3u8") }
+                    ?: return@runCatching
+                val subUrl = if (subRel.startsWith("http")) subRel else "$base$subRel"
+                val subBase = subUrl.substringBeforeLast('/') + "/"
+                val subText = java.net.URL(subUrl).openStream().bufferedReader().use { it.readText() }
+                val segRel = subText.lineSequence()
+                    .map(String::trim)
+                    .firstOrNull { it.isNotEmpty() && !it.startsWith("#") && it.endsWith(".ts") }
+                    ?: return@runCatching
+                val segUrl = if (segRel.startsWith("http")) segRel else "$subBase$segRel"
+                // 缓存主清单、子清单与首片分片到 SimpleCache
+                val factory = dataSourceFactory() ?: return@runCatching
+                val listener = object : CacheWriter.ProgressListener {
+                    override fun onProgress(requestLength: Long, bytesCached: Long, newBytesCached: Long) = Unit
+                }
+                for (target in listOf(masterUrl, subUrl, segUrl)) {
+                    CacheWriter(
+                        factory.createDataSource() as CacheDataSource,
+                        DataSpec(Uri.parse(target)),
+                        ByteArray(CacheWriter.DEFAULT_BUFFER_SIZE_BYTES),
+                        listener,
+                    ).cache()
+                }
             }
         }
         synchronized(lock) { preloadJobs[key] = job }

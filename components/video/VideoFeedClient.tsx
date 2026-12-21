@@ -12,16 +12,21 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  EyeOff,
   Heart,
   Layers,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   MoreHorizontal,
   Pause,
   PictureInPicture2,
+  Pin,
   Play,
   Plus,
   RotateCcw,
   Share2,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -34,13 +39,45 @@ import "./video-feed.css";
 
 type CommentRow = {
   id: string;
+  author_id?: string;
   body: string;
   created_at: string;
+  pinned?: boolean;
+  pinned_at?: string | null;
   likeCount?: number;
   liked?: boolean;
   author?: { id?: string; nickname?: string; avatar_url?: string | null } | null;
   profiles?: { nickname?: string; avatar_url?: string | null } | null;
 };
+
+const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const;
+const POS_STORAGE_KEY = "heika-video-pos";
+
+function readSavedPositions(): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(POS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSavedPosition(id: string, sec: number, dur: number) {
+  if (!Number.isFinite(dur) || dur < 30 || !Number.isFinite(sec)) return;
+  try {
+    const map = readSavedPositions();
+    if (sec < 3 || sec >= dur - 4) {
+      delete map[id];
+    } else {
+      map[id] = Math.round(sec);
+    }
+    const keys = Object.keys(map);
+    if (keys.length > 50) delete map[keys[0]];
+    window.localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(map));
+  } catch { /* ignore */ }
+}
 
 type ShareContact = {
   id: string;
@@ -84,13 +121,14 @@ const VideoProgressBar = memo(function VideoProgressBar({
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState(0);
   const [buf, setBuf] = useState(0);
+  const [scrubbing, setScrubbing] = useState(false);
 
   useEffect(() => {
     if (!active) return;
     const v = videoMapRef.current[itemId];
     if (!v) return;
     const sync = () => {
-      setCur(v.currentTime || 0);
+      if (!scrubbing) setCur(v.currentTime || 0);
       const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
       if (d > 0) setDur(d);
       if (v.buffered && v.buffered.length > 0) {
@@ -101,6 +139,9 @@ const VideoProgressBar = memo(function VideoProgressBar({
         setBuf(end);
       } else {
         setBuf(0);
+      }
+      if (d >= 30 && !scrubbing && (v.currentTime || 0) > 3) {
+        writeSavedPosition(itemId, v.currentTime || 0, d);
       }
     };
     sync();
@@ -116,13 +157,18 @@ const VideoProgressBar = memo(function VideoProgressBar({
       v.removeEventListener("canplay", sync);
       v.removeEventListener("emptied", sync);
     };
-  }, [active, videoMapRef, itemId]);
+  }, [active, videoMapRef, itemId, scrubbing]);
 
   const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
   const bufPct = dur > 0 ? Math.min(100, (buf / dur) * 100) : 0;
   return (
     <div className="vf-progress-wrap">
       <div className="vf-progress-track">
+        {scrubbing && dur > 0 && (
+          <div className="vf-scrub-bubble" style={{ left: `${pct}%` }}>
+            {fmtTime(cur)} / {fmtTime(dur)}
+          </div>
+        )}
         <div className="vf-progress-buf" style={{ width: `${bufPct}%` }} />
         <div className="vf-progress-fill" style={{ width: `${pct}%` }} />
         <input
@@ -132,11 +178,18 @@ const VideoProgressBar = memo(function VideoProgressBar({
           step={0.1}
           value={cur}
           aria-label="播放进度"
-          onChange={(e) => {
+          onPointerDown={() => setScrubbing(true)}
+          onPointerUp={(e) => {
+            setScrubbing(false);
             const v = videoMapRef.current[itemId];
+            if (v) v.currentTime = Number((e.target as HTMLInputElement).value);
+          }}
+          onPointerCancel={() => setScrubbing(false)}
+          onChange={(e) => {
             const nextTime = Number(e.target.value);
-            if (v) v.currentTime = nextTime;
             setCur(nextTime);
+            const v = videoMapRef.current[itemId];
+            if (v && !scrubbing) v.currentTime = nextTime;
           }}
         />
       </div>
@@ -362,7 +415,9 @@ const AdaptiveFeedVideo = memo(function AdaptiveFeedVideo({
   preloadMode,
   muted,
   loop,
+  fitMode,
   onEnded,
+  onResumeToast,
   registerRef,
 }: {
   item: VideoFeedItem;
@@ -370,10 +425,13 @@ const AdaptiveFeedVideo = memo(function AdaptiveFeedVideo({
   preloadMode: "auto" | "metadata";
   muted: boolean;
   loop: boolean;
+  fitMode: "contain" | "cover";
   onEnded: () => void;
+  onResumeToast?: (sec: number) => void;
   registerRef: (el: HTMLVideoElement | null) => void;
 }) {
   const localRef = useRef<HTMLVideoElement | null>(null);
+  const resumedRef = useRef(false);
   const [forceMp4, setForceMp4] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
 
@@ -388,6 +446,7 @@ const AdaptiveFeedVideo = memo(function AdaptiveFeedVideo({
   useEffect(() => {
     setForceMp4(false);
     setHasFrame(false);
+    resumedRef.current = false;
   }, [item.id, item.hlsUrl, item.videoUrl]);
 
   useEffect(() => {
@@ -467,10 +526,21 @@ const AdaptiveFeedVideo = memo(function AdaptiveFeedVideo({
       loop={loop}
       muted={muted}
       preload={preloadMode}
+      onLoadedMetadata={(e) => {
+        const v = e.currentTarget;
+        if (!resumedRef.current && active && Number.isFinite(v.duration) && v.duration >= 30) {
+          const saved = readSavedPositions()[item.id];
+          if (saved && saved >= 3 && saved < v.duration - 4) {
+            resumedRef.current = true;
+            try { v.currentTime = saved; } catch { /* ignore */ }
+            onResumeToast?.(saved);
+          }
+        }
+      }}
       onLoadedData={() => setHasFrame(true)}
       onCanPlay={() => setHasFrame(true)}
       onEnded={onEnded}
-      className={`vf-video${hasFrame ? " is-ready" : ""}`}
+      className={`vf-video${hasFrame ? " is-ready" : ""}${fitMode === "cover" ? " is-cover" : ""}`}
     />
   );
 });
@@ -518,14 +588,71 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
 
   // 自动连播下一条（持久化 localStorage）+ 双击点赞提示
   const [autoplayNext, setAutoplayNext] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
+  const [fitMode, setFitMode] = useState<"contain" | "cover">("contain");
+  const [cleanMode, setCleanMode] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [heartPulseKey, setHeartPulseKey] = useState<{ id: string; seq: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const panStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const lastTapRef = useRef<{ id: string; time: number } | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
       setAutoplayNext(window.localStorage.getItem("heika-video-autoplay") === "1");
+      const savedSpeed = Number(window.localStorage.getItem("heika-video-speed") || 1);
+      if (SPEED_OPTIONS.includes(savedSpeed as (typeof SPEED_OPTIONS)[number])) setPlaybackSpeed(savedSpeed);
+      if (window.localStorage.getItem("heika-video-fit") === "cover") setFitMode("cover");
     } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [activeIndex]);
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = rootRef.current;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      } else if (el && el.requestFullscreen) {
+        await el.requestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        setIsFullscreen((v) => !v);
+      }
+    } catch {
+      setIsFullscreen((v) => !v);
+    }
+  }, []);
+
+  const chooseSpeed = useCallback((s: number) => {
+    setPlaybackSpeed(s);
+    try { window.localStorage.setItem("heika-video-speed", String(s)); } catch { /* ignore */ }
+    const curItem = items[activeIndex];
+    const el = curItem ? videoRefs.current[curItem.id] : null;
+    if (el) el.playbackRate = s;
+  }, [items, activeIndex]);
+
+  const toggleFitMode = useCallback(() => {
+    setFitMode((prev) => {
+      const next = prev === "contain" ? "cover" : "contain";
+      try { window.localStorage.setItem("heika-video-fit", next); } catch { /* ignore */ }
+      return next;
+    });
   }, []);
 
   const toggleAutoplayNext = useCallback(() => {
@@ -621,7 +748,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       if (!el) return;
       if (idx === activeIndex && !pausedMap[item.id]) {
         el.muted = muted;
-        el.playbackRate = speed2xId === item.id ? 2 : 1;
+        el.playbackRate = speed2xId === item.id ? 2 : playbackSpeed;
         void el.play().catch(() => {
           el.muted = true;
           void el.play().catch(() => {});
@@ -630,7 +757,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         el.pause();
       }
     });
-  }, [activeIndex, items, muted, pausedMap, speed2xId]);
+  }, [activeIndex, items, muted, pausedMap, speed2xId, playbackSpeed]);
 
   const togglePlay = useCallback((id: string) => {
     const el = videoRefs.current[id];
@@ -784,6 +911,39 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     }
   }, []);
 
+  const deleteComment = useCallback(async (comment: CommentRow) => {
+    if (!drawerItem) return;
+    setConfirmDeleteId(null);
+    const prev = comments;
+    setComments((list) => list.filter((c) => c.id !== comment.id));
+    setCommentDeltaMap((p) => ({ ...p, [drawerItem.id]: (p[drawerItem.id] || 0) - 1 }));
+    try {
+      const res = await cloudRequest(`/api/v1/comments/${encodeURIComponent(comment.id)}`, undefined, "DELETE");
+      if (res === null) throw new Error("请先登录");
+      showToast("评论已删除");
+    } catch (err) {
+      setComments(prev);
+      setCommentDeltaMap((p) => ({ ...p, [drawerItem.id]: (p[drawerItem.id] || 0) + 1 }));
+      showToast(err instanceof Error ? err.message : "删除失败");
+    }
+  }, [comments, drawerItem, showToast]);
+
+  const togglePinComment = useCallback(async (comment: CommentRow) => {
+    if (!drawerItem) return;
+    const nextPinned = !Boolean(comment.pinned);
+    try {
+      const res = await cloudRequest(`/api/v1/comments/${encodeURIComponent(comment.id)}`, { pinned: nextPinned }, "PATCH");
+      if (res === null) {
+        showToast("请先登录");
+        return;
+      }
+      showToast(nextPinned ? "已设为作者置顶" : "已取消置顶");
+      await openDrawer(drawerItem);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "置顶失败");
+    }
+  }, [drawerItem, openDrawer, showToast]);
+
   const toggleCommentLike = useCallback(async (comment: CommentRow) => {
     const wasLiked = Boolean(comment.liked);
     const nextLiked = !wasLiked;
@@ -927,8 +1087,14 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const drawerApps = drawerItem ? linkedAppsOf(drawerItem) : [];
 
   return (
-    <div className="vf-root" role="application" aria-label="黑卡视频模式">
-      {/* 顶栏悬浮导航：左上返回来源页，中间「返回发现 / 视频」，右上独立热区静音 */}
+    <div
+      ref={rootRef}
+      className={`vf-root${isFullscreen ? " is-fullscreen" : ""}${cleanMode ? " is-clean" : ""}`}
+      role="application"
+      aria-label="黑卡视频模式"
+    >
+      {/* 顶栏悬浮导航：左上返回来源页，中间「返回发现 / 视频」，右上全屏与静音 */}
+      {!cleanMode && (
       <header className="vf-topbar">
         <button
           type="button"
@@ -936,7 +1102,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           aria-label="返回上一页"
           onClick={(e) => {
             e.stopPropagation();
-            handleBack();
+            if (isFullscreen) {
+              void toggleFullscreen();
+            } else {
+              handleBack();
+            }
           }}
         >
           <ArrowLeft size={18} />
@@ -947,18 +1117,52 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           </Link>
           <span className="vf-topbar-tab is-active">视频</span>
         </div>
+        <div className="vf-topbar-right">
+          <button
+            type="button"
+            className="vf-glass-circle"
+            aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
+            onClick={(e) => {
+              e.stopPropagation();
+              void toggleFullscreen();
+            }}
+          >
+            {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
+          <button
+            type="button"
+            className="vf-glass-circle"
+            aria-label={muted ? "取消静音" : "静音"}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMuted((v) => !v);
+            }}
+          >
+            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+        </div>
+      </header>
+      )}
+
+      {cleanMode && (
         <button
           type="button"
-          className="vf-glass-circle"
-          aria-label={muted ? "取消静音" : "静音"}
-          onClick={(e) => {
-            e.stopPropagation();
-            setMuted((v) => !v);
-          }}
+          className="vf-clean-exit"
+          onClick={() => setCleanMode(false)}
         >
-          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          退出清屏
         </button>
-      </header>
+      )}
+
+      {zoom > 1.02 && (
+        <button
+          type="button"
+          className="vf-zoom-reset"
+          onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+        >
+          {zoom.toFixed(1)}× · 复位
+        </button>
+      )}
 
       {speed2xId && (
         <div className="vf-speed-pill" role="status" aria-live="polite">
@@ -974,7 +1178,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           <Link href="/?tab=discover" className="soft-button">返回发现</Link>
         </div>
       ) : (
-        <div ref={scrollerRef} className="vf-scroller" onScroll={handleScroll}>
+        <div
+          ref={scrollerRef}
+          className={`vf-scroller${zoom > 1.02 ? " is-zoomed" : ""}`}
+          onScroll={handleScroll}
+        >
           {items.map((item, idx) => {
             const shouldMountVideo = Math.abs(idx - activeIndex) <= 1;
             const isPaused = Boolean(pausedMap[item.id]);
@@ -997,10 +1205,50 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   <img src={item.posterUrl} alt="" className="vf-ambient" aria-hidden="true" />
                 )}
 
-                {/* 底层视频舞台：单击播放/暂停，长按不松手临时 2× 倍速 */}
+                {/* 底层视频舞台：单击播放/暂停，双击点赞，长按临时 2×，双指/滚轮缩放平移 */}
                 <div
                   className="vf-stage"
-                  onPointerDown={(e) => onStagePointerDown(item.id, e)}
+                  style={idx === activeIndex && (zoom > 1.01 || pan.x !== 0 || pan.y !== 0)
+                    ? { transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "center center" }
+                    : undefined}
+                  onWheel={(e) => {
+                    if (idx !== activeIndex || (!e.ctrlKey && !isFullscreen && zoom <= 1.01)) return;
+                    e.preventDefault();
+                    const next = Math.max(1, Math.min(3, zoom + (e.deltaY < 0 ? 0.25 : -0.25)));
+                    setZoom(next);
+                    if (next <= 1.01) setPan({ x: 0, y: 0 });
+                  }}
+                  onTouchStart={(e) => {
+                    if (idx !== activeIndex) return;
+                    if (e.touches.length === 2) {
+                      clearLongPress();
+                      const dx = e.touches[0].clientX - e.touches[1].clientX;
+                      const dy = e.touches[0].clientY - e.touches[1].clientY;
+                      pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom };
+                    } else if (e.touches.length === 1 && zoom > 1.02) {
+                      panStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, px: pan.x, py: pan.y };
+                    }
+                  }}
+                  onTouchMove={(e) => {
+                    if (idx !== activeIndex) return;
+                    if (e.touches.length === 2 && pinchStartRef.current) {
+                      const dx = e.touches[0].clientX - e.touches[1].clientX;
+                      const dy = e.touches[0].clientY - e.touches[1].clientY;
+                      const next = Math.max(1, Math.min(3, pinchStartRef.current.zoom * (Math.hypot(dx, dy) / pinchStartRef.current.dist)));
+                      setZoom(next);
+                      if (next <= 1.02) setPan({ x: 0, y: 0 });
+                    } else if (e.touches.length === 1 && zoom > 1.02 && panStartRef.current) {
+                      const maxPan = 180 * (zoom - 1);
+                      const nx = Math.max(-maxPan, Math.min(maxPan, panStartRef.current.px + (e.touches[0].clientX - panStartRef.current.x)));
+                      const ny = Math.max(-maxPan, Math.min(maxPan, panStartRef.current.py + (e.touches[0].clientY - panStartRef.current.y)));
+                      setPan({ x: nx, y: ny });
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    pinchStartRef.current = null;
+                    panStartRef.current = null;
+                  }}
+                  onPointerDown={(e) => { if (zoom <= 1.02) onStagePointerDown(item.id, e); }}
                   onPointerMove={onStagePointerMove}
                   onPointerUp={() => clearLongPress(item.id)}
                   onPointerCancel={() => clearLongPress(item.id)}
@@ -1042,6 +1290,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                         preloadMode={idx === activeIndex || idx === activeIndex + 1 ? "auto" : "metadata"}
                         muted={muted}
                         loop={!autoplayNext}
+                        fitMode={fitMode}
+                        onResumeToast={(sec) => showToast(`已恢复至 ${fmtTime(sec)}`)}
                         registerRef={(el) => { videoRefs.current[item.id] = el; }}
                         onEnded={() => {
                           if (autoplayNext && idx === activeIndex) {
@@ -1271,14 +1521,19 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   {comments.map((c) => {
                     const name = c.author?.nickname || c.profiles?.nickname || "黑卡成员";
                     const avatar = c.author?.avatar_url || c.profiles?.avatar_url || null;
+                    const commentAuthorId = c.author?.id || c.author_id || "";
+                    const isPostAuthor = Boolean(viewerId && drawerItem && viewerId === drawerItem.authorId);
+                    const canDelete = Boolean(viewerId && (viewerId === commentAuthorId || isPostAuthor));
+                    const isPinned = Boolean(c.pinned);
                     return (
-                      <li key={c.id} className="vf-comment-item detail-comment-row">
+                      <li key={c.id} className={`vf-comment-item detail-comment-row${isPinned ? " is-pinned" : ""}`}>
                         <span className="vf-comment-avatar" aria-hidden="true">
                           {avatar ? <img src={avatar} alt="" /> : name.slice(0, 1)}
                         </span>
                         <div className="vf-comment-content">
                           <div className="vf-comment-meta">
                             <strong>{name}</strong>
+                            {isPinned && <span className="vf-pin-badge">作者置顶</span>}
                             <span>{new Date(c.created_at).toLocaleDateString("zh-CN")}</span>
                           </div>
                           <p>{c.body}</p>
@@ -1301,6 +1556,36 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                               <Heart size={12} fill={c.liked ? "currentColor" : "none"} />
                               <span>{c.likeCount || 0}</span>
                             </button>
+                            {isPostAuthor && (
+                              <button
+                                type="button"
+                                className="vf-comment-act"
+                                onClick={() => void togglePinComment(c)}
+                              >
+                                <Pin size={11} />
+                                <span>{isPinned ? "取消置顶" : "置顶"}</span>
+                              </button>
+                            )}
+                            {canDelete && (
+                              confirmDeleteId === c.id ? (
+                                <button
+                                  type="button"
+                                  className="vf-comment-act is-danger"
+                                  onClick={() => void deleteComment(c)}
+                                >
+                                  确认删除
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="vf-comment-act"
+                                  onClick={() => setConfirmDeleteId(c.id)}
+                                >
+                                  <Trash2 size={11} />
+                                  <span>删除</span>
+                                </button>
+                              )
+                            )}
                           </div>
                         </div>
                       </li>
@@ -1408,6 +1693,41 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <span><ExternalLink size={20} /></span>
                 <small>查看详情</small>
               </Link>
+            </div>
+            <div className="vf-more-speed-row">
+              <span>倍速</span>
+              <div className="vf-speed-chips">
+                {SPEED_OPTIONS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={playbackSpeed === s ? "is-on" : ""}
+                    onClick={() => chooseSpeed(s)}
+                  >
+                    {s}×
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="vf-more-toggle-row">
+              <span>清屏模式（隐藏界面）</span>
+              <button
+                type="button"
+                className={`vf-more-toggle-btn${cleanMode ? " is-on" : ""}`}
+                onClick={() => { setCleanMode((v) => !v); setMoreItem(null); }}
+              >
+                <EyeOff size={12} /> {cleanMode ? "退出" : "开启"}
+              </button>
+            </div>
+            <div className="vf-more-toggle-row">
+              <span>画面比例</span>
+              <button
+                type="button"
+                className={`vf-more-toggle-btn${fitMode === "cover" ? " is-on" : ""}`}
+                onClick={toggleFitMode}
+              >
+                {fitMode === "cover" ? "铺满屏幕" : "完整显示"}
+              </button>
             </div>
             <div className="vf-more-toggle-row">
               <span>播完自动切换下一条</span>
