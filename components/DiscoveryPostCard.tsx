@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { ArrowRight, Heart, Star } from "lucide-react";
+import { ArrowRight, Heart, MoreHorizontal, Play, Star } from "lucide-react";
 import type { Post } from "@/lib/content";
 import { markdownToText } from "./MarkdownContent";
 import { ProfileBadgeMarks } from "./ProfileBadgeList";
@@ -21,6 +21,8 @@ type DiscoveryPostCardProps = {
   statusLabel?: string;
   /** Null marks a private draft that opens the composer rather than a public route. */
   href?: string | null;
+  /** When supplied (e.g. profile "我的作品"), replaces corner arrow with a "更多" button. */
+  onMore?: () => void;
 };
 
 export default function DiscoveryPostCard({
@@ -36,6 +38,7 @@ export default function DiscoveryPostCard({
   showLike = true,
   statusLabel,
   href,
+  onMore,
 }: DiscoveryPostCardProps) {
   const textExcerpt = useMemo(
     () => markdownToText(post.body || "").replace(/\s+/g, " ").trim().slice(0, 300),
@@ -44,6 +47,7 @@ export default function DiscoveryPostCard({
   const detailHref = href === undefined ? `/p/${post.id}` : href || undefined;
   const size = post.imageSizes?.[0];
 
+  const hasVideo = Boolean(post.video || post.videos?.[0]);
   /** 精选专区严格保护：分类标签（左上）+ 评分标识（右上），通过 overlay 注入 CardCover */
   const featuredOverlay = (
     <span className="discovery-cover-labels" aria-hidden="true">
@@ -61,8 +65,8 @@ export default function DiscoveryPostCard({
             : "待评级"
         }
       >
-        <Star size={11} aria-hidden="true" />
-        {rating?.count ? rating.average.toFixed(1) : "待评级"}
+        {hasVideo ? <Play size={10} fill="currentColor" aria-hidden="true" /> : <Star size={11} aria-hidden="true" />}
+        {hasVideo ? "视频" : rating?.count ? rating.average.toFixed(1) : "待评级"}
       </span>
     </span>
   );
@@ -74,7 +78,7 @@ export default function DiscoveryPostCard({
     [onOpen]
   );
 
-  const hasVisual = Boolean(post.image || post.images?.[0] || post.video || post.videos?.[0]);
+  const hasVisual = Boolean(post.image || post.images?.[0] || post.videoPoster || post.video || post.videos?.[0]);
 
   return (
     <article
@@ -82,8 +86,8 @@ export default function DiscoveryPostCard({
       data-discover-id={post.id}
     >
       <CardCover
-        image={post.image || post.images?.[0]}
-        thumbnail={post.thumbnailImages?.[0]}
+        image={post.image || post.images?.[0] || post.videoPoster}
+        thumbnail={post.thumbnailImages?.[0] || post.videoPoster}
         video={post.video || post.videos?.[0]}
         imageWidth={size?.width ?? null}
         imageHeight={size?.height ?? null}
@@ -163,7 +167,16 @@ export default function DiscoveryPostCard({
               </span>
             )}
             {statusLabel && <span className="discovery-card-status">{statusLabel}</span>}
-            {detailHref ? <a
+            {onMore ? <button
+              type="button"
+              className="discovery-read"
+              aria-label={`更多操作：${post.title}`}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onMore();
+              }}
+            ><MoreHorizontal size={16} aria-hidden="true" /></button> : detailHref ? <a
               className="discovery-read"
               href={detailHref}
               aria-label={`打开详情：${post.title}`}

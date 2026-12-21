@@ -842,6 +842,13 @@ export default function Community({
     const value = new URLSearchParams(window.location.search).get("auth");
     return value === "signup" ? ("signup" as const) : undefined;
   }, []);
+  useEffect(() => {
+    if (typeof window === "undefined" || initialPostId || initialSeriesId || initialProfileId || initialStoreRoute) return;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "discover" || t === "mine" || t === "messages" || t === "today") {
+      setTabState(t);
+    }
+  }, [initialPostId, initialSeriesId, initialProfileId, initialStoreRoute]);
   const [state, setState] = useState<State>(initial),
     [ready, setReady] = useState(false),
     [tab, setTabState] = useState(initialSeriesId ? "collection" : initialStoreRoute ? "discover" : initialAuthView === "signup" ? "messages" : "today"),
@@ -975,6 +982,7 @@ export default function Community({
     [, setLocalDraftId] = useState<string | null>(null),
     [localDraftCount, setLocalDraftCount] = useState(0),
     [draftBoxOpen, setDraftBoxOpen] = useState(false),
+    [mineWorkMenuPost, setMineWorkMenuPost] = useState<Post | null>(null),
     [missionsOpen, setMissionsOpen] = useState(false),
     [missionSummary, setMissionSummary] = useState(""),
     [decorOpen, setDecorOpen] = useState(false),
@@ -2458,13 +2466,16 @@ export default function Community({
       !candidate
     )
       return;
-    // 纯视频作品（有视频且无配图）直接进入黑卡沉浸视频模式（抖音式上下滑）
+    // 纯视频作品（有视频且无配图）默认直接进入黑卡沉浸视频模式（抖音式上下滑）
+    // 当显式携带 ?view=article（例如从视频页点击「详情」）时保留文章结构
+    const forceArticle = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "article";
     const candidateHasImages = Boolean(candidate.image) || Boolean(candidate.images && candidate.images.length > 0);
     const candidateHasVideo = Boolean(candidate.video) || Boolean(candidate.videos && candidate.videos.length > 0);
-    if (candidateHasVideo && !candidateHasImages && candidate.status !== "draft" && candidate.status !== "pending_review") {
+    if (!forceArticle && candidateHasVideo && !candidateHasImages && candidate.status !== "draft" && candidate.status !== "pending_review") {
       const startKey = candidate.cloudId || String(candidate.id);
       if (typeof window !== "undefined") {
-        window.location.assign(`/videos?start=${encodeURIComponent(startKey)}`);
+        const fromParam = encodeURIComponent(tab === "mine" ? "mine" : tab === "discover" ? "discover" : tab === "topic" ? "topic" : "home");
+        window.location.assign(`/videos?start=${encodeURIComponent(startKey)}&from=${fromParam}`);
       }
       return;
     }
@@ -5447,7 +5458,7 @@ export default function Community({
       }
     });
   };
-  const postCard = (p: Post, source: "today" | "discover" = "discover", own = false, discoveryFeed = false, priority = false, hideOwnStatus = false) => {
+  const postCard = (p: Post, source: "today" | "discover" = "discover", own = false, discoveryFeed = false, priority = false, hideOwnStatus = false, onMore?: () => void) => {
     const rating = communityRatings[p.id];
     const statusLabel = own
       ? hideOwnStatus ? undefined : p.status === "draft" ? "编辑草稿" : p.status === "pending_review" ? "审核中" : p.status === "hidden" ? "审核未通过" : p.status === "published" ? "已发布" : "状态待确认"
@@ -5462,6 +5473,7 @@ export default function Community({
       showLike={discoveryFeed}
       statusLabel={discoveryFeed ? undefined : statusLabel}
       href={own && p.status === "draft" ? null : undefined}
+      onMore={onMore}
       onLike={() => void toggleDiscoveryLike(p.id)}
       onOpen={(element) => {
         if (own && p.status === "draft") void openComposer(p);
@@ -6960,14 +6972,40 @@ export default function Community({
                 <div className="mine-works-heading"><div><span>共 {visibleOwnWorks.length} 篇作品</span></div><button type="button" className="mine-works-manage-button" onClick={() => openMyContent("mine")}>作品管理 <ChevronRight size={15}/></button></div>
                 {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
                 {visibleOwnWorks.length ? <MasonryFeed items={visibleOwnWorks} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} responsive columns={2} ariaLabel="我的作品" className="mine-works-masonry" render={(post) => <article className="mine-work-card" key={post.id}>
-                  {postCard(post, "discover", true, false, false, true)}
-                  <div className="mine-work-actions"><span className={`mine-work-status is-${revisionStateTone(post)}`}>{revisionStateText(post)}</span>{post.status === "hidden" && <button type="button" aria-label={`查看驳回意见：${post.title || "未命名内容"}`} onClick={() => void openRejectionDialog(post)}><Flag size={14}/><span>驳回意见</span></button>}<button type="button" aria-label={`编辑${post.title || "未命名内容"}`} onClick={() => void openComposer(post)}><PenLine size={14}/><span>{post.pendingRevision?.status === "rejected" ? "重新修改" : post.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑"}</span></button><button type="button" aria-label={`删除${post.title || "未命名内容"}`} onClick={() => void deleteOwn(post)}><Trash2 size={14}/><span>删除</span></button></div>
+                  {postCard(post, "discover", true, false, false, true, () => setMineWorkMenuPost(post))}
                   {post.pendingRevision && (post.pendingRevision.status === "rejected" || post.pendingRevision.review?.status === "error") ? <p className="mine-work-reason" role="status">
                     {post.pendingRevision.status === "rejected"
-                      ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，可直接重新编辑提交。</>
+                      ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，点右下角「⋯」重新编辑。</>
                       : <>审核服务暂时异常，系统将自动重试；原有作品不受影响。</>}
                   </p> : null}
                 </article>} /> : <div className="empty">{selectedSeriesId ? "这个系列还没有内容，发布时可以从系列菜单加入。" : "你发布的内容会以瀑布流卡片显示在这里。"}</div>}
+                {mineWorkMenuPost && (
+                  <div className="hk-poster-backdrop" role="dialog" aria-modal="true" aria-label="作品操作" onClick={(e) => { if (e.target === e.currentTarget) setMineWorkMenuPost(null); }}>
+                    <div className="hk-poster-sheet hk-jelly-expand" style={{ maxWidth: 380 }}>
+                      <header className="hk-poster-head">
+                        <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mineWorkMenuPost.title || "未命名作品"}</strong>
+                        <button type="button" className="icon-button" aria-label="关闭" onClick={() => setMineWorkMenuPost(null)}><X size={18} /></button>
+                      </header>
+                      <div style={{ display: "grid", gap: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.04)", fontSize: 12.5 }}>
+                          <span style={{ opacity: 0.7 }}>当前状态</span>
+                          <span className={`mine-work-status is-${revisionStateTone(mineWorkMenuPost)}`}>{revisionStateText(mineWorkMenuPost)}</span>
+                        </div>
+                        {mineWorkMenuPost.status === "hidden" && (
+                          <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openRejectionDialog(target); }}>
+                            <Flag size={15} /> 查看驳回意见
+                          </button>
+                        )}
+                        <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openComposer(target); }}>
+                          <PenLine size={15} /> {mineWorkMenuPost.pendingRevision?.status === "rejected" ? "重新修改" : mineWorkMenuPost.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑作品"}
+                        </button>
+                        <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8, color: "#e06c75" }} onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void deleteOwn(target); }}>
+                          <Trash2 size={15} /> 删除作品
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             {mineSection === "favorites" && (

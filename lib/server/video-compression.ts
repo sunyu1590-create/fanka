@@ -94,6 +94,7 @@ export type VideoCompressionResult = {
   compressed: boolean;
   width: number | null;
   height: number | null;
+  posterBuffer: Buffer | null;
 };
 
 /**
@@ -120,12 +121,38 @@ export async function compressUploadedVideo(
       compressed: false,
       width: null,
       height: null,
+      posterBuffer: null,
     };
   }
 
   const token = crypto.randomUUID();
   const inPath = path.join(os.tmpdir(), `heika-vin-${token}.${inputExt}`);
   const outPath = path.join(os.tmpdir(), `heika-vout-${token}.mp4`);
+  const posterPath = path.join(os.tmpdir(), `heika-vposter-${token}.webp`);
+
+  const extractPoster = async (videoFile: string, durationSec: number | null): Promise<Buffer | null> => {
+    const seekSec = durationSec && durationSec > 1 ? "0.5" : "0";
+    try {
+      await execFileAsync(
+        "ffmpeg",
+        [
+          "-y",
+          "-ss", seekSec,
+          "-i", videoFile,
+          "-vframes", "1",
+          "-vf", "scale='min(960,iw)':-2",
+          "-c:v", "libwebp",
+          "-quality", "80",
+          posterPath,
+        ],
+        { timeout: 15_000, maxBuffer: 2 * 1024 * 1024 },
+      );
+      const buf = await readFile(posterPath);
+      return buf.byteLength > 0 ? buf : null;
+    } catch {
+      return null;
+    }
+  };
 
   try {
     await writeFile(inPath, source);
@@ -192,6 +219,7 @@ export async function compressUploadedVideo(
 
     const useOutput = outBuffer.byteLength > 0 && (outBuffer.byteLength < originalBytes || alreadyCompact);
     if (!useOutput) {
+      const posterBuffer = await extractPoster(inPath, meta.durationSec);
       return {
         buffer: source,
         ext: inputExt,
@@ -201,10 +229,12 @@ export async function compressUploadedVideo(
         compressed: false,
         width: meta.width,
         height: meta.height,
+        posterBuffer,
       };
     }
 
     const finalMeta = await probeVideo(outPath);
+    const posterBuffer = await extractPoster(outPath, finalMeta.durationSec ?? meta.durationSec);
     return {
       buffer: outBuffer,
       ext: "mp4",
@@ -214,6 +244,7 @@ export async function compressUploadedVideo(
       compressed: outBuffer.byteLength < originalBytes,
       width: finalMeta.width ?? meta.width,
       height: finalMeta.height ?? meta.height,
+      posterBuffer,
     };
   } catch {
     return {
@@ -225,11 +256,13 @@ export async function compressUploadedVideo(
       compressed: false,
       width: null,
       height: null,
+      posterBuffer: null,
     };
   } finally {
     await Promise.all([
       unlink(inPath).catch(() => undefined),
       unlink(outPath).catch(() => undefined),
+      unlink(posterPath).catch(() => undefined),
     ]);
   }
 }

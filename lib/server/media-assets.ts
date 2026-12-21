@@ -152,7 +152,19 @@ export async function rebuildPostMedia(
 
   if (paths.length) {
     const rows = paths.map((storage_path, sort_order) => {
-      if (isVideoMediaPath(storage_path)) return { post_id: postId, storage_path, sort_order };
+      if (isVideoMediaPath(storage_path)) {
+        const asset = assetRows.get(storage_path);
+        const prev = previousByPath.get(storage_path);
+        return {
+          post_id: postId,
+          storage_path,
+          sort_order,
+          thumbnail_path: asset?.thumbnail_path || prev?.thumbnail_path || null,
+          retina_thumbnail_path: asset?.retina_thumbnail_path || prev?.retina_thumbnail_path || null,
+          width: asset?.width ?? prev?.width ?? null,
+          height: asset?.height ?? prev?.height ?? null,
+        };
+      }
       const asset = assetRows.get(storage_path);
       const prev = previousByPath.get(storage_path);
       const derived = derivedVariantPaths(storage_path);

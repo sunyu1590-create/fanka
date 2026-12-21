@@ -88,6 +88,8 @@ export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partia
     ...imagesOnly.map(retinaUrl),
   ];
   const videos = videosOnly.map((item) => mediaUrls?.get(item.storage_path) || mediaRoute(item.storage_path));
+  const videoPosterPath = videosOnly[0]?.thumbnail_path || videosOnly[0]?.retina_thumbnail_path || null;
+  const videoPoster = videoPosterPath ? (mediaUrls?.get(videoPosterPath) || mediaRoute(videoPosterPath)) : undefined;
   // 与 images 一一对应的像素尺寸。老数据（直接存绝对地址的 image_url）没有尺寸，
   // 用 null 占位，前端据此退回统一比例而不是猜一个错误的宽高比。
   const imageSizes = [
@@ -122,6 +124,7 @@ export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partia
     mediaResolved: !partial,
     video: videos[0],
     videos: videos.length ? videos : undefined,
+    videoPoster,
     author: row.profiles?.nickname || "黑卡编辑部",
     authorId: row.author_id || undefined,
     authorAvatar: row.profiles?.avatar_url || undefined,

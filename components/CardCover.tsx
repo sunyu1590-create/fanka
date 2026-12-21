@@ -152,7 +152,7 @@ export default function CardCover({
             onPointerDown={(e) => onPointerDown?.(e.currentTarget)}
             onClick={openDetail}
           >
-            {hasVisual && !imgFailed && (
+            {source && !imgFailed && (
               <ProgressiveImage
                 key={retryAttempt}
                 src={retrySource || source || ""}
@@ -172,9 +172,10 @@ export default function CardCover({
               <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" onLoadedMetadata={(event) => {
                 const { videoWidth, videoHeight } = event.currentTarget;
                 if (videoWidth > 0 && videoHeight > 0) setNaturalRatio(videoWidth / videoHeight);
+                setLayoutReady(true);
               }} />
             )}
-            {imgFailed && hasVisual && (
+            {imgFailed && source && (
               <span className="unified-cover-error">图片暂时无法加载</span>
             )}
             {/* 封面表层元素：分类标签、评分等，绝对定位跟随图片容器 */}
@@ -189,7 +190,7 @@ export default function CardCover({
           </a>
         ) : (
           <button type="button" className="unified-cover-link" aria-label={ariaLabel || `打开${title || "内容"}`} onPointerDown={(event) => onPointerDown?.(event.currentTarget)} onClick={openWithoutRoute}>
-            {hasVisual && !imgFailed && (
+            {source && !imgFailed && (
               <ProgressiveImage
                 key={retryAttempt}
                 src={retrySource || source || ""}
@@ -209,9 +210,10 @@ export default function CardCover({
               <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" onLoadedMetadata={(event) => {
                 const { videoWidth, videoHeight } = event.currentTarget;
                 if (videoWidth > 0 && videoHeight > 0) setNaturalRatio(videoWidth / videoHeight);
+                setLayoutReady(true);
               }} />
             )}
-            {imgFailed && hasVisual && (
+            {imgFailed && source && (
               <span className="unified-cover-error">图片暂时无法加载</span>
             )}
             {overlay}
@@ -223,7 +225,7 @@ export default function CardCover({
             )}
           </button>
         )}
-        {imgFailed && hasVisual && (
+        {imgFailed && source && (
           <button type="button" className="unified-cover-retry" onClick={retryImage}>
             重试
           </button>

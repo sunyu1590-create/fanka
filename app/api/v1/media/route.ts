@@ -286,9 +286,19 @@ export async function POST(req: NextRequest) {
         }, { onConflict: "user_id,task_key" });
         throw new ApiError(502, "视频存储校验失败，请重试");
       }
+      let posterStoragePath: string | null = null;
+      if (optimized.posterBuffer && optimized.posterBuffer.byteLength > 0) {
+        const candidatePoster = `${user!.id}/${uploadId}-poster.webp`;
+        const { error: posterErr } = await db.storage.from("post-covers").upload(candidatePoster, optimized.posterBuffer, {
+          contentType: "image/webp",
+          upsert: true,
+          cacheControl: "31536000",
+        });
+        if (!posterErr) posterStoragePath = candidatePoster;
+      }
       const { error: assetError } = await upsertMediaAsset(db, {
         userId: user!.id, uploadId, storagePath: videoPath,
-        thumbnailPath: null, retinaPath: null,
+        thumbnailPath: posterStoragePath, retinaPath: posterStoragePath,
         width: optimized.width, height: optimized.height,
         byteSize: optimized.finalBytes, mimeType: optimized.mimeType, checksum,
         clientType, clientVersion,
@@ -305,6 +315,8 @@ export async function POST(req: NextRequest) {
       return {
         path: videoPath,
         url: `/api/v1/media?path=${encodeURIComponent(videoPath)}&redirect=1`,
+        poster_path: posterStoragePath,
+        poster_url: posterStoragePath ? `/api/v1/media?path=${encodeURIComponent(posterStoragePath)}&redirect=1` : null,
         mime_type: optimized.mimeType,
         byte_size: optimized.finalBytes,
         original_byte_size: optimized.originalBytes,
