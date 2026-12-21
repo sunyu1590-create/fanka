@@ -17,22 +17,31 @@ export async function getVideoBetaAccess(userId: string): Promise<{
   if (!userId) return { allowed: false, source: null };
   const admin = adminClient();
 
-  const { data: profile } = await admin
+  const { data: profile, error: profileError } = await admin
     .from("profiles")
-    .select("role,is_official")
+    .select("role")
     .eq("id", userId)
     .maybeSingle();
 
+  if (profileError) {
+    console.warn("[video-beta] profile lookup failed:", profileError.message);
+  }
+
   const role = String(profile?.role || "").toLowerCase();
-  if (role === "admin" || role === "super_admin" || Boolean((profile as { is_official?: boolean } | null)?.is_official)) {
+  if (role === "admin" || role === "super_admin") {
     return { allowed: true, source: "admin" };
   }
 
-  const { data: grant } = await admin
+  const { data: grant, error: grantError } = await admin
     .from("video_beta_grants")
     .select("source,revoked_at")
     .eq("user_id", userId)
     .maybeSingle();
+
+  if (grantError) {
+    console.warn("[video-beta] grant lookup failed:", grantError.message);
+    return { allowed: false, source: null };
+  }
 
   if (grant && !grant.revoked_at) {
     const src = grant.source === "admin" || grant.source === "invite" ? grant.source : "manual";

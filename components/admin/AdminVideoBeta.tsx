@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Check, Copy, KeyRound, Plus, RefreshCw, Search, ShieldCheck, Trash2, Video } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { userMessage } from "@/lib/user-message";
+import { useAdminToastSync } from "./AdminUIKit";
 
 type BetaGrant = {
   user_id: string;
@@ -19,7 +20,7 @@ type BetaGrant = {
 type BetaCode = {
   id: string;
   label: string | null;
-  status: "unused" | "used" | "disabled";
+  status: "unused" | "redeemed" | "disabled";
   redeemed_by: string | null;
   redeemed_by_name: string | null;
   redeemed_at: string | null;
@@ -41,6 +42,7 @@ export default function AdminVideoBeta({ onNotice }: { onNotice?: (text: string)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
+  useAdminToastSync(feedback, error);
 
   // 手动授权
   const [userQuery, setUserQuery] = useState("");
@@ -385,8 +387,8 @@ export default function AdminVideoBeta({ onNotice }: { onNotice?: (text: string)
                 <span className="ab-row__title">
                   {c.label || "视频 Beta 邀请码"}
                   {" "}
-                  <span className={`ab-chip ${c.status === "unused" ? "ok" : c.status === "used" ? "" : "warn"}`}>
-                    {c.status === "unused" ? "未使用" : c.status === "used" ? "已核销" : "已停用"}
+                  <span className={`ab-chip ${c.status === "unused" ? "ok" : c.status === "redeemed" ? "" : "warn"}`}>
+                    {c.status === "unused" ? "未使用" : c.status === "redeemed" ? "已核销" : "已停用"}
                   </span>
                 </span>
                 <span className="ab-row__meta">

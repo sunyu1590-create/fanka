@@ -8181,7 +8181,7 @@ export default function Community({
                     <span className="composer-route-icon">{composerCheckPhase === "checking" ? <RefreshCw size={16} className="composer-check-spinner"/> : writeChannel === "ai" ? <Sparkles size={17}/> : <Compass size={17}/>}</span>
                     <div className="composer-route-copy">
                       <strong>{composerCheckPhase === "checking" ? "正在检查内容" : composerCheckPhase === "failed" ? "内容检查暂时失败" : composerRouteLocked ? "修改将沿用原分类" : writeChannel === "ai" ? `AI 空间 · ${AI_CONTENT_TYPE_LABELS[writeContentType]}` : `社区精选 · ${writeTag}`}</strong>
-                      <small>{composerCheckPhase === "failed" ? "已编辑内容完整保留，再次点击发布即可重试。" : composerRouteLocked ? "已发布内容的分类不随编辑改变。" : "发布时将自动完成分类与审核，需要调整可在「更多发布设置」里改。"}</small>
+                      {composerCheckPhase === "failed" && <small>已编辑内容完整保留，点击发布重试</small>}
                     </div>
                   </div>
                 </section>}
@@ -8192,7 +8192,7 @@ export default function Community({
                 </section>}
                 <ComposerTextEditor title={title} body={body} error={composerValidation} onTitle={changeComposerTitle} onBody={changeComposerBody} onPasteFiles={(files) => void chooseComposerImages(files)} onInsertInlineImage={insertComposerInlineImage}/>
                 <section className={`ai-workbench-demo${aiWorkbenchOpen ? " is-open" : ""}`} aria-label="AI 创作工作台">
-                  <button type="button" className="ai-workbench-trigger" aria-expanded={aiWorkbenchOpen} onClick={() => setAiWorkbenchOpen((open) => !open)}><span><Sparkles size={17}/><strong>AI 创作工作台</strong></span><small>{aiWorkbenchOpen ? "收起工作台" : "润色、扩写、标题与话题建议"}</small><ChevronDown size={17}/></button>
+                  <button type="button" className="ai-workbench-trigger" aria-expanded={aiWorkbenchOpen} onClick={() => setAiWorkbenchOpen((open) => !open)}><span><Sparkles size={17}/><strong>AI 创作工作台</strong></span><ChevronDown size={17}/></button>
                   {aiWorkbenchOpen && <div className="ai-workbench-body">
                     <div className="ai-workbench-modes">{([["outline", "生成提纲"], ["title", "标题建议"], ["polish", "润色正文"], ["continue", "续写正文"], ["topics", "推荐话题"]] as const).map(([mode, label]) => <button type="button" className={aiWorkbenchMode === mode ? "selected" : ""} key={mode} onClick={() => { setAiWorkbenchMode(mode); setAiWorkbenchOutput(""); setAiMultiResults([]); setAiWorkbenchMessages([]); setAiWorkbenchPrompt(""); setAiResultApplied(false); }}>{label}</button>)}</div>
                     <div className="ai-workbench-model-bar">
@@ -8262,10 +8262,7 @@ export default function Community({
                 </div>
                 <div className="composer-column composer-column-aside">
                 <div className="composer-aside-head">
-                  <div>
-                    <span className="composer-aside-eyebrow">配图、附件与发布配置</span>
-                    <strong>创作配套工作台</strong>
-                  </div>
+                  <strong>媒体与设置</strong>
                   <div className="composer-readiness-pills" aria-label="创作就绪状态">
                     <span className={title.trim() ? "is-ready" : ""}>标题</span>
                     <span className={body.trim() ? "is-ready" : ""}>正文</span>
@@ -8299,22 +8296,19 @@ export default function Community({
                   <div className="composer-media-choices" role="group" aria-label="媒体类型">
                     <label className={`composer-media-choice${composerImages.length ? " selected" : ""}${composerImages.length >= 9 ? " disabled" : ""}`}>
                       <input type="file" accept="image/*,.heic,.heif,.avif,.bmp,.tif,.tiff,.jfif,.webp,.png,.jpg,.jpeg,.gif,.ico" multiple disabled={uploadingImages || composerImages.length >= 9} onChange={(event) => { void chooseComposerImages(event.target.files); event.currentTarget.value = ""; }} />
-                      <span className="composer-media-choice-icon"><ImagePlus size={20}/></span>
-                      <span className="composer-media-choice-copy"><strong>图片与封面</strong><small>{composerImages.length >= 9 ? "已达上限" : composerImages.length ? `已选 ${composerImages.length}/9` : "自动转 WebP"}</small></span>
-                      <span className="composer-media-choice-mark">{composerImages.length ? `${composerImages.length}/9` : "选择"}</span>
+                      <span className="composer-media-choice-icon"><ImagePlus size={18}/></span>
+                      <span className="composer-media-choice-copy"><strong>图片</strong><small>{composerImages.length}/9</small></span>
                     </label>
                     {videoBetaAccess.allowed ? (
-                      <label className={`composer-media-choice${composerVideo?.status === "ready" ? " selected" : ""}`}>
+                      <label className={`composer-media-choice video${composerVideo?.status === "ready" ? " selected" : ""}`}>
                         <input type="file" accept="video/mp4,video/webm,.mp4,.webm" disabled={isPublishing || composerVideo?.status === "uploading"} onChange={(event) => { void chooseComposerVideo(event.target.files); event.currentTarget.value = ""; }} />
-                        <span className="composer-media-choice-icon"><Video size={20}/></span>
-                        <span className="composer-media-choice-copy"><strong>视频（Beta）</strong><small>{composerVideo?.status === "ready" ? "已就绪" : composerVideo?.status === "uploading" ? (composerVideo.phase === "compressing" ? "压制中…" : `${composerVideo.progress}%`) : "MP4/WebM ≤200MB"}</small></span>
-                        <span className="composer-media-choice-mark">{composerVideo?.status === "ready" ? "替换" : "选择"}</span>
+                        <span className="composer-media-choice-icon"><Video size={18}/></span>
+                        <span className="composer-media-choice-copy"><strong>视频 (Beta)</strong><small>{composerVideo?.status === "ready" ? "已就绪" : composerVideo?.status === "uploading" ? (composerVideo.phase === "compressing" ? "压制中…" : `${composerVideo.progress}%`) : "MP4 / WebM"}</small></span>
                       </label>
                     ) : (
-                      <button type="button" className="composer-media-choice is-locked" onClick={() => { if (!accountId) { toast("请先登录后再申请或解锁视频 Beta"); return; } setVideoGateOpen((v) => !v); }}>
-                        <span className="composer-media-choice-icon"><Video size={20}/></span>
-                        <span className="composer-media-choice-copy"><strong>视频（Beta）</strong><small>{videoBetaAccess.checked ? "输入邀请码解锁" : "检查权限中…"}</small></span>
-                        <span className="composer-media-choice-mark">解锁</span>
+                      <button type="button" className="composer-media-choice video is-locked" onClick={() => { if (!accountId) { toast("请先登录后再申请或解锁视频 Beta"); return; } setVideoGateOpen((v) => !v); }}>
+                        <span className="composer-media-choice-icon"><Video size={18}/></span>
+                        <span className="composer-media-choice-copy"><strong>视频 (Beta)</strong><small>{videoBetaAccess.checked ? "邀请码解锁" : "检查中…"}</small></span>
                       </button>
                     )}
                   </div>
@@ -8389,16 +8383,13 @@ export default function Community({
                   {accountId && (
                     <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}>
                       <span>关联应用</span>
-                      <small>{writeLinkedApps.length ? `已挂载 ${writeLinkedApps.length} 款黑卡应用` : "挂载黑卡应用中心作品卡片"}</small>
+                      <small>{writeLinkedApps.length ? `已选 ${writeLinkedApps.length}` : "未选择"}</small>
                       <ChevronRight size={16}/>
                     </button>
                   )}
                   <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}><span>更多发布设置</span><small>{writeTag}{writeSeriesId ? " · 已选合集" : ""}{helpPost && writeChannel === "community" ? " · 求助帖" : ""}{pollQuestion.trim() ? " · 已加投票" : ""}</small><ChevronRight size={16}/></button>
                 </div>
                 {!composerEditingPublished && (composerImages.length > 0 || title || body || state.own.some((item) => item.id === editing && item.status === "draft")) && <button type="button" className="composer-discard" onClick={() => void discardComposerDraft()}>删除草稿</button>}
-                <p className="fineprint">
-                  {accountId ? "草稿先保留在此设备；云端同步状态请查看底部提示。" : "草稿保存在此设备；登录后可发布并同步到云端。"}
-                </p>
                 </div>
                 </div>
               </div>
@@ -8426,17 +8417,16 @@ export default function Community({
                   {writeChannel === "ai" ? "AI 分类" : "分类"}
                   <ChoiceSelect label={writeChannel === "ai" ? "AI 分类" : "分类"} value={writeTag} onChange={(value) => { markComposerTagTouched(); setWriteTag(value); }} options={(writeChannel === "ai" ? aiCategories.filter((item) => item.kind === "category").map((item) => item.name) : communityCategories).map((tag) => ({value:tag,label:tag}))}/>
                 </label>
-                {accountId && <label className="composer-series-field"><span className="composer-setting-label-row">加入合集<button type="button" className="composer-help-tip-btn" aria-label="查看合集说明" onClick={(e) => { e.preventDefault(); setComposerHelpTip("series"); }}>?</button></span><ChoiceSelect label="加入合集" value={writeSeriesId} onChange={setWriteSeriesId} options={[{value:"",label:"暂不加入合集"},...creatorSeries.map((series) => ({value:series.id,label:series.title}))]}/></label>}
+                {accountId && <label className="composer-series-field"><span>加入合集</span><ChoiceSelect label="加入合集" value={writeSeriesId} onChange={setWriteSeriesId} options={[{value:"",label:"暂不加入合集"},...creatorSeries.map((series) => ({value:series.id,label:series.title}))]}/></label>}
                 {accountId && <PostAppLinker selected={writeLinkedApps} onChange={setWriteLinkedApps} />}
                 <div className="composer-advanced">
                   <div className="composer-advanced-content">
                 {writeChannel === "community" && <section className="composer-help-editor" aria-label="求助帖设置">
-                  <div className="composer-section-heading"><span><strong>求助帖</strong><button type="button" className="composer-help-tip-btn" aria-label="查看求助帖规则" onClick={() => setComposerHelpTip("help")}>?</button></span><span>{helpPost ? "已开启" : "可选"}</span></div>
-                  <label className="composer-help-toggle"><input type="checkbox" checked={helpPost} onChange={(event) => setHelpPost(event.target.checked)}/><span>设为求助帖，让社区成员在限时内回答</span></label>
-                  {helpPost && <p className="composer-help-note">自动删除前会通过站内通知提醒；到期作品归档保留 30 天。求助帖不接受无意义回复，请尽量写清问题和已有尝试。</p>}
+                  <div className="composer-section-heading"><span><strong>求助帖</strong></span><span>{helpPost ? "已开启" : "可选"}</span></div>
+                  <label className="composer-help-toggle"><input type="checkbox" checked={helpPost} onChange={(event) => setHelpPost(event.target.checked)}/><span>设为求助帖</span></label>
                 </section>}
                 {writeChannel === "community" && <section className="composer-poll-editor" aria-label="添加投票">
-                  <div className="composer-section-heading"><span><strong>互动投票</strong><button type="button" className="composer-help-tip-btn" aria-label="查看互动投票说明" onClick={() => setComposerHelpTip("poll")}>?</button></span><span>{pollQuestion.trim() ? "已添加" : "可选"}</span></div>
+                  <div className="composer-section-heading"><span><strong>互动投票</strong></span><span>{pollQuestion.trim() ? "已添加" : "可选"}</span></div>
                   <input className="composer-poll-question" value={pollQuestion} maxLength={180} onChange={(event) => setPollQuestion(event.target.value)} placeholder="输入投票问题" aria-label="投票问题" />
                   <div className="composer-poll-options">{pollOptions.map((option, index) => <div key={index}><span>{index + 1}</span><input value={option} maxLength={80} onChange={(event) => setPollOptions((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} placeholder={`选项 ${index + 1}`} aria-label={`投票选项 ${index + 1}`} />{pollOptions.length > 2 && <button type="button" aria-label={`删除选项 ${index + 1}`} onClick={() => setPollOptions((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X size={15}/></button>}</div>)}</div>
                   {pollOptions.length < 4 && <button type="button" className="composer-poll-add" onClick={() => setPollOptions((current) => [...current, ""])}><Plus size={14}/>添加选项</button>}
@@ -8491,7 +8481,7 @@ export default function Community({
                 <p className="composer-outcome-hint">{composerOutcome.kind === "pending_review" ? "审核完成后会通过站内通知告知你。" : "作品现在已对读者公开。"}</p>
               </div>
             </div>}
-            {modal === "write" && <footer className="composer-footer"><span><strong role="status">{composerMediaLoadFailed ? "附件列表读取失败" : draftSyncError || (draftLocalState === "saving" ? "正在保存到本机…" : draftLocalState === "saved" ? "已保存到本机" : draftLocalState === "error" ? "本机保存失败" : "自动保存草稿")}</strong>{composerMediaLoadFailed && <button type="button" className="composer-save-retry" disabled={uploadingImages} onClick={()=>void reloadComposerMedia()}>重试读取附件</button>}{draftSyncError && <button type="button" className="composer-save-retry" onClick={()=>setDraftRetry(value=>value+1)}>重试保存</button>}<small>提交后进入人工审核</small></span><button type="button" className="composer-markdown-optimize" onClick={() => void optimizeMarkdown()} disabled={markdownOptimizeBusy || isPublishing || !body.trim()}><Wand2 size={15} aria-hidden="true"/>{markdownOptimizeBusy ? "优化中…" : "Markdown 优化"}</button><button className="primary-button composer-publish-button" disabled={isPublishing || draftSaving || (!!resumeTaskKey && runningTaskKeys.includes(resumeTaskKey))} onClick={handlePublishClick}><ArrowUpRight size={15} aria-hidden="true"/>{composerSuggestion?.checking ? "正在检查内容…" : isPublishing ? "正在提交…" : resumeTaskKey && runningTaskKeys.includes(resumeTaskKey) ? "正在发布…" : resumeTaskKey ? "重新发布" : composerEditingPublished ? "保存修改" : "发布内容"}</button></footer>}
+            {modal === "write" && <footer className="composer-footer"><span><strong role="status">{composerMediaLoadFailed ? "附件列表读取失败" : draftSyncError || (draftLocalState === "saving" ? "正在保存…" : draftLocalState === "saved" ? "已保存草稿" : draftLocalState === "error" ? "保存失败" : "自动保存")}</strong>{composerMediaLoadFailed && <button type="button" className="composer-save-retry" disabled={uploadingImages} onClick={()=>void reloadComposerMedia()}>重试读取附件</button>}{draftSyncError && <button type="button" className="composer-save-retry" onClick={()=>setDraftRetry(value=>value+1)}>重试保存</button>}</span><button type="button" className="composer-markdown-optimize" onClick={() => void optimizeMarkdown()} disabled={markdownOptimizeBusy || isPublishing || !body.trim()}><Wand2 size={15} aria-hidden="true"/>{markdownOptimizeBusy ? "优化中…" : "Markdown 优化"}</button><button className="primary-button composer-publish-button" disabled={isPublishing || draftSaving || (!!resumeTaskKey && runningTaskKeys.includes(resumeTaskKey))} onClick={handlePublishClick}><ArrowUpRight size={15} aria-hidden="true"/>{composerSuggestion?.checking ? "检查中…" : isPublishing ? "提交中…" : resumeTaskKey && runningTaskKeys.includes(resumeTaskKey) ? "发布中…" : resumeTaskKey ? "重新发布" : composerEditingPublished ? "保存修改" : "发布"}</button></footer>}
           </div>
         </div>
       )}

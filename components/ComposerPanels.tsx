@@ -205,7 +205,7 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
           <button type="button" role="tab" aria-selected={mode === "split"} className={`composer-split-tab${mode === "split" ? " selected" : ""}`} onClick={() => setMode("split")}>分栏对照</button>
         </div>
         <span className="composer-body-stat">
-          {bodyWords > 0 ? `${bodyWords} 字 · 约 ${readingMinutes} 分钟阅读` : "0 字 · 支持粘贴截图与富文本自动转 Markdown"}
+          {bodyWords > 0 ? `${bodyWords} 字 · ${readingMinutes}m` : "0 字"}
         </span>
       </div>
 
@@ -252,7 +252,7 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
       {mode === "write" ? (
         <label className="composer-body-field">
           <span className="sr-only">正文</span>
-          <textarea ref={bodyRef} value={body} onChange={(event) => onBody(event.target.value)} onKeyDown={handleBodyKeyDown} onPaste={handlePaste} maxLength={5000} rows={8} placeholder={"写下你想分享的内容…\n\n支持 Markdown：**加粗**（Ctrl+B）、## 小标题、> 引用、- 列表、[链接](https://)（Ctrl+K），也可直接粘贴截图"} aria-label="正文" aria-invalid={error === "body"} />
+          <textarea ref={bodyRef} value={body} onChange={(event) => onBody(event.target.value)} onKeyDown={handleBodyKeyDown} onPaste={handlePaste} maxLength={5000} rows={8} placeholder="写下你想分享的内容…" aria-label="正文" aria-invalid={error === "body"} />
         </label>
       ) : mode === "split" ? (
         <div className="composer-body-split">
@@ -272,8 +272,7 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
     </div>
     {error === "body" && <p role="alert" className="composer-field-error">请填写正文。</p>}
     <p className="composer-body-foot">
-      <span>{body.length}/5000 · 快捷键 Ctrl+B 加粗 / Ctrl+K 链接</span>
-      <span>站外链接会先跳到风险提示页</span>
+      <span>{body.length}/5000</span>
     </p>
   </section>;
 });
@@ -342,8 +341,8 @@ export const ComposerAttachments = memo(function ComposerAttachments({ items, qu
   const total = items.reduce((sum, item) => sum + item.size, 0);
   return <section className="composer-attachments" aria-label="附件">
     <div className="composer-section-heading">
-      <span><strong>附件</strong><small>安装包、压缩包、PDF、文档 · 最多 {MAX_ATTACHMENT_FILES} 个，单个 30 MB，合计 50 MB</small></span>
-      <span>{quota ? (quota.is_unlimited || quota.limit === null ? "超级管理员 · 今日无限 (∞)" : `今日剩余 ${quota.remaining}/${quota.limit}`) : "名额查询中"}</span>
+      <span><strong>附件</strong><small>{items.length}/{MAX_ATTACHMENT_FILES}</small></span>
+      <span>{quota ? (quota.is_unlimited || quota.limit === null ? "无限 ∞" : `剩余 ${quota.remaining}/${quota.limit}`) : "…"}</span>
     </div>
     {items.length > 0 && <ul className="composer-attachment-list">
       {items.map((item) => <li key={item.path}>
