@@ -314,6 +314,40 @@ export default function AppsPublishClient() {
   const [appIconUrl, setAppIconUrl] = useState("");
   const [appCoverUrl, setAppCoverUrl] = useState("");
   const [screenshots, setScreenshots] = useState<string[]>([]);
+  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
+  const localPreviewUrlsRef = useRef<string[]>([]);
+
+  const registerLocalPreview = useCallback((remoteUrl: string, file: Blob | File) => {
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      localPreviewUrlsRef.current.push(objectUrl);
+      setLocalPreviews((prev) => ({ ...prev, [remoteUrl]: objectUrl }));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const resolvePreviewUrl = useCallback(
+    (url: string | null | undefined) => {
+      const trimmed = url?.trim();
+      if (!trimmed) return null;
+      return localPreviews[trimmed] || trimmed;
+    },
+    [localPreviews],
+  );
+
+  useEffect(() => {
+    return () => {
+      for (const blobUrl of localPreviewUrlsRef.current) {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          /* ignore */
+        }
+      }
+      localPreviewUrlsRef.current = [];
+    };
+  }, []);
   const [appDesc, setAppDesc] = useState("");
   const [featureItems, setFeatureItems] = useState<string[]>([]);
   const [newFeatureInput, setNewFeatureInput] = useState("");
@@ -713,8 +747,10 @@ export default function AppsPublishClient() {
       const summary = didCompress
         ? `原 ${formatFileSize(originalBytes)} → 已压缩至 ${formatFileSize(compressedBytes)}`
         : formatFileSize(compressedBytes);
+      const mediaUrl = `/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`;
+      registerLocalPreview(mediaUrl, readyFile);
       return {
-        url: `/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`,
+        url: mediaUrl,
         summary,
       };
     } catch (e) {
@@ -777,7 +813,9 @@ export default function AppsPublishClient() {
         target: { kind: "staging" },
         onProgress: (p) => setUploadPercent(p.percent),
       });
-      setAppVideoUrl(`/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`);
+      const videoMediaUrl = `/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`;
+      registerLocalPreview(videoMediaUrl, file);
+      setAppVideoUrl(videoMediaUrl);
 
       let posterNote = "";
       if (!appCoverUrl && meta.posterFile) {
@@ -789,7 +827,9 @@ export default function AppsPublishClient() {
           target: { kind: "staging" },
         }).catch(() => null);
         if (posterUp?.path) {
-          setAppCoverUrl(`/api/v1/media?path=${encodeURIComponent(posterUp.path)}&redirect=1`);
+          const posterUrl = `/api/v1/media?path=${encodeURIComponent(posterUp.path)}&redirect=1`;
+          registerLocalPreview(posterUrl, meta.posterFile);
+          setAppCoverUrl(posterUrl);
           posterNote = "，已自动生成封面";
         }
       }
@@ -1173,13 +1213,14 @@ export default function AppsPublishClient() {
       <AppGallery
         appName={appName.trim() || "未命名应用"}
         tagline={appTagline.trim() || "一句话亮点"}
-        coverUrl={appCoverUrl.trim() || null}
-        screenshots={screenshots}
+        coverUrl={resolvePreviewUrl(appCoverUrl)}
+        screenshots={screenshots.map((u) => resolvePreviewUrl(u) || u)}
+        videoUrl={resolvePreviewUrl(appVideoUrl)}
         features={cleanFeatures}
       />
       <div className="apps-card featured-hairline" style={{ pointerEvents: "none" }}>
         <div style={{ display: "flex", gap: 11, alignItems: "center" }}>
-          <AppImage src={appIconUrl.trim() || null} alt={appName || "图标"} squircle fallbackSize={20} style={{ width: 46, height: 46, objectFit: "cover" }} />
+          <AppImage src={resolvePreviewUrl(appIconUrl)} alt={appName || "图标"} squircle fallbackSize={20} style={{ width: 46, height: 46, objectFit: "cover" }} />
           <div style={{ minWidth: 0, flex: 1 }}>
             <strong style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{appName.trim() || "未命名应用"}</strong>
             <span style={{ fontSize: 12, color: "var(--apps-ink-2)", display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -2007,7 +2048,7 @@ export default function AppsPublishClient() {
                         }}
                       >
                         <AppImage
-                          src={appIconUrl || null}
+                          src={resolvePreviewUrl(appIconUrl)}
                           alt="应用图标"
                           squircle
                           fallbackSize={22}
@@ -2058,7 +2099,7 @@ export default function AppsPublishClient() {
                       >
                         <div className="apps-upload-cover-preview">
                           <AppImage
-                            src={appCoverUrl || null}
+                            src={resolvePreviewUrl(appCoverUrl)}
                             alt="应用封面"
                             fallbackSize={22}
                             style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 8 }}
@@ -2140,7 +2181,7 @@ export default function AppsPublishClient() {
                         {screenshots.map((url, idx) => (
                           <div key={`${url}-${idx}`} className="apps-shot-item">
                             <div className="apps-shot-thumb-wrap">
-                              <AppImage src={url} alt={`展示图 ${idx + 1}`} className="apps-shot-thumb" fallbackSize={18} />
+                              <AppImage src={resolvePreviewUrl(url)} alt={`展示图 ${idx + 1}`} className="apps-shot-thumb" fallbackSize={18} />
                               <span className={idx === 0 ? "apps-badge-gold apps-shot-badge" : "apps-shot-badge"}>
                                 {idx === 0 ? "首图" : `#${idx + 1}`}
                               </span>

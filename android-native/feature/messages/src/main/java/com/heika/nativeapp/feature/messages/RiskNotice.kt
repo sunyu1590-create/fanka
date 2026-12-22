@@ -202,6 +202,7 @@ private val SHARE_TYPE_LABEL = mapOf(
     "ai_tool" to "AI 工具",
     "agent" to "智能体",
     "video" to "视频",
+    "comment" to "视频评论",
     "series" to "合集",
     "collection" to "合集",
     "ai_resource" to "AI 资源",

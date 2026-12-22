@@ -760,21 +760,15 @@ export default function ImageViewerHost() {
           <div className="hiv-pip-resize-nw" data-pip-resize="nw" title="拖拽边角无极缩放" />
           <div className="hiv-pip-head" onDoubleClick={(e) => { if (!(e.target as HTMLElement)?.closest?.("button")) cyclePipSize(); }}>
             <span className="hiv-pip-title">{currentItem.title || "小窗播放"}</span>
-            <div className="hiv-pip-size-group" role="group" aria-label="小窗大小">
-              {([["小", 220], ["中", 300], ["大", 400]] as const).map(([label, w]) => {
-                const active = Math.abs(pipWidth - w) < 35;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    className={`hiv-pip-size-btn${active ? " is-active" : ""}`}
-                    onClick={() => applyPipWidth(w)}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+            <button
+              type="button"
+              className="hiv-pip-size-btn is-active"
+              aria-label="切换小窗大小"
+              title="点击循环切换小 / 中 / 大"
+              onClick={cyclePipSize}
+            >
+              {pipWidth < 260 ? "小" : pipWidth < 350 ? "中" : "大"}
+            </button>
             <div className="hiv-pip-actions">
               <button type="button" className="hiv-pip-btn" aria-label="展开大图" onClick={() => setPipMode(false)}>
                 <Maximize2 size={14} />
@@ -936,26 +930,109 @@ export default function ImageViewerHost() {
         </div>
       )}
 
-      {!inPip && infoOpen && (
-        <div className="hiv-info-card" role="status" onClick={(event) => event.stopPropagation()}>
-          <div><strong>类型</strong><span>{isVideo ? "视频" : "图片"}</span></div>
-          {metaWidth > 0 && metaHeight > 0 && (
-            <div><strong>分辨率</strong><span>{metaWidth} × {metaHeight}</span></div>
-          )}
-          {isVideo && videoDuration > 0 && (
-            <div><strong>时长</strong><span>{formatTime(videoDuration)}</span></div>
-          )}
-          {metaBytes > 0 && (
-            <div>
-              <strong>体积</strong>
-              <span>
-                {formatFileSize(metaBytes)}
-                {savedPct > 0 ? `（已省 ${savedPct}%）` : ""}
-              </span>
+      {!inPip && infoOpen && (() => {
+        const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+        const ratioLabel = (() => {
+          if (metaWidth <= 0 || metaHeight <= 0) return "";
+          const g = gcd(metaWidth, metaHeight);
+          const rw = Math.round(metaWidth / g);
+          const rh = Math.round(metaHeight / g);
+          if (rw <= 21 && rh <= 21) return `${rw}:${rh}`;
+          return `${(metaWidth / metaHeight).toFixed(2)}:1`;
+        })();
+        const qualityBadge = (() => {
+          if (metaWidth <= 0 || metaHeight <= 0) return "";
+          const maxSide = Math.max(metaWidth, metaHeight);
+          const minSide = Math.min(metaWidth, metaHeight);
+          if (isVideo) {
+            if (minSide >= 2160) return "4K UHD";
+            if (minSide >= 1440) return "2K QHD";
+            if (minSide >= 1080) return "1080P FHD";
+            if (minSide >= 720) return "720P HD";
+            return `${minSide}P`;
+          }
+          const mp = (metaWidth * metaHeight) / 1_000_000;
+          return mp >= 1 ? `${mp.toFixed(1)} MP` : `${maxSide}px`;
+        })();
+        const formatLabel = (() => {
+          if (currentItem.mimeType) return currentItem.mimeType.replace(/^(image|video)\//i, "").toUpperCase();
+          const clean = originalUrl.split("?")[0].toLowerCase();
+          if (/\.m3u8$/.test(clean)) return "HLS 流媒体";
+          if (/\.mp4$/.test(clean)) return "MP4";
+          if (/\.webm$/.test(clean)) return "WebM";
+          if (/\.webp$/.test(clean)) return "WebP";
+          if (/\.avif$/.test(clean)) return "AVIF";
+          if (/\.png$/.test(clean)) return "PNG";
+          if (/\.jpe?g$/.test(clean)) return "JPEG";
+          if (/\.gif$/.test(clean)) return "GIF";
+          return isVideo ? "MP4 / 流媒体" : "高清图片";
+        })();
+        const durSec = videoDuration > 0 ? videoDuration : (currentItem.durationSec || 0);
+        const estBitrateKbps = currentItem.bitrateKbps
+          || (isVideo && metaBytes > 0 && durSec > 0 ? Math.round((metaBytes * 8) / durSec / 1000) : 0);
+        const hostLabel = (() => {
+          try {
+            return new URL(originalUrl, window.location.origin).hostname;
+          } catch {
+            return "heika.cloud";
+          }
+        })();
+        return (
+          <div className="hiv-info-card" role="status" onClick={(event) => event.stopPropagation()}>
+            <div className="hiv-info-head">
+              <b>{isVideo ? "视频详情" : "图片详情"}</b>
+              <span>{viewer.index + 1} / {viewer.items.length}</span>
             </div>
-          )}
-        </div>
-      )}
+            <div className="hiv-info-group-label">画质与规格</div>
+            <div><strong>格式</strong><span>{formatLabel}{currentItem.codec ? ` · ${currentItem.codec.toUpperCase()}` : ""}</span></div>
+            {metaWidth > 0 && metaHeight > 0 && (
+              <div><strong>分辨率</strong><span>{metaWidth} × {metaHeight}{qualityBadge ? ` · ${qualityBadge}` : ""}</span></div>
+            )}
+            {ratioLabel && (
+              <div><strong>画幅比例</strong><span>{ratioLabel}{metaWidth > metaHeight ? "（横屏）" : metaHeight > metaWidth ? "（竖屏）" : "（方形）"}</span></div>
+            )}
+            {isVideo && durSec > 0 && (
+              <div><strong>时长</strong><span>{formatTime(durSec)}</span></div>
+            )}
+            {isVideo && estBitrateKbps > 0 && (
+              <div><strong>平均码率</strong><span>{estBitrateKbps >= 1000 ? `${(estBitrateKbps / 1000).toFixed(2)} Mbps` : `${estBitrateKbps} Kbps`}</span></div>
+            )}
+            {isVideo && currentItem.fps && currentItem.fps > 0 && (
+              <div><strong>帧率</strong><span>{Math.round(currentItem.fps)} FPS</span></div>
+            )}
+            {isVideo && (
+              <div><strong>播放状态</strong><span>{videoRate}× 倍速 · {videoMuted ? "静音" : "有声"}{videoLoop ? " · 循环" : ""}</span></div>
+            )}
+            {metaBytes > 0 && (
+              <div>
+                <strong>文件体积</strong>
+                <span>
+                  {formatFileSize(metaBytes)}
+                  {savedPct > 0 ? `（已省 ${savedPct}%）` : ""}
+                </span>
+              </div>
+            )}
+            <div className="hiv-info-group-label">来源与上下文</div>
+            {currentItem.title && (
+              <div><strong>标题</strong><span className="hiv-info-ellipsis">{currentItem.title}</span></div>
+            )}
+            {currentItem.authorName && (
+              <div><strong>作者</strong><span>{currentItem.authorName}</span></div>
+            )}
+            {currentItem.publishedAt && (
+              <div><strong>发布时间</strong><span>{currentItem.publishedAt}</span></div>
+            )}
+            <div><strong>存储节点</strong><span>{hostLabel}</span></div>
+            <div className="hiv-info-actions">
+              <button type="button" onClick={() => void copyLink()}>复制链接</button>
+              <button type="button" onClick={() => void download()}>保存文件</button>
+              {currentItem.sourceUrl && (
+                <button type="button" onClick={() => { window.location.assign(currentItem.sourceUrl!); }}>查看原帖</button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {toastMsg && (
         <div className="hiv-toast" role="status" aria-live="polite">{toastMsg}</div>

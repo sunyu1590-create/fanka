@@ -741,18 +741,24 @@ fun HeikaLiquidGlassBox(
     val blurOnlyMode = !glassOn && motion.glass && hazeState != null
     val shaderActive = rememberLiquidGlassShaderEnabled() && !isMenuTier && hazeState != null && glassOn
 
-    // 液态模糊最高优先级：保留全量 backdrop hazeEffect 强模糊覆盖全部底层卡片/图片/文字，
-    // 同时校准至 22–34dp 黄金通透模糊区间，并与 AGSL 折射层正确父子串联，消除灰闷感。
+    // 液态模糊完全尊重用户滑块（拉到 0dp 时彻底关闭模糊，不再叠固定保底模糊层）
+    val userBlur = config.blurRadiusDp.coerceIn(0f, 56f)
     val resolvedBlur = when {
-        glassOn && isMenuTier -> (blurRadius?.value ?: config.blurRadiusDp).coerceIn(32f, 46f).dp
-        glassOn -> {
-            val base = blurRadius?.value ?: config.blurRadiusDp
-            val scale = if (blurRadius != null) (config.blurRadiusDp / 26f).coerceIn(0.85f, 1.55f) else 1f
-            (base * scale).coerceIn(22f, 40f).dp
+        userBlur <= 0.5f -> 0.dp
+        glassOn && isMenuTier -> {
+            val base = blurRadius?.value ?: userBlur
+            val scale = if (blurRadius != null) (userBlur / 26f).coerceIn(0f, 1.8f) else 1f
+            (base * scale).coerceIn(0f, 56f).dp
         }
-        blurOnlyMode -> if (isMenuTier) 32.dp else 24.dp
+        glassOn -> {
+            val base = blurRadius?.value ?: userBlur
+            val scale = if (blurRadius != null) (userBlur / 26f).coerceIn(0f, 1.8f) else 1f
+            (base * scale).coerceIn(0f, 56f).dp
+        }
+        blurOnlyMode -> userBlur.coerceIn(0f, 56f).dp
         else -> 0.dp
     }
+    val effectiveBlurEnabled = resolvedBlur > 0.5.dp
 
     val resolvedRefractionH = if (isMenuTier || !glassOn) 0.dp else {
         val baseH = refractionHeight?.value ?: 11f
@@ -783,29 +789,32 @@ fun HeikaLiquidGlassBox(
         isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.72f else 0.84f)
         isMenuTier -> (tintAlpha ?: if (dark) 0.90f else 0.96f)
         hazeState != null -> {
-            // 尊重用户统一液态玻璃设置，同时避免极低 tintAlpha 在视频/纯黑底上退化为纯透明线框。
-            val tuned = if (tintAlpha != null) {
-                (tintAlpha * 0.55f + config.tintAlpha * 0.45f)
+            // 完全尊重用户液态玻璃透明度滑块，取消高下限锁死，确保滑块拉低与 0 模糊时呈现真正通透无雾的玻璃质感
+            if (tintAlpha != null) {
+                (tintAlpha * 0.40f + config.tintAlpha * 0.60f)
             } else {
                 config.tintAlpha
             }
-            tuned.coerceAtLeast(if (dark) 0.28f else 0.42f)
         }
         else -> (tintAlpha ?: if (dark) 0.76f else 0.86f)
     }
     val effectiveAlpha = when {
-        isMenuTier -> rawAlpha.coerceIn(0.62f, 0.94f)
+        isMenuTier -> rawAlpha.coerceIn(0.42f, 0.92f)
         hazeState == null -> rawAlpha.coerceIn(if (dark) 0.64f else 0.78f, 0.94f)
-        !glassOn && blurOnlyMode -> rawAlpha.coerceIn(0.42f, 0.88f)
+        !glassOn && blurOnlyMode -> rawAlpha.coerceIn(0.20f, 0.88f)
         !glassOn -> rawAlpha.coerceIn(0.38f, 0.96f)
-        else -> rawAlpha.coerceIn(if (dark) 0.28f else 0.42f, if (dark) 0.68f else 0.78f)
+        else -> rawAlpha.coerceIn(0.02f, if (dark) 0.68f else 0.78f)
     }
 
-    // 轻盈冷白镜面提亮层：替代闷灰实底，呈现苹果液态玻璃的清透光感。
+    // 通透系数：模糊为 0 或用户调低底色浓度时，同步衰减白雾与渐变，避免“雾蒙蒙”的灰白底膜
+    val blurFactor = (resolvedBlur.value / 22f).coerceIn(0f, 1f)
+    val clarityScale = ((effectiveAlpha / 0.32f).coerceIn(0f, 1f) * 0.55f + blurFactor * 0.45f).coerceIn(0f, 1f)
+
+    // 轻盈冷白镜面提亮层：随通透度动态缩放，低模糊/低浓度下趋近纯透明
     val hazeSpecularTint = if (dark) {
-        Color(0xFFEAF3FF).copy(alpha = if (isMenuTier) 0.055f else 0.095f)
+        Color(0xFFEAF3FF).copy(alpha = (if (isMenuTier) 0.045f else 0.065f) * clarityScale)
     } else {
-        Color.White.copy(alpha = if (isMenuTier) 0.20f else 0.30f)
+        Color.White.copy(alpha = (if (isMenuTier) 0.14f else 0.18f) * clarityScale)
     }
 
     val glassSurfaceMod = Modifier
@@ -815,7 +824,7 @@ fun HeikaLiquidGlassBox(
             dark = dark,
             rimWidth = rimWidth,
             rimIntensity = config.rimBrightness * rimIntensity,
-            drawMeniscusSheen = drawMeniscusSheen && glassOn,
+            drawMeniscusSheen = drawMeniscusSheen && glassOn && clarityScale > 0.12f,
             baseBorderColor = borderColor ?: if (!dark) Color.Black.copy(alpha = 0.22f) else null,
             enabled = true,
         )
@@ -825,43 +834,43 @@ fun HeikaLiquidGlassBox(
         modifier = if (clipContent) modifier.then(glassSurfaceMod) else modifier,
     ) {
         if (hazeState != null && (glassOn || blurOnlyMode)) {
-            // 修复：底层增加轻量防透底垫色，防止视频播放帧刷新 / 跨页返回时 RenderEffect 偶发丢帧闪烁成纯透明。
-            val guardAlpha = if (isMenuTier) {
-                (effectiveAlpha * 0.72f).coerceAtLeast(if (dark) 0.58f else 0.72f)
-            } else {
-                (effectiveAlpha * 0.46f).coerceAtLeast(if (dark) 0.18f else 0.30f)
+            // 仅在开启模糊或菜单层时保留极轻垫色；0 模糊通透模式下不额外叠灰白垫底
+            val guardAlpha = when {
+                isMenuTier -> (effectiveAlpha * 0.62f).coerceAtLeast(if (dark) 0.42f else 0.56f)
+                !effectiveBlurEnabled -> 0f
+                else -> (effectiveAlpha * 0.24f * blurFactor).coerceIn(0f, if (dark) 0.12f else 0.18f)
             }
             Box(
                 Modifier
                     .matchParentSize()
                     .then(if (clipContent) Modifier else glassSurfaceMod)
-                    .background(baseColor.copy(alpha = guardAlpha))
+                    .then(if (guardAlpha > 0.002f) Modifier.background(baseColor.copy(alpha = guardAlpha)) else Modifier)
                     .hazeEffect(
                         state = hazeState,
                         style = HazeStyle(
-                            backgroundColor = baseColor,
-                            tints = listOf(
-                                HazeTint(baseColor.copy(alpha = effectiveAlpha)),
-                                HazeTint(hazeSpecularTint),
-                            ),
-                            blurRadius = resolvedBlur.coerceAtLeast(22.dp),
+                            backgroundColor = if (effectiveBlurEnabled) baseColor else Color.Transparent,
+                            tints = buildList {
+                                if (effectiveAlpha > 0.005f) add(HazeTint(baseColor.copy(alpha = effectiveAlpha)))
+                                if (hazeSpecularTint.alpha > 0.004f) add(HazeTint(hazeSpecularTint))
+                            },
+                            blurRadius = resolvedBlur,
                             noiseFactor = 0f,
-                            fallbackTint = HazeTint(baseColor.copy(alpha = effectiveAlpha.coerceAtLeast(0.76f))),
+                            fallbackTint = HazeTint(baseColor.copy(alpha = effectiveAlpha.coerceIn(0.06f, 0.72f))),
                         ),
                     ) {
-                        blurEnabled = true
+                        blurEnabled = effectiveBlurEnabled
                     },
             )
-            // 柔和内高光渐变增强玻璃厚度感（非破坏性叠加，不遮蔽底层模糊）
-            if (drawMeniscusSheen && glassOn) {
+            // 柔和内高光渐变随通透度衰减，避免低浓度下出现白雾
+            if (drawMeniscusSheen && glassOn && clarityScale > 0.15f) {
                 Box(
                     Modifier
                         .matchParentSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to (if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.28f)),
+                                0.0f to (if (dark) Color.White.copy(alpha = 0.065f * clarityScale) else Color.White.copy(alpha = 0.18f * clarityScale)),
                                 0.45f to Color.Transparent,
-                                1.0f to (if (dark) Color.Black.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.03f)),
+                                1.0f to (if (dark) Color.Black.copy(alpha = 0.055f * clarityScale) else Color.Black.copy(alpha = 0.02f * clarityScale)),
                             ),
                             shape,
                         ),

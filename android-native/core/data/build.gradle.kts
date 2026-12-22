@@ -13,8 +13,8 @@ android {
         minSdk = 26
         buildConfigField("String", "API_BASE_URL", "\"https://heika.cloud\"")
         buildConfigField("String", "GITHUB_URL", "\"https://github.com/sunyu1590-create/fanka\"")
-        buildConfigField("String", "VERSION_NAME", "\"2.40.79\"")
-        buildConfigField("int", "VERSION_CODE", "214")
+        buildConfigField("String", "VERSION_NAME", "\"2.40.81\"")
+        buildConfigField("int", "VERSION_CODE", "216")
     }
 
     buildFeatures {
@@ -42,6 +42,9 @@ dependencies {
     api("androidx.paging:paging-runtime-ktx:3.3.6")
     api("androidx.datastore:datastore-preferences:1.1.7")
     api("androidx.work:work-runtime-ktx:2.10.1")
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-effect:1.4.1")
+    implementation("androidx.media3:media3-common:1.4.1")
 
     implementation("com.google.dagger:hilt-android:2.56.2")
     ksp("com.google.dagger:hilt-compiler:2.56.2")

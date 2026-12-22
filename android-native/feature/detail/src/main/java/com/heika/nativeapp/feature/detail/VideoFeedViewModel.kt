@@ -26,6 +26,7 @@ data class VideoLinkedAppUi(
 @Stable
 data class VideoCommentUi(
     val id: String,
+    val parentId: String? = null,
     val authorId: String = "",
     val authorName: String,
     val authorAvatar: String? = null,
@@ -285,6 +286,7 @@ class VideoFeedViewModel @Inject constructor(
                             add(
                                 VideoCommentUi(
                                     id = o.optString("id"),
+                                    parentId = o.optString("parent_id").takeIf { it.isNotBlank() && it != "null" },
                                     authorId = o.optString("author_id").ifBlank { authorObj?.optString("id").orEmpty() },
                                     authorName = authorObj?.optString("nickname")?.takeIf(String::isNotBlank) ?: "黑卡成员",
                                     authorAvatar = absUrl(authorObj?.optString("avatar_url")),
@@ -442,6 +444,32 @@ class VideoFeedViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     HeikaNoticeBus.show(err.message ?: "请先登录再私信分享", HeikaNoticeKind.ERROR)
+                }
+        }
+    }
+
+    fun quickSendCommentToContact(
+        entry: HeikaVideoFeedEntry,
+        comment: VideoCommentUi,
+        contact: VideoShareContactUi,
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching {
+                repository.sendShare(
+                    resourceType = "comment",
+                    resourceId = comment.id,
+                    note = "",
+                    peerIds = listOf(contact.id),
+                    idempotencyKey = UUID.randomUUID().toString(),
+                )
+            }
+                .onSuccess {
+                    HeikaNoticeBus.show("已转发评论给 ${contact.nickname}", HeikaNoticeKind.SUCCESS)
+                    onDone()
+                }
+                .onFailure { err ->
+                    HeikaNoticeBus.show(err.message ?: "请先登录再私信转发", HeikaNoticeKind.ERROR)
                 }
         }
     }

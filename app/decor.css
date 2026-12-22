@@ -277,18 +277,23 @@
 }
 
 /* ---------- 卡片：翻开后的内容面 ---------- */
-:root[data-decor-card="custom"] .candidate-feed-card .card-flip-back,
-:root[data-decor-card="custom"] .flip-window-revealed {
+/* 纯文字卡应用自定义底色/底图/纹理；有封面图的卡保持图片全铺，仅应用边框与文字/按钮配色 */
+:root[data-decor-card="custom"] .candidate-feed-card .card-flip-back:not(.has-image),
+:root[data-decor-card="custom"] .flip-window-revealed.no-image {
   background-color: var(--decor-card-content-bg) !important;
   background-image: var(--decor-card-content-image) !important;
   background-size: cover !important;
   border-color: var(--decor-card-content-border) !important;
   color: var(--decor-card-title) !important;
 }
+:root[data-decor-card="custom"] .candidate-feed-card .card-flip-back.has-image,
+:root[data-decor-card="custom"] .flip-window-revealed.has-image {
+  border-color: var(--decor-card-content-border) !important;
+}
 
-/* 内容区域遮罩：压暗自定义底图，保证标题/摘要可读。只作用装饰底图层，作者封面在独立图层不受影响。 */
-:root[data-decor-card="custom"] .candidate-feed-card .card-flip-back::before,
-:root[data-decor-card="custom"] .flip-window-revealed::before {
+/* 内容区域遮罩：仅作用于纯文字自定义卡面，不覆盖有图卡片的全铺封面。 */
+:root[data-decor-card="custom"] .candidate-feed-card .card-flip-back:not(.has-image)::before,
+:root[data-decor-card="custom"] .flip-window-revealed.no-image::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -298,36 +303,36 @@
   z-index: 0;
 }
 
-/* 内容面低强度纹理：装饰层，pointer-events:none，不拦截「确认翻开」等按钮。 */
-:root[data-decor-card="custom"][data-decor-card-content-texture="linen"] .candidate-feed-card .card-flip-back,
-:root[data-decor-card="custom"][data-decor-card-content-texture="linen"] .flip-window-revealed {
+/* 内容面低强度纹理：仅作用于纯文字卡面，pointer-events:none，不拦截「确认翻开」等按钮。 */
+:root[data-decor-card="custom"][data-decor-card-content-texture="linen"] .candidate-feed-card .card-flip-back:not(.has-image),
+:root[data-decor-card="custom"][data-decor-card-content-texture="linen"] .flip-window-revealed.no-image {
   background-image: var(--decor-card-content-image), repeating-linear-gradient(105deg, transparent 0 2px, color-mix(in srgb, var(--decor-card-content-border) 14%, transparent) 2px 3px);
 }
-:root[data-decor-card="custom"][data-decor-card-content-texture="dots"] .candidate-feed-card .card-flip-back,
-:root[data-decor-card="custom"][data-decor-card-content-texture="dots"] .flip-window-revealed {
+:root[data-decor-card="custom"][data-decor-card-content-texture="dots"] .candidate-feed-card .card-flip-back:not(.has-image),
+:root[data-decor-card="custom"][data-decor-card-content-texture="dots"] .flip-window-revealed.no-image {
   background-image: var(--decor-card-content-image), radial-gradient(color-mix(in srgb, var(--decor-card-content-border) 22%, transparent) 1px, transparent 1.4px);
   background-size: auto, 12px 12px;
 }
-:root[data-decor-card="custom"][data-decor-card-content-texture="grid"] .candidate-feed-card .card-flip-back,
-:root[data-decor-card="custom"][data-decor-card-content-texture="grid"] .flip-window-revealed {
+:root[data-decor-card="custom"][data-decor-card-content-texture="grid"] .candidate-feed-card .card-flip-back:not(.has-image),
+:root[data-decor-card="custom"][data-decor-card-content-texture="grid"] .flip-window-revealed.no-image {
   background-image: var(--decor-card-content-image), repeating-linear-gradient(0deg, transparent 0 6px, color-mix(in srgb, var(--decor-card-content-border) 14%, transparent) 6px 7px), repeating-linear-gradient(90deg, transparent 0 6px, color-mix(in srgb, var(--decor-card-content-border) 14%, transparent) 6px 7px);
 }
-:root[data-decor-card="custom"][data-decor-card-content-texture="paper"] .candidate-feed-card .card-flip-back,
-:root[data-decor-card="custom"][data-decor-card-content-texture="paper"] .flip-window-revealed {
+:root[data-decor-card="custom"][data-decor-card-content-texture="paper"] .candidate-feed-card .card-flip-back:not(.has-image),
+:root[data-decor-card="custom"][data-decor-card-content-texture="paper"] .flip-window-revealed.no-image {
   background-image: var(--decor-card-content-image), radial-gradient(color-mix(in srgb, var(--decor-card-content-border) 16%, transparent) .7px, transparent 1px), radial-gradient(color-mix(in srgb, var(--decor-card-content-border) 12%, transparent) .6px, transparent .9px);
   background-size: auto, 10px 10px, 14px 14px;
 }
-:root[data-decor-card="custom"][data-decor-card-content-texture="noise"] .candidate-feed-card .card-flip-back,
-:root[data-decor-card="custom"][data-decor-card-content-texture="noise"] .flip-window-revealed {
+:root[data-decor-card="custom"][data-decor-card-content-texture="noise"] .candidate-feed-card .card-flip-back:not(.has-image),
+:root[data-decor-card="custom"][data-decor-card-content-texture="noise"] .flip-window-revealed.no-image {
   background-image: var(--decor-card-content-image), repeating-conic-gradient(color-mix(in srgb, var(--decor-card-content-border) 12%, transparent) 0% .0001%, transparent .0002% .0004%);
   background-size: auto, 3px 3px;
 }
-:root[data-decor-card="custom"][data-decor-card-content-texture="rings"] .candidate-feed-card .card-flip-back,
-:root[data-decor-card="custom"][data-decor-card-content-texture="rings"] .flip-window-revealed {
+:root[data-decor-card="custom"][data-decor-card-content-texture="rings"] .candidate-feed-card .card-flip-back:not(.has-image),
+:root[data-decor-card="custom"][data-decor-card-content-texture="rings"] .flip-window-revealed.no-image {
   background-image: var(--decor-card-content-image), repeating-radial-gradient(circle at 50% 46%, transparent 0 9px, color-mix(in srgb, var(--decor-card-content-border) 16%, transparent) 9px 10px);
 }
-:root[data-decor-card="custom"][data-decor-card-content-texture="diamonds"] .candidate-feed-card .card-flip-back,
-:root[data-decor-card="custom"][data-decor-card-content-texture="diamonds"] .flip-window-revealed {
+:root[data-decor-card="custom"][data-decor-card-content-texture="diamonds"] .candidate-feed-card .card-flip-back:not(.has-image),
+:root[data-decor-card="custom"][data-decor-card-content-texture="diamonds"] .flip-window-revealed.no-image {
   background-image: var(--decor-card-content-image), repeating-linear-gradient(45deg, transparent 0 9px, color-mix(in srgb, var(--decor-card-content-border) 13%, transparent) 9px 10px), repeating-linear-gradient(-45deg, transparent 0 9px, color-mix(in srgb, var(--decor-card-content-border) 13%, transparent) 9px 10px);
 }
 
@@ -344,17 +349,30 @@
   color: var(--decor-card-accent) !important;
 }
 
-:root[data-decor-card="custom"] .window-reveal-copy {
+:root[data-decor-card="custom"] .flip-window-revealed.no-image .window-reveal-copy {
   background: var(--decor-card-content-bg) !important;
   border-top-color: var(--decor-card-content-border) !important;
   color: var(--decor-card-title) !important;
 }
+:root[data-decor-card="custom"] .flip-window-revealed.has-image .window-reveal-copy {
+  background: transparent !important;
+  border-top-color: transparent !important;
+  color: #fff !important;
+}
+:root[data-decor-card="custom"] .flip-window-revealed.has-image .window-reveal-copy h2 {
+  color: #fff !important;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .9), 0 1px 4px rgba(0, 0, 0, .8) !important;
+}
+:root[data-decor-card="custom"] .flip-window-revealed.has-image .window-reveal-copy .window-reveal-meta small {
+  color: rgba(255, 255, 255, .94) !important;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .85) !important;
+}
 
-:root[data-decor-card="custom"] .window-reveal-copy h2 {
+:root[data-decor-card="custom"] .flip-window-revealed.no-image .window-reveal-copy h2 {
   color: var(--decor-card-title) !important;
 }
 
-:root[data-decor-card="custom"] .window-reveal-copy p {
+:root[data-decor-card="custom"] .flip-window-revealed.no-image .window-reveal-copy p {
   color: var(--decor-card-body) !important;
 }
 

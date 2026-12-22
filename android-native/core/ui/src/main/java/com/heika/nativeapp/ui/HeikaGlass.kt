@@ -206,8 +206,11 @@ fun HeikaProgressiveTopBackdrop(
 ) {
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
+    val glassConfig = LocalHeikaGlassConfig.current
     val reduced = rememberMotionReduced()
     val resolvedBase = baseColor ?: if (dark) Color(0xFF0A0B0F) else Color(0xFFFDFCF9)
+    val userBlur = glassConfig.blurRadiusDp.coerceIn(0f, 56f)
+    val effectiveBlur = if (userBlur <= 0.5f) 0.dp else (blurRadius.value * (userBlur / 26f).coerceIn(0f, 1.8f)).coerceIn(0f, 56f).dp
     val targetAlpha = if (visible) 1f else 0f
     val fadeMs = if (reduced) 0 else HeikaMotion.scaled(HeikaMotion.control, motion.mode, motion.speed)
     val alpha by animateFloatAsState(
@@ -220,6 +223,7 @@ fun HeikaProgressiveTopBackdrop(
     val useRealProgressiveBlur = !reduced &&
         motion.glass &&
         hazeState != null &&
+        effectiveBlur > 0.5.dp &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val scrimBrush = Brush.verticalGradient(
@@ -241,7 +245,7 @@ fun HeikaProgressiveTopBackdrop(
                         style = HazeStyle(
                             backgroundColor = resolvedBase,
                             tint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.44f else 0.52f)),
-                            blurRadius = blurRadius,
+                            blurRadius = effectiveBlur,
                             noiseFactor = 0f,
                             fallbackTint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.92f else 0.94f)),
                         ),
@@ -274,9 +278,12 @@ fun HeikaGlassTopBar(
 ) {
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
+    val glassConfig = LocalHeikaGlassConfig.current
     val reduced = rememberMotionReduced()
     val base = if (dark) Color(0xFF1F2128) else Color(0xFFFDFCF9)
-    val useBlur = !reduced && motion.glass && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val userBlur = glassConfig.blurRadiusDp.coerceIn(0f, 56f)
+    val topBarBlur = if (userBlur <= 0.5f) 0.dp else ((if (progressive) 26f else 36f) * (userBlur / 26f).coerceIn(0f, 1.8f)).coerceIn(0f, 56f).dp
+    val useBlur = !reduced && motion.glass && hazeState != null && topBarBlur > 0.5.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val alpha = if (useBlur) (if (dark) .66f else .74f) else (if (dark) .94f else .95f)
     val border = if (dark) Color.White.copy(alpha = if (scrolled) .09f else 0f) else Color(0xFF3A362B).copy(alpha = if (scrolled) .10f else 0f)
     Box(
@@ -293,12 +300,12 @@ fun HeikaGlassTopBar(
                                 HazeTint(base.copy(alpha = alpha)),
                                 HazeTint(if (dark) Color.White.copy(alpha = .06f) else Color.White.copy(alpha = .20f)),
                             ),
-                            blurRadius = if (progressive) 26.dp else 36.dp,
+                            blurRadius = topBarBlur,
                             noiseFactor = 0f,
                             fallbackTint = HazeTint(base.copy(alpha = if (dark) .95f else .96f)),
                         ),
                     ) {
-                        blurEnabled = true
+                        blurEnabled = topBarBlur > 0.5.dp
                         if (progressive) {
                             this.progressive = HazeProgressive.verticalGradient(
                                 easing = FastOutSlowInEasing,

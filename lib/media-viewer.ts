@@ -9,6 +9,14 @@ export type MediaViewerItem = {
   byteSize?: number;
   originalByteSize?: number;
   compressed?: boolean;
+  authorName?: string;
+  publishedAt?: string;
+  sourceUrl?: string;
+  mimeType?: string;
+  codec?: string;
+  fps?: number;
+  bitrateKbps?: number;
+  durationSec?: number;
 };
 
 export type OpenMediaViewerPayload = {

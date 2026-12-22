@@ -6,6 +6,26 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
+// 全局并发转码信号量：限制同时运行的 ffmpeg 软编码数量，避免多人同时上传拖垮主服务 CPU
+const MAX_CONCURRENT_TRANSCODES = Math.max(1, Math.min(2, Number(process.env.HEIKA_VIDEO_MAX_CONCURRENCY || 2)));
+const FFMPEG_THREADS = String(Math.max(1, Math.min(4, Number(process.env.HEIKA_VIDEO_THREADS || 2))));
+let activeTranscodes = 0;
+const transcodeWaiters: Array<() => void> = [];
+
+async function withFfmpegSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeTranscodes >= MAX_CONCURRENT_TRANSCODES) {
+    await new Promise<void>((resolve) => transcodeWaiters.push(resolve));
+  }
+  activeTranscodes += 1;
+  try {
+    return await task();
+  } finally {
+    activeTranscodes = Math.max(0, activeTranscodes - 1);
+    const next = transcodeWaiters.shift();
+    if (next) next();
+  }
+}
+
 let ffmpegAvailableCache: boolean | null = null;
 let ffprobeAvailableCache: boolean | null = null;
 
@@ -158,6 +178,8 @@ export async function compressUploadedVideo(
     await writeFile(inPath, source);
     const meta = await probeVideo(inPath);
     const maxSide = Math.max(meta.width || 0, meta.height || 0);
+    // 端侧（Web mediabunny / Android Media3 Transformer）已压制合规的 H.264/AAC ≤1280p ≤40MB ≤2.4Mbps：
+    // 走零重编码直通快路径（-c copy + faststart），耗时 <0.5s 且几乎不占服务器 CPU。
     const alreadyCompact =
       inputExt === "mp4" &&
       meta.codec === "h264" &&
@@ -166,7 +188,7 @@ export async function compressUploadedVideo(
       maxSide <= 1280 &&
       originalBytes <= MAX_COMPRESSED_VIDEO_BYTES &&
       meta.bitrate !== null &&
-      meta.bitrate <= 900_000;
+      meta.bitrate <= 2_400_000;
 
     const targetKbps = computeTargetVideoBitrateKbps(meta.durationSec, MAX_COMPRESSED_VIDEO_BYTES, 64);
 
@@ -174,12 +196,16 @@ export async function compressUploadedVideo(
       ? ["-y", "-i", inPath, "-c", "copy", "-map_metadata", "-1", "-movflags", "+faststart", outPath]
       : [
           "-y",
+          "-threads", FFMPEG_THREADS,
           "-i", inPath,
           "-vf", "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
           "-r", "30",
+          "-g", "60",
+          "-keyint_min", "60",
+          "-sc_threshold", "0",
           "-c:v", "libx264",
-          "-preset", "veryfast",
-          "-crf", "28",
+          "-preset", "superfast",
+          "-crf", "27",
           "-maxrate", `${targetKbps}k`,
           "-bufsize", `${targetKbps * 2}k`,
           "-pix_fmt", "yuv420p",
@@ -190,20 +216,24 @@ export async function compressUploadedVideo(
           outPath,
         ];
 
-    await execFileAsync("ffmpeg", args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 });
+    await withFfmpegSlot(() => execFileAsync("ffmpeg", args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 }));
     let outBuffer = await readFile(outPath);
 
-    // 二轮强压兜底：若仍超出 40 MB 硬目标，收紧至 960px + CRF 32 + AAC 48k
+    // 二轮强压兜底：仅当单轮仍超出 40 MB 硬目标时触发，使用 superfast + 限线程保护 CPU
     if (!alreadyCompact && outBuffer.byteLength > MAX_COMPRESSED_VIDEO_BYTES) {
       const tightKbps = Math.max(160, Math.floor(targetKbps * 0.68));
       const pass2Args = [
         "-y",
+        "-threads", FFMPEG_THREADS,
         "-i", inPath,
         "-vf", "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
         "-r", "24",
+        "-g", "48",
+        "-keyint_min", "48",
+        "-sc_threshold", "0",
         "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "32",
+        "-preset", "superfast",
+        "-crf", "31",
         "-maxrate", `${tightKbps}k`,
         "-bufsize", `${tightKbps * 2}k`,
         "-pix_fmt", "yuv420p",
@@ -213,7 +243,7 @@ export async function compressUploadedVideo(
         "-movflags", "+faststart",
         outPath,
       ];
-      await execFileAsync("ffmpeg", pass2Args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 });
+      await withFfmpegSlot(() => execFileAsync("ffmpeg", pass2Args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 }));
       outBuffer = await readFile(outPath);
     }
 
@@ -346,7 +376,19 @@ export async function transcodeFileToHls(inputPath: string, outDir: string): Pro
   const meta = await probeVideo(inputPath);
   const maxSide = Math.max(meta.width || 0, meta.height || 0);
   const hasAudio = Boolean(meta.audioCodec);
-  const targets: Array<"480p" | "720p"> = maxSide === 0 || maxSide > 600 ? ["480p", "720p"] : ["480p"];
+
+  // 极速直通切片：输入已是合规 H.264/AAC（≤1280px 且码率 ≤2.5Mbps）时，直接 -c copy 切 4s HLS 分片，
+  // 彻底免去 480p + 720p 两轮 CPU 软编码，耗时从数十秒降至 <0.5 秒。
+  const canCopySegment =
+    meta.codec === "h264" &&
+    (!meta.audioCodec || meta.audioCodec === "aac") &&
+    maxSide > 0 &&
+    maxSide <= 1280 &&
+    (meta.bitrate === null || meta.bitrate <= 2_500_000);
+
+  // 非直通场景也仅单档输出（>600px 输出 720p，否则 480p），避免同片重复编码两遍拖垮并发
+  const primaryTier: "480p" | "720p" = maxSide === 0 || maxSide > 600 ? "720p" : "480p";
+  const targets: Array<"480p" | "720p"> = [primaryTier];
 
   const files: HlsOutputFile[] = [];
   const masterLines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-INDEPENDENT-SEGMENTS"];
@@ -358,31 +400,45 @@ export async function transcodeFileToHls(inputPath: string, outDir: string): Pro
     const playlistPath = path.join(variantDir, "index.m3u8");
     const segPattern = path.join(variantDir, "seg_%03d.ts");
 
-    const args = [
-      "-y",
-      "-i", inputPath,
-      "-vf", `scale='min(${spec.maxDim},iw)':'min(${spec.maxDim},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
-      "-r", "30",
-      "-g", "60",
-      "-keyint_min", "60",
-      "-sc_threshold", "0",
-      "-c:v", "libx264",
-      "-preset", "veryfast",
-      "-crf", spec.crf,
-      "-b:v", spec.videoBitrate,
-      "-maxrate", spec.maxRate,
-      "-bufsize", spec.bufSize,
-      "-pix_fmt", "yuv420p",
-      ...(hasAudio ? ["-c:a", "aac", "-b:a", spec.audioBitrate, "-ac", "2"] : ["-an"]),
-      "-f", "hls",
-      "-hls_time", "4",
-      "-hls_playlist_type", "vod",
-      "-hls_flags", "independent_segments",
-      "-hls_segment_filename", segPattern,
-      playlistPath,
-    ];
+    const args = canCopySegment
+      ? [
+          "-y",
+          "-i", inputPath,
+          "-c", "copy",
+          ...(hasAudio ? [] : ["-an"]),
+          "-f", "hls",
+          "-hls_time", "4",
+          "-hls_playlist_type", "vod",
+          "-hls_flags", "independent_segments",
+          "-hls_segment_filename", segPattern,
+          playlistPath,
+        ]
+      : [
+          "-y",
+          "-threads", FFMPEG_THREADS,
+          "-i", inputPath,
+          "-vf", `scale='min(${spec.maxDim},iw)':'min(${spec.maxDim},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
+          "-r", "30",
+          "-g", "60",
+          "-keyint_min", "60",
+          "-sc_threshold", "0",
+          "-c:v", "libx264",
+          "-preset", "superfast",
+          "-crf", spec.crf,
+          "-b:v", spec.videoBitrate,
+          "-maxrate", spec.maxRate,
+          "-bufsize", spec.bufSize,
+          "-pix_fmt", "yuv420p",
+          ...(hasAudio ? ["-c:a", "aac", "-b:a", spec.audioBitrate, "-ac", "2"] : ["-an"]),
+          "-f", "hls",
+          "-hls_time", "4",
+          "-hls_playlist_type", "vod",
+          "-hls_flags", "independent_segments",
+          "-hls_segment_filename", segPattern,
+          playlistPath,
+        ];
 
-    await execFileAsync("ffmpeg", args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 });
+    await withFfmpegSlot(() => execFileAsync("ffmpeg", args, { timeout: 240_000, maxBuffer: 4 * 1024 * 1024 }));
 
     const entries = await readdir(variantDir);
     for (const entry of entries.sort()) {
@@ -401,8 +457,9 @@ export async function transcodeFileToHls(inputPath: string, outDir: string): Pro
       }
     }
 
-    const resHint = name === "720p" ? "1280x720" : "854x480";
-    masterLines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${spec.bandwidth},RESOLUTION=${resHint}`);
+    const resHint = meta.width && meta.height ? `${meta.width}x${meta.height}` : name === "720p" ? "1280x720" : "854x480";
+    const bandwidth = meta.bitrate && canCopySegment ? Math.max(400_000, Math.min(2_600_000, Math.round(meta.bitrate))) : spec.bandwidth;
+    masterLines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth},RESOLUTION=${resHint}`);
     masterLines.push(`${name}/index.m3u8`);
   }
 

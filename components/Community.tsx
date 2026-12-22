@@ -3636,6 +3636,24 @@ export default function Community({
       const token = sessionData.session?.access_token;
       if (!token) throw new Error("登录状态已失效，请重新登录");
 
+      // 浏览器端 WebCodecs 硬件预压缩（>6MB 时启用，不支持则无缝回退原片）
+      const preAbort = new AbortController();
+      composerVideoAbortRef.current = () => preAbort.abort();
+      let uploadFile = file;
+      try {
+        const { precompressVideoInBrowser } = await import("@/lib/client/video-precompress");
+        const preRes = await precompressVideoInBrowser(file, {
+          signal: preAbort.signal,
+          onProgress: (pct) => {
+            const mapped = Math.min(28, Math.round(pct * 0.28));
+            setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: mapped, phase: "compressing" } : cur);
+          },
+        });
+        uploadFile = preRes.file;
+      } catch (preErr) {
+        if (preErr instanceof Error && preErr.message === "__ABORTED__") throw preErr;
+      }
+
       const initRes = await fetch("/api/v1/media/video-upload/init", {
         method: "POST",
         headers: {
@@ -3644,9 +3662,9 @@ export default function Community({
         },
         body: JSON.stringify({
           upload_id: uploadId,
-          file_name: file.name || "video.mp4",
-          mime_type: file.type || "video/mp4",
-          file_size: file.size,
+          file_name: uploadFile.name || "video.mp4",
+          mime_type: uploadFile.type || "video/mp4",
+          file_size: uploadFile.size,
           kind: "post_video",
           client_type: "web",
         }),
@@ -3661,7 +3679,7 @@ export default function Community({
       }
       const directUrl = initJson.data.upload_url;
       const directPath = initJson.data.path;
-      const directMime = initJson.data.mime_type || file.type || "video/mp4";
+      const directMime = initJson.data.mime_type || uploadFile.type || "video/mp4";
 
       const xhr = new XMLHttpRequest();
       composerVideoAbortRef.current = () => xhr.abort();
@@ -3675,7 +3693,7 @@ export default function Community({
         xhr.setRequestHeader("x-upsert", "true");
         xhr.upload.onprogress = (evt) => {
           if (!evt.lengthComputable) return;
-          const pct = Math.min(96, Math.round((evt.loaded / evt.total) * 96));
+          const pct = Math.min(96, Math.round(28 + (evt.loaded / evt.total) * 68));
           const now = Date.now();
           if (pct === lastPct && now - lastTick < 150) return;
           lastPct = pct;
@@ -3695,7 +3713,7 @@ export default function Community({
         xhr.ontimeout = () => reject(new Error("视频上传超时，请检查网络后重试"));
         xhr.onerror = () => reject(new Error("网络异常，视频上传失败"));
         xhr.onabort = () => reject(new Error("__ABORTED__"));
-        xhr.send(file);
+        xhr.send(uploadFile);
       });
 
       const commitRes = await fetch("/api/v1/media/video-upload/commit", {
@@ -3707,8 +3725,8 @@ export default function Community({
         body: JSON.stringify({
           upload_id: uploadId,
           path: directPath,
-          file_name: file.name || "video.mp4",
-          file_size: file.size,
+          file_name: uploadFile.name || "video.mp4",
+          file_size: uploadFile.size,
           kind: "post_video",
           client_type: "web",
         }),
@@ -4843,6 +4861,17 @@ export default function Community({
    * 不再用 window.open 打开一个可能 404 的链接（合集/用户深链曾因此黑屏）。
    */
   const openSharedResource = (resourceType: string, resourceId: string, url?: string) => {
+    if (resourceType === "comment" || (url && /\/videos(?:\?|$)/i.test(url))) {
+      if (url && typeof window !== "undefined") {
+        try {
+          const parsed = new URL(url, window.location.origin);
+          if (parsed.pathname.startsWith("/videos")) {
+            window.location.assign(parsed.pathname + parsed.search);
+            return;
+          }
+        } catch { /* fallback */ }
+      }
+    }
     if (resourceType === "app" || resourceType === "developer") {
       if (url && typeof window !== "undefined") {
         try {
@@ -7444,7 +7473,6 @@ export default function Community({
           </button>
           {flipRainId === viewerId && (
             <div key={flipRainId} className="flip-emboss-overlay" aria-hidden="true">
-              <div className="flip-emboss-shadow" />
               <span className="flip-emboss-tag">已翻开 · +1</span>
             </div>
           )}
@@ -7526,6 +7554,12 @@ export default function Community({
                     </div>
                   </div>
                 </div>
+                {flipRainId === viewerId && (
+                  <div key={`cold-wave-${flipRainId}`} className="flip-cold-wave" aria-hidden="true">
+                    <span className="flip-cold-wave-ring ring-1" />
+                    <span className="flip-cold-wave-ring ring-2" />
+                  </div>
+                )}
               </div>
             );
           })()}

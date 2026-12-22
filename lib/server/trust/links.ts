@@ -14,6 +14,7 @@ export const OFFICIAL_HOSTS: ReadonlySet<string> = new Set(
 
 export type OfficialTarget =
   | { kind: "post"; clientId: number | null; id: string | null; canonical: string }
+  | { kind: "video"; start: string; commentId: string | null; canonical: string }
   | { kind: "series"; id: string; canonical: string }
   | { kind: "profile"; id: string; canonical: string }
   | { kind: "product"; id: string; canonical: string }
@@ -144,6 +145,17 @@ export function parseOfficialLink(raw: string): ParsedLink {
     return { ok: true, url, target: { kind: "product", id: storeMatch[1].toLowerCase(), canonical: `${origin}/store/${storeMatch[1].toLowerCase()}` } };
   }
 
+  // /videos?start=<clientId|uuid>&comment=<uuid>
+  if (path === "/videos") {
+    const start = (url.searchParams.get("start") || "").trim();
+    const commentRaw = (url.searchParams.get("comment") || "").trim();
+    const commentId = UUID_RE.test(commentRaw) ? commentRaw.toLowerCase() : null;
+    if (start && (/^\d{1,12}$/.test(start) || UUID_RE.test(start))) {
+      const qs = commentId ? `?start=${encodeURIComponent(start)}&comment=${encodeURIComponent(commentId)}` : `?start=${encodeURIComponent(start)}`;
+      return { ok: true, url, target: { kind: "video", start, commentId, canonical: `${origin}/videos${qs}` } };
+    }
+  }
+
   // /topic/<name>
   const topicMatch = /^\/topic\/([^/]+)$/.exec(path);
   if (topicMatch) {
@@ -206,4 +218,7 @@ export function canonicalDeveloperLink(slug: string): string {
 }
 export function canonicalTopicLink(name: string): string {
   return `${officialOrigin()}/topic/${encodeURIComponent(name.trim().replace(/^#+/, ""))}`;
+}
+export function canonicalVideoCommentLink(startKey: number | string, commentId: string): string {
+  return `${officialOrigin()}/videos?start=${encodeURIComponent(String(startKey))}&comment=${encodeURIComponent(commentId)}`;
 }

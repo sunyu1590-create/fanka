@@ -350,6 +350,13 @@ fun HeikaNativeApp(
                     is SharedContentTarget.Post ->
                         if (target.clientId != null) openDestination(HeikaDestination.CommunityPost(id = target.clientId))
                         else openDestination(HeikaDestination.CommunityPost(id = 0, cloudId = target.id))
+                    is SharedContentTarget.Video -> {
+                        val qs = buildString {
+                            append("videos?start=${Uri.encode(target.start)}")
+                            if (!target.commentId.isNullOrBlank()) append("&comment=${Uri.encode(target.commentId)}")
+                        }
+                        nav.navigate(qs)
+                    }
                     is SharedContentTarget.Profile -> openDestination(HeikaDestination.UserProfile(target.id))
                     is SharedContentTarget.Series -> nav.navigate("webpage?path=${Uri.encode(target.path)}")
                     is SharedContentTarget.Product -> nav.navigate("mall?path=${Uri.encode(target.path)}")
@@ -873,8 +880,11 @@ fun HeikaNativeApp(
                     )
                 }
                 heikaDepthRoute(
-                    route = "videos?start={start}",
-                    arguments = listOf(navArgument("start") { type = NavType.StringType; defaultValue = "" }),
+                    route = "videos?start={start}&comment={comment}",
+                    arguments = listOf(
+                        navArgument("start") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("comment") { type = NavType.StringType; defaultValue = "" },
+                    ),
                 ) { entry ->
                     val startId = Uri.decode(entry.arguments?.getString("start").orEmpty())
                     val videoVm: VideoFeedViewModel = hiltViewModel()
@@ -916,6 +926,7 @@ fun HeikaNativeApp(
                         onTogglePinComment = videoVm::togglePinComment,
                         onOpenMore = { videoVm.loadShareContacts() },
                         onQuickShareContact = videoVm::quickSendToContact,
+                        onQuickShareCommentToContact = videoVm::quickSendCommentToContact,
                         onShare = { video ->
                             val linkKey = if (video.clientId > 0) video.clientId.toString() else video.id
                             val shareUrl = "https://heika.cloud/videos?start=${Uri.encode(linkKey)}"
@@ -1110,7 +1121,6 @@ fun HeikaNativeApp(
                             // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
                             "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
                             "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
-                            "motion-lab" -> nav.navigate("motion-lab")
                             "decor-bg-hub" -> nav.navigate("background-center")
                             "decor-global-bg" -> nav.navigate("global-bg")
                             "decor-home-bg" -> nav.navigate("home-bg")
@@ -1162,11 +1172,6 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                         onOpenFeedback = { nav.navigate("feedback") },
                         viewModel = networkRegionNoticeViewModel,
-                    )
-                }
-                heikaDepthRoute("motion-lab") {
-                    com.heika.nativeapp.feature.settings.MotionLabScreen(
-                        onBack = { nav.popBackStack() },
                     )
                 }
                 heikaDepthRoute("liquid-glass-settings") {
@@ -1338,7 +1343,6 @@ fun HeikaNativeApp(
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
                         onSection = { section ->
                             when (section) {
-                                "motion-lab" -> nav.navigate("motion-lab")
                                 "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
                                 else -> nav.navigate("settings/$section")
                             }
@@ -2069,6 +2073,7 @@ private fun webPath(feature: String): String = when (feature) {
 /** 站内可直达的内容目标；无法识别时返回 null，由调用方走错误页。 */
 private sealed interface SharedContentTarget {
     data class Post(val id: String, val clientId: Int?) : SharedContentTarget
+    data class Video(val start: String, val commentId: String?) : SharedContentTarget
     data class Series(val id: String, val path: String) : SharedContentTarget
     data class Profile(val id: String) : SharedContentTarget
     data class Product(val id: String, val path: String) : SharedContentTarget
@@ -2147,6 +2152,11 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
     }
     if (segments.size == 1 && segments[0].equals("apps", ignoreCase = true)) {
         return SharedContentTarget.Apps("/apps?app=1")
+    }
+    if (segments.size == 1 && segments[0].equals("videos", ignoreCase = true)) {
+        val start = query["start"].orEmpty().trim()
+        val comment = query["comment"].orEmpty().trim().takeIf { SHARED_UUID.matches(it) }
+        if (start.isNotBlank()) return SharedContentTarget.Video(start, comment)
     }
     if (segments.isEmpty()) {
         query["post"]?.let { return postTarget(it) }

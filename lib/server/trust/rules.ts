@@ -216,15 +216,18 @@ export function collectSignals(raw: string, ctx: RuleContext = {}): RiskSignal[]
   }
 
   // ---- 7 冒充官方 ----
+  // 站内官方分享/引用评论（如转发官方账号评论或帖子）在未出现索要凭证/站外交易/引流意图时，豁免身份冒充误报。
   if (IMPERSONATE.test(scanText)) {
     const asking = CREDENTIAL_ASK.test(scanText) || OFF_PLATFORM_PAY.test(scanText) || CONTACT_INTENT.test(scanText);
-    push(signals, {
-      category: "impersonation",
-      level: asking ? 3 : 2,
-      confidence: asking ? 0.84 : 0.66,
-      rule: "impersonation:official",
-      weight: asking ? 96 : 66,
-    });
+    if (!ctx.officialShare || asking) {
+      push(signals, {
+        category: "impersonation",
+        level: asking ? 3 : 2,
+        confidence: asking ? 0.84 : 0.66,
+        rule: "impersonation:official",
+        weight: asking ? 96 : 66,
+      });
+    }
   }
 
   // ---- 8 危险附件 ----

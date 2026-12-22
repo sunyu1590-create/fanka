@@ -28,6 +28,7 @@ const TYPE_LABEL: Record<string, string> = {
   agent: "智能体",
   collection: "合集",
   video: "视频",
+  comment: "视频评论",
   series: "合集",
   ai_resource: "AI 资源",
   profile: "用户主页",

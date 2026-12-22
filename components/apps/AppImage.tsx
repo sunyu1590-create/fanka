@@ -88,10 +88,13 @@ export function AppImage({
   // 非查看器场景下对站内 /api/v1/media 图片自动请求轻量 WebP 缩略图（跳过动图与已指定 variant）。
   const renderSrc = (() => {
     if (!effectiveSrc || viewerGroup) return effectiveSrc;
+    if (effectiveSrc.startsWith("blob:") || effectiveSrc.startsWith("data:")) return effectiveSrc;
     if (!effectiveSrc.includes("/api/v1/media?") || !effectiveSrc.includes("redirect=1") || effectiveSrc.includes("variant=")) {
       return effectiveSrc;
     }
     if (/\.gif(\b|&|$)/i.test(effectiveSrc)) return effectiveSrc;
+    // 草稿/暂存区图片未发布，追加 variant=feed 会命中 publishedOnly 分支返回 404
+    if (/(?:staging|draft)(?:%2f|\/)/i.test(effectiveSrc)) return effectiveSrc;
     return `${effectiveSrc}&variant=feed`;
   })();
   if (!effectiveSrc || broken) {

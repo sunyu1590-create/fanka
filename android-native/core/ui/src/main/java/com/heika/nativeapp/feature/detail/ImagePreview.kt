@@ -264,6 +264,11 @@ data class HeikaMediaItem(
     val width: Int? = null,
     val height: Int? = null,
     val durationMs: Long? = null,
+    val authorName: String? = null,
+    val publishedAt: String? = null,
+    val mimeType: String? = null,
+    val codec: String? = null,
+    val fps: Float? = null,
 )
 
 private val VIDEO_SPEED_OPTIONS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -670,34 +675,155 @@ fun MediaPreviewOverlay(
                 tier = LiquidGlassTier.Menu,
                 shape = RoundedCornerShape(16.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                glassColor = Color(0xFF14161D).copy(alpha = 0.86f),
-                tintAlpha = 0.86f,
+                glassColor = Color(0xFF14161D).copy(alpha = 0.90f),
+                tintAlpha = 0.90f,
                 rimWidth = 0.8.dp,
                 shadowElevation = 14.dp,
-                modifier = Modifier.widthIn(min = 196.dp, max = 256.dp),
+                modifier = Modifier.widthIn(min = 232.dp, max = 296.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(
-                        text = if (currentItem.isVideo) "视频信息" else "图片信息",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                val dur = if (currentItem.isVideo) {
+                    if (videoController.durationMs > 0L) videoController.durationMs else (currentItem.durationMs ?: 0L)
+                } else 0L
+                val formatLabel = remember(currentItem.url, currentItem.mimeType, currentItem.isVideo) {
+                    val explicit = currentItem.mimeType?.substringAfter("/")?.uppercase()
+                    if (!explicit.isNullOrBlank()) explicit
+                    else {
+                        val clean = currentItem.url.substringBefore("?").lowercase()
+                        when {
+                            clean.endsWith(".m3u8") -> "HLS 流媒体"
+                            clean.endsWith(".mp4") -> "MP4"
+                            clean.endsWith(".webm") -> "WebM"
+                            clean.endsWith(".webp") -> "WebP"
+                            clean.endsWith(".avif") -> "AVIF"
+                            clean.endsWith(".png") -> "PNG"
+                            clean.endsWith(".jpg") || clean.endsWith(".jpeg") -> "JPEG"
+                            clean.endsWith(".gif") -> "GIF"
+                            currentItem.isVideo -> "MP4 / 流媒体"
+                            else -> "高清图片"
+                        }
+                    }
+                }
+                val ratioText = remember(currentDim) {
+                    if (currentDim == null || currentDim.first <= 0 || currentDim.second <= 0) null
+                    else {
+                        fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+                        val g = gcd(currentDim.first, currentDim.second)
+                        val rw = currentDim.first / g
+                        val rh = currentDim.second / g
+                        val base = if (rw <= 21 && rh <= 21) "$rw:$rh" else String.format(Locale.US, "%.2f:1", currentDim.first.toFloat() / currentDim.second)
+                        val orient = when {
+                            currentDim.first > currentDim.second -> "横屏"
+                            currentDim.second > currentDim.first -> "竖屏"
+                            else -> "方形"
+                        }
+                        "$base（$orient）"
+                    }
+                }
+                val qualityTag = remember(currentDim, currentItem.isVideo) {
+                    if (currentDim == null || currentDim.first <= 0 || currentDim.second <= 0) ""
+                    else if (currentItem.isVideo) {
+                        val minSide = min(currentDim.first, currentDim.second)
+                        when {
+                            minSide >= 2160 -> " · 4K UHD"
+                            minSide >= 1440 -> " · 2K QHD"
+                            minSide >= 1080 -> " · 1080P"
+                            minSide >= 720 -> " · 720P"
+                            else -> " · ${minSide}P"
+                        }
+                    } else {
+                        val mp = (currentDim.first.toLong() * currentDim.second.toLong()) / 1_000_000f
+                        if (mp >= 1f) String.format(Locale.US, " · %.1f MP", mp) else ""
+                    }
+                }
+                val estBitrate = remember(currentItem.fileSizeBytes, dur, currentItem.isVideo) {
+                    val bytes = currentItem.fileSizeBytes ?: 0L
+                    if (currentItem.isVideo && bytes > 0L && dur > 0L) {
+                        val kbps = ((bytes * 8.0) / (dur / 1000.0) / 1000.0).roundToInt()
+                        if (kbps >= 1000) String.format(Locale.US, "%.2f Mbps", kbps / 1000f) else "$kbps Kbps"
+                    } else null
+                }
+                val hostLabel = remember(currentItem.url) {
+                    runCatching { URL(currentItem.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "heika.cloud"
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (currentItem.isVideo) "视频详情" else "图片详情",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${visibleItems.size}",
+                            color = Color.White.copy(alpha = 0.56f),
+                            fontSize = 11.sp,
+                        )
+                    }
                     HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
-                    MediaInfoRow("类型", if (currentItem.isVideo) "视频 (MP4 / 流媒体)" else "图片")
+                    Text("画质与规格", color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp)
+                    MediaInfoRow("格式", buildString {
+                        append(formatLabel)
+                        currentItem.codec?.takeIf { it.isNotBlank() }?.let { append(" · ${it.uppercase()}") }
+                    })
                     MediaInfoRow(
                         "分辨率",
-                        if (currentDim != null) "${currentDim.first} × ${currentDim.second}" else "识别中",
+                        if (currentDim != null) "${currentDim.first} × ${currentDim.second}$qualityTag" else "识别中",
                     )
+                    if (ratioText != null) {
+                        MediaInfoRow("画幅比例", ratioText)
+                    }
                     if (currentItem.isVideo) {
-                        val dur = if (videoController.durationMs > 0L) videoController.durationMs else (currentItem.durationMs ?: 0L)
                         MediaInfoRow("时长", if (dur > 0L) formatMediaDuration(dur) else "未知")
+                        if (estBitrate != null) {
+                            MediaInfoRow("平均码率", estBitrate)
+                        }
+                        currentItem.fps?.takeIf { it > 0f }?.let {
+                            MediaInfoRow("帧率", "${it.roundToInt()} FPS")
+                        }
+                        MediaInfoRow(
+                            "播放状态",
+                            "${videoController.playbackSpeed}× · ${if (videoController.isMuted) "静音" else "有声"}${if (videoController.isLooping) " · 循环" else ""}",
+                        )
                     }
                     if ((currentItem.fileSizeBytes ?: 0L) > 0L) {
-                        MediaInfoRow("体积", formatMediaSize(currentItem.fileSizeBytes ?: 0L))
+                        val savedSuffix = if ((currentItem.savedPercent ?: 0) > 0) "（已省 ${currentItem.savedPercent}%）" else ""
+                        MediaInfoRow("文件体积", "${formatMediaSize(currentItem.fileSizeBytes ?: 0L)}$savedSuffix")
                     }
-                    if ((currentItem.savedPercent ?: 0) > 0) {
-                        MediaInfoRow("压缩节省", "已省 ${currentItem.savedPercent}%")
+                    Text("来源与上下文", color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                    if (currentItem.title.isNotBlank()) {
+                        MediaInfoRow("标题", currentItem.title.take(18))
+                    }
+                    currentItem.authorName?.takeIf { it.isNotBlank() }?.let {
+                        MediaInfoRow("作者", it)
+                    }
+                    currentItem.publishedAt?.takeIf { it.isNotBlank() }?.let {
+                        MediaInfoRow("发布时间", it)
+                    }
+                    MediaInfoRow("存储节点", hostLabel)
+                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f), modifier = Modifier.padding(top = 2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .clickable {
+                                    clipboard.setText(AnnotatedString(currentItem.url))
+                                    Toast.makeText(context, "已复制媒体链接", Toast.LENGTH_SHORT).show()
+                                    infoOpen = false
+                                }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("复制链接", color = Color.White, fontSize = 11.5.sp)
+                        }
                     }
                 }
             }

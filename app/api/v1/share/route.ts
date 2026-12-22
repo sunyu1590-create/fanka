@@ -242,16 +242,28 @@ export async function GET(req: NextRequest) {
     if (!parsed.ok) return { ok: false, reason: parsed.reason };
 
     // 站内链接直接查内部资源，不抓取公开网页
-    let resourceId = parsed.target.kind === "post" || parsed.target.kind === "product" || parsed.target.kind === "series" || parsed.target.kind === "profile" ? parsed.target.id : null;
+    let resourceId = parsed.target.kind === "post" || parsed.target.kind === "product" || parsed.target.kind === "series" || parsed.target.kind === "profile"
+      ? parsed.target.id
+      : parsed.target.kind === "video" && parsed.target.commentId
+        ? parsed.target.commentId
+        : null;
     const resourceType: ShareResourceType = parsed.target.kind === "post" ? "post"
-      : parsed.target.kind === "series" ? "series"
-        : parsed.target.kind === "product" ? "product"
-          : parsed.target.kind === "app" ? "app"
-            : parsed.target.kind === "developer" ? "developer"
-              : parsed.target.kind === "topic" ? "topic" : "profile";
+      : parsed.target.kind === "video" ? (parsed.target.commentId ? "comment" : "video")
+        : parsed.target.kind === "series" ? "series"
+          : parsed.target.kind === "product" ? "product"
+            : parsed.target.kind === "app" ? "app"
+              : parsed.target.kind === "developer" ? "developer"
+                : parsed.target.kind === "topic" ? "topic" : "profile";
 
     if (parsed.target.kind === "post" && !resourceId && parsed.target.clientId) {
       const { data } = await db.from("posts").select("id").eq("client_id", parsed.target.clientId).maybeSingle();
+      resourceId = (data as { id?: string } | null)?.id ?? null;
+    } else if (parsed.target.kind === "video" && !resourceId && parsed.target.start) {
+      const startToken = parsed.target.start;
+      const query = /^\d{1,12}$/.test(startToken)
+        ? db.from("posts").select("id").eq("client_id", Number(startToken)).maybeSingle()
+        : db.from("posts").select("id").eq("id", startToken).maybeSingle();
+      const { data } = await query;
       resourceId = (data as { id?: string } | null)?.id ?? null;
     } else if (parsed.target.kind === "app") {
       const { data } = await db.from("apps").select("id").eq("slug", parsed.target.slug).maybeSingle();
@@ -287,7 +299,7 @@ export async function POST(req: NextRequest) {
     if (body.action !== "send") throw new ApiError(400, "未知的分享操作");
 
     const resourceType = String(body.resourceType ?? "");
-    if (!["post", "video", "series", "ai_resource", "profile", "product", "app", "developer", "topic"].includes(resourceType)) throw new ApiError(400, "资源类型无效");
+    if (!["post", "video", "comment", "series", "ai_resource", "profile", "product", "app", "developer", "topic"].includes(resourceType)) throw new ApiError(400, "资源类型无效");
     const resourceId = resourceType === "topic"
       ? String(body.resourceId ?? "").trim().replace(/^#+/, "").slice(0, 64)
       : uuid(body.resourceId, "资源");
@@ -345,8 +357,9 @@ export async function POST(req: NextRequest) {
           conversationId = created.id;
         }
 
+        const skipCommentCardRisk = resourceType === "comment" && !note;
         const baseScan = {
-          body: note, kind: "text", senderId: me, recipientId: peerId,
+          body: skipCommentCardRisk ? "" : note, kind: "text", senderId: me, recipientId: peerId,
           conversationId: conversationId ?? undefined, relationship: await relationshipOf(db, me, peerId), officialShare: true,
         };
         const rawAssessment = assessMessage(baseScan);

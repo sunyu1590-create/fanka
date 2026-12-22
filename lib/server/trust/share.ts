@@ -7,11 +7,11 @@
  */
 
 import { adminClient } from "@/lib/server/admin-client";
-import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalProfileLink, canonicalSeriesLink, canonicalTopicLink } from "./links";
+import { canonicalAppLink, canonicalDeveloperLink, canonicalPostLink, canonicalProductLink, canonicalProfileLink, canonicalSeriesLink, canonicalTopicLink, canonicalVideoCommentLink } from "./links";
 
 export const SHARE_PROTOCOL_VERSION = 2;
 
-export type ShareResourceType = "post" | "video" | "series" | "ai_resource" | "profile" | "product" | "app" | "developer" | "topic";
+export type ShareResourceType = "post" | "video" | "comment" | "series" | "ai_resource" | "profile" | "product" | "app" | "developer" | "topic";
 
 export type ShareSnapshot = {
   title: string;
@@ -377,6 +377,65 @@ async function resolveTopic(db: ReturnType<typeof adminClient>, key: string): Pr
   };
 }
 
+async function resolveComment(db: ReturnType<typeof adminClient>, id: string, viewerId: string | null): Promise<SharePayload> {
+  const { data: comment } = await db
+    .from("comments")
+    .select("id,post_id,author_id,body,status,deleted_at")
+    .eq("id", id)
+    .maybeSingle();
+  if (!comment || comment.status !== "visible" || comment.deleted_at) {
+    return { ok: false, reason: "not_found" };
+  }
+  const [{ data: author }, { data: post }] = await Promise.all([
+    db.from("profiles").select("id,nickname,avatar_url,role").eq("id", comment.author_id).maybeSingle(),
+    db
+      .from("posts")
+      .select("id,client_id,title,image_url,status,author_id,post_media(storage_path,thumbnail_path,retina_thumbnail_path,sort_order)")
+      .eq("id", comment.post_id)
+      .maybeSingle(),
+  ]);
+  if (!post) return { ok: false, reason: "not_found" };
+  const postRow = post as unknown as {
+    id: string; client_id: number | null; title: string; image_url: string | null; status: string; author_id: string;
+    post_media: Array<{ storage_path: string; thumbnail_path?: string | null; retina_thumbnail_path?: string | null; sort_order: number }> | null;
+  };
+  if (postRow.status !== "published" && postRow.author_id !== viewerId) {
+    return { ok: false, reason: "forbidden" };
+  }
+  const sortedMedia = (postRow.post_media ?? []).slice().sort((a, b) => a.sort_order - b.sort_order);
+  const firstImage = sortedMedia.find((m) => !/\.(?:mp4|webm)$/i.test(m.storage_path));
+  const firstVideo = sortedMedia.find((m) => /\.(?:mp4|webm)$/i.test(m.storage_path));
+  const coverPath = firstVideo?.thumbnail_path || firstVideo?.retina_thumbnail_path || firstImage?.thumbnail_path || firstImage?.retina_thumbnail_path || firstImage?.storage_path || null;
+  const cover = postRow.image_url || (await signCover(db, coverPath));
+  const authorName = (author as { nickname?: string | null } | null)?.nickname?.trim() || "黑卡成员";
+  const authorRole = (author as { role?: string | null } | null)?.role || "";
+  const rawBody = String(comment.body || "").replace(/\s+/g, " ").trim();
+  const excerpt = rawBody.length > 72 ? `${rawBody.slice(0, 72)}…` : rawBody;
+  const postTitle = String(postRow.title || "视频").trim();
+  const startKey = postRow.client_id ?? postRow.id;
+  return {
+    ok: true,
+    card: {
+      protocolVersion: SHARE_PROTOCOL_VERSION,
+      resourceType: "comment",
+      resourceId: comment.id,
+      url: canonicalVideoCommentLink(startKey, comment.id),
+      snapshot: {
+        title: `「${authorName}」${excerpt || "发表了评论"}`,
+        summary: `来自《${postTitle}》`,
+        cover,
+        author: authorName,
+        authorId: comment.author_id,
+        badge: "视频评论",
+        meta: "视频评论",
+        durationSec: null,
+        count: null,
+        verified: authorRole === "admin" || authorRole === "content_manager",
+      },
+    },
+  };
+}
+
 /** 构建分享卡片（发送时调用） */
 export async function buildShareCard(
   input: { resourceType: ShareResourceType; resourceId: string },
@@ -389,6 +448,8 @@ export async function buildShareCard(
       case "video":
       case "ai_resource":
         return resolvePost(db, input.resourceId, viewerId);
+      case "comment":
+        return resolveComment(db, input.resourceId, viewerId);
       case "series":
         return resolveSeries(db, input.resourceId, viewerId);
       case "profile":

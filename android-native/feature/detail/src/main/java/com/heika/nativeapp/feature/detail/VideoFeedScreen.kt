@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -50,6 +51,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -189,6 +192,7 @@ fun VideoFeedScreen(
     onTogglePinComment: (String, VideoCommentUi) -> Unit = { _, _ -> },
     onOpenMore: (HeikaVideoFeedEntry) -> Unit = {},
     onQuickShareContact: (HeikaVideoFeedEntry, VideoShareContactUi, () -> Unit) -> Unit = { _, _, _ -> },
+    onQuickShareCommentToContact: (HeikaVideoFeedEntry, VideoCommentUi, VideoShareContactUi, () -> Unit) -> Unit = { _, _, _, _ -> },
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -227,6 +231,10 @@ fun VideoFeedScreen(
     var scrubMs by remember { mutableLongStateOf(0L) }
     var cacheSizeShort by remember { mutableStateOf("…") }
     var confirmDeleteCommentId by remember { mutableStateOf<String?>(null) }
+    var expandedReplyRootIds by remember { mutableStateOf(setOf<String>()) }
+    var commentActionTarget by remember { mutableStateOf<Pair<HeikaVideoFeedEntry, VideoCommentUi>?>(null) }
+    var commentActionIsRoot by remember { mutableStateOf(true) }
+    var commentForwardMode by remember { mutableStateOf(false) }
 
     // 关键修复：仅在全屏切换或视频尺寸变化时更新方向，绝不重采 origOrientation；退出全屏强制回竖屏，离页恢复原始设置
     LaunchedEffect(isFullscreen, controller.videoWidth, controller.videoHeight) {
@@ -1576,7 +1584,28 @@ fun VideoFeedScreen(
                                     }
                                 }
                             } else {
-                                items(liveComments, key = { it.id }) { comment ->
+                                val byId = liveComments.associateBy { it.id }
+                                val roots = mutableListOf<VideoCommentUi>()
+                                val repliesByRoot = mutableMapOf<String, MutableList<VideoCommentUi>>()
+                                liveComments.forEach { c ->
+                                    var pid = c.parentId
+                                    if (!pid.isNullOrBlank() && byId.containsKey(pid)) {
+                                        val visited = hashSetOf(c.id)
+                                        while (!pid.isNullOrBlank() && visited.add(pid)) {
+                                            val next = byId[pid]?.parentId
+                                            if (!next.isNullOrBlank() && byId.containsKey(next)) pid = next else break
+                                        }
+                                        val rootKey = pid ?: c.id
+                                        repliesByRoot.getOrPut(rootKey) { mutableListOf() }.add(c)
+                                    } else {
+                                        roots.add(c)
+                                    }
+                                }
+                                items(roots, key = { it.id }) { comment ->
+                                    val replies = repliesByRoot[comment.id].orEmpty()
+                                    val expanded = comment.id in expandedReplyRootIds
+                                    val visibleReplies = if (expanded) replies else replies.take(2)
+                                    val hiddenCount = (replies.size - visibleReplies.size).coerceAtLeast(0)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1628,9 +1657,9 @@ fun VideoFeedScreen(
                                             }
                                             Text(comment.body, fontSize = 13.5.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f))
                                             Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(top = 4.dp),
                                             ) {
                                                 Text(
                                                     "回复",
@@ -1660,37 +1689,242 @@ fun VideoFeedScreen(
                                                         color = if (comment.liked) Color(0xFFFF5B6E) else Color.White.copy(alpha = 0.56f),
                                                     )
                                                 }
-                                                val isPostAuthor = viewerId != null && viewerId == activeDrawer.authorId
-                                                val canDelete = viewerId != null && (isPostAuthor || (comment.authorId.isNotBlank() && viewerId == comment.authorId))
-                                                if (isPostAuthor) {
+                                                Spacer(Modifier.weight(1f))
+                                                Box {
+                                                    var menuExpanded by remember(comment.id) { mutableStateOf(false) }
+                                                    val isPostAuthor = viewerId != null && viewerId == activeDrawer.authorId
+                                                    val canDelete = viewerId != null && (isPostAuthor || (comment.authorId.isNotBlank() && viewerId == comment.authorId))
+                                                    val linkKey = if (activeDrawer.clientId > 0) activeDrawer.clientId.toString() else activeDrawer.id
+                                                    val commentUrl = "https://heika.cloud/videos?start=$linkKey&comment=${comment.id}"
                                                     Text(
-                                                        if (comment.pinned) "取消置顶" else "置顶",
-                                                        fontSize = 11.5.sp,
-                                                        color = Color.White.copy(alpha = 0.62f),
-                                                        modifier = Modifier.clickable { onTogglePinComment(activeDrawer.id, comment) },
-                                                    )
-                                                }
-                                                if (canDelete) {
-                                                    if (confirmDeleteCommentId == comment.id) {
-                                                        Text(
-                                                            "确认删除",
-                                                            fontSize = 11.5.sp,
-                                                            fontWeight = FontWeight.Medium,
-                                                            color = Color(0xFFFF6B6B),
-                                                            modifier = Modifier.clickable {
+                                                        "···",
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White.copy(alpha = 0.6f),
+                                                        modifier = Modifier
+                                                            .clickable {
                                                                 confirmDeleteCommentId = null
-                                                                onDeleteComment(activeDrawer.id, comment)
+                                                                menuExpanded = true
+                                                            }
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                    DropdownMenu(
+                                                        expanded = menuExpanded,
+                                                        onDismissRequest = {
+                                                            menuExpanded = false
+                                                            confirmDeleteCommentId = null
+                                                        },
+                                                        modifier = Modifier
+                                                            .background(Color(0xF514171D), RoundedCornerShape(12.dp))
+                                                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("复制评论", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                            onClick = {
+                                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                                cm?.setPrimaryClip(ClipData.newPlainText("comment", comment.body))
+                                                                HeikaNoticeBus.show("评论已复制", HeikaNoticeKind.SUCCESS)
+                                                                menuExpanded = false
                                                             },
                                                         )
-                                                    } else {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                            modifier = Modifier.clickable { confirmDeleteCommentId = comment.id },
-                                                        ) {
-                                                            Icon(HeikaIcons.Delete, contentDescription = "删除", tint = Color.White.copy(alpha = 0.52f), modifier = Modifier.size(12.dp))
-                                                            Text("删除", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.56f))
+                                                        DropdownMenuItem(
+                                                            text = { Text("转发给好友", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                            onClick = {
+                                                                menuExpanded = false
+                                                                if (shareContacts.isEmpty()) onOpenMore(activeDrawer)
+                                                                commentActionIsRoot = true
+                                                                commentForwardMode = true
+                                                                commentActionTarget = activeDrawer to comment
+                                                            },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("复制评论链接", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                            onClick = {
+                                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                                cm?.setPrimaryClip(ClipData.newPlainText("comment_url", commentUrl))
+                                                                HeikaNoticeBus.show("评论链接已复制", HeikaNoticeKind.SUCCESS)
+                                                                menuExpanded = false
+                                                            },
+                                                        )
+                                                        if (isPostAuthor) {
+                                                            DropdownMenuItem(
+                                                                text = { Text(if (comment.pinned) "取消置顶" else "设为置顶", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                                onClick = {
+                                                                    menuExpanded = false
+                                                                    onTogglePinComment(activeDrawer.id, comment)
+                                                                },
+                                                            )
                                                         }
+                                                        if (canDelete) {
+                                                            val confirming = confirmDeleteCommentId == comment.id
+                                                            DropdownMenuItem(
+                                                                text = { Text(if (confirming) "确认删除" else "删除评论", fontSize = 13.sp, color = Color(0xFFFF6B6B), fontWeight = FontWeight.Medium) },
+                                                                onClick = {
+                                                                    if (confirming) {
+                                                                        confirmDeleteCommentId = null
+                                                                        menuExpanded = false
+                                                                        onDeleteComment(activeDrawer.id, comment)
+                                                                    } else {
+                                                                        confirmDeleteCommentId = comment.id
+                                                                    }
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (replies.isNotEmpty()) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 8.dp, start = 6.dp)
+                                                        .border(0.dp, Color.Transparent)
+                                                        .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(10.dp))
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    visibleReplies.forEach { reply ->
+                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                            ) {
+                                                                Text(reply.authorName, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f))
+                                                                if (reply.createdAt.isNotBlank()) {
+                                                                    Text(reply.createdAt, fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.42f))
+                                                                }
+                                                            }
+                                                            Text(reply.body, fontSize = 12.5.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.88f))
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                            ) {
+                                                                Text(
+                                                                    "回复",
+                                                                    fontSize = 11.sp,
+                                                                    color = Color.White.copy(alpha = 0.54f),
+                                                                    modifier = Modifier.clickable {
+                                                                        replyTarget = comment.copy(authorName = reply.authorName)
+                                                                        if (!commentDraft.startsWith("@${reply.authorName} ")) {
+                                                                            commentDraft = "@${reply.authorName} $commentDraft"
+                                                                        }
+                                                                    },
+                                                                )
+                                                                Row(
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                                    modifier = Modifier.clickable { onToggleCommentLike(activeDrawer.id, reply) },
+                                                                ) {
+                                                                    Icon(
+                                                                        if (reply.liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
+                                                                        contentDescription = "赞",
+                                                                        tint = if (reply.liked) Color(0xFFFF5B6E) else Color.White.copy(alpha = 0.54f),
+                                                                        modifier = Modifier.size(12.dp),
+                                                                    )
+                                                                    Text(
+                                                                        "${reply.likeCount}",
+                                                                        fontSize = 11.sp,
+                                                                        color = if (reply.liked) Color(0xFFFF5B6E) else Color.White.copy(alpha = 0.54f),
+                                                                    )
+                                                                }
+                                                                Spacer(Modifier.weight(1f))
+                                                                Box {
+                                                                    var replyMenuExpanded by remember(reply.id) { mutableStateOf(false) }
+                                                                    val isPostAuthor = viewerId != null && viewerId == activeDrawer.authorId
+                                                                    val canDeleteReply = viewerId != null && (isPostAuthor || (reply.authorId.isNotBlank() && viewerId == reply.authorId))
+                                                                    val linkKey = if (activeDrawer.clientId > 0) activeDrawer.clientId.toString() else activeDrawer.id
+                                                                    val replyUrl = "https://heika.cloud/videos?start=$linkKey&comment=${reply.id}"
+                                                                    Text(
+                                                                        "···",
+                                                                        fontSize = 13.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = Color.White.copy(alpha = 0.56f),
+                                                                        modifier = Modifier
+                                                                            .clickable {
+                                                                                confirmDeleteCommentId = null
+                                                                                replyMenuExpanded = true
+                                                                            }
+                                                                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                                                                    )
+                                                                    DropdownMenu(
+                                                                        expanded = replyMenuExpanded,
+                                                                        onDismissRequest = {
+                                                                            replyMenuExpanded = false
+                                                                            confirmDeleteCommentId = null
+                                                                        },
+                                                                        modifier = Modifier
+                                                                            .background(Color(0xF514171D), RoundedCornerShape(12.dp))
+                                                                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                                                                    ) {
+                                                                        DropdownMenuItem(
+                                                                            text = { Text("复制评论", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                                            onClick = {
+                                                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                                                cm?.setPrimaryClip(ClipData.newPlainText("comment", reply.body))
+                                                                                HeikaNoticeBus.show("评论已复制", HeikaNoticeKind.SUCCESS)
+                                                                                replyMenuExpanded = false
+                                                                            },
+                                                                        )
+                                                                        DropdownMenuItem(
+                                                                            text = { Text("转发给好友", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                                            onClick = {
+                                                                                replyMenuExpanded = false
+                                                                                if (shareContacts.isEmpty()) onOpenMore(activeDrawer)
+                                                                                commentActionIsRoot = false
+                                                                                commentForwardMode = true
+                                                                                commentActionTarget = activeDrawer to reply
+                                                                            },
+                                                                        )
+                                                                        DropdownMenuItem(
+                                                                            text = { Text("复制评论链接", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                                            onClick = {
+                                                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                                                cm?.setPrimaryClip(ClipData.newPlainText("comment_url", replyUrl))
+                                                                                HeikaNoticeBus.show("评论链接已复制", HeikaNoticeKind.SUCCESS)
+                                                                                replyMenuExpanded = false
+                                                                            },
+                                                                        )
+                                                                        if (canDeleteReply) {
+                                                                            val confirming = confirmDeleteCommentId == reply.id
+                                                                            DropdownMenuItem(
+                                                                                text = { Text(if (confirming) "确认删除" else "删除评论", fontSize = 13.sp, color = Color(0xFFFF6B6B), fontWeight = FontWeight.Medium) },
+                                                                                onClick = {
+                                                                                    if (confirming) {
+                                                                                        confirmDeleteCommentId = null
+                                                                                        replyMenuExpanded = false
+                                                                                        onDeleteComment(activeDrawer.id, reply)
+                                                                                    } else {
+                                                                                        confirmDeleteCommentId = reply.id
+                                                                                    }
+                                                                                },
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    if (hiddenCount > 0) {
+                                                        Text(
+                                                            "展开其余 $hiddenCount 条回复",
+                                                            fontSize = 11.5.sp,
+                                                            color = Color.White.copy(alpha = 0.65f),
+                                                            modifier = Modifier.clickable {
+                                                                expandedReplyRootIds = expandedReplyRootIds + comment.id
+                                                            },
+                                                        )
+                                                    } else if (replies.size > 2) {
+                                                        Text(
+                                                            "收起回复",
+                                                            fontSize = 11.5.sp,
+                                                            color = Color.White.copy(alpha = 0.65f),
+                                                            modifier = Modifier.clickable {
+                                                                expandedReplyRootIds = expandedReplyRootIds - comment.id
+                                                            },
+                                                        )
                                                     }
                                                 }
                                             }
@@ -1751,6 +1985,190 @@ fun VideoFeedScreen(
                                     tint = Color(0xFF0B0D11),
                                     modifier = Modifier.size(18.dp),
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 单条评论「···」操作面板：复制、转发好友、复制直达链接、系统分享、作者置顶、删除
+        commentActionTarget?.let { (targetEntry, targetComment) ->
+            val isPostAuthor = viewerId != null && viewerId == targetEntry.authorId
+            val canDelete = viewerId != null && (isPostAuthor || (targetComment.authorId.isNotBlank() && viewerId == targetComment.authorId))
+            val linkKey = if (targetEntry.clientId > 0) targetEntry.clientId.toString() else targetEntry.id
+            val commentUrl = "https://heika.cloud/videos?start=$linkKey&comment=${targetComment.id}"
+            HeikaBottomSheetHost(
+                visible = true,
+                onDismiss = {
+                    commentActionTarget = null
+                    commentForwardMode = false
+                    confirmDeleteCommentId = null
+                },
+            ) {
+                HeikaLiquidGlassBox(
+                    hazeState = videoHazeState,
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                    tier = LiquidGlassTier.Menu,
+                    modifier = Modifier.fillMaxWidth().zIndex(60f),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (commentForwardMode) "转发评论给好友" else "评论操作",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                            Text(
+                                "关闭",
+                                fontSize = 13.sp,
+                                color = Color.White.copy(alpha = 0.66f),
+                                modifier = Modifier.clickable {
+                                    commentActionTarget = null
+                                    commentForwardMode = false
+                                    confirmDeleteCommentId = null
+                                },
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                "${targetComment.authorName}：${targetComment.body}",
+                                fontSize = 12.5.sp,
+                                color = Color.White.copy(alpha = 0.86f),
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (commentForwardMode) {
+                            if (contactsLoading) {
+                                Text("加载最近联系人…", fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.56f))
+                            } else if (shareContacts.isEmpty()) {
+                                Text("暂无最近联系人，可先复制评论或直达链接", fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.56f))
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    shareContacts.forEach { contact ->
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.clickable {
+                                                onQuickShareCommentToContact(targetEntry, targetComment, contact) {
+                                                    commentActionTarget = null
+                                                    commentForwardMode = false
+                                                }
+                                            },
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (!contact.avatarUrl.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = contact.avatarUrl,
+                                                        imageLoader = LocalHeikaImageLoader.current,
+                                                        contentDescription = contact.nickname,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    Text(contact.nickname.take(1), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            Text(
+                                                contact.nickname,
+                                                fontSize = 11.sp,
+                                                color = Color.White.copy(alpha = 0.82f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.width(52.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            @Composable
+                            fun ActionRow(label: String, danger: Boolean = false, onClick: () -> Unit) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.06f))
+                                        .clickable(onClick = onClick)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                ) {
+                                    Text(
+                                        label,
+                                        fontSize = 13.5.sp,
+                                        color = if (danger) Color(0xFFFF6B6B) else Color.White.copy(alpha = 0.92f),
+                                        fontWeight = if (danger) FontWeight.Medium else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                            ActionRow("复制评论") {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("comment", targetComment.body))
+                                HeikaNoticeBus.show("评论已复制", HeikaNoticeKind.SUCCESS)
+                                commentActionTarget = null
+                            }
+                            ActionRow("转发给好友") {
+                                if (shareContacts.isEmpty()) onOpenMore(targetEntry)
+                                commentForwardMode = true
+                            }
+                            ActionRow("复制评论直达链接") {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("comment_url", commentUrl))
+                                HeikaNoticeBus.show("评论链接已复制", HeikaNoticeKind.SUCCESS)
+                                commentActionTarget = null
+                            }
+                            ActionRow("系统分享") {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, "「${targetComment.authorName}：${targetComment.body}」\n$commentUrl")
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(shareIntent, "分享评论")) }
+                                commentActionTarget = null
+                            }
+                            if (commentActionIsRoot && isPostAuthor) {
+                                ActionRow(if (targetComment.pinned) "取消作者置顶" else "设为作者置顶") {
+                                    onTogglePinComment(targetEntry.id, targetComment)
+                                    commentActionTarget = null
+                                }
+                            }
+                            if (canDelete) {
+                                if (confirmDeleteCommentId == targetComment.id) {
+                                    ActionRow("确认删除这条评论", danger = true) {
+                                        confirmDeleteCommentId = null
+                                        commentActionTarget = null
+                                        onDeleteComment(targetEntry.id, targetComment)
+                                    }
+                                } else {
+                                    ActionRow("删除评论", danger = true) {
+                                        confirmDeleteCommentId = targetComment.id
+                                    }
+                                }
                             }
                         }
                     }

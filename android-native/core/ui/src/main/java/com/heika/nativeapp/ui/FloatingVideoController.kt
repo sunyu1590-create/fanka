@@ -601,26 +601,29 @@ fun FloatingVideoOverlayHost(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    listOf("小" to 148f, "中" to 210f, "大" to 276f).forEach { (label, wDp) ->
-                        val activeTier = kotlin.math.abs(controller.pipWidthDp - wDp) < 22f
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (activeTier) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.44f))
-                                .clickable {
-                                    showSizeBar = true
-                                    controller.setPipWidth(wDp.coerceAtMost(maxAllowedDp))
-                                }
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (activeTier) Color(0xFF0B0D11) else Color.White,
-                                fontSize = 9.sp,
-                                fontWeight = if (activeTier) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        }
+                    val currentTierLabel = when {
+                        controller.pipWidthDp < 178f -> "小"
+                        controller.pipWidthDp < 242f -> "中"
+                        else -> "大"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White.copy(alpha = 0.90f))
+                            .clickable {
+                                showSizeBar = true
+                                controller.cyclePipSize()
+                                controller.setPipWidth(controller.pipWidthDp.coerceAtMost(maxAllowedDp), persist = true)
+                            }
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = currentTierLabel,
+                            color = Color(0xFF0B0D11),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                     PipMiniIconButton(onClick = { controller.expandToFullscreen() }) {
                         MiniExpandGlyph(Color.White, Modifier.size(11.dp))

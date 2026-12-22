@@ -40,6 +40,7 @@ import "./video-feed.css";
 
 type CommentRow = {
   id: string;
+  parent_id?: string | null;
   author_id?: string;
   body: string;
   created_at: string;
@@ -551,6 +552,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const router = useRouter();
   const searchParams = useSearchParams();
   const startId = searchParams.get("start") || "";
+  const targetCommentId = searchParams.get("comment") || "";
   const fromPage = searchParams.get("from") || "";
 
   const [items, setItems] = useState<VideoFeedItem[]>(initialItems);
@@ -599,6 +601,20 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [openCommentMenuId, setOpenCommentMenuId] = useState<string | null>(null);
+  const [commentMenuAnchor, setCommentMenuAnchor] = useState<{
+    row: CommentRow;
+    isRoot: boolean;
+    canDelete: boolean;
+    top: number;
+    left: number;
+    openDown: boolean;
+  } | null>(null);
+  const [expandedReplyIds, setExpandedReplyIds] = useState<Record<string, boolean>>({});
+  const [forwardComment, setForwardComment] = useState<{ item: VideoFeedItem; comment: CommentRow } | null>(null);
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
+  const autoOpenedCommentRef = useRef(false);
+  const commentLocatedRef = useRef(false);
   const [heartPulseKey, setHeartPulseKey] = useState<{ id: string; seq: number } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const followBusyRef = useRef<Record<string, boolean>>({});
@@ -919,6 +935,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const openDrawer = useCallback(async (item: VideoFeedItem) => {
     setDrawerItem(item);
     setReplyTarget(null);
+    setOpenCommentMenuId(null);
+    setConfirmDeleteId(null);
     setComments([]);
     setCommentsLoading(true);
     try {
@@ -933,6 +951,134 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setCommentsLoading(false);
     }
   }, []);
+
+  // 分享链接携带 ?comment=<id> 时自动打开评论抽屉并定位高亮
+  useEffect(() => {
+    if (!targetCommentId || autoOpenedCommentRef.current || items.length === 0) return;
+    const matched = startId
+      ? items.find((it) => it.id === startId || String(it.clientId ?? "") === startId) || items[0]
+      : items[0];
+    if (!matched) return;
+    autoOpenedCommentRef.current = true;
+    void openDrawer(matched);
+  }, [targetCommentId, startId, items, openDrawer]);
+
+  useEffect(() => {
+    if (!targetCommentId || commentLocatedRef.current || !drawerItem || commentsLoading) return;
+    commentLocatedRef.current = true;
+    const found = comments.find((c) => c.id === targetCommentId);
+    if (!found) {
+      if (comments.length > 0) showToast("该评论已删除");
+      return;
+    }
+    if (found.parent_id) {
+      setExpandedReplyIds((p) => ({ ...p, [found.parent_id as string]: true }));
+    }
+    setHighlightedCommentId(found.id);
+    window.setTimeout(() => {
+      const el = document.getElementById(`vf-comment-${found.id}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    window.setTimeout(() => {
+      setHighlightedCommentId((cur) => (cur === found.id ? null : cur));
+    }, 1800);
+  }, [targetCommentId, drawerItem, commentsLoading, comments, showToast]);
+
+  const buildCommentLink = useCallback((item: VideoFeedItem, commentId: string) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://heika.cloud";
+    return `${origin}/videos?start=${encodeURIComponent(item.clientId ?? item.id)}&comment=${encodeURIComponent(commentId)}`;
+  }, []);
+
+  const copyCommentText = useCallback(async (comment: CommentRow) => {
+    setOpenCommentMenuId(null);
+    try {
+      await navigator.clipboard.writeText(comment.body);
+      showToast("评论已复制");
+    } catch {
+      showToast("无法访问剪贴板");
+    }
+  }, [showToast]);
+
+  const copyCommentLink = useCallback(async (item: VideoFeedItem, comment: CommentRow) => {
+    setOpenCommentMenuId(null);
+    try {
+      await navigator.clipboard.writeText(buildCommentLink(item, comment.id));
+      showToast("评论链接已复制");
+    } catch {
+      showToast("无法访问剪贴板");
+    }
+  }, [buildCommentLink, showToast]);
+
+  const openForwardCommentSheet = useCallback((item: VideoFeedItem, comment: CommentRow) => {
+    setOpenCommentMenuId(null);
+    setForwardComment({ item, comment });
+    if (recentContacts.length === 0) {
+      setContactsLoading(true);
+      void cloudFetch("/api/v1/share?view=contacts", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          const list = Array.isArray(json?.data?.items) ? (json.data.items as ShareContact[]) : [];
+          setRecentContacts(list.slice(0, 12));
+        })
+        .catch(() => setRecentContacts([]))
+        .finally(() => setContactsLoading(false));
+    }
+  }, [recentContacts.length]);
+
+  const quickSendCommentToContact = useCallback(async (contact: ShareContact) => {
+    if (!forwardComment || quickSendingId) return;
+    setQuickSendingId(contact.id);
+    const { comment } = forwardComment;
+    try {
+      const res = await cloudFetch("/api/v1/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send",
+          resourceType: "comment",
+          resourceId: comment.id,
+          note: "",
+          targets: [{ peerId: contact.id }],
+          idempotencyKey: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || "发送失败");
+      showToast(`已转发评论给 ${contact.nickname}`);
+      setForwardComment(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "请先登录再私信转发");
+    } finally {
+      setQuickSendingId(null);
+    }
+  }, [forwardComment, quickSendingId, showToast]);
+
+  const groupedComments = useMemo(() => {
+    const byId = new Map<string, CommentRow>();
+    for (const c of comments) byId.set(c.id, c);
+    const roots: CommentRow[] = [];
+    const repliesMap: Record<string, CommentRow[]> = {};
+    for (const c of comments) {
+      let pid: string | null = c.parent_id || null;
+      if (pid && byId.has(pid)) {
+        // 归并到一级主评论下，保证两层结构清晰
+        const visited = new Set<string>([c.id]);
+        while (pid && !visited.has(pid)) {
+          visited.add(pid);
+          const parentRow = byId.get(pid);
+          const nextPid: string | null = parentRow?.parent_id || null;
+          if (nextPid && byId.has(nextPid)) pid = nextPid;
+          else break;
+        }
+        const rootId = pid;
+        if (!repliesMap[rootId]) repliesMap[rootId] = [];
+        repliesMap[rootId].push(c);
+      } else {
+        roots.push(c);
+      }
+    }
+    return { roots, repliesMap };
+  }, [comments]);
 
   const deleteComment = useCallback(async (comment: CommentRow) => {
     if (!drawerItem) return;
@@ -1542,15 +1688,58 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <p className="vf-drawer-muted">还没有评论，来抢个沙发</p>
               ) : (
                 <ul className="vf-comment-list detail-comment-list">
-                  {comments.map((c) => {
+                  {groupedComments.roots.map((c) => {
                     const name = c.author?.nickname || c.profiles?.nickname || "黑卡成员";
                     const avatar = c.author?.avatar_url || c.profiles?.avatar_url || null;
                     const commentAuthorId = c.author?.id || c.author_id || "";
                     const isPostAuthor = Boolean(viewerId && drawerItem && viewerId === drawerItem.authorId);
                     const canDelete = Boolean(viewerId && (viewerId === commentAuthorId || isPostAuthor));
                     const isPinned = Boolean(c.pinned);
+                    const replies = groupedComments.repliesMap[c.id] || [];
+                    const expanded = Boolean(expandedReplyIds[c.id]);
+                    const visibleReplies = expanded ? replies : replies.slice(0, 2);
+                    const hiddenCount = Math.max(0, replies.length - visibleReplies.length);
+
+                    const renderCommentMenu = (row: CommentRow, isRoot: boolean, rowCanDelete: boolean) => (
+                      <div className="vf-comment-more-wrap">
+                        <button
+                          type="button"
+                          className="vf-comment-act"
+                          aria-label="更多操作"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteId(null);
+                            if (openCommentMenuId === row.id) {
+                              setOpenCommentMenuId(null);
+                              setCommentMenuAnchor(null);
+                              return;
+                            }
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const menuWidth = 160;
+                            const estHeight = 190;
+                            const vw = typeof window !== "undefined" ? window.innerWidth : 390;
+                            const vh = typeof window !== "undefined" ? window.innerHeight : 844;
+                            const openDown = rect.top < estHeight + 24 || (vh - rect.bottom >= estHeight + 16);
+                            const top = openDown
+                              ? Math.min(vh - estHeight - 12, rect.bottom + 6)
+                              : Math.max(12, rect.top - estHeight - 6);
+                            const left = Math.max(12, Math.min(vw - menuWidth - 12, rect.right - menuWidth));
+                            setOpenCommentMenuId(row.id);
+                            setCommentMenuAnchor({ row, isRoot, canDelete: rowCanDelete, top, left, openDown });
+                          }}
+                        >
+                          <MoreHorizontal size={14} />
+                        </button>
+                      </div>
+                    );
+
                     return (
-                      <li key={c.id} className={`vf-comment-item detail-comment-row${isPinned ? " is-pinned" : ""}`}>
+                      <li
+                        id={`vf-comment-${c.id}`}
+                        key={c.id}
+                        className={`vf-comment-item detail-comment-row${isPinned ? " is-pinned" : ""}${highlightedCommentId === c.id ? " is-highlighted" : ""}`}
+                        onClick={() => { if (openCommentMenuId) setOpenCommentMenuId(null); }}
+                      >
                         <span className="vf-comment-avatar" aria-hidden="true">
                           {avatar ? <img src={avatar} alt="" /> : name.slice(0, 1)}
                         </span>
@@ -1580,37 +1769,75 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                               <Heart size={12} fill={c.liked ? "currentColor" : "none"} />
                               <span>{c.likeCount || 0}</span>
                             </button>
-                            {isPostAuthor && (
-                              <button
-                                type="button"
-                                className="vf-comment-act"
-                                onClick={() => void togglePinComment(c)}
-                              >
-                                <Pin size={11} />
-                                <span>{isPinned ? "取消置顶" : "置顶"}</span>
-                              </button>
-                            )}
-                            {canDelete && (
-                              confirmDeleteId === c.id ? (
-                                <button
-                                  type="button"
-                                  className="vf-comment-act is-danger"
-                                  onClick={() => void deleteComment(c)}
-                                >
-                                  确认删除
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="vf-comment-act"
-                                  onClick={() => setConfirmDeleteId(c.id)}
-                                >
-                                  <Trash2 size={11} />
-                                  <span>删除</span>
-                                </button>
-                              )
-                            )}
+                            {renderCommentMenu(c, true, canDelete)}
                           </div>
+
+                          {replies.length > 0 && (
+                            <div className="vf-comment-replies">
+                              {visibleReplies.map((r) => {
+                                const rName = r.author?.nickname || r.profiles?.nickname || "黑卡成员";
+                                const rAvatar = r.author?.avatar_url || r.profiles?.avatar_url || null;
+                                const rAuthorId = r.author?.id || r.author_id || "";
+                                const rCanDelete = Boolean(viewerId && (viewerId === rAuthorId || isPostAuthor));
+                                return (
+                                  <div
+                                    id={`vf-comment-${r.id}`}
+                                    key={r.id}
+                                    className={`vf-comment-reply-row${highlightedCommentId === r.id ? " is-highlighted" : ""}`}
+                                  >
+                                    <span className="vf-comment-avatar is-sm" aria-hidden="true">
+                                      {rAvatar ? <img src={rAvatar} alt="" /> : rName.slice(0, 1)}
+                                    </span>
+                                    <div className="vf-comment-content">
+                                      <div className="vf-comment-meta">
+                                        <strong>{rName}</strong>
+                                        <span>{new Date(r.created_at).toLocaleDateString("zh-CN")}</span>
+                                      </div>
+                                      <p>{r.body}</p>
+                                      <div className="vf-comment-foot">
+                                        <button
+                                          type="button"
+                                          className="vf-comment-act"
+                                          onClick={() => {
+                                            setReplyTarget({ id: c.id, name: rName });
+                                            setCommentInput((cur) => cur.startsWith(`@${rName} `) ? cur : `@${rName} ${cur}`);
+                                          }}
+                                        >
+                                          回复
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={`vf-comment-act${r.liked ? " is-liked" : ""}`}
+                                          onClick={() => void toggleCommentLike(r)}
+                                        >
+                                          <Heart size={12} fill={r.liked ? "currentColor" : "none"} />
+                                          <span>{r.likeCount || 0}</span>
+                                        </button>
+                                        {renderCommentMenu(r, false, rCanDelete)}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                              {hiddenCount > 0 ? (
+                                <button
+                                  type="button"
+                                  className="vf-comment-expand-btn"
+                                  onClick={() => setExpandedReplyIds((p) => ({ ...p, [c.id]: true }))}
+                                >
+                                  展开其余 {hiddenCount} 条回复
+                                </button>
+                              ) : replies.length > 2 ? (
+                                <button
+                                  type="button"
+                                  className="vf-comment-expand-btn"
+                                  onClick={() => setExpandedReplyIds((p) => ({ ...p, [c.id]: false }))}
+                                >
+                                  收起回复
+                                </button>
+                              ) : null}
+                            </div>
+                          )}
                         </div>
                       </li>
                     );
@@ -1643,6 +1870,80 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <ArrowUp size={17} strokeWidth={2.4} />
               </button>
             </form>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* 单条评论转发给好友面板 */}
+      {forwardComment && typeof document !== "undefined" && createPortal(
+        <div
+          className="vf-drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="转发评论给好友"
+          onClick={(e) => { if (e.target === e.currentTarget) setForwardComment(null); }}
+        >
+          <div className="vf-more-sheet hk-jelly-expand">
+            <header className="vf-drawer-head">
+              <strong>转发评论给好友</strong>
+              <button type="button" className="vf-drawer-close" aria-label="关闭" onClick={() => setForwardComment(null)}>
+                <X size={19} />
+              </button>
+            </header>
+
+            <div className="vf-comment-quote-box">
+              <small>{forwardComment.comment.author?.nickname || forwardComment.comment.profiles?.nickname || "黑卡成员"} 的评论</small>
+              <p>{forwardComment.comment.body}</p>
+            </div>
+
+            <div className="vf-more-contacts">
+              {contactsLoading ? (
+                <span className="vf-drawer-muted">加载最近联系人…</span>
+              ) : recentContacts.length === 0 ? (
+                <span className="vf-drawer-muted">暂无最近联系人，可先复制评论或直达链接</span>
+              ) : (
+                recentContacts.map((contact) => (
+                  <button
+                    key={contact.id}
+                    type="button"
+                    className="vf-contact-chip"
+                    disabled={quickSendingId === contact.id}
+                    onClick={() => void quickSendCommentToContact(contact)}
+                  >
+                    <span className="vf-contact-avatar">
+                      {contact.avatar_url ? <img src={contact.avatar_url} alt="" /> : contact.nickname.slice(0, 1)}
+                    </span>
+                    <small>{contact.nickname}</small>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="vf-more-actions">
+              <button
+                type="button"
+                className="vf-more-action"
+                onClick={() => {
+                  void copyCommentText(forwardComment.comment);
+                  setForwardComment(null);
+                }}
+              >
+                <span><Copy size={20} /></span>
+                <small>复制评论</small>
+              </button>
+              <button
+                type="button"
+                className="vf-more-action"
+                onClick={() => {
+                  void copyCommentLink(forwardComment.item, forwardComment.comment);
+                  setForwardComment(null);
+                }}
+              >
+                <span><ExternalLink size={20} /></span>
+                <small>复制直达链接</small>
+              </button>
+            </div>
           </div>
         </div>,
         document.body,
@@ -1770,6 +2071,101 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             </div>
           </div>
         </div>,
+        document.body,
+      )}
+
+      {/* 评论「更多」悬浮菜单通过 Portal 脱离滚动容器渲染，彻底防裁切 */}
+      {openCommentMenuId && commentMenuAnchor && drawerItem && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="vf-comment-menu-backdrop"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenCommentMenuId(null);
+              setCommentMenuAnchor(null);
+              setConfirmDeleteId(null);
+            }}
+          />
+          <div
+            className="vf-comment-menu"
+            style={{ top: commentMenuAnchor.top, left: commentMenuAnchor.left }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setCommentMenuAnchor(null);
+                void copyCommentText(commentMenuAnchor.row);
+              }}
+            >
+              <Copy size={13} />
+              <span>复制评论</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const row = commentMenuAnchor.row;
+                setCommentMenuAnchor(null);
+                openForwardCommentSheet(drawerItem, row);
+              }}
+            >
+              <Share2 size={13} />
+              <span>转发给好友</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const row = commentMenuAnchor.row;
+                setCommentMenuAnchor(null);
+                void copyCommentLink(drawerItem, row);
+              }}
+            >
+              <ExternalLink size={13} />
+              <span>复制评论链接</span>
+            </button>
+            {commentMenuAnchor.isRoot && Boolean(viewerId && viewerId === drawerItem.authorId) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const row = commentMenuAnchor.row;
+                  setOpenCommentMenuId(null);
+                  setCommentMenuAnchor(null);
+                  void togglePinComment(row);
+                }}
+              >
+                <Pin size={13} />
+                <span>{commentMenuAnchor.row.pinned ? "取消置顶" : "设为置顶"}</span>
+              </button>
+            )}
+            {commentMenuAnchor.canDelete && (
+              confirmDeleteId === commentMenuAnchor.row.id ? (
+                <button
+                  type="button"
+                  className="is-danger"
+                  onClick={() => {
+                    const row = commentMenuAnchor.row;
+                    setOpenCommentMenuId(null);
+                    setCommentMenuAnchor(null);
+                    setConfirmDeleteId(null);
+                    void deleteComment(row);
+                  }}
+                >
+                  <Trash2 size={13} />
+                  <span>确认删除</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="is-danger"
+                  onClick={() => setConfirmDeleteId(commentMenuAnchor.row.id)}
+                >
+                  <Trash2 size={13} />
+                  <span>删除评论</span>
+                </button>
+              )
+            )}
+          </div>
+        </>,
         document.body,
       )}
 

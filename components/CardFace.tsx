@@ -133,6 +133,7 @@ export default function CardBackFace({ post, state, rarityLabel, rarityTier, onR
             alt=""
             fallbackRatio={0.75}
             priority={false}
+            className="card-back-progressive"
             onHighReady={() => setImageState("ready")}
             onHighError={() => setImageState("failed")}
           />

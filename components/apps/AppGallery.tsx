@@ -119,7 +119,24 @@ export function AppGallery({
   const [activeIdx, setActiveIdx] = useState(0);
   const trackRef = useRef<HTMLDivElement | null>(null);
 
-  const cleanVideoUrl = useMemo(() => (videoUrl && /^https?:\/\//i.test(videoUrl.trim()) ? videoUrl.trim() : null), [videoUrl]);
+  const cleanVideoUrl = useMemo(() => {
+    const raw = videoUrl?.trim();
+    if (!raw) return null;
+    if (/^https?:\/\//i.test(raw) || raw.startsWith("/api/v1/media?") || raw.startsWith("blob:")) return raw;
+    return null;
+  }, [videoUrl]);
+
+  const isDirectVideoUrl = (url: string): boolean => {
+    if (url.startsWith("blob:")) return true;
+    if (/\.(mp4|webm|m4v|mov)(\?|$)/i.test(url)) return true;
+    try {
+      const parsed = new URL(url, "https://heika.local");
+      const mediaPath = parsed.searchParams.get("path") || parsed.pathname;
+      return /\.(mp4|webm|m4v|mov)$/i.test(decodeURIComponent(mediaPath));
+    } catch {
+      return /\.(mp4|webm|m4v|mov)(?:[?&#]|$)/i.test(url);
+    }
+  };
 
   const slides = useMemo<GallerySlide[]>(() => {
     const urls = [coverUrl, ...(screenshots || [])]
@@ -130,7 +147,7 @@ export function AppGallery({
           id: "video-0",
           src: coverUrl || urls[0] || null,
           videoUrl: cleanVideoUrl,
-          isDirectVideo: /\.(mp4|webm|m4v)(\?|$)/i.test(cleanVideoUrl),
+          isDirectVideo: isDirectVideoUrl(cleanVideoUrl),
           caption: `${appName} 演示视频`,
           theme: "overview",
         }]
