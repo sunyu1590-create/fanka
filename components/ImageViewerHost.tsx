@@ -51,10 +51,47 @@ export default function ImageViewerHost() {
   const [toastMsg, setToastMsg] = useState("");
   const toastTimer = useRef<number | null>(null);
 
-  // 桌面端悬浮小窗（自定义画中画，非浏览器原生 PiP）
+  // 桌面端悬浮小窗（自定义画中画，非浏览器原生 PiP：支持小/中/大档位 + 边缘无极拖拽缩放 + 吸附贴边）
   const [pipMode, setPipMode] = useState(false);
   const [pipPos, setPipPos] = useState<{ x: number; y: number } | null>(null);
-  const pipDragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const [pipWidth, setPipWidth] = useState<number>(300);
+  const [pipResizing, setPipResizing] = useState(false);
+  const pipDragRef = useRef<{ active: boolean; mode: "move" | "resize-l" | "resize-nw"; startX: number; startY: number; origX: number; origY: number; origW: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedW = Number(window.localStorage.getItem("heika-pip-width") || 300);
+      if (Number.isFinite(savedW) && savedW >= 180 && savedW <= 560) setPipWidth(savedW);
+      if (window.localStorage.getItem("heika-video-muted") === "1") setVideoMuted(true);
+    } catch { /* ignore */ }
+  }, []);
+
+  const applyPipWidth = useCallback((nextW: number, persist = true) => {
+    const maxW = typeof window !== "undefined" ? Math.min(560, window.innerWidth - 28) : 560;
+    const clamped = clamp(Math.round(nextW), 180, Math.max(220, maxW));
+    setPipWidth((prev) => {
+      setPipPos((pos) => {
+        if (!pos || typeof window === "undefined") return pos;
+        const delta = prev - clamped;
+        const rightHalf = pos.x + prev / 2 >= window.innerWidth / 2;
+        const nx = rightHalf ? pos.x + delta : pos.x;
+        return {
+          x: clamp(nx, 12, Math.max(12, window.innerWidth - clamped - 12)),
+          y: clamp(pos.y, 12, Math.max(12, window.innerHeight - 160)),
+        };
+      });
+      return clamped;
+    });
+    if (persist) {
+      try { window.localStorage.setItem("heika-pip-width", String(clamped)); } catch { /* ignore */ }
+    }
+  }, []);
+
+  const cyclePipSize = useCallback(() => {
+    if (pipWidth < 260) applyPipWidth(300);
+    else if (pipWidth < 360) applyPipWidth(400);
+    else applyPipWidth(220);
+  }, [applyPipWidth, pipWidth]);
 
   // 视频专属自定义播放器状态
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -164,6 +201,7 @@ export default function ImageViewerHost() {
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = videoMuted;
+    try { window.localStorage.setItem("heika-video-muted", videoMuted ? "1" : "0"); } catch { /* ignore */ }
   }, [videoMuted]);
 
   // 图片真实加载进度：流式读取字节并换算百分比，失败时退回原生 img 直连。
@@ -585,15 +623,22 @@ export default function ImageViewerHost() {
 
   const onPipPointerDown = (event: React.PointerEvent) => {
     if (!pipMode) return;
-    if ((event.target as HTMLElement)?.closest?.("button")) return;
+    const target = event.target as HTMLElement;
+    if (target?.closest?.("button")) return;
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const resizeAttr = target?.dataset?.pipResize;
+    const mode: "move" | "resize-l" | "resize-nw" =
+      resizeAttr === "nw" ? "resize-nw" : resizeAttr === "l" ? "resize-l" : "move";
     pipDragRef.current = {
       active: true,
+      mode,
       startX: event.clientX,
       startY: event.clientY,
       origX: rect.left,
       origY: rect.top,
+      origW: rect.width,
     };
+    if (mode !== "move") setPipResizing(true);
     try { (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); } catch { /* ignore */ }
   };
   const onPipPointerMove = (event: React.PointerEvent) => {
@@ -601,14 +646,38 @@ export default function ImageViewerHost() {
     if (!pipMode || !drag?.active) return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    const w = 340;
-    const h = 216;
+    if (drag.mode === "resize-l" || drag.mode === "resize-nw") {
+      const maxW = Math.min(560, window.innerWidth - 28);
+      const delta = drag.mode === "resize-nw" ? Math.round((-dx - dy) * 0.72) : -dx;
+      const nextW = clamp(Math.round(drag.origW + delta), 180, Math.max(220, maxW));
+      const newX = clamp(drag.origX + (drag.origW - nextW), 12, Math.max(12, window.innerWidth - nextW - 12));
+      const approxH = Math.round(nextW * (9 / 16)) + 70;
+      const newY = drag.mode === "resize-nw"
+        ? clamp(drag.origY + (drag.origW - nextW) * (9 / 16), 12, Math.max(12, window.innerHeight - approxH - 12))
+        : drag.origY;
+      setPipWidth(nextW);
+      setPipPos({ x: newX, y: newY });
+      return;
+    }
+    const w = drag.origW || pipWidth;
+    const h = Math.round(w * (9 / 16)) + 72;
     const x = clamp(drag.origX + dx, 12, Math.max(12, window.innerWidth - w - 12));
     const y = clamp(drag.origY + dy, 12, Math.max(12, window.innerHeight - h - 12));
     setPipPos({ x, y });
   };
   const onPipPointerUp = () => {
-    if (pipDragRef.current) pipDragRef.current.active = false;
+    const drag = pipDragRef.current;
+    if (!drag) return;
+    drag.active = false;
+    if (drag.mode !== "move") {
+      setPipResizing(false);
+      try { window.localStorage.setItem("heika-pip-width", String(Math.round(pipWidth))); } catch { /* ignore */ }
+    } else if (pipPos && typeof window !== "undefined") {
+      const w = drag.origW || pipWidth;
+      const mid = window.innerWidth / 2;
+      const snapX = pipPos.x + w / 2 < mid ? 12 : Math.max(12, window.innerWidth - w - 12);
+      setPipPos({ x: snapX, y: pipPos.y });
+    }
   };
 
   const transform = useMemo(
@@ -667,11 +736,18 @@ export default function ImageViewerHost() {
 
   return (
     <div
-      className={`hiv-root${isVideo ? " is-video" : ""}${inPip ? " is-pip" : ""}`}
+      className={`hiv-root${isVideo ? " is-video" : ""}${inPip ? " is-pip" : ""}${pipResizing ? " is-pip-resizing" : ""}`}
       role={inPip ? "region" : "dialog"}
       aria-modal={inPip ? undefined : "true"}
       aria-label={inPip ? "悬浮小窗播放器" : isVideo ? "视频查看器" : "图片查看器"}
-      style={inPip && pipPos ? { left: pipPos.x, top: pipPos.y, right: "auto", bottom: "auto" } : undefined}
+      style={
+        inPip
+          ? {
+              width: `min(${pipWidth}px, calc(100vw - 24px))`,
+              ...(pipPos ? { left: pipPos.x, top: pipPos.y, right: "auto", bottom: "auto" } : {}),
+            }
+          : undefined
+      }
       onMouseMove={() => { if (isVideo && !inPip) revealControls(true); }}
       onPointerDown={onPipPointerDown}
       onPointerMove={onPipPointerMove}
@@ -679,17 +755,36 @@ export default function ImageViewerHost() {
       onPointerCancel={onPipPointerUp}
     >
       {inPip && (
-        <div className="hiv-pip-head">
-          <span className="hiv-pip-title">{currentItem.title || "小窗播放"}</span>
-          <div className="hiv-pip-actions">
-            <button type="button" className="hiv-pip-btn" aria-label="展开大图" onClick={() => setPipMode(false)}>
-              <Maximize2 size={14} />
-            </button>
-            <button type="button" className="hiv-pip-btn" aria-label="关闭小窗" onClick={close}>
-              <X size={15} />
-            </button>
+        <>
+          <div className="hiv-pip-resize-l" data-pip-resize="l" title="拖拽左边缘调整大小" />
+          <div className="hiv-pip-resize-nw" data-pip-resize="nw" title="拖拽边角无极缩放" />
+          <div className="hiv-pip-head" onDoubleClick={(e) => { if (!(e.target as HTMLElement)?.closest?.("button")) cyclePipSize(); }}>
+            <span className="hiv-pip-title">{currentItem.title || "小窗播放"}</span>
+            <div className="hiv-pip-size-group" role="group" aria-label="小窗大小">
+              {([["小", 220], ["中", 300], ["大", 400]] as const).map(([label, w]) => {
+                const active = Math.abs(pipWidth - w) < 35;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`hiv-pip-size-btn${active ? " is-active" : ""}`}
+                    onClick={() => applyPipWidth(w)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="hiv-pip-actions">
+              <button type="button" className="hiv-pip-btn" aria-label="展开大图" onClick={() => setPipMode(false)}>
+                <Maximize2 size={14} />
+              </button>
+              <button type="button" className="hiv-pip-btn" aria-label="关闭小窗" onClick={close}>
+                <X size={15} />
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
       <div
         ref={stageRef}

@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/decor-center.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ChoiceSelect from "./ChoiceSelect";
 import {

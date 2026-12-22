@@ -12,6 +12,18 @@ const nextConfig = {
   // 需要在构建时恢复严格检查：NEXT_BUILD_STRICT=1 docker build ...
   eslint: { ignoreDuringBuilds: process.env.NEXT_BUILD_STRICT !== "1" },
   typescript: { ignoreBuildErrors: process.env.NEXT_BUILD_STRICT !== "1" },
+  async headers() {
+    return [
+      {
+        source: "/data/releases/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=300, stale-while-revalidate=86400" }],
+      },
+      {
+        source: "/icons/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

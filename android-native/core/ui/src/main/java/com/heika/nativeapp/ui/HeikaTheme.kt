@@ -124,35 +124,35 @@ fun rememberReduceMotion(): Boolean {
 }
 
 object HeikaMotion {
-    const val quick = 130
-    const val control = 180
-    const val transition = 240
-    const val spatial = 320
-    /** 卡片 -> 详情的共享元素迁移时长。保留清晰的非线性空间落位曲线。 */
-    const val morph = 360
-    const val rating = 240
-    /** 轻盈微 Q 弹弹簧参数（全局统一，极速性能模式自动退化）。 */
-    const val bouncyDamping = 0.68f
-    const val bouncyStiffness = 440f
-    const val sheetDamping = 0.78f
-    const val sheetStiffness = 380f
-    const val popDamping = 0.56f
-    const val popStiffness = 560f
-    val standard = FastOutSlowInEasing
-    val spatialEasing = CubicBezierEasing(0.22f, 0.78f, 0.18f, 1f)
+    const val quick = 160
+    const val control = 220
+    const val transition = 300
+    const val spatial = 380
+    /** 卡片 -> 详情的共享元素迁移时长。统一使用 iOS 非线性曲线。 */
+    const val morph = 420
+    const val rating = 260
+    /** iOS UIKit / SwiftUI 克制无过冲弹簧参数（全局统一，极速性能模式自动退化）。 */
+    const val bouncyDamping = 0.88f
+    const val bouncyStiffness = 340f
+    const val sheetDamping = 0.92f
+    const val sheetStiffness = 310f
+    const val popDamping = 0.86f
+    const val popStiffness = 420f
+    /** iOS 标准缓动曲线：起步顺滑、尾段柔和落位。 */
+    val iosStandard = CubicBezierEasing(0.25f, 0.10f, 0.25f, 1.0f)
+    /** iOS Sheet / 页面 Push 经典非线性曲线。 */
+    val iosSheet = CubicBezierEasing(0.32f, 0.72f, 0.0f, 1.0f)
+    /** iOS 减速落位曲线：刷流与列表吸附专用。 */
+    val iosDecel = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+    val standard = iosStandard
+    val spatialEasing = iosSheet
 
     /**
-     * 非线性曲线：与网页端 --ease-open / --ease-close / --ease-expand 取同一组参数，
-     * 让两端的手感一致。只用于新增动效与非共享元素的组件过渡；
-     * 卡片连续开关的 morph 仍走原有 spatialEasing，不在这里改。
-     *
-     * 开启：起步跟手，尾段减速落位；
-     * 关闭：立即响应，回收时略微加速，末尾不拖泥带水；
-     * 展开：中段最舒展，适合高度/透明度协同的折叠组件。
+     * 非线性曲线：全局统一采用 iOS UIKit 风格非线性曲线，起步跟手、尾段柔和减速无廉价回弹。
      */
-    val openEasing = CubicBezierEasing(0.20f, 0.75f, 0.25f, 1f)
-    val closeEasing = CubicBezierEasing(0.32f, 0.72f, 0.20f, 1f)
-    val expandEasing = CubicBezierEasing(0.25f, 0.80f, 0.25f, 1f)
+    val openEasing = iosSheet
+    val closeEasing = CubicBezierEasing(0.32f, 0.72f, 0.18f, 1.0f)
+    val expandEasing = iosStandard
 
     /**
      * Motion 2.0：三档模式 + 三档速度，统一作用于所有动效时长。

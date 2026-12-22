@@ -1243,7 +1243,11 @@ private fun UnifiedVideoPage(
         if (isActive && controller.activeItem?.url == item.url) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
+                    (android.view.LayoutInflater.from(ctx).inflate(
+                        com.heika.nativeapp.core.ui.R.layout.heika_texture_player_view,
+                        null,
+                        false,
+                    ) as PlayerView).apply {
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)

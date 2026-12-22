@@ -1,5 +1,8 @@
 "use client";
 
+import "@/app/admin-bento.css";
+import "@/app/control-center.css";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, BarChart3, Bell, ChevronDown, ChevronRight, ChevronUp,

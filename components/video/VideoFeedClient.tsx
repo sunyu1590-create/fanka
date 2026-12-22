@@ -601,6 +601,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [heartPulseKey, setHeartPulseKey] = useState<{ id: string; seq: number } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const followBusyRef = useRef<Record<string, boolean>>({});
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
   const panStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const lastTapRef = useRef<{ id: string; time: number } | null>(null);
@@ -612,6 +613,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       const savedSpeed = Number(window.localStorage.getItem("heika-video-speed") || 1);
       if (SPEED_OPTIONS.includes(savedSpeed as (typeof SPEED_OPTIONS)[number])) setPlaybackSpeed(savedSpeed);
       if (window.localStorage.getItem("heika-video-fit") === "cover") setFitMode("cover");
+      if (window.localStorage.getItem("heika-video-muted") === "1") setMuted(true);
     } catch { /* ignore */ }
   }, []);
 
@@ -872,25 +874,27 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     }
   }, [savedMap, showToast]);
 
-  // 真实接口：关注作者
+  // 真实接口：关注作者（防连点 + 兼容解包 + 全流同作者同步）
   const handleToggleFollow = useCallback(async (item: VideoFeedItem, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!item.authorId) return;
-    if (viewerId && viewerId === item.authorId) return;
-    const prev = Boolean(followMap[item.authorId]);
-    setFollowMap((p) => ({ ...p, [item.authorId]: !prev }));
+    const aid = item.authorId;
+    if (!aid) return;
+    if (viewerId && viewerId === aid) return;
+    if (followBusyRef.current[aid]) return;
+    followBusyRef.current[aid] = true;
+    const prev = Boolean(followMap[aid]);
+    setFollowMap((p) => ({ ...p, [aid]: !prev }));
     try {
-      const res = await cloudRequest("/api/v1/creator-follows", { creatorId: item.authorId }, "POST") as { following?: boolean } | null;
+      const res = await cloudRequest("/api/v1/creator-follows", { creatorId: aid }, "POST") as { following?: boolean; data?: { following?: boolean } } | null;
       if (res === null) {
-        setFollowMap((p) => ({ ...p, [item.authorId]: prev }));
+        setFollowMap((p) => ({ ...p, [aid]: prev }));
         showToast("请先登录后再关注");
         return;
       }
-      const confirmed = Boolean(res?.following);
-      setFollowMap((p) => ({ ...p, [item.authorId]: confirmed }));
+      const confirmed = Boolean(res?.data?.following ?? res?.following);
+      setFollowMap((p) => ({ ...p, [aid]: confirmed }));
       if (confirmed) {
-        const aid = item.authorId;
         setJustFollowedMap((p) => ({ ...p, [aid]: true }));
         window.setTimeout(() => {
           setJustFollowedMap((p) => {
@@ -903,8 +907,12 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       }
       showToast(confirmed ? `已关注 ${item.authorName}` : "已取消关注");
     } catch (err) {
-      setFollowMap((p) => ({ ...p, [item.authorId]: prev }));
+      setFollowMap((p) => ({ ...p, [aid]: prev }));
       showToast(err instanceof Error ? err.message : "操作失败");
+    } finally {
+      window.setTimeout(() => {
+        delete followBusyRef.current[aid];
+      }, 360);
     }
   }, [followMap, showToast, viewerId]);
 
@@ -1144,7 +1152,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           aria-label={muted ? "取消静音" : "静音"}
           onClick={(e) => {
             e.stopPropagation();
-            setMuted((v) => !v);
+            setMuted((v) => {
+              const next = !v;
+              try { window.localStorage.setItem("heika-video-muted", next ? "1" : "0"); } catch { /* ignore */ }
+              return next;
+            });
           }}
         >
           {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
@@ -1366,12 +1378,12 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     aria-label="点赞"
                     onClick={() => void handleToggleLike(item)}
                   >
-                    <Heart size={26} fill={liked ? "currentColor" : "none"} />
+                    <Heart size={22} fill={liked ? "currentColor" : "none"} />
                     <span>{fmtCount(likeShown)}</span>
                   </button>
 
                   <button type="button" className="vf-rail-btn" aria-label="评论" onClick={() => void openDrawer(item)}>
-                    <MessageCircle size={26} />
+                    <MessageCircle size={22} />
                     <span>{fmtCount(commentShown)}</span>
                   </button>
 
@@ -1381,12 +1393,12 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     aria-label="收藏"
                     onClick={() => void handleToggleSave(item)}
                   >
-                    <Bookmark size={25} fill={saved ? "currentColor" : "none"} />
+                    <Bookmark size={21} fill={saved ? "currentColor" : "none"} />
                     <span>{fmtCount(saveShown)}</span>
                   </button>
 
                   <button type="button" className="vf-rail-btn" aria-label="更多" onClick={() => openMoreSheet(item)}>
-                    <MoreHorizontal size={26} />
+                    <MoreHorizontal size={22} />
                     <span>更多</span>
                   </button>
                 </aside>

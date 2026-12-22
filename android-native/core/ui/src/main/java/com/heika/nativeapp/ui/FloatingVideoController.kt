@@ -1,12 +1,15 @@
 package com.heika.nativeapp.ui
 
 import android.content.Context
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -16,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -118,6 +123,7 @@ interface FloatingVideoCacheEntryPoint {
 @Stable
 class FloatingVideoController(context: Context) {
     private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("heika_pip_prefs", Context.MODE_PRIVATE)
 
     private val mediaCache: HeikaBannerMediaCache? = runCatching {
         EntryPointAccessors.fromApplication(
@@ -142,7 +148,9 @@ class FloatingVideoController(context: Context) {
     var hasRenderedFirstFrame by mutableStateOf(false)
         private set
     private var triedFallbackForUrl: String? = null
-    var isMuted by mutableStateOf(false)
+    var isMuted by mutableStateOf(prefs.getBoolean("is_muted", false))
+        private set
+    var pipWidthDp by mutableFloatStateOf(prefs.getFloat("pip_width_dp", 210f).coerceIn(132f, 320f))
         private set
     var playbackSpeed by mutableFloatStateOf(1f)
         private set
@@ -313,7 +321,23 @@ class FloatingVideoController(context: Context) {
 
     fun toggleMute() {
         isMuted = !isMuted
+        prefs.edit().putBoolean("is_muted", isMuted).apply()
         exoPlayer?.volume = if (isMuted) 0f else 1f
+    }
+
+    fun setPipWidth(widthDp: Float, persist: Boolean = true) {
+        val clamped = widthDp.coerceIn(132f, 320f)
+        pipWidthDp = clamped
+        if (persist) prefs.edit().putFloat("pip_width_dp", clamped).apply()
+    }
+
+    fun cyclePipSize() {
+        val next = when {
+            pipWidthDp < 175f -> 210f
+            pipWidthDp < 245f -> 276f
+            else -> 148f
+        }
+        setPipWidth(next)
     }
 
     fun setSpeed(speed: Float) {
@@ -419,11 +443,25 @@ fun FloatingVideoOverlayHost(
     val scope = rememberCoroutineScope()
     val dark = LocalHeikaDark.current
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().zIndex(40f)) {
         val containerW = constraints.maxWidth.toFloat()
         val containerH = constraints.maxHeight.toFloat()
-        val pipW = with(density) { 224.dp.toPx() }.coerceAtMost(containerW * 0.66f)
-        val pipH = pipW * 9f / 16f
+        val maxAllowedDp = with(density) { (containerW * 0.86f).toDp().value }.coerceAtLeast(160f)
+        val rawAspect = if (controller.videoWidth > 0 && controller.videoHeight > 0) {
+            (controller.videoWidth.toFloat() / controller.videoHeight.toFloat()).coerceIn(9f / 16f, 21f / 9f)
+        } else {
+            16f / 9f
+        }
+        var isResizing by remember { mutableStateOf(false) }
+        var showSizeBar by remember { mutableStateOf(false) }
+        val targetDp = controller.pipWidthDp.coerceIn(132f, maxAllowedDp).dp
+        val animatedWidthDp by animateDpAsState(
+            targetValue = targetDp,
+            animationSpec = if (isResizing) tween(0) else tween(260, easing = HeikaMotion.iosSheet),
+            label = "pipWidth",
+        )
+        val pipW = with(density) { animatedWidthDp.toPx() }.coerceAtMost(containerW * 0.88f)
+        val pipH = (pipW / rawAspect).coerceAtMost(containerH * 0.52f)
         val edgeMargin = with(density) { 12.dp.toPx() }
         val topSafe = with(density) { 56.dp.toPx() }
         val bottomSafe = with(density) { 84.dp.toPx() }
@@ -434,6 +472,13 @@ fun FloatingVideoOverlayHost(
         val maxY = (containerH - pipH - bottomSafe).coerceAtLeast(minY)
 
         val offsetAnim = remember { Animatable(Offset(maxX, maxY), Offset.VectorConverter) }
+
+        LaunchedEffect(showSizeBar, visible) {
+            if (visible && showSizeBar && !isResizing) {
+                delay(3500L)
+                showSizeBar = false
+            }
+        }
 
         LaunchedEffect(visible, maxX, maxY) {
             if (visible) {
@@ -446,8 +491,8 @@ fun FloatingVideoOverlayHost(
 
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn() + scaleIn(initialScale = 0.85f),
-            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+            enter = fadeIn(tween(220, easing = HeikaMotion.iosSheet)) + scaleIn(tween(260, easing = HeikaMotion.iosSheet), initialScale = 0.90f),
+            exit = fadeOut(tween(180, easing = HeikaMotion.closeEasing)) + scaleOut(tween(180, easing = HeikaMotion.closeEasing), targetScale = 0.90f),
             modifier = Modifier.offset {
                 IntOffset(offsetAnim.value.x.roundToInt(), offsetAnim.value.y.roundToInt())
             },
@@ -463,8 +508,8 @@ fun FloatingVideoOverlayHost(
             )
             Box(
                 modifier = Modifier
-                    .width(with(density) { pipW.toDp() })
-                    .aspectRatio(16f / 9f)
+                    .width(animatedWidthDp)
+                    .aspectRatio(rawAspect)
                     .shadow(elevation = 16.dp, shape = shape, clip = false)
                     .clip(shape)
                     .background(Color(0xFF0A0B0E))
@@ -472,12 +517,14 @@ fun FloatingVideoOverlayHost(
                     .pointerInput(maxX, maxY) {
                         detectDragGestures(
                             onDrag = { change, dragAmount ->
+                                if (isResizing) return@detectDragGestures
                                 change.consume()
                                 val nextX = (offsetAnim.value.x + dragAmount.x).coerceIn(minX, maxX)
                                 val nextY = (offsetAnim.value.y + dragAmount.y).coerceIn(minY, maxY)
                                 scope.launch { offsetAnim.snapTo(Offset(nextX, nextY)) }
                             },
                             onDragEnd = {
+                                if (isResizing) return@detectDragGestures
                                 val midX = (minX + maxX) / 2f
                                 val snapX = if (offsetAnim.value.x < midX) minX else maxX
                                 val snapY = offsetAnim.value.y.coerceIn(minY, maxY)
@@ -485,19 +532,34 @@ fun FloatingVideoOverlayHost(
                                     offsetAnim.animateTo(
                                         targetValue = Offset(snapX, snapY),
                                         animationSpec = spring(
-                                            dampingRatio = 0.72f,
-                                            stiffness = Spring.StiffnessMediumLow,
+                                            dampingRatio = HeikaMotion.sheetDamping,
+                                            stiffness = HeikaMotion.sheetStiffness,
                                         ),
                                     )
                                 }
                             },
                         )
                     }
-                    .clickable { controller.togglePlayPause() },
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = {
+                                showSizeBar = true
+                                controller.togglePlayPause()
+                            },
+                            onDoubleTap = {
+                                showSizeBar = true
+                                controller.cyclePipSize()
+                            },
+                        )
+                    },
             ) {
                 AndroidView(
                     factory = { ctx ->
-                        PlayerView(ctx).apply {
+                        (LayoutInflater.from(ctx).inflate(
+                            com.heika.nativeapp.core.ui.R.layout.heika_texture_player_view,
+                            null,
+                            false,
+                        ) as PlayerView).apply {
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -516,34 +578,105 @@ fun FloatingVideoOverlayHost(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // 顶部紧凑控制条：标题、展开回全屏查看器、关闭
+                // 顶部紧凑控制条：标题、小/中/大档位、展开回全屏、关闭
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.66f), Color.Transparent),
+                                listOf(Color.Black.copy(alpha = 0.68f), Color.Transparent),
                             ),
                         )
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                         .align(Alignment.TopCenter),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
-                        text = active.title.ifBlank { "视频播放中" },
+                        text = active.title.ifBlank { "视频" },
                         color = Color.White,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    listOf("小" to 148f, "中" to 210f, "大" to 276f).forEach { (label, wDp) ->
+                        val activeTier = kotlin.math.abs(controller.pipWidthDp - wDp) < 22f
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (activeTier) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.44f))
+                                .clickable {
+                                    showSizeBar = true
+                                    controller.setPipWidth(wDp.coerceAtMost(maxAllowedDp))
+                                }
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (activeTier) Color(0xFF0B0D11) else Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = if (activeTier) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
+                    }
                     PipMiniIconButton(onClick = { controller.expandToFullscreen() }) {
-                        MiniExpandGlyph(Color.White, Modifier.size(12.dp))
+                        MiniExpandGlyph(Color.White, Modifier.size(11.dp))
                     }
                     PipMiniIconButton(onClick = { controller.stopAndClear() }) {
-                        Icon(HeikaIcons.Close, contentDescription = "关闭小窗", tint = Color.White, modifier = Modifier.size(12.dp))
+                        Icon(HeikaIcons.Close, contentDescription = "关闭小窗", tint = Color.White, modifier = Modifier.size(11.dp))
+                    }
+                }
+
+                // 左下角无极缩放拖拽手柄（按住视频边角拖拽等比缩放）
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .size(28.dp)
+                        .pointerInput(maxAllowedDp, minX, maxX) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    isResizing = true
+                                    showSizeBar = true
+                                },
+                                onDragEnd = {
+                                    isResizing = false
+                                    controller.setPipWidth(controller.pipWidthDp, persist = true)
+                                },
+                                onDragCancel = {
+                                    isResizing = false
+                                    controller.setPipWidth(controller.pipWidthDp, persist = true)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val deltaDp = with(density) { (dragAmount.y - dragAmount.x).toDp().value * 0.7f }
+                                    val onRightHalf = offsetAnim.value.x >= (minX + maxX) / 2f
+                                    val signedDp = if (onRightHalf) {
+                                        with(density) { (-dragAmount.x).toDp().value }
+                                    } else {
+                                        with(density) { dragAmount.x.toDp().value }
+                                    }
+                                    val nextDp = (controller.pipWidthDp + if (kotlin.math.abs(signedDp) > kotlin.math.abs(deltaDp) * 0.4f) signedDp else deltaDp)
+                                        .coerceIn(132f, maxAllowedDp)
+                                    val oldW = with(density) { controller.pipWidthDp.dp.toPx() }
+                                    val newW = with(density) { nextDp.dp.toPx() }
+                                    controller.setPipWidth(nextDp, persist = false)
+                                    if (onRightHalf) {
+                                        val shiftedX = (offsetAnim.value.x + (oldW - newW)).coerceIn(minX, containerW - newW - edgeMargin)
+                                        scope.launch { offsetAnim.snapTo(Offset(shiftedX, offsetAnim.value.y)) }
+                                    }
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    Canvas(modifier = Modifier.padding(6.dp).size(10.dp)) {
+                        val c = Color.White.copy(alpha = if (isResizing || showSizeBar) 0.85f else 0.36f)
+                        val sw = 1.6.dp.toPx()
+                        drawLine(c, Offset(0f, size.height), Offset(size.width, 0f), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(c, Offset(size.width * 0.45f, size.height), Offset(size.width, size.height * 0.45f), strokeWidth = sw, cap = StrokeCap.Round)
                     }
                 }
 

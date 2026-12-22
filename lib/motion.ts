@@ -51,10 +51,8 @@ export function clampPressBloom(value: unknown): number {
 const KEY = "heika-motion-v2";
 
 export const MOTION_MODES: ReadonlyArray<{ value: MotionMode; label: string; description: string }> = [
-  { value: "enhanced", label: "增强", description: "完整连续转场与翻卡动效，仍受性能约束" },
-  { value: "standard", label: "标准", description: "视觉与性能平衡，默认推荐" },
-  { value: "lite", label: "精简", description: "减少装饰动画与实时模糊，保留核心反馈" },
-  { value: "reduce", label: "减少动态效果", description: "遵循无障碍规范，去除大幅位移与旋转" },
+  { value: "standard", label: "标准", description: "保留完整过渡与毛玻璃材质，推荐默认开启" },
+  { value: "reduce", label: "关闭", description: "关闭装饰动画与位移缩放，保留毛玻璃模糊效果" },
 ];
 
 export const MOTION_SPEEDS: ReadonlyArray<{ value: MotionSpeed; label: string; scale: number }> = [
@@ -117,6 +115,12 @@ export function isMotionSpeed(value: unknown): value is MotionSpeed {
   return value === "fast" || value === "standard" || value === "calm";
 }
 
+function normalizeMotionMode(value: unknown): MotionMode {
+  if (value === "enhanced" || value === "standard") return "standard";
+  if (value === "lite" || value === "reduce") return "reduce";
+  return DEFAULT_MOTION.mode;
+}
+
 export function readMotionSettings(): MotionSettings {
   if (typeof window === "undefined") return DEFAULT_MOTION;
   try {
@@ -124,7 +128,7 @@ export function readMotionSettings(): MotionSettings {
     if (!raw) return DEFAULT_MOTION;
     const parsed = JSON.parse(raw) as Partial<MotionSettings>;
     return {
-      mode: isMotionMode(parsed.mode) ? parsed.mode : DEFAULT_MOTION.mode,
+      mode: normalizeMotionMode(parsed.mode),
       speed: isMotionSpeed(parsed.speed) ? parsed.speed : DEFAULT_MOTION.speed,
       glass: typeof parsed.glass === "boolean" ? parsed.glass : DEFAULT_MOTION.glass,
       highRefresh: typeof parsed.highRefresh === "boolean" ? parsed.highRefresh : DEFAULT_MOTION.highRefresh,

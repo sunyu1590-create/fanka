@@ -20,7 +20,7 @@ function applyMotionTrait(mode: "ultra-light" | "balanced" | "full" | null) {
     try {
       const raw = window.localStorage.getItem(MOTION_KEY);
       const saved = raw ? JSON.parse(raw) : {};
-      const restored = ["enhanced", "standard", "lite", "reduce"].includes(saved.mode) ? saved.mode : "standard";
+      const restored = saved.mode === "reduce" || saved.mode === "lite" ? "reduce" : "standard";
       root.dataset.motionMode = restored;
       root.dataset.motionGlass = saved.glass === false ? "off" : "on";
     } catch {
@@ -30,9 +30,9 @@ function applyMotionTrait(mode: "ultra-light" | "balanced" | "full" | null) {
   }
 
   if (mode === "ultra-light") {
-    // 极致轻量：关闭玻璃与高阶动效，但不影响任何业务功能。
-    root.dataset.motionMode = "lite";
-    root.dataset.motionGlass = "off";
+    // 极致轻量：关闭装饰动效，保留清晰毛玻璃材质。
+    root.dataset.motionMode = "reduce";
+    root.dataset.motionGlass = "on";
     root.dataset.motionRefresh = "standard";
     return;
   }

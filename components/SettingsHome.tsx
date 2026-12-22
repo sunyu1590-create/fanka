@@ -40,7 +40,7 @@ type Props = {
   onBack: () => void;
 };
 
-const MOTION_MODE_LABEL: Record<string,string> = { enhanced: "增强", standard: "标准", lite: "精简", reduce: "减少动态效果" };
+const MOTION_MODE_LABEL: Record<string,string> = { enhanced: "标准", standard: "标准", lite: "关闭", reduce: "关闭" };
 const MOTION_SPEED_LABEL: Record<string,string> = { fast: "快速", standard: "标准", calm: "舒缓" };
 /**
  * 搜索别名：设置项标题往往比较克制（“主题外观”），用户更习惯搜“深色 / 浅色 / 暗色”。

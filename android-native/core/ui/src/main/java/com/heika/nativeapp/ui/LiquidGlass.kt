@@ -825,13 +825,17 @@ fun HeikaLiquidGlassBox(
         modifier = if (clipContent) modifier.then(glassSurfaceMod) else modifier,
     ) {
         if (hazeState != null && (glassOn || blurOnlyMode)) {
-            // 修复：不再将 hazeEffect 包裹在 CompositingStrategy.Offscreen + RuntimeShader 父层内，
-            // 避免 Android 13+ / Haze 1.6.10 离屏采样被裁空导致液态玻璃全透明。
-            // 直接由 hazeEffect 完成全量背景高斯模糊 + 半透明冷调基底，再叠加冷白镜面提亮与定向菲涅尔高光。
+            // 修复：底层增加轻量防透底垫色，防止视频播放帧刷新 / 跨页返回时 RenderEffect 偶发丢帧闪烁成纯透明。
+            val guardAlpha = if (isMenuTier) {
+                (effectiveAlpha * 0.72f).coerceAtLeast(if (dark) 0.58f else 0.72f)
+            } else {
+                (effectiveAlpha * 0.46f).coerceAtLeast(if (dark) 0.18f else 0.30f)
+            }
             Box(
                 Modifier
                     .matchParentSize()
                     .then(if (clipContent) Modifier else glassSurfaceMod)
+                    .background(baseColor.copy(alpha = guardAlpha))
                     .hazeEffect(
                         state = hazeState,
                         style = HazeStyle(
@@ -842,7 +846,7 @@ fun HeikaLiquidGlassBox(
                             ),
                             blurRadius = resolvedBlur.coerceAtLeast(22.dp),
                             noiseFactor = 0f,
-                            fallbackTint = HazeTint(baseColor.copy(alpha = effectiveAlpha.coerceAtLeast(0.72f))),
+                            fallbackTint = HazeTint(baseColor.copy(alpha = effectiveAlpha.coerceAtLeast(0.76f))),
                         ),
                     ) {
                         blurEnabled = true

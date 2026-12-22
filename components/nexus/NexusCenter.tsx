@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/nexus.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, Box, BrainCircuit, Crosshair,

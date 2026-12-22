@@ -256,32 +256,32 @@
   pointer-events: none;
 }
 
-/* 右侧竖排操作栏（对标抖音：大头像 + 黑卡关注 + 纯图标无胶囊） */
+/* 右侧竖排操作栏（紧凑排版：缩小占位与间距，整体微下沉） */
 .vf-rail {
   position: absolute;
-  right: max(12px, calc(50% - 230px + 12px));
-  bottom: max(92px, calc(env(safe-area-inset-bottom) + 84px));
+  right: max(10px, calc(50% - 230px + 10px));
+  bottom: max(64px, calc(env(safe-area-inset-bottom) + 56px));
   z-index: 220;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
 }
 @media (max-width: 767px) {
   .vf-rail {
-    right: 12px;
+    right: 10px;
   }
 }
 .vf-avatar-slot {
   position: relative;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .vf-avatar-wrap {
   position: relative;
-  width: 52px;
-  height: 52px;
+  width: 42px;
+  height: 42px;
   border-radius: 999px;
-  border: 2px solid rgba(255, 255, 255, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
   overflow: hidden;
   display: inline-flex;
   align-items: center;
@@ -290,8 +290,8 @@
   color: #fff;
   text-decoration: none;
   font-weight: 700;
-  font-size: 18px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  font-size: 16px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
 }
 .vf-avatar-wrap img {
   width: 100%;
@@ -300,12 +300,12 @@
   object-fit: cover;
 }
 .vf-follow-dot {
-  position: absolute;
-  bottom: -8px;
+  position: absolute !important;
+  bottom: -7px;
   left: 50%;
   transform: translateX(-50%) scale(1);
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 1.5px solid #0b0d11;
   border-radius: 999px;
@@ -315,8 +315,12 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
-  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(.22, 1, .36, 1);
+  z-index: 4;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42);
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(.32, .72, 0, 1);
+}
+.vf-follow-dot:active {
+  transform: translateX(-50%) scale(0.92) !important;
 }
 .vf-follow-dot.is-following {
   background: #2b2f36;
@@ -332,14 +336,15 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 6px;
+  gap: 2px;
+  padding: 3px 4px;
   border: 0;
   background: transparent;
   color: #f5f7fa;
-  font-size: 11px;
+  font-size: 10px;
+  line-height: 1.15;
   cursor: pointer;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.58));
 }
 .vf-rail-btn.is-liked {
   color: #ff5b6e;

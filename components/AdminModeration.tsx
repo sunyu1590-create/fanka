@@ -1,5 +1,7 @@
 "use client";
 
+import "@/app/admin-bento.css";
+import "@/app/control-center.css";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import { Check, ShieldCheck, X } from "lucide-react";

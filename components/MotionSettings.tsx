@@ -34,17 +34,17 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
 
   const applyLowSpecPreset = () => {
     const next: MotionSettings = {
-      mode: "lite",
+      mode: "reduce",
       speed: "fast",
-      glass: false,
+      glass: true,
       highRefresh: false,
-      pressBloom: 0.55,
+      pressBloom: 0,
       turboMode: true,
       depthPushBlur: false,
     };
     onChange(next);
     applyMotionSettings(next);
-    onNotice("已启用极速流畅模式（关闭实时模糊，保留核心反馈）");
+    onNotice("已关闭装饰动效，保留清晰毛玻璃质感");
   };
 
   const reset = () => {
@@ -78,7 +78,7 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
           <span className="motion-preview-orb orb-a" />
           <span className="motion-preview-orb orb-b" />
         </div>
-        <div className={`motion-preview-glass${settings.glass && settings.mode !== "lite" ? " is-glass" : " is-solid"}`}>
+        <div className={`motion-preview-glass${settings.glass ? " is-glass" : " is-solid"}`}>
           <div className="motion-preview-head">
             <div className="motion-preview-copy">
               <strong>实时按压膨大与动效预览</strong>

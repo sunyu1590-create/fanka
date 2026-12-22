@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/store.css";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, BadgeCheck, ChevronRight, CircleAlert,

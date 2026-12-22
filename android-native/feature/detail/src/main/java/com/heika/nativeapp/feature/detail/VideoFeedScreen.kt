@@ -89,6 +89,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+import android.view.LayoutInflater
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
@@ -105,6 +107,7 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaMediaProgressBar
+import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.LiquidGlassTier
@@ -389,7 +392,7 @@ fun VideoFeedScreen(
 
     val flingBehavior = PagerDefaults.flingBehavior(
         state = pagerState,
-        snapAnimationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+        snapAnimationSpec = tween(durationMillis = 360, easing = HeikaMotion.iosSheet),
     )
 
     LaunchedEffect(pagerState.currentPage, items, wifiOnlyPreload) {
@@ -586,9 +589,14 @@ fun VideoFeedScreen(
                     if (isActive) {
                         AndroidView(
                             factory = { ctx ->
-                                PlayerView(ctx).apply {
+                                (LayoutInflater.from(ctx).inflate(
+                                    com.heika.nativeapp.core.ui.R.layout.heika_texture_player_view,
+                                    null,
+                                    false,
+                                ) as PlayerView).apply {
                                     useController = false
                                     resizeMode = if (fillMode) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                                     player = controller.player()
                                 }
                             },
@@ -754,9 +762,9 @@ fun VideoFeedScreen(
                         }
                     }
 
-                    // 右侧竖排操作栏：长按 2× / 清屏 / 全屏 时自动隐藏；横屏紧凑高度自动收敛防撞状态栏
+                    // 右侧竖排操作栏：长按 2× / 清屏 / 全屏 / 打开面板 时自动隐藏，杜绝穿透毛玻璃
                     AnimatedVisibility(
-                        visible = !cleanMode && !isFullscreen && !isHolding2x,
+                        visible = !cleanMode && !isFullscreen && !isHolding2x && moreEntry == null && drawerEntry == null,
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(150)),
                         modifier = Modifier
@@ -874,9 +882,9 @@ fun VideoFeedScreen(
                         }
                     }
 
-                    // 左下角信息区：保留「详情 ↗」入口，长按 2× 时自动淡出
+                    // 左下角信息区：保留「详情 ↗」入口，长按 2× / 打开面板 时自动淡出
                     AnimatedVisibility(
-                        visible = !cleanMode && !isFullscreen && !isHolding2x,
+                        visible = !cleanMode && !isFullscreen && !isHolding2x && moreEntry == null && drawerEntry == null,
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(150)),
                         modifier = Modifier
@@ -1207,7 +1215,8 @@ fun VideoFeedScreen(
             HeikaBottomSheetHost(
                 visible = true,
                 onDismiss = { moreEntry = null },
-                scrimAlpha = 0.36f,
+                scrimAlpha = 0.52f,
+                modifier = Modifier.zIndex(50f),
             ) { requestDismiss ->
                 HeikaLiquidGlassBox(
                     hazeState = videoHazeState,
@@ -1220,8 +1229,8 @@ fun VideoFeedScreen(
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(top = 10.dp, bottom = 16.dp),
                     glassColor = Color(0xFF14171D),
-                    tintAlpha = 0.80f,
-                    blurRadius = 30.dp,
+                    tintAlpha = 0.88f,
+                    blurRadius = 32.dp,
                     borderColor = Color.White.copy(alpha = 0.14f),
                     shadowElevation = 14.dp,
                 ) {
@@ -1435,7 +1444,8 @@ fun VideoFeedScreen(
             HeikaBottomSheetHost(
                 visible = true,
                 onDismiss = { drawerEntry = null },
-                scrimAlpha = 0.36f,
+                scrimAlpha = 0.52f,
+                modifier = Modifier.zIndex(50f),
             ) { requestDismiss ->
                 HeikaLiquidGlassBox(
                     hazeState = videoHazeState,
@@ -1448,8 +1458,8 @@ fun VideoFeedScreen(
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
                     glassColor = Color(0xFF14171D),
-                    tintAlpha = 0.82f,
-                    blurRadius = 30.dp,
+                    tintAlpha = 0.88f,
+                    blurRadius = 32.dp,
                     borderColor = Color.White.copy(alpha = 0.14f),
                     shadowElevation = 14.dp,
                 ) {

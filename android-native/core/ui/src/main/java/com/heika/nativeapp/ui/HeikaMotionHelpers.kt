@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -35,8 +36,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -199,7 +202,7 @@ fun HeikaBottomSheetHost(
 
     val alphaVal = progress.value.coerceIn(0f, 1f)
     val offsetFraction = (1f - progress.value)
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().zIndex(50f)) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -214,11 +217,54 @@ fun HeikaBottomSheetHost(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .zIndex(51f)
+                .pointerInput(requestDismiss, reduced) {
+                    var dragTotal = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragTotal = 0f },
+                        onVerticalDrag = { change, dragAmount ->
+                            if (dragAmount > 0f || dragTotal > 0f) {
+                                dragTotal = (dragTotal + dragAmount).coerceAtLeast(0f)
+                                change.consume()
+                                val frac = (1f - dragTotal / (320f * density)).coerceIn(0.1f, 1f)
+                                scope.launch { progress.snapTo(frac) }
+                            }
+                        },
+                        onDragEnd = {
+                            if (dragTotal > 100f * density) {
+                                requestDismiss()
+                            } else if (!reduced) {
+                                scope.launch {
+                                    progress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = spring(
+                                            dampingRatio = HeikaMotion.sheetDamping,
+                                            stiffness = HeikaMotion.sheetStiffness,
+                                        ),
+                                    )
+                                }
+                            } else {
+                                scope.launch { progress.snapTo(1f) }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                progress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = HeikaMotion.sheetDamping,
+                                        stiffness = HeikaMotion.sheetStiffness,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
                 .graphicsLayer {
                     translationY = offsetFraction * (slideFromDp * density + size.height * 0.45f)
                     alpha = (alphaVal * 1.15f).coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin(0.5f, 1f)
-                    val s = 0.96f + 0.04f * progress.value.coerceIn(0f, 1.04f)
+                    val s = 0.985f + 0.015f * progress.value.coerceIn(0f, 1f)
                     scaleX = s
                     scaleY = s
                 },

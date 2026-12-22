@@ -100,23 +100,19 @@ html[data-motion-refresh="high"] {
   contain-intrinsic-size: auto 240px;
 }
 
-/* ---- 精简模式：关闭全部实时高斯模糊与循环装饰动画，保留轻快状态反馈 ---- */
-html[data-motion-mode="lite"] *,
-html[data-motion-mode="lite"] *::before,
-html[data-motion-mode="lite"] *::after {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  animation-iteration-count: 1 !important;
-}
-
+/* ---- 精简/关闭动效模式：不再清零毛玻璃模糊，保留材质层次，仅停止装饰性循环动画 ---- */
 html[data-motion-mode="lite"] .decor-ambient,
 html[data-motion-mode="lite"] .ambient-pulse,
 html[data-motion-mode="lite"] [class*="shimmer"],
-html[data-motion-mode="lite"] [class*="sparkle-loop"] {
+html[data-motion-mode="lite"] [class*="sparkle-loop"],
+html[data-motion-mode="reduce"] .decor-ambient,
+html[data-motion-mode="reduce"] .ambient-pulse,
+html[data-motion-mode="reduce"] [class*="shimmer"],
+html[data-motion-mode="reduce"] [class*="sparkle-loop"] {
   animation: none !important;
 }
 
-/* ---- 减少动态效果：去除大幅位移/缩放/3D/视差，只保留瞬时透明与颜色反馈 ---- */
+/* ---- 关闭动效：去除大幅位移/缩放/3D/视差，保留轻量毛玻璃模糊 ---- */
 html[data-motion-mode="reduce"] *,
 html[data-motion-mode="reduce"] *::before,
 html[data-motion-mode="reduce"] *::after {
@@ -131,20 +127,25 @@ html[data-motion-mode="reduce"] [class*="parallax"],
 html[data-motion-mode="reduce"] [class*="flip-inner"],
 html[data-motion-mode="reduce"] [class*="candidate-card"] { transform: none !important; }
 
-/* ---- 悬浮顶栏/底栏：适度模糊与高对比底色 ---- */
+/* ---- 悬浮顶栏/底栏：适度模糊与高对比底色，开启独立 GPU 合成层避免滚动闪断 ---- */
 :root[data-theme="dark"] .topline {
   background: var(--glass-bg-dark) !important;
   backdrop-filter: blur(var(--glass-blur-nav)) saturate(var(--glass-saturate)) !important;
   -webkit-backdrop-filter: blur(var(--glass-blur-nav)) saturate(var(--glass-saturate)) !important;
+  transform: translateZ(0);
 }
 :root[data-theme="dark"] .bottom-nav:not(.floating-glass) {
   background: var(--glass-bg-dark) !important;
   backdrop-filter: blur(var(--glass-blur-nav)) saturate(var(--glass-saturate)) !important;
   -webkit-backdrop-filter: blur(var(--glass-blur-nav)) saturate(var(--glass-saturate)) !important;
+  transform: translateZ(0);
 }
 :root[data-theme="light"] .topline,
 :root[data-theme="light"] .bottom-nav:not(.floating-glass) {
   background: var(--glass-bg-light) !important;
+  backdrop-filter: blur(var(--glass-blur-nav)) saturate(var(--glass-saturate)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur-nav)) saturate(var(--glass-saturate)) !important;
+  transform: translateZ(0);
 }
 
 /* ---- 固态玻璃开关：关闭时彻底清零全站所有 280+ 处 backdrop-filter，替换为轻量不透明材质 ---- */
@@ -167,12 +168,7 @@ html[data-motion-glass="off"] .apps-drawer-sheet,
 html[data-motion-glass="off"] .modal,
 html[data-motion-glass="off"] .share-panel,
 html[data-motion-glass="off"] .choice-select,
-html[data-motion-glass="off"] .more-menu,
-html[data-motion-mode="lite"] .topline,
-html[data-motion-mode="lite"] .bottom-nav,
-html[data-motion-mode="lite"] .apps-header,
-html[data-motion-mode="lite"] .apps-desktop-sidebar,
-html[data-motion-mode="lite"] .apps-bottom-bar {
+html[data-motion-glass="off"] .more-menu {
   background: var(--glass-solid) !important;
 }
 
@@ -218,15 +214,12 @@ html[data-motion-mode="lite"] .apps-bottom-bar {
               color var(--motion-press) var(--ease-standard);
 }
 
-/* 单按钮 / 图标按钮按压膨大 */
-html:not([data-motion-mode="reduce"]):not([data-press-bloom="off"]) :where(button, .soft-button, .primary-button, .load-button, .icon-button, .hk-topic-btn, .search-v3-submit):not(:disabled):not(.toggle-switch):not(.motion-toggle-row):not(.motion-choice-card):not(.motion-speed-card):not(.settings-row):not(.candidate-feed-card):active {
+/* 单按钮 / 图标按钮按压膨大（严禁覆盖 position: absolute 的按钮如翻卡按钮与视频关注按钮） */
+html:not([data-motion-mode="reduce"]):not([data-press-bloom="off"]) :where(button, .soft-button, .primary-button, .load-button, .icon-button, .hk-topic-btn, .search-v3-submit):not(:disabled):not(.toggle-switch):not(.motion-toggle-row):not(.motion-choice-card):not(.motion-speed-card):not(.settings-row):not(.candidate-feed-card):not(.flip-button):not(.vf-follow-dot):not(.flip-close):not(.hiv-pip-btn):active {
   transform: scale(var(--press-scale-btn));
-  position: relative;
-  z-index: 3;
 }
-html:not([data-motion-mode="reduce"]):not([data-press-bloom="off"]) :where(.icon-button, .compose, .bar-icon, .icon-action, .apps-icon-btn, .apps-fab-plus, .bottom-nav button, .comment-sort button, .comment-like, .search-v3-view-btn, .motion-preview-orb-btn):not(:disabled):active {
+html:not([data-motion-mode="reduce"]):not([data-press-bloom="off"]) :where(.icon-button, .compose, .bar-icon, .icon-action, .apps-icon-btn, .apps-fab-plus, .bottom-nav button, .comment-sort button, .comment-like, .search-v3-view-btn, .motion-preview-orb-btn):not(:disabled):not(.flip-close):active {
   transform: scale(var(--press-scale-icon)) !important;
-  position: relative;
   z-index: 4;
   box-shadow: var(--press-shadow-pop);
 }
