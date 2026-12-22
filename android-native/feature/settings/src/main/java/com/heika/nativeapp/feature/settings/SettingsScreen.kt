@@ -246,7 +246,7 @@ private val SettingGroups = listOf(
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
     ),
     "其他" to listOf(
-        SettingsEntry("motion-lab", "动效工作台 · Beta", HeikaIconRes.Magic),
+        SettingsEntry("motion-lab", "翻卡动效工作台 · Beta", HeikaIconRes.Magic),
         SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy),
         SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info),
         SettingsEntry("support", "客服中心", HeikaIconRes.Vip),
@@ -973,8 +973,8 @@ fun SettingsDetailScreen(
                     item {
                         SettingsGroup {
                             SettingsRow(
-                                "动效工作台 · Beta",
-                                if (com.heika.nativeapp.ui.MotionLabStore.config.enabled) "已启用 · ${com.heika.nativeapp.ui.MotionLabStore.config.preset.name}" else "12 种卡片引出预设",
+                                "翻卡动效工作台 · Beta",
+                                if (com.heika.nativeapp.ui.MotionLabStore.config.enabled) "已启用 · ${com.heika.nativeapp.ui.MotionLabStore.config.preset.name}" else "8 种翻卡预设",
                                 HeikaIconRes.Magic,
                             ) { onSection("motion-lab") }
                         }

@@ -425,12 +425,11 @@ fun HeikaNativeApp(
                 val navSpatialMs = HeikaMotion.scaled(HeikaMotion.spatial, motionSettings.mode, motionSettings.speed)
                 val isReduceMode = HeikaMotion.normalizeMode(motionSettings.mode) == "reduce"
                 val useDepthPush = !isReduceMode && !motionSettings.turboPerformance
-                val labCfg = com.heika.nativeapp.ui.MotionLabStore.config
                 LaunchedEffect(Unit) { com.heika.nativeapp.ui.MotionLabStore.ensureLoaded(context) }
-                val depthDurationMs = if (labCfg.enabled) labCfg.durationMs else HeikaMotion.scaled(260, motionSettings.mode, motionSettings.speed).coerceIn(110, 420)
-                val depthEasing = if (labCfg.enabled) labCfg.preset.easing else HeikaMotion.openEasing
-                val depthRetreatScale = if (labCfg.enabled) (1f - labCfg.backdropDepth).coerceIn(0.88f, 1f) else 0.94f
-                val depthRetreatAlpha = if (labCfg.enabled) (1f - labCfg.dimAlpha).coerceIn(0.45f, 1f) else 0.78f
+                val depthDurationMs = com.heika.nativeapp.ui.HeikaFinalPushTokens.DURATION_MS
+                val depthEasing = com.heika.nativeapp.ui.HeikaFinalPushTokens.EASING
+                val depthRetreatScale = com.heika.nativeapp.ui.HeikaFinalPushTokens.BACKDROP_RETREAT_SCALE
+                val depthRetreatAlpha = com.heika.nativeapp.ui.HeikaFinalPushTokens.BACKDROP_RETREAT_ALPHA
                 val latestSharedEnabled by rememberUpdatedState(sharedEnabled)
                 var depthBlurActive by remember { mutableStateOf(false) }
                 DisposableEffect(nav) {
@@ -473,22 +472,9 @@ fun HeikaNativeApp(
                             // 目标页背景先落位，剩下的连续感交给共享元素；快速淡入避免和飞行抢注意力。
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (useDepthPush) {
-                            // iOS 景深推进 / 动效工作台 Beta 实时驱动
-                            if (labCfg.enabled && labCfg.preset.styleKind == "lift_up") {
-                                slideInVertically(tween(depthDurationMs, easing = depthEasing)) { (it * 0.14f).toInt() } +
-                                    scaleIn(tween(depthDurationMs, easing = depthEasing), initialScale = 0.94f) +
-                                    fadeIn(tween(depthDurationMs, easing = depthEasing))
-                            } else if (labCfg.enabled && labCfg.preset.styleKind == "rise_sheet") {
-                                slideInVertically(tween(depthDurationMs, easing = depthEasing)) { (it * 0.85f).toInt() }
-                            } else if (labCfg.enabled && labCfg.preset.styleKind == "fade_zoom") {
-                                scaleIn(tween(depthDurationMs, easing = depthEasing), initialScale = 0.93f) +
-                                    fadeIn(tween(depthDurationMs, easing = depthEasing))
-                            } else if (labCfg.enabled && labCfg.preset.styleKind == "expand_center") {
-                                scaleIn(tween(depthDurationMs, easing = depthEasing), initialScale = 0.88f) +
-                                    fadeIn(tween(depthDurationMs, easing = depthEasing))
-                            } else {
-                                slideInHorizontally(tween(depthDurationMs, easing = depthEasing)) { it }
-                            }
+                            // 全局定稿参数：508ms · 阻尼 0.93 · 退让 4% · 压暗 16% · 透明提前 15% · 圆角跟随
+                            slideInHorizontally(tween(depthDurationMs, easing = depthEasing)) { it } +
+                                fadeIn(tween((depthDurationMs * (1f - com.heika.nativeapp.ui.HeikaFinalPushTokens.FADE_LEAD)).toInt(), easing = depthEasing))
                         } else {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         }

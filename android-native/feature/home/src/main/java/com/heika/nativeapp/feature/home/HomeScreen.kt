@@ -487,10 +487,12 @@ private fun FlipPreviewOverlay(
     LaunchedEffect(opened) {
         if (opened && flipProgress.value < 1f) {
             // Reveal starts only after the server confirms the selected card.
+            val flipCfg = com.heika.nativeapp.ui.MotionLabStore.config
+            val flipDur = if (flipCfg.enabled) flipCfg.durationMs else 680
             revealing = true
             if (reduceMotion) flipProgress.snapTo(1f)
-            else flipProgress.animateTo(1f, tween(680, easing = CubicBezierEasing(0.22f, 0.86f, 0.24f, 1f)))
-            performHeikaHaptic(haptic, hapticEnabled)
+            else flipProgress.animateTo(1f, tween(flipDur, easing = CubicBezierEasing(0.22f, 0.86f, 0.24f, 1f)))
+            performHeikaHaptic(haptic, hapticEnabled && flipCfg.hapticMode != "off")
             revealing = false
             rarityPhase = true
             delay(900L)
@@ -631,6 +633,13 @@ private fun FlipPreviewOverlay(
                     )
                 }
             }
+            val activeFlipLab = com.heika.nativeapp.ui.MotionLabStore.config
+            com.heika.nativeapp.ui.FlipLabEffectOverlay(
+                triggerKey = preview.id,
+                enabled = activeFlipLab.enabled && rarityPhase,
+                config = activeFlipLab,
+                modifier = Modifier.fillMaxSize(),
+            )
             AnimatedVisibility(
                 visible = rarityPhase,
                 modifier = Modifier.align(Alignment.Center),

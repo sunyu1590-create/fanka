@@ -9,250 +9,196 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * 卡片引出 / 进入详情动画工作台（Beta）预设定义。
- * 所有预设均保留克制的黑卡单色美学，供真机调参对比后定稿。
+ * 卡片引出 / 页面推进已最终定稿的全局标准参数：
+ * 508ms · 阻尼 0.93 · 背景退让 4% · 背景压暗 16% · 透明提前 15% · 圆角跟随 · 展开投影开启。
+ */
+object HeikaFinalPushTokens {
+    const val DURATION_MS = 508
+    const val DAMPING_RATIO = 0.93f
+    const val BACKDROP_RETREAT_SCALE = 0.96f
+    const val BACKDROP_RETREAT_ALPHA = 0.84f
+    const val FADE_LEAD = 0.15f
+    const val ELEVATION_SHADOW = true
+    val EASING: Easing = CubicBezierEasing(0.32f, 0.72f, 0.0f, 1.0f)
+}
+
+/**
+ * 翻卡完成动效工作台（Beta）预设定义。
+ * 替代旧版彩带雨，仅保留克制、高质感、符合黑卡美学的 8 种方案。
  */
 @Immutable
-data class MotionLabPreset(
+data class FlipLabPreset(
     val id: String,
     val name: String,
     val tag: String,
     val desc: String,
     val defaultDurationMs: Int,
-    val defaultDamping: Float,
-    val defaultBackdropDepth: Float,
-    val defaultDimAlpha: Float,
-    val defaultCornerSync: String,
-    val defaultFadeLead: Float,
-    val styleKind: String,
-    val easing: Easing,
+    val defaultIntensity: Float,
+    val defaultPress: String,
+    val defaultBadge: String,
+    val defaultTint: String,
 )
 
-val MOTION_LAB_PRESETS: List<MotionLabPreset> = listOf(
-    MotionLabPreset(
-        id = "ios_silk",
-        name = "iOS 丝滑展开",
-        tag = "经典",
-        desc = "UIKit 标准推入曲线，克制无回弹",
-        defaultDurationMs = 360,
-        defaultDamping = 0.94f,
-        defaultBackdropDepth = 0.04f,
-        defaultDimAlpha = 0.16f,
-        defaultCornerSync = "follow",
-        defaultFadeLead = 0.15f,
-        styleKind = "slide_right",
-        easing = CubicBezierEasing(0.32f, 0.72f, 0.0f, 1.0f),
+val FLIP_LAB_PRESETS: List<FlipLabPreset> = listOf(
+    FlipLabPreset(
+        id = "emboss_settle",
+        name = "纸面压印回弹",
+        tag = "方案D",
+        desc = "轻压回弹叠加柔和桌面暗影脉冲",
+        defaultDurationMs = 620,
+        defaultIntensity = 0.70f,
+        defaultPress = "soft",
+        defaultBadge = "text",
+        defaultTint = "white",
     ),
-    MotionLabPreset(
-        id = "depth_push",
-        name = "景深微缩推入",
-        tag = "Apple风",
-        desc = "底层后退微缩压暗，前景沉稳铺开",
-        defaultDurationMs = 400,
-        defaultDamping = 0.92f,
-        defaultBackdropDepth = 0.07f,
-        defaultDimAlpha = 0.28f,
-        defaultCornerSync = "follow",
-        defaultFadeLead = 0.12f,
-        styleKind = "depth_scale",
-        easing = CubicBezierEasing(0.28f, 0.80f, 0.12f, 1.0f),
+    FlipLabPreset(
+        id = "foil_sweep",
+        name = "金属箔扫光",
+        tag = "推荐",
+        desc = "冷白/香槟金高光斜扫实体卡面",
+        defaultDurationMs = 640,
+        defaultIntensity = 0.75f,
+        defaultPress = "soft",
+        defaultBadge = "text",
+        defaultTint = "gold",
     ),
-    MotionLabPreset(
-        id = "editorial_lift",
-        name = "书页微仰掀开",
-        tag = "纸感",
-        desc = "轻盈上浮展开，圆角顺滑收平",
-        defaultDurationMs = 420,
-        defaultDamping = 0.90f,
-        defaultBackdropDepth = 0.05f,
-        defaultDimAlpha = 0.22f,
-        defaultCornerSync = "late",
-        defaultFadeLead = 0.20f,
-        styleKind = "lift_up",
-        easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f),
+    FlipLabPreset(
+        id = "halo_pulse",
+        name = "呼吸光环",
+        tag = "干净",
+        desc = "卡缘泛开极细光环后利落消散",
+        defaultDurationMs = 580,
+        defaultIntensity = 0.65f,
+        defaultPress = "soft",
+        defaultBadge = "icon",
+        defaultTint = "white",
     ),
-    MotionLabPreset(
-        id = "cinema_fade",
-        name = "柔光显影",
-        tag = "影院",
-        desc = "短程微缩放叠加先快后慢显影",
-        defaultDurationMs = 340,
-        defaultDamping = 0.96f,
-        defaultBackdropDepth = 0.03f,
-        defaultDimAlpha = 0.30f,
-        defaultCornerSync = "fast",
-        defaultFadeLead = 0.35f,
-        styleKind = "fade_zoom",
-        easing = CubicBezierEasing(0.25f, 0.10f, 0.25f, 1.0f),
+    FlipLabPreset(
+        id = "magnetic_snap",
+        name = "磁吸落位",
+        tag = "手感",
+        desc = "末尾微缩贴合压感配合触觉微震",
+        defaultDurationMs = 540,
+        defaultIntensity = 0.60f,
+        defaultPress = "strong",
+        defaultBadge = "text",
+        defaultTint = "white",
     ),
-    MotionLabPreset(
-        id = "micro_spring",
-        name = "物理磁吸",
-        tag = "质感",
-        desc = "临界阻尼微弹落位，末尾贴合感",
-        defaultDurationMs = 380,
-        defaultDamping = 0.84f,
-        defaultBackdropDepth = 0.05f,
-        defaultDimAlpha = 0.18f,
-        defaultCornerSync = "follow",
-        defaultFadeLead = 0.10f,
-        styleKind = "expand_center",
-        easing = CubicBezierEasing(0.18f, 0.92f, 0.24f, 1.0f),
+    FlipLabPreset(
+        id = "ink_reveal",
+        name = "墨韵显影",
+        tag = "纸刊",
+        desc = "中心暗雾柔和散开，图文层次浮出",
+        defaultDurationMs = 740,
+        defaultIntensity = 0.72f,
+        defaultPress = "soft",
+        defaultBadge = "none",
+        defaultTint = "white",
     ),
-    MotionLabPreset(
-        id = "minimal_snap",
-        name = "利落直切",
-        tag = "效率",
-        desc = "高初速短时展开，干脆不拖沓",
-        defaultDurationMs = 230,
-        defaultDamping = 0.98f,
-        defaultBackdropDepth = 0.02f,
-        defaultDimAlpha = 0.12f,
-        defaultCornerSync = "fast",
-        defaultFadeLead = 0.25f,
-        styleKind = "slide_right",
-        easing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f),
-    ),
-    MotionLabPreset(
-        id = "ink_unfold",
-        name = "水墨徐展",
-        tag = "舒缓",
-        desc = "慢速长减速落位，极简呼吸节奏",
-        defaultDurationMs = 520,
-        defaultDamping = 0.96f,
-        defaultBackdropDepth = 0.06f,
-        defaultDimAlpha = 0.24f,
-        defaultCornerSync = "late",
-        defaultFadeLead = 0.30f,
-        styleKind = "lift_up",
-        easing = CubicBezierEasing(0.20f, 0.90f, 0.28f, 1.0f),
-    ),
-    MotionLabPreset(
-        id = "glass_glide",
-        name = "流光滑入",
-        tag = "玻璃",
-        desc = "侧滑与景深同步，细腻光影层次",
-        defaultDurationMs = 370,
-        defaultDamping = 0.91f,
-        defaultBackdropDepth = 0.06f,
-        defaultDimAlpha = 0.20f,
-        defaultCornerSync = "follow",
-        defaultFadeLead = 0.18f,
-        styleKind = "slide_right",
-        easing = CubicBezierEasing(0.24f, 0.86f, 0.20f, 1.0f),
-    ),
-    MotionLabPreset(
-        id = "card_rise",
-        name = "浮卡升起",
-        tag = "层级",
-        desc = "卡片自底部抬升，强化前后纵深",
-        defaultDurationMs = 390,
-        defaultDamping = 0.89f,
-        defaultBackdropDepth = 0.08f,
-        defaultDimAlpha = 0.32f,
-        defaultCornerSync = "late",
-        defaultFadeLead = 0.14f,
-        styleKind = "rise_sheet",
-        easing = CubicBezierEasing(0.30f, 0.78f, 0.08f, 1.0f),
-    ),
-    MotionLabPreset(
-        id = "focus_zoom",
-        name = "焦点拉近",
-        tag = "沉浸",
-        desc = "从 0.88 缩放聚焦铺满全屏",
-        defaultDurationMs = 360,
-        defaultDamping = 0.90f,
-        defaultBackdropDepth = 0.05f,
-        defaultDimAlpha = 0.36f,
-        defaultCornerSync = "follow",
-        defaultFadeLead = 0.22f,
-        styleKind = "expand_center",
-        easing = CubicBezierEasing(0.22f, 0.84f, 0.18f, 1.0f),
-    ),
-    MotionLabPreset(
-        id = "shutter_wipe",
-        name = "百叶收展",
+    FlipLabPreset(
+        id = "fine_dust",
+        name = "微金星屑",
         tag = "克制",
-        desc = "极小位移配合轻柔揭幕显影",
-        defaultDurationMs = 300,
-        defaultDamping = 0.97f,
-        defaultBackdropDepth = 0.03f,
-        defaultDimAlpha = 0.15f,
-        defaultCornerSync = "fast",
-        defaultFadeLead = 0.40f,
-        styleKind = "fade_zoom",
-        easing = CubicBezierEasing(0.33f, 0.0f, 0.20f, 1.0f),
+        desc = "少量极细微粒沿边缘轻缓上浮消散",
+        defaultDurationMs = 720,
+        defaultIntensity = 0.68f,
+        defaultPress = "soft",
+        defaultBadge = "text",
+        defaultTint = "gold",
     ),
-    MotionLabPreset(
-        id = "ios_hero_bounce",
-        name = "灵动微弹",
-        tag = "活力",
-        desc = "轻微克制的 iOS Hero 弹簧手感",
-        defaultDurationMs = 430,
-        defaultDamping = 0.78f,
-        defaultBackdropDepth = 0.06f,
-        defaultDimAlpha = 0.22f,
-        defaultCornerSync = "follow",
-        defaultFadeLead = 0.10f,
-        styleKind = "expand_center",
-        easing = CubicBezierEasing(0.20f, 0.94f, 0.22f, 1.0f),
+    FlipLabPreset(
+        id = "stamp_mark",
+        name = "角标印章",
+        tag = "仪式",
+        desc = "卡角轻落极简细线印章后淡出",
+        defaultDurationMs = 660,
+        defaultIntensity = 0.70f,
+        defaultPress = "soft",
+        defaultBadge = "text",
+        defaultTint = "gold",
+    ),
+    FlipLabPreset(
+        id = "pure_flip",
+        name = "纯净直翻",
+        tag = "极简",
+        desc = "零额外特效，仅保留丝滑 3D 翻面",
+        defaultDurationMs = 520,
+        defaultIntensity = 0.40f,
+        defaultPress = "none",
+        defaultBadge = "none",
+        defaultTint = "white",
     ),
 )
 
 @Immutable
-data class MotionLabConfig(
-    val enabled: Boolean = false,
-    val presetId: String = "ios_silk",
-    val durationMs: Int = 360,
-    val dampingRatio: Float = 0.92f,
-    val backdropDepth: Float = 0.05f,
-    val dimAlpha: Float = 0.20f,
-    val cornerSync: String = "follow",
-    val fadeLead: Float = 0.16f,
-    val elevationShadow: Boolean = true,
+data class FlipLabConfig(
+    val enabled: Boolean = true,
+    val presetId: String = "foil_sweep",
+    val durationMs: Int = 640,
+    val intensity: Float = 0.75f,
+    val pressScale: String = "soft",
+    val badgeMode: String = "text",
+    val hapticMode: String = "light",
+    val tintMode: String = "gold",
 ) {
-    val preset: MotionLabPreset
-        get() = MOTION_LAB_PRESETS.firstOrNull { it.id == presetId } ?: MOTION_LAB_PRESETS.first()
+    val preset: FlipLabPreset
+        get() = FLIP_LAB_PRESETS.firstOrNull { it.id == presetId } ?: FLIP_LAB_PRESETS.first()
 
-    val cornerLabel: String
-        get() = when (cornerSync) {
-            "fast" -> "快收"
-            "late" -> "晚收"
-            else -> "跟随"
+    val pressLabel: String
+        get() = when (pressScale) {
+            "none" -> "无"
+            "strong" -> "明显"
+            else -> "轻柔"
         }
 
+    val badgeLabel: String
+        get() = when (badgeMode) {
+            "icon" -> "仅图标"
+            "none" -> "无"
+            else -> "已翻开·+1"
+        }
+
+    val hapticLabel: String
+        get() = when (hapticMode) {
+            "off" -> "无"
+            "confirm" -> "确认"
+            else -> "轻点"
+        }
+
+    val tintLabel: String
+        get() = if (tintMode == "gold") "香槟金" else "冷白"
+
     fun summaryLine(): String =
-        "${preset.name} · ${durationMs}ms · 阻尼 ${"%.2f".format(dampingRatio)} · 退让 ${(backdropDepth * 100).toInt()}% · 压暗 ${(dimAlpha * 100).toInt()}% · 圆角$cornerLabel"
+        "${preset.name} · ${durationMs}ms · 强度 ${(intensity * 100).toInt()}% · 压感$pressLabel · 角标$badgeLabel · $tintLabel"
 }
 
 /**
- * 全局响应式 Beta 动效工作台状态存储（SharedPreferences 持久化）。
+ * 全局响应式「翻卡动效工作台（Beta）」配置存储。
  */
 object MotionLabStore {
-    private const val PREF_NAME = "heika_motion_lab_beta"
+    private const val PREF_NAME = "heika_flip_lab_beta"
     private var loaded = false
 
-    var config by mutableStateOf(MotionLabConfig())
+    var config by mutableStateOf(FlipLabConfig())
         private set
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
         loaded = true
         val sp = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        config = MotionLabConfig(
-            enabled = sp.getBoolean("enabled", false),
-            presetId = sp.getString("preset_id", "ios_silk") ?: "ios_silk",
-            durationMs = sp.getInt("duration_ms", 360).coerceIn(160, 680),
-            dampingRatio = sp.getFloat("damping_ratio", 0.92f).coerceIn(0.72f, 1.0f),
-            backdropDepth = sp.getFloat("backdrop_depth", 0.05f).coerceIn(0f, 0.10f),
-            dimAlpha = sp.getFloat("dim_alpha", 0.20f).coerceIn(0f, 0.55f),
-            cornerSync = sp.getString("corner_sync", "follow") ?: "follow",
-            fadeLead = sp.getFloat("fade_lead", 0.16f).coerceIn(0f, 0.5f),
-            elevationShadow = sp.getBoolean("elevation_shadow", true),
+        config = FlipLabConfig(
+            enabled = sp.getBoolean("enabled", true),
+            presetId = sp.getString("preset_id", "foil_sweep") ?: "foil_sweep",
+            durationMs = sp.getInt("duration_ms", 640).coerceIn(360, 900),
+            intensity = sp.getFloat("intensity", 0.75f).coerceIn(0.20f, 1.0f),
+            pressScale = sp.getString("press_scale", "soft") ?: "soft",
+            badgeMode = sp.getString("badge_mode", "text") ?: "text",
+            hapticMode = sp.getString("haptic_mode", "light") ?: "light",
+            tintMode = sp.getString("tint_mode", "gold") ?: "gold",
         )
     }
 
-    fun update(context: Context, next: MotionLabConfig) {
+    fun update(context: Context, next: FlipLabConfig) {
         loaded = true
         config = next
         val sp = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -260,31 +206,29 @@ object MotionLabStore {
             .putBoolean("enabled", next.enabled)
             .putString("preset_id", next.presetId)
             .putInt("duration_ms", next.durationMs)
-            .putFloat("damping_ratio", next.dampingRatio)
-            .putFloat("backdrop_depth", next.backdropDepth)
-            .putFloat("dim_alpha", next.dimAlpha)
-            .putString("corner_sync", next.cornerSync)
-            .putFloat("fade_lead", next.fadeLead)
-            .putBoolean("elevation_shadow", next.elevationShadow)
+            .putFloat("intensity", next.intensity)
+            .putString("press_scale", next.pressScale)
+            .putString("badge_mode", next.badgeMode)
+            .putString("haptic_mode", next.hapticMode)
+            .putString("tint_mode", next.tintMode)
             .apply()
     }
 
-    fun applyPreset(context: Context, preset: MotionLabPreset) {
+    fun applyPreset(context: Context, preset: FlipLabPreset) {
         update(
             context,
             config.copy(
                 presetId = preset.id,
                 durationMs = preset.defaultDurationMs,
-                dampingRatio = preset.defaultDamping,
-                backdropDepth = preset.defaultBackdropDepth,
-                dimAlpha = preset.defaultDimAlpha,
-                cornerSync = preset.defaultCornerSync,
-                fadeLead = preset.defaultFadeLead,
+                intensity = preset.defaultIntensity,
+                pressScale = preset.defaultPress,
+                badgeMode = preset.defaultBadge,
+                tintMode = preset.defaultTint,
             ),
         )
     }
 
     fun reset(context: Context) {
-        update(context, MotionLabConfig())
+        update(context, FlipLabConfig())
     }
 }
