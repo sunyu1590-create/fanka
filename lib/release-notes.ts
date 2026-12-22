@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.1",
+    date: "2026.12.23",
+    notes: [
+      { category: "体验优化", text: "重构福利中心（/benefits）UI：融合黑卡暗夜哑光卡片质感与福利中心克制喜庆的暖金/绯红配色，收敛圆角（8px–12px）、移除冗余标题与长段说明并将全部规则收纳至顶栏「?」弹窗，修复移动端文字竖排挤压" },
+      { category: "问题修复", text: "刷新生产环境 PostgREST schema 缓存，彻底修复福利中心每周签到与应用中心奖励领取报错（welfare_claims）" },
+    ],
+  },
+  {
     version: "2.90.0",
     date: "2026.12.23",
     notes: [
