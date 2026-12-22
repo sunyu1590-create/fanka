@@ -7,11 +7,10 @@ import {
   Award,
   CalendarCheck,
   Check,
-  ChevronRight,
+  ChevronDown,
   Coins,
   Copy,
   Crown,
-  Flame,
   Gift,
   GraduationCap,
   HelpCircle,
@@ -93,6 +92,16 @@ type WelfareSnapshot = {
   }[];
 };
 
+type CelebrationPayload = {
+  title: string;
+  items: { label: string; value: string }[];
+  note: string;
+  secondaryHref?: string;
+  secondaryLabel?: string;
+};
+
+type CardKey = "weekly" | "newbie" | "student" | "member" | "invite" | "apps" | "daily";
+
 function fmtDate(iso: string | null) {
   if (!iso) return "";
   try {
@@ -108,7 +117,22 @@ export default function BenefitsCenterClient() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [refInput, setRefInput] = useState("");
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [celebration, setCelebration] = useState<CelebrationPayload | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [openCards, setOpenCards] = useState<Record<CardKey, boolean>>({
+    weekly: true,
+    newbie: false,
+    student: false,
+    member: false,
+    invite: false,
+    apps: false,
+    daily: false,
+  });
+
+  const toggleCard = (key: CardKey) => {
+    setOpenCards((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -120,7 +144,9 @@ export default function BenefitsCenterClient() {
   const load = useCallback(async () => {
     try {
       const res = (await cloudRequest("/api/v1/welfare")) as WelfareSnapshot | null;
-      if (res) setData(res);
+      if (res) {
+        setData(res);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : "加载失败，请稍后重试");
     } finally {
@@ -134,23 +160,28 @@ export default function BenefitsCenterClient() {
 
   const handleWeeklyCheckin = async () => {
     if (!data?.signedIn) {
-      notify("请先登录后签到");
+      notify("请先登录后领取");
       return;
     }
     if (busyKey) return;
     setBusyKey("weekly_checkin");
     try {
-      const res = (await cloudRequest(
-        "/api/v1/welfare",
-        { action: "weekly_checkin" },
-        "POST",
-      )) as { grantedCoins: number; doubleApplied: boolean; snapshot: WelfareSnapshot } | null;
+      const res = (await cloudRequest("/api/v1/welfare", {
+        action: "weekly_checkin",
+      })) as {
+        grantedCoins: number;
+        doubleApplied?: boolean;
+        snapshot?: WelfareSnapshot;
+      };
       if (res?.snapshot) setData(res.snapshot);
-      notify(
-        res?.doubleApplied
-          ? `双倍签到成功，+${res.grantedCoins} 黑卡币已入账`
-          : `签到成功，+${res?.grantedCoins ?? 200} 黑卡币已入账`,
-      );
+      const coins = res?.grantedCoins ?? data.weeklyCheckin.effectiveCoins;
+      setCelebration({
+        title: "恭喜获得每周签到福利",
+        items: [{ label: "应用黑卡币", value: `+${coins}` }],
+        note: "已存入应用黑卡币，可在应用中心购买应用与权益时优先抵扣（不可用于商城）。",
+        secondaryHref: "/apps",
+        secondaryLabel: "前往应用中心",
+      });
     } catch (err) {
       notify(err instanceof Error ? err.message : "签到失败，请稍后重试");
     } finally {
@@ -158,76 +189,28 @@ export default function BenefitsCenterClient() {
     }
   };
 
-  const handleClaimMilestone = async () => {
-    if (busyKey) return;
-    setBusyKey("milestone");
+  const handleStreakMilestone = async () => {
+    if (!data?.signedIn || busyKey) return;
+    setBusyKey("streak_milestone");
     try {
-      const res = (await cloudRequest(
-        "/api/v1/welfare",
-        { action: "claim_streak_milestone" },
-        "POST",
-      )) as { grantedCoins: number; grantedProDays: number; snapshot: WelfareSnapshot } | null;
-      if (res?.snapshot) setData(res.snapshot);
-      notify(`里程碑礼已到账：+${res?.grantedCoins ?? 0} 币 · ${res?.grantedProDays ?? 0} 天 Pro`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "领取失败");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleFlipBoost = async () => {
-    if (busyKey) return;
-    setBusyKey("flip_boost");
-    try {
-      await cloudRequest("/api/v1/membership/benefits", { action: "flip_boost" }, "POST");
-      notify("今日翻卡额度已翻倍");
-      await load();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "启用失败");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleBindReferral = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = refInput.trim().toUpperCase();
-    if (!code || busyKey) return;
-    setBusyKey("bind_referral");
-    try {
-      const res = (await cloudRequest(
-        "/api/v1/welfare",
-        { action: "bind_referral", referralCode: code },
-        "POST",
-      )) as {
+      const res = (await cloudRequest("/api/v1/welfare", {
+        action: "claim_streak_milestone",
+      })) as {
         grantedCoins: number;
         grantedProDays: number;
-        inviterNickname: string;
-        snapshot: WelfareSnapshot;
-      } | null;
+        snapshot?: WelfareSnapshot;
+      };
       if (res?.snapshot) setData(res.snapshot);
-      setRefInput("");
-      notify(`绑定成功，双方各得 +${res?.grantedCoins ?? 0} 币 · ${res?.grantedProDays ?? 0} 天 Pro`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "绑定失败");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleClaimCampaignTask = async (taskId?: string) => {
-    const key = taskId ? `task:${taskId}` : "task:__all__";
-    if (busyKey) return;
-    setBusyKey(key);
-    try {
-      const res = (await cloudRequest(
-        "/api/v1/apps/monthly-report",
-        taskId ? { taskId } : { claimAll: true },
-        "POST",
-      )) as { grantedCoins: number } | null;
-      notify(`+${res?.grantedCoins ?? 0} 黑卡币已入账`);
-      await load();
+      const items: { label: string; value: string }[] = [];
+      if (res?.grantedCoins) items.push({ label: "应用黑卡币", value: `+${res.grantedCoins}` });
+      if (res?.grantedProDays) items.push({ label: "Pro 会员时长", value: `+${res.grantedProDays} 天` });
+      setCelebration({
+        title: "恭喜达成连签里程碑",
+        items: items.length ? items : [{ label: "里程碑礼遇", value: "已发放" }],
+        note: "奖励已发放至账户，应用黑卡币可用于应用中心内购，Pro 会员权益即时生效。",
+        secondaryHref: "/apps",
+        secondaryLabel: "前往应用中心",
+      });
     } catch (err) {
       notify(err instanceof Error ? err.message : "领取失败");
     } finally {
@@ -235,7 +218,41 @@ export default function BenefitsCenterClient() {
     }
   };
 
-  const copyCode = async (code: string) => {
+  const handleClaimNewbiePro = async () => {
+    if (!data?.signedIn) {
+      notify("请先登录后领取");
+      return;
+    }
+    if (busyKey) return;
+    setBusyKey("claim_newbie_pro");
+    try {
+      const res = (await cloudRequest("/api/v1/welfare", {
+        action: "claim_newbie_pro",
+      })) as {
+        grantedProDays: number;
+        membershipUntil?: string | null;
+        snapshot?: WelfareSnapshot;
+      };
+      if (res?.snapshot) setData(res.snapshot);
+      const days = res?.grantedProDays ?? data.newbiePro.days;
+      const untilText = res?.membershipUntil ? `，有效期至 ${fmtDate(res.membershipUntil)}` : "";
+      setCelebration({
+        title: "恭喜获得新用户福利",
+        items: [{ label: "Pro 会员体验", value: `+${days} 天` }],
+        note: `Pro 会员已即时生效${untilText}，享每日翻卡加倍与专属 AI 额度。`,
+        secondaryHref: "/membership",
+        secondaryLabel: "查看会员权益",
+      });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "领取失败");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleCopyCode = async () => {
+    const code = data?.invite?.referralCode;
+    if (!code) return;
     try {
       await navigator.clipboard.writeText(code);
       notify(`已复制邀请码 ${code}`);
@@ -244,346 +261,724 @@ export default function BenefitsCenterClient() {
     }
   };
 
+  const handleBindReferral = async () => {
+    if (!data?.signedIn) {
+      notify("请先登录后兑换");
+      return;
+    }
+    const trimmed = refInput.trim().toUpperCase();
+    if (!trimmed) {
+      notify("请输入好友邀请码");
+      return;
+    }
+    if (busyKey) return;
+    setBusyKey("bind_referral");
+    try {
+      const res = (await cloudRequest("/api/v1/welfare", {
+        action: "bind_referral",
+        referralCode: trimmed,
+      })) as {
+        grantedCoins: number;
+        grantedProDays: number;
+        snapshot?: WelfareSnapshot;
+      };
+      if (res?.snapshot) setData(res.snapshot);
+      setRefInput("");
+      const items: { label: string; value: string }[] = [];
+      if (res?.grantedCoins) items.push({ label: "应用黑卡币", value: `+${res.grantedCoins}` });
+      if (res?.grantedProDays) items.push({ label: "Pro 会员时长", value: `+${res.grantedProDays} 天` });
+      setCelebration({
+        title: "恭喜获得邀请福利",
+        items: items.length ? items : [{ label: "好友礼遇", value: "已到账" }],
+        note: "你与好友的奖励均已到账，应用黑卡币可在应用中心内购买使用。",
+        secondaryHref: "/apps",
+        secondaryLabel: "前往应用中心",
+      });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "兑换失败");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleClaimCampaignTask = async (taskId?: string) => {
+    if (!data?.signedIn || busyKey) return;
+    setBusyKey(taskId ? `task:${taskId}` : "task:all");
+    try {
+      const res = (await cloudRequest("/api/v1/apps/monthly-report", {
+        action: taskId ? "claim_task" : "claim_all",
+        taskId,
+      })) as {
+        grantedCoins?: number;
+        claimedCount?: number;
+      };
+      const coins = Number(res?.grantedCoins || 0);
+      await load();
+      if (coins > 0) {
+        setCelebration({
+          title: "恭喜获得应用中心福利",
+          items: [{ label: "应用黑卡币", value: `+${coins}` }],
+          note: "已存入应用黑卡币，可在应用中心购买时优先抵扣（不可用于商城）。",
+          secondaryHref: "/apps",
+          secondaryLabel: "前往应用中心",
+        });
+      } else {
+        notify("暂无可领取的已完成任务");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "领取失败");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDailyMissionNotice = useCallback(
+    (msg: string) => {
+      const match = msg.match(/\+(\d+)\s*EXP/i);
+      if (match) {
+        setCelebration({
+          title: "恭喜完成每日任务",
+          items: [{ label: "探索经验", value: `+${match[1]} EXP` }],
+          note: msg,
+        });
+      } else {
+        notify(msg);
+      }
+    },
+    [notify],
+  );
+
   const wc = data?.weeklyCheckin;
   const nb = data?.newbiePro;
   const st = data?.student;
   const mb = data?.memberBenefits;
   const inv = data?.invite;
-  const claimableTaskCount = (data?.campaignTasks || []).filter((t) => t.completed && !t.claimed).length;
-  const streakTarget = Math.min(4, Math.max(2, wc?.milestoneTarget ?? 4));
+  const tasks = data?.campaignTasks || [];
+  const claimableTasks = tasks.filter((t) => t.completed && !t.claimed);
+  const milestoneSlots = Math.max(1, wc?.milestoneTarget || 4);
 
   return (
-    <main className="wf-page">
+    <div className="wf-page">
       <div className="wf-shell">
+        {/* 极简顶栏 */}
         <header className="wf-topbar">
           <div className="wf-topbar-left">
-            <Link href="/?tab=exploration-center" className="wf-icon-btn" aria-label="返回探索中心">
-              <ArrowLeft size={17} />
+            <Link href="/" className="wf-icon-btn" aria-label="返回黑卡">
+              <ArrowLeft size={16} />
             </Link>
-            <h1 className="wf-page-title">
-              <Gift size={18} color="#f3c15f" />
-              福利中心<span className="wf-title-dot">.</span>
-            </h1>
+            <h1 className="wf-title">福利中心</h1>
           </div>
+
           <div className="wf-topbar-right">
-            <Link href="/store" className="wf-wallet-chip" aria-label="查看黑卡币余额">
+            <button
+              type="button"
+              className="wf-wallet-btn"
+              onClick={() => setWalletOpen(true)}
+              aria-label="查看黑卡币明细"
+            >
               <Coins size={14} />
-              <span>{data?.wallet.totalPoints ?? 0}</span>
-            </Link>
+              <span>{data?.wallet?.giftPoints ?? 0}</span>
+              <small>应用币</small>
+            </button>
             <button
               type="button"
               className="wf-icon-btn"
-              aria-label="福利规则说明"
               onClick={() => setRulesOpen(true)}
+              aria-label="查看福利规则"
             >
-              <HelpCircle size={17} />
+              <HelpCircle size={16} />
             </button>
           </div>
         </header>
 
         {loading ? (
-          <div className="wf-card">
-            <span style={{ fontSize: 13, opacity: 0.6 }}>正在加载福利…</span>
-          </div>
+          <>
+            <div className="wf-skeleton" />
+            <div className="wf-skeleton" />
+            <div className="wf-skeleton" />
+            <div className="wf-skeleton" />
+          </>
         ) : (
           <>
-            {/* 核心卡片：每周一次签到领豁免黑卡币 + 连续周签进度 */}
-            <section className="wf-hero-card" aria-label="每周豁免黑卡币签到">
-              <div className="wf-hero-top">
-                <div className="wf-hero-brand">
-                  <span className="wf-badge-icon is-festive">
-                    <CalendarCheck size={20} />
-                  </span>
-                  <div className="wf-hero-label">
-                    <strong>
-                      每周豁免黑卡币
-                      {wc?.isDoubleActive ? (
-                        <span className="wf-double-tag">
-                          <Flame size={11} />
-                          双倍中
-                        </span>
-                      ) : null}
-                    </strong>
-                    <span>{data?.weekKey || "本周"} · 签到一次领满</span>
-                  </div>
-                </div>
-                <div className="wf-hero-amount">
-                  <b>+{wc?.effectiveCoins ?? 200}</b>
-                  <small>黑卡币 / 周</small>
-                </div>
-              </div>
-
-              {wc?.milestoneEnabled ? (
-                <div className="wf-streak-box">
-                  <div className="wf-streak-head">
-                    <span>
-                      <Award size={13} color="#f3c15f" />
-                      连续签到 {wc.streakWeeks}/{wc.milestoneTarget} 周
-                    </span>
-                    {wc.milestoneReady ? (
-                      <button
-                        type="button"
-                        className="wf-btn-sm is-gold"
-                        disabled={busyKey === "milestone"}
-                        onClick={() => void handleClaimMilestone()}
-                      >
-                        {busyKey === "milestone" ? "领取中…" : `领 +${wc.milestoneCoins}币 · ${wc.milestoneProDays}天Pro`}
-                      </button>
-                    ) : wc.milestoneClaimed ? (
-                      <b style={{ color: "#34d399" }}>里程碑已领</b>
-                    ) : (
-                      <b>满送 +{wc.milestoneCoins} 币 · {wc.milestoneProDays} 天 Pro</b>
-                    )}
-                  </div>
-                  <div className="wf-streak-dots" style={{ gridTemplateColumns: `repeat(${streakTarget}, 1fr)` }}>
-                    {Array.from({ length: streakTarget }).map((_, idx) => {
-                      const done = (wc.streakWeeks || 0) >= idx + 1;
-                      return (
-                        <div key={idx} className={`wf-streak-cell${done ? " is-done" : ""}`}>
-                          {done ? <Check size={12} /> : null}
-                          <span>第 {idx + 1} 周</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
-
-              <button
-                type="button"
-                className={`wf-btn-primary${wc?.claimedThisWeek ? " is-done" : ""}`}
-                disabled={!wc?.enabled || wc?.claimedThisWeek || busyKey === "weekly_checkin"}
-                onClick={() => void handleWeeklyCheckin()}
+            {/* 1. 每周签到福利 */}
+            {wc?.enabled !== false ? (
+              <section
+                className={`wf-card is-featured${openCards.weekly ? " is-open" : ""}`}
+                aria-label="每周签到福利"
               >
-                {wc?.claimedThisWeek ? (
-                  <>
-                    <Check size={16} />
-                    本周已签到入账
-                  </>
-                ) : busyKey === "weekly_checkin" ? (
-                  "签到入账中…"
-                ) : (
-                  <>
-                    <Sparkles size={16} />
-                    立即签到 · 领 +{wc?.effectiveCoins ?? 200} 黑卡币
-                  </>
-                )}
-              </button>
-            </section>
-
-            {/* 紧凑权益网格（无废话、无冗余标题） */}
-            <section className="wf-grid" aria-label="专属权益">
-              {/* 新人注册礼 */}
-              <article className="wf-card">
-                <div className="wf-card-row">
-                  <div className="wf-card-left">
-                    <span className="wf-badge-icon is-gold">
-                      <Crown size={18} />
-                    </span>
-                    <div className="wf-card-info">
-                      <strong>新人注册礼</strong>
-                      <span>
-                        {nb?.claimed
-                          ? nb.membershipUntil
-                            ? `有效至 ${fmtDate(nb.membershipUntil)}`
-                            : "已自动发放"
-                          : `新账号自动赠 ${nb?.days ?? 7} 天 Pro`}
-                      </span>
+                <button
+                  type="button"
+                  className="wf-card-head"
+                  aria-expanded={openCards.weekly}
+                  onClick={() => toggleCard("weekly")}
+                >
+                  <span className="wf-ico is-accent">
+                    <CalendarCheck size={17} />
+                  </span>
+                  <div className="wf-card-meta">
+                    <div className="wf-card-title-row">
+                      <span className="wf-card-title">每周签到福利</span>
                     </div>
-                  </div>
-                  {nb?.claimed ? (
-                    <span className="wf-val-pill is-emerald">已到账</span>
-                  ) : (
-                    <span className="wf-val-pill">{nb?.days ?? 7} 天 Pro</span>
-                  )}
-                </div>
-              </article>
-
-              {/* 学生认证 */}
-              <article className="wf-card">
-                <div className="wf-card-row">
-                  <div className="wf-card-left">
-                    <span className="wf-badge-icon is-sky">
-                      <GraduationCap size={18} />
+                    <span className="wf-card-sub">
+                      每周签到 1 次，领 {wc?.effectiveCoins ?? 200} 应用黑卡币
                     </span>
-                    <div className="wf-card-info">
-                      <strong>学生认证礼</strong>
-                      <span>{st?.verified ? "认证已通过" : `认证送 ${st?.proDays ?? 90} 天 Pro`}</span>
-                    </div>
                   </div>
-                  {st?.verified ? (
-                    <span className="wf-val-pill is-emerald">已认证</span>
-                  ) : (
-                    <Link href="/membership/student" className="wf-btn-sm is-gold">
-                      去认证 <ChevronRight size={13} />
-                    </Link>
-                  )}
-                </div>
-              </article>
-
-              {/* 会员翻倍卡与 AI 额度 */}
-              <article className="wf-card">
-                <div className="wf-card-row">
-                  <div className="wf-card-left">
-                    <span className="wf-badge-icon is-violet">
-                      <Zap size={18} />
+                  <div className="wf-card-tail">
+                    <span className={`wf-status ${wc?.claimedThisWeek ? "is-done" : "is-ready"}`}>
+                      {wc?.claimedThisWeek ? "本周已领" : "可领取"}
                     </span>
-                    <div className="wf-card-info">
-                      <strong>会员翻卡加速</strong>
-                      <span>
-                        {mb && mb.tier !== "free"
-                          ? `AI 额度 ${mb.aiRemaining}/${mb.aiQuota}`
-                          : "每日翻卡 ×2 · AI 额度"}
-                      </span>
-                    </div>
+                    <ChevronDown size={15} className="wf-chevron" />
                   </div>
-                  {mb?.flipBoostAvailable && !mb.flipBoostUsedToday ? (
-                    <button
-                      type="button"
-                      className="wf-btn-sm is-gold"
-                      disabled={busyKey === "flip_boost"}
-                      onClick={() => void handleFlipBoost()}
-                    >
-                      {busyKey === "flip_boost" ? "启用中…" : "今日翻倍"}
-                    </button>
-                  ) : mb?.flipBoostUsedToday ? (
-                    <span className="wf-val-pill is-emerald">已翻倍</span>
-                  ) : (
-                    <Link href="/membership" className="wf-btn-sm">
-                      会员中心 <ChevronRight size={13} />
-                    </Link>
-                  )}
-                </div>
-              </article>
+                </button>
 
-              {/* 邀请好友双赢礼 */}
-              {inv?.enabled ? (
-                <article className="wf-card is-full">
-                  <div className="wf-card-row">
-                    <div className="wf-card-left">
-                      <span className="wf-badge-icon is-crimson">
-                        <UserPlus size={18} />
-                      </span>
-                      <div className="wf-card-info">
-                        <strong>邀请好友有礼</strong>
+                {openCards.weekly ? (
+                  <div className="wf-card-body">
+                    <div className="wf-checkin-summary">
+                      <div className="wf-checkin-summary-left">
+                        <strong>本周签到礼遇</strong>
                         <span>
-                          双方各得 +{inv.rewardCoins} 币 · {inv.rewardProDays} 天 Pro（已邀 {inv.invitedCount}/{inv.maxCount}）
+                          {wc?.weekKey || "本周"}
+                          {wc?.isDoubleActive ? ` · ${wc.doubleLabel}双倍` : " · 签到一次即可领满"}
                         </span>
                       </div>
+                      <div className="wf-checkin-amount">
+                        <strong>+{wc?.effectiveCoins ?? 200}</strong>
+                        <span>应用黑卡币</span>
+                      </div>
                     </div>
-                    {inv.referralCode ? (
-                      <button
-                        type="button"
-                        className="wf-btn-sm is-gold"
-                        onClick={() => void copyCode(inv.referralCode!)}
-                      >
-                        <Copy size={12} />
-                        {inv.referralCode}
-                      </button>
-                    ) : null}
-                  </div>
-                  {data?.signedIn && !inv.boundInviter ? (
-                    <form className="wf-invite-form" onSubmit={(e) => void handleBindReferral(e)}>
-                      <input
-                        value={refInput}
-                        onChange={(e) => setRefInput(e.target.value)}
-                        placeholder="输入好友邀请码（如 HKXXXXXX）"
-                        maxLength={16}
-                      />
-                      <button
-                        type="submit"
-                        className="wf-btn-sm is-gold"
-                        disabled={!refInput.trim() || busyKey === "bind_referral"}
-                      >
-                        {busyKey === "bind_referral" ? "绑定中…" : "领取"}
-                      </button>
-                    </form>
-                  ) : null}
-                </article>
-              ) : null}
-            </section>
 
-            {/* 应用中心激励任务（真实入账） */}
-            {(data?.campaignTasks || []).length > 0 ? (
-              <section className="wf-panel" aria-label="应用中心任务">
-                <div className="wf-panel-head">
-                  <strong>
-                    <Store size={15} color="#34d399" />
-                    应用中心激励
-                  </strong>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    {claimableTaskCount > 1 ? (
+                    {wc?.milestoneEnabled ? (
+                      <div className="wf-streak-box">
+                        <div className="wf-streak-head">
+                          <span>
+                            连续签到 {Math.min(wc.streakWeeks, milestoneSlots)}/{milestoneSlots} 周
+                          </span>
+                          <b>
+                            满送 +{wc.milestoneCoins} 应用币
+                            {wc.milestoneProDays > 0 ? ` · ${wc.milestoneProDays} 天 Pro` : ""}
+                          </b>
+                        </div>
+                        <div className="wf-streak-grid">
+                          {Array.from({ length: milestoneSlots }).map((_, idx) => {
+                            const done = idx < wc.streakWeeks;
+                            return (
+                              <div key={idx} className={`wf-streak-slot${done ? " is-done" : ""}`}>
+                                {done ? <Check size={12} /> : null}
+                                <span>第{idx + 1}周</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="wf-btn-row">
                       <button
                         type="button"
-                        className="wf-btn-sm is-gold"
-                        disabled={busyKey === "task:__all__"}
-                        onClick={() => void handleClaimCampaignTask()}
+                        className={`wf-btn-primary${wc?.claimedThisWeek ? " is-done" : ""}`}
+                        disabled={Boolean(wc?.claimedThisWeek) || busyKey === "weekly_checkin"}
+                        onClick={() => void handleWeeklyCheckin()}
                       >
-                        {busyKey === "task:__all__" ? "领取中…" : `一键领取 (${claimableTaskCount})`}
-                      </button>
-                    ) : null}
-                    <Link href="/apps" className="wf-btn-sm">
-                      应用中心 <ChevronRight size={13} />
-                    </Link>
-                  </div>
-                </div>
-                <div className="wf-task-list">
-                  {data!.campaignTasks.map((task) => (
-                    <div key={task.id} className={`wf-task-item${task.claimed ? " is-done" : ""}`}>
-                      <div className="wf-task-main">
-                        <strong>{task.title}</strong>
-                        <span>进度 {task.progress}/{task.target}</span>
-                      </div>
-                      <div className="wf-task-right">
-                        <span className="wf-val-pill">+{task.rewardCoins}</span>
-                        {task.claimed ? (
-                          <span className="wf-btn-sm is-done">
-                            <Check size={12} />
-                            已入账
-                          </span>
-                        ) : task.completed ? (
-                          <button
-                            type="button"
-                            className="wf-btn-sm is-gold"
-                            disabled={busyKey === `task:${task.id}`}
-                            onClick={() => void handleClaimCampaignTask(task.id)}
-                          >
-                            {busyKey === `task:${task.id}` ? "领取中…" : "领取"}
-                          </button>
+                        {wc?.claimedThisWeek ? (
+                          <>
+                            <Check size={15} />
+                            本周已签到
+                          </>
+                        ) : busyKey === "weekly_checkin" ? (
+                          "领取中..."
                         ) : (
-                          <Link href={task.href || "/apps"} className="wf-btn-sm">
-                            去完成
-                          </Link>
+                          <>
+                            <Sparkles size={15} />
+                            立即签到 · 领 +{wc?.effectiveCoins ?? 200} 应用黑卡币
+                          </>
                         )}
-                      </div>
+                      </button>
+
+                      {wc?.milestoneReady ? (
+                        <button
+                          type="button"
+                          className="wf-btn-gold-outline"
+                          style={{ width: "100%" }}
+                          disabled={busyKey === "streak_milestone"}
+                          onClick={() => void handleStreakMilestone()}
+                        >
+                          <Award size={14} />
+                          {busyKey === "streak_milestone" ? "领取中..." : "领取连续签到里程碑礼"}
+                        </button>
+                      ) : null}
                     </div>
-                  ))}
-                </div>
+
+                    <p className="wf-body-desc">
+                      签到发放为「应用黑卡币」，仅限在应用中心购买应用与权益时使用，不可用于商城购买软件资源。
+                    </p>
+                  </div>
+                ) : null}
               </section>
             ) : null}
 
-            {/* 每日探索任务 */}
-            {data?.signedIn ? (
-              <section className="wf-panel" aria-label="每日探索">
-                <div className="wf-panel-head">
-                  <strong>
-                    <Sparkles size={15} color="#f3c15f" />
-                    每日探索
-                  </strong>
+            {/* 2. 新用户福利（手动领取 7 天 Pro） */}
+            {nb?.enabled !== false ? (
+              <section
+                className={`wf-card${openCards.newbie ? " is-open" : ""}`}
+                aria-label="新用户福利"
+              >
+                <button
+                  type="button"
+                  className="wf-card-head"
+                  aria-expanded={openCards.newbie}
+                  onClick={() => toggleCard("newbie")}
+                >
+                  <span className="wf-ico">
+                    <Crown size={17} />
+                  </span>
+                  <div className="wf-card-meta">
+                    <span className="wf-card-title">新用户福利</span>
+                    <span className="wf-card-sub">手动领取 {nb?.days ?? 7} 天 Pro 会员体验</span>
+                  </div>
+                  <div className="wf-card-tail">
+                    <span className={`wf-status ${nb?.claimed ? "is-done" : "is-ready"}`}>
+                      {nb?.claimed ? "已领取" : "可领取"}
+                    </span>
+                    <ChevronDown size={15} className="wf-chevron" />
+                  </div>
+                </button>
+
+                {openCards.newbie ? (
+                  <div className="wf-card-body">
+                    <ul className="wf-perk-list">
+                      <li>
+                        <Check size={13} />
+                        每日翻卡上限翻倍，畅享更多探索发现
+                      </li>
+                      <li>
+                        <Check size={13} />
+                        解锁 Pro 专属 AI 创作与阅读辅助额度
+                      </li>
+                      <li>
+                        <Check size={13} />
+                        每位用户限领 1 次，领取后即时生效并可顺延会员期
+                      </li>
+                    </ul>
+
+                    {nb?.claimed ? (
+                      <div className="wf-btn-row">
+                        <button type="button" className="wf-btn-primary is-done" disabled>
+                          <Check size={14} />
+                          已领取
+                          {nb.membershipUntil ? ` · 会员至 ${fmtDate(nb.membershipUntil)}` : ""}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="wf-btn-row">
+                        <button
+                          type="button"
+                          className="wf-btn-primary"
+                          disabled={busyKey === "claim_newbie_pro"}
+                          onClick={() => void handleClaimNewbiePro()}
+                        >
+                          <Crown size={15} />
+                          {busyKey === "claim_newbie_pro"
+                            ? "领取中..."
+                            : `立即领取 ${nb?.days ?? 7} 天 Pro 会员`}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+
+            {/* 3. 学生专属福利 */}
+            <section
+              className={`wf-card${openCards.student ? " is-open" : ""}`}
+              aria-label="学生专属福利"
+            >
+              <button
+                type="button"
+                className="wf-card-head"
+                aria-expanded={openCards.student}
+                onClick={() => toggleCard("student")}
+              >
+                <span className="wf-ico">
+                  <GraduationCap size={17} />
+                </span>
+                <div className="wf-card-meta">
+                  <span className="wf-card-title">学生专属福利</span>
+                  <span className="wf-card-sub">完成学生认证享 {st?.proDays ?? 90} 天 Pro</span>
                 </div>
-                <DailyMissions
-                  accountId={data.signedIn ? data.invite.referralCode || "signed-in" : null}
-                  hideToggle
-                  open
-                  onNotice={notify}
-                />
+                <div className="wf-card-tail">
+                  <span className={`wf-status ${st?.verified ? "is-done" : "is-ready"}`}>
+                    {st?.verified ? "已认证" : "去认证"}
+                  </span>
+                  <ChevronDown size={15} className="wf-chevron" />
+                </div>
+              </button>
+
+              {openCards.student ? (
+                <div className="wf-card-body">
+                  <p className="wf-body-desc">
+                    通过在线学生认证即可免费获得 {st?.proDays ?? 90} 天 Pro 会员权益。当前剩余认证次数{" "}
+                    {st?.attemptsLeft ?? 3}/{st?.maxAttempts ?? 3} 次。
+                  </p>
+                  <div className="wf-btn-row">
+                    <Link href="/membership/student" className="wf-btn-gold-outline">
+                      {st?.verified ? "查看认证记录" : "前往学生认证"}
+                    </Link>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+
+            {/* 4. 会员福利 */}
+            <section
+              className={`wf-card${openCards.member ? " is-open" : ""}`}
+              aria-label="会员福利"
+            >
+              <button
+                type="button"
+                className="wf-card-head"
+                aria-expanded={openCards.member}
+                onClick={() => toggleCard("member")}
+              >
+                <span className="wf-ico">
+                  <Zap size={17} />
+                </span>
+                <div className="wf-card-meta">
+                  <span className="wf-card-title">会员福利</span>
+                  <span className="wf-card-sub">每日翻卡 ×2 · 专属 AI 额度</span>
+                </div>
+                <div className="wf-card-tail">
+                  <span className="wf-status">
+                    {mb?.tier === "pro" ? "Pro" : mb?.tier === "plus" ? "Plus" : "查看"}
+                  </span>
+                  <ChevronDown size={15} className="wf-chevron" />
+                </div>
+              </button>
+
+              {openCards.member ? (
+                <div className="wf-card-body">
+                  <div className="wf-kv-grid">
+                    <div className="wf-kv-item">
+                      <small>当前等级</small>
+                      <strong>
+                        {mb?.tier === "pro"
+                          ? "Pro 会员"
+                          : mb?.tier === "plus"
+                            ? "Plus 会员"
+                            : "普通成员"}
+                      </strong>
+                    </div>
+                    <div className="wf-kv-item">
+                      <small>今日 AI 额度</small>
+                      <strong>
+                        {mb?.aiRemaining ?? 0} / {mb?.aiQuota ?? 2}
+                      </strong>
+                    </div>
+                  </div>
+                  {mb?.membershipUntil ? (
+                    <p className="wf-body-desc">会员有效期至 {fmtDate(mb.membershipUntil)}。</p>
+                  ) : (
+                    <p className="wf-body-desc">
+                      开通或通过福利领取 Pro 后，每日自动解锁翻卡翻倍与更高 AI 使用额度。
+                    </p>
+                  )}
+                  <div className="wf-btn-row">
+                    <Link href="/membership" className="wf-btn-ghost">
+                      前往会员中心
+                    </Link>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+
+            {/* 5. 邀请福利 */}
+            {inv?.enabled !== false ? (
+              <section
+                className={`wf-card${openCards.invite ? " is-open" : ""}`}
+                aria-label="邀请福利"
+              >
+                <button
+                  type="button"
+                  className="wf-card-head"
+                  aria-expanded={openCards.invite}
+                  onClick={() => toggleCard("invite")}
+                >
+                  <span className="wf-ico">
+                    <UserPlus size={17} />
+                  </span>
+                  <div className="wf-card-meta">
+                    <span className="wf-card-title">邀请福利</span>
+                    <span className="wf-card-sub">
+                      双方各得 {inv?.rewardCoins ?? 50} 应用币 · {inv?.rewardProDays ?? 3} 天 Pro
+                    </span>
+                  </div>
+                  <div className="wf-card-tail">
+                    <span className="wf-status">
+                      {inv?.invitedCount ?? 0}/{inv?.maxCount ?? 20}
+                    </span>
+                    <ChevronDown size={15} className="wf-chevron" />
+                  </div>
+                </button>
+
+                {openCards.invite ? (
+                  <div className="wf-card-body">
+                    {inv?.referralCode ? (
+                      <div className="wf-code-bar">
+                        <div className="wf-code-bar-left">
+                          <small>我的专属邀请码</small>
+                          <code>{inv.referralCode}</code>
+                        </div>
+                        <button
+                          type="button"
+                          className="wf-btn-ghost wf-btn-sm"
+                          onClick={() => void handleCopyCode()}
+                        >
+                          <Copy size={13} />
+                          复制
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {!inv?.boundInviter ? (
+                      <div className="wf-ref-form">
+                        <input
+                          type="text"
+                          className="wf-input"
+                          placeholder="输入好友邀请码（如 HKXXXXXX）"
+                          value={refInput}
+                          maxLength={12}
+                          onChange={(e) => setRefInput(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="wf-btn-gold-outline"
+                          disabled={busyKey === "bind_referral"}
+                          onClick={() => void handleBindReferral()}
+                        >
+                          {busyKey === "bind_referral" ? "兑换中" : "兑换"}
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="wf-body-desc">你已兑换过好友邀请码，可继续分享你的专属码邀请新朋友。</p>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+
+            {/* 6. 应用中心福利 */}
+            {tasks.length > 0 ? (
+              <section
+                className={`wf-card${openCards.apps ? " is-open" : ""}`}
+                aria-label="应用中心福利"
+              >
+                <button
+                  type="button"
+                  className="wf-card-head"
+                  aria-expanded={openCards.apps}
+                  onClick={() => toggleCard("apps")}
+                >
+                  <span className="wf-ico">
+                    <Store size={17} />
+                  </span>
+                  <div className="wf-card-meta">
+                    <span className="wf-card-title">应用中心福利</span>
+                    <span className="wf-card-sub">完成应用探索与评测领应用黑卡币</span>
+                  </div>
+                  <div className="wf-card-tail">
+                    <span className={`wf-status ${claimableTasks.length > 0 ? "is-ready" : ""}`}>
+                      {claimableTasks.length > 0 ? `可领 ${claimableTasks.length} 项` : `${tasks.length} 项`}
+                    </span>
+                    <ChevronDown size={15} className="wf-chevron" />
+                  </div>
+                </button>
+
+                {openCards.apps ? (
+                  <div className="wf-card-body">
+                    <div className="wf-btn-row">
+                      {claimableTasks.length > 0 ? (
+                        <button
+                          type="button"
+                          className="wf-btn-gold-outline wf-btn-sm"
+                          disabled={busyKey === "task:all"}
+                          onClick={() => void handleClaimCampaignTask()}
+                        >
+                          {busyKey === "task:all" ? "领取中..." : `一键领取 (${claimableTasks.length})`}
+                        </button>
+                      ) : null}
+                      <Link href="/apps" className="wf-btn-ghost wf-btn-sm">
+                        前往应用中心
+                      </Link>
+                    </div>
+
+                    <div className="wf-task-list">
+                      {tasks.map((t) => (
+                        <div key={t.id} className="wf-task-row">
+                          <div className="wf-task-copy">
+                            <strong>{t.title}</strong>
+                            <span>
+                              进度 {t.progress}/{t.target}
+                            </span>
+                          </div>
+                          <div className="wf-task-actions">
+                            <span className="wf-coin-tag">+{t.rewardCoins}</span>
+                            {t.claimed ? (
+                              <span className="wf-status is-done">已领</span>
+                            ) : t.completed ? (
+                              <button
+                                type="button"
+                                className="wf-btn-gold-outline wf-btn-sm"
+                                disabled={busyKey === `task:${t.id}`}
+                                onClick={() => void handleClaimCampaignTask(t.id)}
+                              >
+                                {busyKey === `task:${t.id}` ? "..." : "领取"}
+                              </button>
+                            ) : (
+                              <Link href={t.href || "/apps"} className="wf-btn-ghost wf-btn-sm">
+                                前往
+                              </Link>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+
+            {/* 7. 每日任务 */}
+            {data?.signedIn ? (
+              <section
+                className={`wf-card${openCards.daily ? " is-open" : ""}`}
+                aria-label="每日任务"
+              >
+                <button
+                  type="button"
+                  className="wf-card-head"
+                  aria-expanded={openCards.daily}
+                  onClick={() => toggleCard("daily")}
+                >
+                  <span className="wf-ico">
+                    <Sparkles size={17} />
+                  </span>
+                  <div className="wf-card-meta">
+                    <span className="wf-card-title">每日任务</span>
+                    <span className="wf-card-sub">日常翻卡、评分与收藏领探索经验</span>
+                  </div>
+                  <div className="wf-card-tail">
+                    <span className="wf-status">查看</span>
+                    <ChevronDown size={15} className="wf-chevron" />
+                  </div>
+                </button>
+
+                {openCards.daily ? (
+                  <div className="wf-card-body">
+                    <DailyMissions
+                      accountId={data.invite.referralCode || "signed-in"}
+                      hideToggle
+                      open
+                      onNotice={handleDailyMissionNotice}
+                    />
+                  </div>
+                ) : null}
               </section>
             ) : null}
           </>
         )}
       </div>
 
-      {/* 统一规则说明弹窗（全部详细解释收纳于此） */}
+      {/* 统一「恭喜获得」领奖弹窗 */}
+      {celebration ? (
+        <div
+          className="wf-modal-mask"
+          role="dialog"
+          aria-modal="true"
+          aria-label={celebration.title}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCelebration(null);
+          }}
+        >
+          <div className="wf-celebrate">
+            <span className="wf-celebrate-badge" aria-hidden="true">
+              <Gift size={24} />
+            </span>
+            <h3 className="wf-celebrate-title">{celebration.title}</h3>
+            <div className="wf-celebrate-items">
+              {celebration.items.map((item, idx) => (
+                <div key={idx} className="wf-celebrate-item">
+                  <span>{item.label}</span>
+                  <strong>{item.value}</strong>
+                </div>
+              ))}
+            </div>
+            <p className="wf-celebrate-note">{celebration.note}</p>
+            <div className="wf-celebrate-actions">
+              <button
+                type="button"
+                className="wf-btn-primary"
+                onClick={() => setCelebration(null)}
+              >
+                收下
+              </button>
+              {celebration.secondaryHref && celebration.secondaryLabel ? (
+                <Link
+                  href={celebration.secondaryHref}
+                  className="wf-btn-ghost"
+                  onClick={() => setCelebration(null)}
+                >
+                  {celebration.secondaryLabel}
+                </Link>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 双币种余额明细弹窗 */}
+      {walletOpen ? (
+        <div
+          className="wf-modal-mask"
+          role="dialog"
+          aria-modal="true"
+          aria-label="黑卡币余额明细"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setWalletOpen(false);
+          }}
+        >
+          <div className="wf-modal">
+            <div className="wf-modal-head">
+              <h3>黑卡币余额明细</h3>
+              <button
+                type="button"
+                className="wf-modal-close"
+                onClick={() => setWalletOpen(false)}
+                aria-label="关闭"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="wf-wallet-cards">
+              <div className="wf-wallet-card is-app-coin">
+                <div className="wf-wallet-card-top">
+                  <strong>应用黑卡币（福利赠送）</strong>
+                  <b>{data?.wallet?.giftPoints ?? 0}</b>
+                </div>
+                <p>通过每周签到、应用中心福利与邀请活动获得，仅限在应用中心内购买使用，不可用于商城。</p>
+              </div>
+              <div className="wf-wallet-card">
+                <div className="wf-wallet-card-top">
+                  <strong>黑卡币（通用充值）</strong>
+                  <b>{data?.wallet?.paidPoints ?? 0}</b>
+                </div>
+                <p>充值获得，可在黑卡商城购买软件与数字资源，也可在应用中心内使用（优先扣应用黑卡币）。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 统一规则说明弹窗 */}
       {rulesOpen ? (
         <div
           className="wf-modal-mask"
@@ -599,54 +994,48 @@ export default function BenefitsCenterClient() {
               <h3>福利规则说明</h3>
               <button
                 type="button"
-                className="wf-icon-btn"
-                aria-label="关闭"
+                className="wf-modal-close"
                 onClick={() => setRulesOpen(false)}
+                aria-label="关闭"
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
-            <ul className="wf-rules-list">
-              <li>
-                <strong>每周豁免黑卡币（+{wc?.baseCoins ?? 200} 币/周）</strong>
+            <div className="wf-rules-list">
+              <div className="wf-rule-item">
+                <strong>应用黑卡币与通用黑卡币的区别</strong>
                 <p>
-                  每个自然周（北京时间周一 00:00 重置）签到 1 次即可领满本周全部额度，实时写入赠送黑卡币池（gift_points），可在应用中心及商城直接抵扣消费。遇周末或节假日双倍活动时自动翻倍发放。
+                  福利中心免费领取的为「应用黑卡币」，仅限在应用中心购买应用与权益时抵扣，不能用于商城购买软件资源；商城充值的「黑卡币」全站通用，可在商城与应用中心使用。
                 </p>
-              </li>
-              <li>
-                <strong>连续周签里程碑</strong>
+              </div>
+              <div className="wf-rule-item">
+                <strong>每周签到与连续里程碑</strong>
                 <p>
-                  连续 {wc?.milestoneTarget ?? 4} 个自然周完成签到，可额外领取 +{wc?.milestoneCoins ?? 100} 黑卡币与 {wc?.milestoneProDays ?? 3} 天 Pro 会员体验，与现有会员时长顺延叠加。
+                  每周一 00:00（北京时间）刷新，每周签到 1 次即可领满当周应用黑卡币；连续签到满 {milestoneSlots} 周可额外领取里程碑礼遇。
                 </p>
-              </li>
-              <li>
-                <strong>新人注册礼（{nb?.days ?? 7} 天 Pro）</strong>
+              </div>
+              <div className="wf-rule-item">
+                <strong>新用户福利与学生专属</strong>
                 <p>
-                  新注册账号完成建号后自动到账，无需手动兑换；赠送天数可由平台按活动实时调整。
+                  新用户可在福利中心手动领取 {nb?.days ?? 7} 天 Pro 会员（每账号限 1 次）；通过学生认证可额外获得 {st?.proDays ?? 90} 天 Pro 会员，时长可顺延叠加。
                 </p>
-              </li>
-              <li>
-                <strong>邀请好友双向奖励</strong>
+              </div>
+              <div className="wf-rule-item">
+                <strong>邀请福利与应用中心福利</strong>
                 <p>
-                  将你的专属邀请码分享给好友，好友绑定后双方各得 +{inv?.rewardCoins ?? 50} 黑卡币与 {inv?.rewardProDays ?? 3} 天 Pro（每人累计上限 {inv?.maxCount ?? 20} 次，每个账号仅可绑定一次邀请人）。
+                  好友兑换你的专属邀请码后双方均获应用黑卡币与 Pro 天数；应用中心探索与评测任务达标后可在此一键领取入账。
                 </p>
-              </li>
-              <li>
-                <strong>学生认证、会员翻倍与应用中心激励</strong>
-                <p>
-                  学生认证通过即赠 {st?.proDays ?? 90} 天 Pro；会员每日可启用一次翻卡额度翻倍；应用中心月度任务完成后点击「领取」即实时入账黑卡币，可在黑卡币流水查看明细。
-                </p>
-              </li>
-            </ul>
+              </div>
+            </div>
           </div>
         </div>
       ) : null}
 
       {toast ? (
-        <div className="wf-toast" role="status" aria-live="polite">
+        <div className="wf-toast" role="status">
           {toast}
         </div>
       ) : null}
-    </main>
+    </div>
   );
 }

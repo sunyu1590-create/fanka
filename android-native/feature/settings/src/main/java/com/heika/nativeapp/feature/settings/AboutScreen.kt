@@ -44,6 +44,7 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(218, "2026.12.23", listOf("探索中心「福利中心」入口降噪升级为黑卡哑光香槟金设计，并同步新用户 7 天 Pro 手动领取、可展开福利卡片、统一「恭喜获得」弹窗与「应用黑卡币 / 通用黑卡币」双币种边界")),
     NativeRelease(217, "2026.12.23", listOf("探索中心新增「福利中心」专属入口：每周签到一次领 200 豁免黑卡币、新人注册送 7 天 Pro 会员、连续签到里程碑、邀请好友双向奖励、学生认证 90 天 Pro 与应用中心任务实时入账")),
     NativeRelease(216, "2026.12.23", listOf("同步服务端修复视频流评论删除报错问题，支持发布后即时软删除")),
     NativeRelease(215, "2026.12.22", listOf("修复液态玻璃模糊度拉到 0 时仍存在固定底层模糊的问题：移除 HeikaLiquidGlassBox、顶栏与顶部渐进遮罩的硬编码保底模糊值，实现真正可调至 0 的透明折射玻璃", "视频评论区全面升级：新增二级楼中楼回复折叠展开，统一「···」操作面板收纳复制评论、私信转发评论给好友、复制评论直达链接、系统分享、作者置顶与删除评论")),

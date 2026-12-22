@@ -7242,22 +7242,20 @@ export default function Community({
           <Link href="/benefits" className="explore-welfare-banner" aria-label="进入黑卡福利中心">
             <div className="explore-welfare-left">
               <span className="explore-welfare-icon" aria-hidden="true">
-                <Gift size={20} />
+                <Gift size={18} />
               </span>
               <div className="explore-welfare-copy">
                 <strong>
                   福利中心
-                  <span className="explore-welfare-tag">每周 200 币 · 新人 Pro</span>
+                  <span className="explore-welfare-tag">签到 · 新用户 Pro</span>
                 </strong>
-                <small>签到领每周豁免黑卡币、新人 Pro、学生认证、邀请有礼与翻卡加速</small>
+                <small>每周签到领应用黑卡币、新用户福利、学生专属与会员礼遇</small>
               </div>
             </div>
             <span className="explore-welfare-go">
-              去领取 <ChevronRight size={15} />
+              进入 <ChevronRight size={15} />
             </span>
           </Link>
-
-          <MemberNewsModule onOpenMembership={() => openSettingsDetail("membership", "mine")} />
 
           <div className="explore-feature-grid" aria-label="探索功能">
             <button type="button" className="explore-feature-card is-primary" onClick={() => openMineFeature("card-chain", "exploration-center")}>
@@ -7276,6 +7274,8 @@ export default function Community({
               <ChevronRight size={16} />
             </button>
           </div>
+
+          <MemberNewsModule onOpenMembership={() => openSettingsDetail("membership", "mine")} />
 
           <ExploreQuickControls signedIn={Boolean(accountId)} onSilentBatchFlip={runSilentBatchFlip} dailyFlipped={(state.opened[today] || []).length} dailyTarget={dailyAllowance} />
 

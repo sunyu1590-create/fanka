@@ -1,35 +1,59 @@
-/* ==================== 黑卡福利中心（哑光黑金 × 喜庆朱红克制设计） ==================== */
+/* ═══════════════════════════════════════════════════════════════════════════
+   黑卡福利中心 — HEIKA 暗夜哑光 + 单一香槟金（#C8A86B）克制设计规范
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.wf-page,
+.wf-page *,
+.wf-page *::before,
+.wf-page *::after {
+  box-sizing: border-box;
+}
 
 .wf-page {
+  --wf-bg: #0b0c0f;
+  --wf-surface: #14161a;
+  --wf-surface-2: #101216;
+  --wf-surface-3: #1b1d23;
+  --wf-border: rgba(255, 255, 255, 0.075);
+  --wf-border-strong: rgba(255, 255, 255, 0.13);
+  --wf-ink: #f2f3f5;
+  --wf-ink-soft: #969ba6;
+  --wf-ink-muted: #676c77;
+  --wf-gold: #c8a86b;
+  --wf-gold-bright: #d9be89;
+  --wf-gold-bg: rgba(200, 168, 107, 0.1);
+  --wf-gold-border: rgba(200, 168, 107, 0.28);
+  --wf-r-card: 10px;
+  --wf-r-inner: 8px;
+  --wf-r-btn: 8px;
+
   min-height: 100dvh;
-  background: #0b0c0f;
-  color: #f3f4f6;
-  padding-bottom: max(56px, calc(env(safe-area-inset-bottom) + 32px));
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: hidden;
+  background: var(--wf-bg);
+  color: var(--wf-ink);
+  padding: max(12px, env(safe-area-inset-top)) 14px max(48px, env(safe-area-inset-bottom));
 }
 
 .wf-shell {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: 0 16px;
-  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
-/* 顶部极简导航栏 */
+/* ── 顶栏 ── */
 .wf-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: max(12px, env(safe-area-inset-top)) 0 12px;
-  background: rgba(11, 12, 15, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  margin-bottom: 16px;
+  gap: 8px;
+  padding: 2px 0 6px;
+  min-width: 0;
 }
 
 .wf-topbar-left {
@@ -42,210 +66,301 @@
 .wf-icon-btn {
   width: 34px;
   height: 34px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #14161b;
-  color: #e5e7eb;
+  border-radius: var(--wf-r-btn);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  color: var(--wf-ink-soft);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   text-decoration: none;
   cursor: pointer;
-  flex: none;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
 }
 
 .wf-icon-btn:hover {
-  background: #1c1f27;
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: var(--wf-border-strong);
+  color: var(--wf-ink);
+  background: var(--wf-surface-3);
 }
 
-.wf-page-title {
+.wf-title {
   margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--wf-ink);
   white-space: nowrap;
-}
-
-.wf-title-dot {
-  color: #e14d58;
 }
 
 .wf-topbar-right {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: none;
+  flex-shrink: 0;
 }
 
-.wf-wallet-chip {
+.wf-wallet-btn {
   height: 34px;
   padding: 0 11px;
-  border-radius: 8px;
-  border: 1px solid rgba(229, 169, 60, 0.34);
-  background: rgba(229, 169, 60, 0.1);
-  color: #f3c15f;
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  border-radius: var(--wf-r-btn);
+  border: 1px solid var(--wf-gold-border);
+  background: var(--wf-surface);
+  color: var(--wf-gold-bright);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  text-decoration: none;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
   white-space: nowrap;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
-.wf-wallet-chip:hover {
-  background: rgba(229, 169, 60, 0.16);
+.wf-wallet-btn:hover {
+  background: var(--wf-surface-3);
+  border-color: var(--wf-gold);
 }
 
-/* 主签到喜庆卡片（上下结构，杜绝移动端挤压） */
-.wf-hero-card {
-  position: relative;
+.wf-wallet-btn small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--wf-ink-soft);
+}
+
+/* ── 折叠福利卡（所有模块统一结构） ── */
+.wf-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--wf-r-card);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
   overflow: hidden;
-  border-radius: 12px;
-  border: 1px solid rgba(229, 169, 60, 0.32);
-  background:
-    radial-gradient(360px 140px at 100% 0%, rgba(225, 77, 88, 0.16), transparent 68%),
-    radial-gradient(320px 140px at 0% 0%, rgba(229, 169, 60, 0.14), transparent 68%),
-    #14161b;
-  padding: 16px;
-  margin-bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  transition: border-color 0.18s ease;
 }
 
-.wf-hero-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.wf-card.is-featured {
+  border-color: var(--wf-gold-border);
 }
 
-.wf-hero-brand {
+.wf-card.is-open {
+  border-color: var(--wf-border-strong);
+}
+
+.wf-card.is-featured.is-open {
+  border-color: rgba(200, 168, 107, 0.36);
+}
+
+.wf-card-head {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 13px 14px;
   display: flex;
   align-items: center;
   gap: 11px;
+  text-align: left;
+  cursor: pointer;
   min-width: 0;
 }
 
-.wf-badge-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 9px;
+.wf-card-head:hover {
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.wf-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--wf-r-inner);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface-3);
+  color: var(--wf-ink-soft);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: none;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
 }
 
-.wf-badge-icon.is-festive {
-  background: linear-gradient(135deg, rgba(225, 77, 88, 0.22), rgba(229, 169, 60, 0.2));
-  border-color: rgba(229, 169, 60, 0.36);
-  color: #f3c15f;
+.wf-ico.is-accent {
+  color: var(--wf-gold);
+  border-color: var(--wf-gold-border);
+  background: rgba(200, 168, 107, 0.08);
 }
 
-.wf-badge-icon.is-gold {
-  background: rgba(229, 169, 60, 0.12);
-  border-color: rgba(229, 169, 60, 0.28);
-  color: #f3c15f;
+.wf-card-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.wf-badge-icon.is-crimson {
-  background: rgba(225, 77, 88, 0.12);
-  border-color: rgba(225, 77, 88, 0.28);
-  color: #f4727d;
+.wf-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
-.wf-badge-icon.is-emerald {
-  background: rgba(34, 197, 139, 0.12);
-  border-color: rgba(34, 197, 139, 0.28);
-  color: #34d399;
+.wf-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--wf-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.wf-badge-icon.is-sky {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.28);
-  color: #38bdf8;
+.wf-card-sub {
+  font-size: 12px;
+  color: var(--wf-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.wf-badge-icon.is-violet {
-  background: rgba(167, 139, 250, 0.12);
-  border-color: rgba(167, 139, 250, 0.28);
-  color: #a78bfa;
+.wf-card-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
-.wf-hero-label {
+.wf-status {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface-2);
+  color: var(--wf-ink-soft);
+  white-space: nowrap;
+}
+
+.wf-status.is-ready {
+  color: var(--wf-gold-bright);
+  border-color: var(--wf-gold-border);
+  background: var(--wf-gold-bg);
+}
+
+.wf-status.is-done {
+  color: var(--wf-ink-muted);
+  border-color: var(--wf-border);
+  background: transparent;
+}
+
+.wf-chevron {
+  color: var(--wf-ink-muted);
+  flex-shrink: 0;
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.wf-card.is-open .wf-chevron {
+  transform: rotate(180deg);
+  color: var(--wf-ink-soft);
+}
+
+/* ── 卡片展开区 ── */
+.wf-card-body {
+  border-top: 1px solid var(--wf-border);
+  background: var(--wf-surface-2);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wf-body-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--wf-ink-soft);
+}
+
+.wf-perk-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wf-perk-list li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--wf-ink-soft);
+}
+
+.wf-perk-list li svg {
+  color: var(--wf-gold);
+  flex-shrink: 0;
+}
+
+/* ── 每周签到卡内核心区 ── */
+.wf-checkin-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--wf-r-inner);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  min-width: 0;
+}
+
+.wf-checkin-summary-left {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.wf-hero-label strong {
-  font-size: 15px;
-  font-weight: 700;
-  color: #f9fafb;
+.wf-checkin-summary-left strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wf-ink);
+}
+
+.wf-checkin-summary-left span {
+  font-size: 11.5px;
+  color: var(--wf-ink-muted);
+}
+
+.wf-checkin-amount {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
-.wf-hero-label span {
-  font-size: 12px;
-  color: rgba(243, 244, 246, 0.56);
-}
-
-.wf-double-tag {
-  font-size: 11px;
+.wf-checkin-amount strong {
+  font-size: 22px;
   font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(225, 77, 88, 0.2);
-  border: 1px solid rgba(225, 77, 88, 0.42);
-  color: #ff858e;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.wf-hero-amount {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  flex: none;
-}
-
-.wf-hero-amount b {
-  font-size: 24px;
-  line-height: 1.05;
-  font-weight: 800;
+  line-height: 1;
+  color: var(--wf-gold-bright);
   font-variant-numeric: tabular-nums;
-  color: #f3c15f;
 }
 
-.wf-hero-amount small {
+.wf-checkin-amount span {
   font-size: 11px;
-  color: rgba(243, 244, 246, 0.52);
-  margin-top: 2px;
+  color: var(--wf-ink-soft);
 }
 
-/* 连续签到里程碑进度条 */
+/* 4 周连签格子 */
 .wf-streak-box {
-  padding: 11px 12px;
-  border-radius: 9px;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .wf-streak-head {
@@ -254,441 +369,583 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
-}
-
-.wf-streak-head span {
-  color: rgba(243, 244, 246, 0.72);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 600;
+  color: var(--wf-ink-soft);
+  flex-wrap: wrap;
 }
 
 .wf-streak-head b {
-  color: #f3c15f;
-  font-weight: 600;
+  font-weight: 500;
+  color: var(--wf-gold);
 }
 
-.wf-streak-dots {
+.wf-streak-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 
-.wf-streak-cell {
-  height: 26px;
+.wf-streak-slot {
+  height: 32px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(243, 244, 246, 0.45);
-  font-size: 11px;
-  font-weight: 600;
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  color: var(--wf-ink-muted);
+  font-size: 11.5px;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-}
-
-.wf-streak-cell.is-done {
-  border-color: rgba(229, 169, 60, 0.44);
-  background: rgba(229, 169, 60, 0.14);
-  color: #f3c15f;
-}
-
-/* 按钮体系（统一克制 8px 圆角） */
-.wf-btn-primary {
-  width: 100%;
-  height: 42px;
-  border-radius: 8px;
-  border: 1px solid rgba(243, 193, 95, 0.45);
-  background: linear-gradient(90deg, #d9464f 0%, #df7a2e 55%, #e5a93c 100%);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  cursor: pointer;
-  transition: opacity 0.15s ease, transform 0.12s ease;
-}
-
-.wf-btn-primary:hover:not(:disabled) {
-  opacity: 0.94;
-}
-
-.wf-btn-primary:active:not(:disabled) {
-  transform: scale(0.99);
-}
-
-.wf-btn-primary:disabled {
-  opacity: 0.56;
-  cursor: not-allowed;
-}
-
-.wf-btn-primary.is-done {
-  background: rgba(34, 197, 139, 0.12);
-  border-color: rgba(34, 197, 139, 0.32);
-  color: #34d399;
-}
-
-.wf-btn-sm {
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #1b1e26;
-  color: #f3f4f6;
-  font-size: 12px;
-  font-weight: 600;
-  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  text-decoration: none;
+  min-width: 0;
+}
+
+.wf-streak-slot.is-done {
+  border-color: var(--wf-gold-border);
+  background: var(--wf-gold-bg);
+  color: var(--wf-gold-bright);
+  font-weight: 500;
+}
+
+/* ── 按钮体系（严格克制） ── */
+.wf-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.wf-btn-primary {
+  width: 100%;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--wf-r-btn);
+  border: 1px solid var(--wf-gold);
+  background: var(--wf-gold);
+  color: #111215;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   cursor: pointer;
-  white-space: nowrap;
-  flex: none;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  text-decoration: none;
+  transition: background 0.16s ease, opacity 0.16s ease;
 }
 
-.wf-btn-sm:hover:not(:disabled) {
-  background: #242833;
-  border-color: rgba(255, 255, 255, 0.22);
+.wf-btn-primary:hover:not(:disabled) {
+  background: var(--wf-gold-bright);
 }
 
-.wf-btn-sm.is-gold {
-  border-color: rgba(229, 169, 60, 0.44);
-  background: rgba(229, 169, 60, 0.14);
-  color: #f3c15f;
-}
-
-.wf-btn-sm.is-gold:hover:not(:disabled) {
-  background: rgba(229, 169, 60, 0.22);
-}
-
-.wf-btn-sm.is-done {
-  border-color: rgba(34, 197, 139, 0.3);
-  background: rgba(34, 197, 139, 0.1);
-  color: #34d399;
+.wf-btn-primary:disabled,
+.wf-btn-primary.is-done {
+  background: var(--wf-surface-3);
+  border-color: var(--wf-border);
+  color: var(--wf-ink-muted);
   cursor: default;
 }
 
-.wf-btn-sm:disabled {
+.wf-btn-gold-outline {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--wf-r-btn);
+  border: 1px solid var(--wf-gold-border);
+  background: var(--wf-gold-bg);
+  color: var(--wf-gold-bright);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.wf-btn-gold-outline:hover:not(:disabled) {
+  border-color: var(--wf-gold);
+  background: rgba(200, 168, 107, 0.16);
+}
+
+.wf-btn-gold-outline:disabled {
   opacity: 0.5;
-  cursor: not-allowed;
+  cursor: default;
 }
 
-/* 紧凑福利卡片网格 */
-.wf-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
-  margin-bottom: 14px;
+.wf-btn-ghost {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--wf-r-btn);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  color: var(--wf-ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
 }
 
-@media (min-width: 640px) {
-  .wf-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.wf-btn-ghost:hover {
+  border-color: var(--wf-border-strong);
+  color: var(--wf-ink);
+  background: var(--wf-surface-3);
 }
 
-.wf-card {
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: #14161b;
-  padding: 13px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.wf-card.is-full {
-  grid-column: 1 / -1;
-}
-
-.wf-card-row {
+/* ── 邀请码复制与输入行（绝对防溢出） ── */
+.wf-code-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-
-.wf-card-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--wf-r-inner);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
   min-width: 0;
 }
 
-.wf-card-info {
+.wf-code-bar-left {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.wf-card-info strong {
+.wf-code-bar-left small {
+  font-size: 11px;
+  color: var(--wf-ink-muted);
+}
+
+.wf-code-bar-left code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 14px;
-  font-weight: 650;
-  color: #f3f4f6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--wf-gold-bright);
 }
 
-.wf-card-info span {
-  font-size: 12px;
-  color: rgba(243, 244, 246, 0.56);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.wf-val-pill {
-  font-size: 12px;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(229, 169, 60, 0.12);
-  color: #f3c15f;
-  white-space: nowrap;
-}
-
-.wf-val-pill.is-emerald {
-  background: rgba(34, 197, 139, 0.12);
-  color: #34d399;
-}
-
-/* 邀请码紧凑行 */
-.wf-invite-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.wf-invite-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #f3c15f;
-}
-
-.wf-invite-form {
+.wf-ref-form {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.wf-invite-form input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(0, 0, 0, 0.3);
-  color: #f3f4f6;
-  font-size: 12.5px;
-  text-transform: uppercase;
+}
+
+.wf-input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--wf-r-btn);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  color: var(--wf-ink);
+  font-size: 13px;
   outline: none;
 }
 
-.wf-invite-form input:focus {
-  border-color: rgba(229, 169, 60, 0.5);
+.wf-input:focus {
+  border-color: var(--wf-gold-border);
 }
 
-/* 任务列表块（应用中心激励 + 每日探索） */
-.wf-panel {
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: #14161b;
-  padding: 14px;
-  margin-bottom: 12px;
+.wf-input::placeholder {
+  color: var(--wf-ink-muted);
 }
 
-.wf-panel-head {
+/* ── 会员状态指标行 ── */
+.wf-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wf-kv-item {
+  padding: 9px 11px;
+  border-radius: var(--wf-r-inner);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
 }
 
-.wf-panel-head strong {
-  font-size: 14px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.wf-kv-item small {
+  font-size: 11px;
+  color: var(--wf-ink-muted);
 }
 
+.wf-kv-item strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wf-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 应用中心福利任务列表 ── */
 .wf-task-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
-.wf-task-item {
+.wf-task-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 11px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.wf-task-item.is-done {
-  border-color: rgba(34, 197, 139, 0.24);
-  background: rgba(34, 197, 139, 0.04);
-}
-
-.wf-task-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--wf-r-inner);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
   min-width: 0;
 }
 
-.wf-task-main strong {
-  font-size: 13px;
-  font-weight: 600;
-  color: #f3f4f6;
-}
-
-.wf-task-main span {
-  font-size: 11.5px;
-  color: rgba(243, 244, 246, 0.54);
-}
-
-.wf-task-right {
+.wf-task-copy {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
+  flex-direction: column;
+  gap: 2px;
 }
 
-/* 规则说明弹窗（统一收纳所有细则，主页面零废话） */
+.wf-task-copy strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wf-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-task-copy span {
+  font-size: 11.5px;
+  color: var(--wf-ink-muted);
+}
+
+.wf-task-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.wf-coin-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--wf-gold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wf-btn-sm {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+/* ── 弹窗遮罩与基础面板（规则 / 双币明细 / 恭喜获得） ── */
 .wf-modal-mask {
   position: fixed;
   inset: 0;
-  z-index: 420;
-  background: rgba(0, 0, 0, 0.68);
-  backdrop-filter: blur(6px);
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
+  animation: wfFadeIn 0.16s ease;
+}
+
+@keyframes wfFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes wfPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .wf-modal {
   width: 100%;
-  max-width: 440px;
-  max-height: 82dvh;
+  max-width: 420px;
+  max-height: min(82dvh, 620px);
   overflow-y: auto;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #14161b;
-  padding: 16px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  border: 1px solid var(--wf-border-strong);
+  background: var(--wf-surface);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: wfPopIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .wf-modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  gap: 10px;
 }
 
 .wf-modal-head h3 {
   margin: 0;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--wf-ink);
 }
 
+.wf-modal-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface-2);
+  color: var(--wf-ink-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.wf-modal-close:hover {
+  color: var(--wf-ink);
+  border-color: var(--wf-border-strong);
+}
+
+/* ── 规则说明列表 ── */
 .wf-rules-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.wf-rules-list li {
-  padding: 10px 11px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+.wf-rule-item {
+  padding: 10px 12px;
+  border-radius: var(--wf-r-inner);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.wf-rules-list strong {
-  display: block;
+.wf-rule-item strong {
   font-size: 13px;
-  color: #f3c15f;
-  margin-bottom: 3px;
+  font-weight: 600;
+  color: var(--wf-ink);
 }
 
-.wf-rules-list p {
+.wf-rule-item p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.55;
-  color: rgba(243, 244, 246, 0.72);
+  color: var(--wf-ink-soft);
 }
 
-/* Toast 提示 */
+/* ── 双币种余额明细卡 ── */
+.wf-wallet-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wf-wallet-card {
+  padding: 12px 14px;
+  border-radius: var(--wf-r-inner);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wf-wallet-card.is-app-coin {
+  border-color: var(--wf-gold-border);
+}
+
+.wf-wallet-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-wallet-card-top strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--wf-ink);
+}
+
+.wf-wallet-card-top b {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--wf-gold-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-wallet-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--wf-ink-soft);
+}
+
+/* ── 统一「恭喜获得」黑金领奖弹窗 ── */
+.wf-celebrate {
+  width: 100%;
+  max-width: 360px;
+  border-radius: 12px;
+  border: 1px solid rgba(200, 168, 107, 0.36);
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(200, 168, 107, 0.14), transparent 65%),
+    var(--wf-surface);
+  padding: 22px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  animation: wfPopIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.wf-celebrate-badge {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  border: 1px solid rgba(200, 168, 107, 0.42);
+  background: rgba(200, 168, 107, 0.12);
+  color: var(--wf-gold-bright);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 6px rgba(200, 168, 107, 0.05);
+}
+
+.wf-celebrate-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--wf-ink);
+  letter-spacing: 0.02em;
+}
+
+.wf-celebrate-items {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-celebrate-item {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: var(--wf-r-inner);
+  border: 1px solid var(--wf-gold-border);
+  background: var(--wf-surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wf-celebrate-item span {
+  font-size: 12.5px;
+  color: var(--wf-ink-soft);
+}
+
+.wf-celebrate-item strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--wf-gold-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-celebrate-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--wf-ink-soft);
+}
+
+.wf-celebrate-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* ── 轻提示 Toast ── */
 .wf-toast {
   position: fixed;
   left: 50%;
-  bottom: max(26px, env(safe-area-inset-bottom));
+  bottom: max(22px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  z-index: 500;
-  padding: 9px 16px;
+  z-index: 100;
+  max-width: calc(100vw - 28px);
+  padding: 9px 14px;
   border-radius: 8px;
-  border: 1px solid rgba(229, 169, 60, 0.34);
-  background: rgba(20, 22, 27, 0.96);
-  color: #f9fafb;
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-  max-width: calc(100vw - 32px);
+  border: 1px solid var(--wf-border-strong);
+  background: rgba(20, 22, 26, 0.96);
+  color: var(--wf-ink);
+  font-size: 12.5px;
   text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
-/* 探索中心内的「福利中心」入口横幅（收敛圆角 + 暖金朱红克制喜庆） */
+/* ── 骨架屏 ── */
+.wf-skeleton {
+  height: 64px;
+  border-radius: var(--wf-r-card);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  opacity: 0.6;
+}
+
+/* ── 探索中心内嵌「福利中心」入口条（克制黑金规范） ── */
 .explore-welfare-banner {
-  position: relative;
-  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 13px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(229, 169, 60, 0.32);
-  background:
-    radial-gradient(240px 100px at 0% 50%, rgba(229, 169, 60, 0.14), transparent 70%),
-    radial-gradient(220px 100px at 100% 50%, rgba(225, 77, 88, 0.12), transparent 70%),
-    var(--surface, #14161b);
-  color: inherit;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(200, 168, 107, 0.28);
+  background: #14161a;
+  color: #f2f3f5;
   text-decoration: none;
-  margin-bottom: 14px;
-  transition: border-color 0.16s ease, transform 0.14s ease;
+  margin: 12px 0;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
 .explore-welfare-banner:hover {
-  border-color: rgba(229, 169, 60, 0.52);
-  transform: translateY(-1px);
+  border-color: rgba(200, 168, 107, 0.5);
+  background: #181a20;
 }
 
 .explore-welfare-left {
@@ -699,16 +956,16 @@
 }
 
 .explore-welfare-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 9px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #1b1d23;
+  color: #c8a86b;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, rgba(225, 77, 88, 0.2), rgba(229, 169, 60, 0.2));
-  border: 1px solid rgba(229, 169, 60, 0.36);
-  color: #f3c15f;
-  flex: none;
+  flex-shrink: 0;
 }
 
 .explore-welfare-copy {
@@ -719,25 +976,27 @@
 }
 
 .explore-welfare-copy strong {
-  font-size: 14px;
-  font-weight: 700;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #f2f3f5;
 }
 
 .explore-welfare-tag {
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 500;
   padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(225, 77, 88, 0.18);
-  color: #ff858e;
+  border-radius: 5px;
+  background: rgba(200, 168, 107, 0.12);
+  color: #d9be89;
+  white-space: nowrap;
 }
 
 .explore-welfare-copy small {
-  font-size: 12px;
-  color: var(--muted, rgba(243, 244, 246, 0.6));
+  font-size: 11.5px;
+  color: #8f95a1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -748,79 +1007,54 @@
   align-items: center;
   gap: 2px;
   font-size: 12px;
-  font-weight: 700;
-  color: #f3c15f;
-  flex: none;
+  font-weight: 500;
+  color: #c8a86b;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-/* ==================== 浅色暖白主题适配 ==================== */
+/* ── 浅色主题适配 ── */
 html[data-theme="light"] .wf-page {
-  background: #f6f5f2;
-  color: #16181d;
+  --wf-bg: #f6f4ef;
+  --wf-surface: #ffffff;
+  --wf-surface-2: #faf9f6;
+  --wf-surface-3: #f1eee8;
+  --wf-border: rgba(20, 22, 26, 0.09);
+  --wf-border-strong: rgba(20, 22, 26, 0.16);
+  --wf-ink: #17181c;
+  --wf-ink-soft: #5c616d;
+  --wf-ink-muted: #8c919d;
+  --wf-gold: #9a7838;
+  --wf-gold-bright: #8a682a;
+  --wf-gold-bg: rgba(154, 120, 56, 0.09);
+  --wf-gold-border: rgba(154, 120, 56, 0.28);
 }
 
-html[data-theme="light"] .wf-topbar {
-  background: rgba(246, 245, 242, 0.9);
-  border-bottom-color: rgba(0, 0, 0, 0.06);
+html[data-theme="light"] .wf-btn-primary {
+  color: #ffffff;
 }
 
-html[data-theme="light"] .wf-icon-btn,
-html[data-theme="light"] .wf-card,
-html[data-theme="light"] .wf-panel,
-html[data-theme="light"] .wf-modal {
+html[data-theme="light"] .explore-welfare-banner {
   background: #ffffff;
-  border-color: rgba(0, 0, 0, 0.08);
-  color: #16181d;
+  border-color: rgba(154, 120, 56, 0.28);
+  color: #17181c;
 }
 
-html[data-theme="light"] .wf-hero-card {
-  background:
-    radial-gradient(360px 140px at 100% 0%, rgba(225, 77, 88, 0.09), transparent 68%),
-    radial-gradient(320px 140px at 0% 0%, rgba(229, 169, 60, 0.12), transparent 68%),
-    #ffffff;
-  border-color: rgba(217, 138, 22, 0.34);
+html[data-theme="light"] .explore-welfare-icon {
+  background: #f5f2eb;
+  border-color: rgba(20, 22, 26, 0.08);
+  color: #9a7838;
 }
 
-html[data-theme="light"] .wf-hero-label strong,
-html[data-theme="light"] .wf-card-info strong,
-html[data-theme="light"] .wf-task-main strong {
-  color: #16181d;
+html[data-theme="light"] .explore-welfare-copy strong {
+  color: #17181c;
 }
 
-html[data-theme="light"] .wf-hero-label span,
-html[data-theme="light"] .wf-card-info span,
-html[data-theme="light"] .wf-task-main span,
-html[data-theme="light"] .wf-hero-amount small {
-  color: rgba(22, 24, 29, 0.56);
+html[data-theme="light"] .explore-welfare-tag {
+  background: rgba(154, 120, 56, 0.1);
+  color: #8a682a;
 }
 
-html[data-theme="light"] .wf-hero-amount b,
-html[data-theme="light"] .wf-wallet-chip,
-html[data-theme="light"] .wf-invite-code,
-html[data-theme="light"] .wf-rules-list strong {
-  color: #b46d0a;
-}
-
-html[data-theme="light"] .wf-streak-box,
-html[data-theme="light"] .wf-invite-bar,
-html[data-theme="light"] .wf-task-item,
-html[data-theme="light"] .wf-rules-list li {
-  background: #f8f6f2;
-  border-color: rgba(0, 0, 0, 0.06);
-}
-
-html[data-theme="light"] .wf-invite-form input {
-  background: #ffffff;
-  border-color: rgba(0, 0, 0, 0.14);
-  color: #16181d;
-}
-
-html[data-theme="light"] .wf-btn-sm {
-  background: #f3f1ec;
-  border-color: rgba(0, 0, 0, 0.1);
-  color: #16181d;
-}
-
-html[data-theme="light"] .wf-rules-list p {
-  color: rgba(22, 24, 29, 0.72);
+html[data-theme="light"] .explore-welfare-go {
+  color: #9a7838;
 }

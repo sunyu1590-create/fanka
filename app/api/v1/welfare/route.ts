@@ -298,14 +298,40 @@ export async function POST(req: NextRequest) {
         refId: weekKey,
         idempotencyKey: `welfare_week:${user!.id}:${weekKey}`,
         note: cfg.doubleEventEnabled
-          ? `福利中心 · ${weekKey} 签到黑卡币（${cfg.doubleEventLabel}双倍）`
-          : `福利中心 · ${weekKey} 应用中心每周豁免黑卡币`,
+          ? `福利中心 · ${weekKey} 签到应用黑卡币（${cfg.doubleEventLabel}双倍）`
+          : `福利中心 · ${weekKey} 每周签到应用黑卡币`,
       });
 
       const snapshot = await buildWelfareSnapshot(user!.id);
       return {
         grantedCoins: rewardCoins,
         doubleApplied: cfg.doubleEventEnabled,
+        snapshot,
+      };
+    }
+
+    if (action === "claim_newbie_pro") {
+      if (!cfg.newbieProEnabled || cfg.newbieProDays <= 0) {
+        throw new ApiError(400, "新用户 Pro 福利暂未开启");
+      }
+      const { error: insErr } = await admin.from("welfare_claims").insert({
+        user_id: user!.id,
+        claim_type: "newbie_pro",
+        period_key: "once",
+        reward_coins: 0,
+        reward_pro_days: cfg.newbieProDays,
+        meta: { source: "manual_claim" },
+      });
+      if (insErr) {
+        if (insErr.code === "23505") throw new ApiError(409, "你已经领取过新用户 Pro 福利啦");
+        dbError(insErr);
+      }
+
+      const until = await grantProDays(user!.id, cfg.newbieProDays);
+      const snapshot = await buildWelfareSnapshot(user!.id);
+      return {
+        grantedProDays: cfg.newbieProDays,
+        membershipUntil: until,
         snapshot,
       };
     }

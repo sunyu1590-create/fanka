@@ -166,56 +166,56 @@ fun ExplorationCenterScreen(
                 }
             }
             item {
-                val amber = androidx.compose.ui.graphics.Color(0xFFF59E0B)
-                val amberLight = androidx.compose.ui.graphics.Color(0xFFFBBF24)
+                val champagne = androidx.compose.ui.graphics.Color(0xFFC8A86B)
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(HeikaRadii.surface))
                         .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, amber.copy(alpha = 0.34f), RoundedCornerShape(HeikaRadii.surface))
+                        .border(1.dp, champagne.copy(alpha = 0.26f), RoundedCornerShape(HeikaRadii.surface))
                         .clickable { onWelfare() }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
                     Box(
                         Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(amber.copy(alpha = 0.16f))
-                            .border(1.dp, amber.copy(alpha = 0.32f), RoundedCornerShape(11.dp)),
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f), RoundedCornerShape(9.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         androidx.compose.material3.Icon(
                             HeikaIcons.Sparkles,
                             contentDescription = null,
-                            tint = amberLight,
-                            modifier = Modifier.size(19.dp),
+                            tint = champagne,
+                            modifier = Modifier.size(17.dp),
                         )
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("福利中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "每周 200 币 · 新人 Pro",
-                                color = amberLight,
+                                "签到 · 新用户 Pro",
+                                color = champagne,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(amber.copy(alpha = 0.16f))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(champagne.copy(alpha = 0.12f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                         Text(
-                            "签到领每周豁免黑卡币、学生认证与邀请有礼",
+                            "每周签到领应用黑卡币、新用户福利与会员礼遇",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text("去领取 →", color = amberLight, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("进入 →", color = champagne, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             item {

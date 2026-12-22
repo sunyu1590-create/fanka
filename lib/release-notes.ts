@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.2",
+    date: "2026.12.23",
+    notes: [
+      { category: "体验优化", text: "福利中心（/benefits）全面回归黑卡暗夜哑光 + 单一香槟金（#C8A86B）规范：全部福利升级为可自由展开/收起卡片，新增统一「恭喜获得」黑金领奖弹窗与顶栏双币明细，并彻底修复移动端右侧裁切" },
+      { category: "新功能", text: "新用户 7 天 Pro 改为在福利中心手动领取；正式区分「应用黑卡币」（仅限应用中心内购买）与「黑卡币」（商城及应用中心通用），并在服务端订单扣款函数严格校验边界" },
+      { category: "体验优化", text: "探索中心调整模块顺序，将「会员要闻」移至「探索月报」下方，并同步降噪网页端与安卓端福利中心入口样式" },
+    ],
+  },
+  {
     version: "2.90.1",
     date: "2026.12.23",
     notes: [

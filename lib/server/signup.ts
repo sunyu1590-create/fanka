@@ -1,7 +1,6 @@
 import { adminClient } from "./admin-client";
 import { ApiError, dbError } from "./api";
 import { hashAccessCode, normalizeAccessCode } from "@/lib/access-codes";
-import { grantNewbieProOnSignup } from "@/lib/server/welfare";
 
 /**
  * 注册共用逻辑：邀请码校验、每 IP 注册名额、建号与手机号绑定。
@@ -120,8 +119,8 @@ export async function createAccount({
     invitation = redeemed.data;
   }
 
-  // 新人注册自动赠送 Pro 会员（天数与开关由后台「福利中心配置」控制，幂等防重）
-  const newbiePro = await grantNewbieProOnSignup(uid);
+  // 新用户 Pro 福利改为在福利中心手动领取，注册阶段不再自动发放
+  const newbiePro = { granted: false, days: 0, until: null };
 
   return { uid, invitation, newbiePro };
 }
