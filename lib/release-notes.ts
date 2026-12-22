@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.0",
+    date: "2026.12.23",
+    notes: [
+      { category: "新功能", text: "探索中心上线全新「福利中心」（/benefits）：涵盖新人注册自动赠送 7 天 Pro、每周签到一次领 200 豁免黑卡币、连续 4 周签到里程碑、邀请好友双向黑卡币、学生认证 90 天 Pro、会员翻卡加速与每日探索任务" },
+      { category: "新功能", text: "管理后台新增「福利中心配置」面板：支持实时调整新人 Pro 天数、每周签到豁免币额度、连续签到与邀请奖励及周末/节日限时双倍积分开关" },
+      { category: "问题修复", text: "修复应用中心月度激励任务/签到积分未实际入库的问题：新增一键领取并幂等写入真实钱包 gift_points 与 store_ledger 流水" },
+      { category: "体验优化", text: "视频流（/videos）全面适配网页桌面端：剧场居中画幅、右侧 400px 停靠评论栏、顶栏倍速/音量/全屏控制、悬浮上下切视频浮标及全套键盘快捷键（↑↓/J/K/空格/M/F/C/Esc）" },
+    ],
+  },
+  {
     version: "2.89.1",
     date: "2026.12.23",
     notes: [

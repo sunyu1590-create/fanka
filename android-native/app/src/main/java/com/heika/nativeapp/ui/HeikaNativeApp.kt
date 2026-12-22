@@ -1433,6 +1433,7 @@ fun HeikaNativeApp(
                         onStoryChains = { nav.navigate("exploration/chains-graph") },
                         onRecap = { nav.navigate("exploration/recap") },
                         onRecord = openRecord,
+                        onWelfare = { nav.navigate("webpage?path=${Uri.encode("/benefits?app=1")}") },
                     )
                 }
                 heikaDepthRoute("exploration/recap") {

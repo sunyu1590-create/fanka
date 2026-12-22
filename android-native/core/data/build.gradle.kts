@@ -13,8 +13,8 @@ android {
         minSdk = 26
         buildConfigField("String", "API_BASE_URL", "\"https://heika.cloud\"")
         buildConfigField("String", "GITHUB_URL", "\"https://github.com/sunyu1590-create/fanka\"")
-        buildConfigField("String", "VERSION_NAME", "\"2.40.81\"")
-        buildConfigField("int", "VERSION_CODE", "216")
+        buildConfigField("String", "VERSION_NAME", "\"2.40.82\"")
+        buildConfigField("int", "VERSION_CODE", "217")
     }
 
     buildFeatures {

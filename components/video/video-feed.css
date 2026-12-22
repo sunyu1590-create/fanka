@@ -1243,3 +1243,176 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+
+/* ==================== 桌面端网页剧场适配 (>= 1024px) ==================== */
+.vf-desktop-controls,
+.vf-desktop-nav {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .vf-root {
+    background: #07090d;
+  }
+
+  .vf-topbar {
+    top: 16px;
+    left: 24px;
+    right: 24px;
+    transition: right 0.24s cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .vf-root.has-desktop-drawer .vf-topbar {
+    right: 424px;
+  }
+
+  .vf-scroller {
+    transition: width 0.24s cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .vf-root.has-desktop-drawer .vf-scroller {
+    width: calc(100vw - 400px);
+  }
+
+  .vf-desktop-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .vf-desktop-chip {
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(16, 19, 24, 0.6);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .vf-desktop-chip:hover {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.3);
+  }
+
+  .vf-desktop-vol {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(16, 19, 24, 0.56);
+    backdrop-filter: blur(14px);
+  }
+
+  .vf-desktop-vol input[type="range"] {
+    width: 72px;
+    accent-color: #f59e0b;
+    cursor: pointer;
+  }
+
+  .vf-desktop-nav {
+    position: fixed;
+    right: 22px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 235;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    transition: right 0.24s cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .vf-root.has-desktop-drawer .vf-desktop-nav {
+    right: 422px;
+  }
+
+  .vf-desktop-nav button:disabled {
+    opacity: 0.32;
+    cursor: not-allowed;
+  }
+
+  .vf-desktop-counter {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.68);
+    font-variant-numeric: tabular-nums;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(16, 19, 24, 0.54);
+  }
+
+  .vf-slide {
+    padding: 68px 88px 26px;
+    box-sizing: border-box;
+  }
+
+  .vf-stage {
+    width: min(980px, calc(100% - 88px));
+    height: 100%;
+    border-radius: 18px;
+    overflow: hidden;
+    background: rgba(8, 10, 14, 0.76);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
+  }
+
+  .vf-root.is-fullscreen .vf-slide {
+    padding: 0;
+  }
+
+  .vf-root.is-fullscreen .vf-stage {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .vf-rail {
+    right: max(84px, calc(50% - min(490px, (100% - 88px) / 2) + 18px));
+    bottom: 92px;
+    gap: 14px;
+  }
+
+  .vf-meta {
+    left: max(106px, calc(50% - min(490px, (100% - 88px) / 2) + 22px));
+    right: auto;
+    max-width: min(560px, calc(100% - 260px));
+    bottom: 84px;
+  }
+
+  .vf-progress-wrap {
+    left: max(106px, calc(50% - min(490px, (100% - 88px) / 2) + 18px));
+    right: max(106px, calc(50% - min(490px, (100% - 88px) / 2) + 18px));
+    bottom: 36px;
+  }
+
+  /* 桌面端右侧停靠 400px 评论栏（不遮挡视频剧场） */
+  .vf-drawer-backdrop.vf-comment-backdrop {
+    left: auto;
+    width: 400px;
+    background: transparent;
+    align-items: stretch;
+    justify-content: flex-end;
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
+  }
+
+  .vf-drawer-backdrop.vf-comment-backdrop .vf-drawer {
+    width: 400px;
+    max-width: 400px;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(13, 15, 21, 0.97);
+  }
+}

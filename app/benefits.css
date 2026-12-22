@@ -1,0 +1,653 @@
+/* HEIKA 福利中心 · 鲜艳但克制的黑卡美学规范 */
+
+.wf-page {
+  min-height: 100dvh;
+  background: var(--bg, #0b0c10);
+  color: var(--ink, #f2f4f7);
+  padding: max(16px, env(safe-area-inset-top)) 16px max(48px, env(safe-area-inset-bottom));
+}
+
+.wf-shell {
+  max-width: 980px;
+  margin: 0 auto;
+  display: grid;
+  gap: 18px;
+}
+
+.wf-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0 6px;
+}
+
+.wf-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.wf-back-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.wf-wallet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(245, 158, 11, 0.04));
+  color: #fbbf24;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.wf-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background:
+    radial-gradient(680px 260px at 8% -10%, rgba(245, 158, 11, 0.16), transparent 60%),
+    radial-gradient(520px 220px at 94% 0%, rgba(244, 63, 94, 0.14), transparent 58%),
+    linear-gradient(180deg, rgba(22, 24, 31, 0.96), rgba(15, 17, 22, 0.98));
+  padding: 22px 22px 20px;
+  display: grid;
+  gap: 16px;
+}
+
+.wf-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.wf-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fbbf24;
+  margin-bottom: 6px;
+}
+
+.wf-title {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.wf-title .wf-dot {
+  color: #f43f5e;
+}
+
+.wf-subtitle {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: rgba(242, 244, 247, 0.68);
+  line-height: 1.5;
+}
+
+.wf-double-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 每周签到主卡 */
+.wf-checkin-panel {
+  border-radius: 18px;
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(18, 20, 27, 0.85) 55%);
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.wf-checkin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.wf-checkin-info {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wf-icon-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.wf-icon-badge.amber {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  color: #fbbf24;
+}
+
+.wf-icon-badge.rose {
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.32);
+  color: #fb7185;
+}
+
+.wf-icon-badge.sky {
+  background: rgba(14, 165, 233, 0.15);
+  border: 1px solid rgba(14, 165, 233, 0.32);
+  color: #38bdf8;
+}
+
+.wf-icon-badge.emerald {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  color: #34d399;
+}
+
+.wf-icon-badge.violet {
+  background: rgba(139, 92, 246, 0.16);
+  border: 1px solid rgba(139, 92, 246, 0.34);
+  color: #a78bfa;
+}
+
+.wf-checkin-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px 20px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #0b0c10;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.14s ease, opacity 0.14s ease;
+  white-space: nowrap;
+}
+
+.wf-checkin-cta:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.wf-checkin-cta:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.wf-checkin-cta.is-done {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.34);
+  color: #34d399;
+}
+
+.wf-streak-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+  color: rgba(242, 244, 247, 0.74);
+}
+
+.wf-streak-nodes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-streak-node {
+  width: 26px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background 0.2s ease;
+}
+
+.wf-streak-node.is-filled {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+
+/* 核心福利卡片网格 */
+.wf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 720px) {
+  .wf-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wf-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(20, 22, 29, 0.92);
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+  align-content: space-between;
+}
+
+.wf-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  opacity: 0.7;
+}
+
+.wf-card.accent-rose::before { background: linear-gradient(90deg, transparent, #f43f5e, transparent); }
+.wf-card.accent-sky::before { background: linear-gradient(90deg, transparent, #0ea5e9, transparent); }
+.wf-card.accent-emerald::before { background: linear-gradient(90deg, transparent, #10b981, transparent); }
+.wf-card.accent-violet::before { background: linear-gradient(90deg, transparent, #8b5cf6, transparent); }
+
+.wf-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wf-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.wf-card-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.wf-card-desc {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: rgba(242, 244, 247, 0.65);
+  line-height: 1.45;
+}
+
+.wf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+
+.wf-pill.amber { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+.wf-pill.rose { background: rgba(244, 63, 94, 0.16); color: #fb7185; }
+.wf-pill.sky { background: rgba(14, 165, 233, 0.16); color: #38bdf8; }
+.wf-pill.emerald { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+.wf-pill.violet { background: rgba(139, 92, 246, 0.16); color: #a78bfa; }
+
+.wf-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wf-meta-text {
+  font-size: 12px;
+  color: rgba(242, 244, 247, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.wf-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.wf-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.wf-btn.is-accent-emerald {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
+.wf-btn.is-accent-amber {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+}
+
+.wf-btn.is-accent-violet {
+  background: rgba(139, 92, 246, 0.2);
+  border-color: rgba(139, 92, 246, 0.42);
+  color: #c4b5fd;
+}
+
+/* 邀请码区域 */
+.wf-ref-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wf-ref-code {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(139, 92, 246, 0.14);
+  border: 1px dashed rgba(139, 92, 246, 0.45);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #c4b5fd;
+}
+
+.wf-ref-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.wf-ref-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.28);
+  color: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.wf-ref-input:focus {
+  border-color: rgba(139, 92, 246, 0.55);
+}
+
+/* 区块容器 */
+.wf-section {
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(20, 22, 29, 0.88);
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.wf-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wf-section-head h2 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wf-task-list {
+  display: grid;
+  gap: 8px;
+}
+
+.wf-task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.wf-task-row.is-done {
+  border-color: rgba(16, 185, 129, 0.25);
+  background: rgba(16, 185, 129, 0.05);
+}
+
+.wf-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(26px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 400;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 20, 26, 0.94);
+  backdrop-filter: blur(14px);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* 探索中心内的「福利中心」入口横幅 */
+.explore-welfare-banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  background:
+    radial-gradient(320px 120px at 0% 50%, rgba(245, 158, 11, 0.18), transparent 70%),
+    radial-gradient(260px 120px at 100% 50%, rgba(244, 63, 94, 0.14), transparent 70%),
+    var(--surface, #15171e);
+  color: inherit;
+  text-decoration: none;
+  margin-bottom: 14px;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.explore-welfare-banner:hover {
+  transform: translateY(-1px);
+  border-color: rgba(245, 158, 11, 0.48);
+}
+
+.explore-welfare-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.explore-welfare-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(244, 63, 94, 0.18));
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  color: #fbbf24;
+  flex: none;
+}
+
+.explore-welfare-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.explore-welfare-copy strong {
+  font-size: 14.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.explore-welfare-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+
+.explore-welfare-copy small {
+  font-size: 12px;
+  color: var(--muted, rgba(242, 244, 247, 0.65));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explore-welfare-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fbbf24;
+  flex: none;
+}
+
+/* 浅色主题暖白适配 */
+html[data-theme="light"] .wf-page {
+  background: #f6f5f2;
+  color: #15171c;
+}
+
+html[data-theme="light"] .wf-back-btn {
+  border-color: rgba(20, 22, 28, 0.12);
+  background: rgba(255, 255, 255, 0.86);
+}
+
+html[data-theme="light"] .wf-hero {
+  background:
+    radial-gradient(620px 240px at 8% -10%, rgba(245, 158, 11, 0.16), transparent 60%),
+    radial-gradient(480px 200px at 94% 0%, rgba(244, 63, 94, 0.12), transparent 58%),
+    #ffffff;
+  border-color: rgba(20, 22, 28, 0.08);
+}
+
+html[data-theme="light"] .wf-subtitle,
+html[data-theme="light"] .wf-card-desc,
+html[data-theme="light"] .wf-meta-text,
+html[data-theme="light"] .wf-streak-bar {
+  color: rgba(21, 23, 28, 0.62);
+}
+
+html[data-theme="light"] .wf-checkin-panel {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(255, 255, 255, 0.92) 55%);
+}
+
+html[data-theme="light"] .wf-card,
+html[data-theme="light"] .wf-section {
+  background: #ffffff;
+  border-color: rgba(20, 22, 28, 0.08);
+}
+
+html[data-theme="light"] .wf-task-row {
+  background: #faf9f6;
+  border-color: rgba(20, 22, 28, 0.07);
+}
+
+html[data-theme="light"] .wf-btn {
+  background: rgba(20, 22, 28, 0.04);
+  border-color: rgba(20, 22, 28, 0.12);
+}
+
+html[data-theme="light"] .wf-ref-input {
+  background: #f5f4f0;
+  border-color: rgba(20, 22, 28, 0.14);
+}
+
+html[data-theme="light"] .explore-welfare-banner {
+  background:
+    radial-gradient(300px 110px at 0% 50%, rgba(245, 158, 11, 0.16), transparent 70%),
+    radial-gradient(240px 110px at 100% 50%, rgba(244, 63, 94, 0.1), transparent 70%),
+    #ffffff;
+}

@@ -1,6 +1,7 @@
 import { adminClient } from "./admin-client";
 import { ApiError, dbError } from "./api";
 import { hashAccessCode, normalizeAccessCode } from "@/lib/access-codes";
+import { grantNewbieProOnSignup } from "@/lib/server/welfare";
 
 /**
  * 注册共用逻辑：邀请码校验、每 IP 注册名额、建号与手机号绑定。
@@ -71,7 +72,7 @@ export async function createAccount({
   phone?: string | null;
   inviteCodeHash?: string | null;
   slot?: number | null;
-}): Promise<{ uid: string; invitation: unknown }> {
+}): Promise<{ uid: string; invitation: unknown; newbiePro: { granted: boolean; days: number; until: string | null } }> {
   const db = adminClient();
   const { data, error } = await db.auth.admin.createUser({
     email,
@@ -119,5 +120,8 @@ export async function createAccount({
     invitation = redeemed.data;
   }
 
-  return { uid, invitation };
+  // 新人注册自动赠送 Pro 会员（天数与开关由后台「福利中心配置」控制，幂等防重）
+  const newbiePro = await grantNewbieProOnSignup(uid);
+
+  return { uid, invitation, newbiePro };
 }

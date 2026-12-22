@@ -10,7 +10,9 @@ import {
   ArrowUp,
   Bookmark,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Copy,
   ExternalLink,
   EyeOff,
@@ -560,6 +562,13 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [loading, setLoading] = useState(initialItems.length === 0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(() => {
+    if (typeof window === "undefined") return 0.85;
+    try {
+      const saved = Number(window.localStorage.getItem("heika-video-vol"));
+      return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 0.85;
+    } catch { return 0.85; }
+  });
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [speed2xId, setSpeed2xId] = useState<string | null>(null);
   const [expandedBodyMap, setExpandedBodyMap] = useState<Record<string, boolean>>({});
@@ -769,6 +778,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       if (!el) return;
       if (idx === activeIndex && !pausedMap[item.id]) {
         el.muted = muted;
+        el.volume = volume;
         el.playbackRate = speed2xId === item.id ? 2 : playbackSpeed;
         void el.play().catch(() => {
           el.muted = true;
@@ -778,7 +788,15 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         el.pause();
       }
     });
-  }, [activeIndex, items, muted, pausedMap, speed2xId, playbackSpeed]);
+  }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed]);
+
+  const scrollToIndex = useCallback((targetIdx: number) => {
+    const el = scrollerRef.current;
+    if (!el || !el.clientHeight) return;
+    const clamped = Math.max(0, Math.min(items.length, targetIdx));
+    el.scrollTo({ top: clamped * el.clientHeight, behavior: "smooth" });
+    setActiveIndex(clamped);
+  }, [items.length]);
 
   const togglePlay = useCallback((id: string) => {
     const el = videoRefs.current[id];
@@ -1255,6 +1273,79 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const closeShare = useCallback(() => setShareItem(null), []);
   const drawerApps = drawerItem ? linkedAppsOf(drawerItem) : [];
 
+  const cyclePlaybackSpeed = useCallback(() => {
+    const idx = SPEED_OPTIONS.indexOf(playbackSpeed as (typeof SPEED_OPTIONS)[number]);
+    const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
+    chooseSpeed(next);
+    showToast(`倍速 ${next}×`);
+  }, [playbackSpeed, chooseSpeed, showToast]);
+
+  const handleVolumeChange = useCallback((nextVol: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVol));
+    setVolume(clamped);
+    try { window.localStorage.setItem("heika-video-vol", String(clamped)); } catch { /* ignore */ }
+    if (clamped === 0 && !muted) {
+      setMuted(true);
+    } else if (clamped > 0 && muted) {
+      setMuted(false);
+    }
+    const curItem = items[activeIndex];
+    const el = curItem ? videoRefs.current[curItem.id] : null;
+    if (el) {
+      el.volume = clamped;
+      el.muted = clamped === 0;
+    }
+  }, [items, activeIndex, muted]);
+
+  // 桌面端键盘快捷键：↑/↓ 或 J/K 切视频，空格暂停/播放，M 静音，F 全屏，C 评论侧栏，Esc 关闭
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const curItem = items[activeIndex];
+      if (e.key === "ArrowDown" || e.key === "j" || e.key === "J") {
+        e.preventDefault();
+        scrollToIndex(activeIndex + 1);
+      } else if (e.key === "ArrowUp" || e.key === "k" || e.key === "K") {
+        e.preventDefault();
+        scrollToIndex(activeIndex - 1);
+      } else if (e.key === " ") {
+        if (!curItem) return;
+        e.preventDefault();
+        togglePlay(curItem.id);
+      } else if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        setMuted((v) => {
+          const next = !v;
+          try { window.localStorage.setItem("heika-video-muted", next ? "1" : "0"); } catch { /* ignore */ }
+          return next;
+        });
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if (e.key === "c" || e.key === "C") {
+        if (!curItem) return;
+        e.preventDefault();
+        if (drawerItem && drawerItem.id === curItem.id) {
+          setDrawerItem(null);
+        } else {
+          void openDrawer(curItem);
+        }
+      } else if (e.key === "Escape") {
+        if (forwardComment) setForwardComment(null);
+        else if (moreItem) setMoreItem(null);
+        else if (shareItem) setShareItem(null);
+        else if (drawerItem) setDrawerItem(null);
+        else if (cleanMode) setCleanMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [items, activeIndex, scrollToIndex, togglePlay, toggleFullscreen, drawerItem, openDrawer, forwardComment, moreItem, shareItem, cleanMode]);
+
   const activeArticleHref = items[activeIndex]
     ? `/p/${encodeURIComponent(String(items[activeIndex].clientId ?? items[activeIndex].id))}?view=article`
     : "/?tab=discover";
@@ -1262,7 +1353,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   return (
     <div
       ref={rootRef}
-      className={`vf-root${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !fsControlsVisible ? " is-fs-hud-hidden" : ""}${cleanMode ? " is-clean" : ""}${speed2xId ? " is-holding-2x" : ""}`}
+      className={`vf-root${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !fsControlsVisible ? " is-fs-hud-hidden" : ""}${cleanMode ? " is-clean" : ""}${speed2xId ? " is-holding-2x" : ""}${drawerItem ? " has-desktop-drawer" : ""}`}
       role="application"
       aria-label="黑卡视频模式"
     >
@@ -1292,22 +1383,84 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             <span className="vf-topbar-tab is-active">视频</span>
           </div>
         )}
-        <button
-          type="button"
-          className="vf-glass-circle"
-          aria-label={muted ? "取消静音" : "静音"}
-          onClick={(e) => {
-            e.stopPropagation();
-            setMuted((v) => {
-              const next = !v;
-              try { window.localStorage.setItem("heika-video-muted", next ? "1" : "0"); } catch { /* ignore */ }
-              return next;
-            });
-          }}
-        >
-          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-        </button>
+        <div className="vf-topbar-right">
+          <div className="vf-desktop-controls" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="vf-desktop-chip"
+              title="切换倍速"
+              onClick={cyclePlaybackSpeed}
+            >
+              {playbackSpeed}×
+            </button>
+            <div className="vf-desktop-vol">
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted ? 0 : volume}
+                aria-label="音量"
+                onChange={(e) => handleVolumeChange(Number(e.target.value))}
+              />
+            </div>
+            <button
+              type="button"
+              className="vf-glass-circle"
+              aria-label={isFullscreen ? "退出全屏 (F)" : "全屏 (F)"}
+              title={isFullscreen ? "退出全屏 (F)" : "全屏 (F)"}
+              onClick={() => void toggleFullscreen()}
+            >
+              {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            </button>
+          </div>
+          <button
+            type="button"
+            className="vf-glass-circle"
+            aria-label={muted ? "取消静音" : "静音"}
+            title={muted ? "取消静音 (M)" : "静音 (M)"}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMuted((v) => {
+                const next = !v;
+                try { window.localStorage.setItem("heika-video-muted", next ? "1" : "0"); } catch { /* ignore */ }
+                return next;
+              });
+            }}
+          >
+            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+        </div>
       </header>
+      )}
+
+      {/* 桌面端右侧上下切视频控制浮标 */}
+      {!cleanMode && !loading && items.length > 1 && (
+        <div className="vf-desktop-nav" aria-label="切换视频">
+          <button
+            type="button"
+            className="vf-glass-circle"
+            aria-label="上一个视频 (↑)"
+            title="上一个视频 (↑ / K)"
+            disabled={activeIndex <= 0}
+            onClick={() => scrollToIndex(activeIndex - 1)}
+          >
+            <ChevronUp size={20} />
+          </button>
+          <span className="vf-desktop-counter">
+            {Math.min(activeIndex + 1, items.length)}/{items.length}
+          </span>
+          <button
+            type="button"
+            className="vf-glass-circle"
+            aria-label="下一个视频 (↓)"
+            title="下一个视频 (↓ / J)"
+            disabled={activeIndex >= items.length}
+            onClick={() => scrollToIndex(activeIndex + 1)}
+          >
+            <ChevronDown size={20} />
+          </button>
+        </div>
       )}
 
       {cleanMode && (
@@ -1642,10 +1795,10 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         </div>
       )}
 
-      {/* 纯净评论抽屉：若作者关联了应用，仅置顶展示资源卡片（不展示正文与标点） */}
+      {/* 纯净评论抽屉：桌面端右侧 400px 侧栏滑出，移动端底部抽屉 */}
       {drawerItem && typeof document !== "undefined" && createPortal(
         <div
-          className="vf-drawer-backdrop"
+          className="vf-drawer-backdrop vf-comment-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="评论"

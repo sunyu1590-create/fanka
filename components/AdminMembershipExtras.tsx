@@ -1,15 +1,40 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, ImagePlus, Plus, Save, Search, Sparkles, Trash2, Upload, Zap } from "lucide-react";
+import { ChevronRight, Gift, ImagePlus, Plus, Save, Search, Sparkles, Trash2, Upload, Zap } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 import { fmtNum, Segmented , useAdminToastSync } from "./admin/AdminUIKit";
 
 /**
- * 会员后台扩展面板：权益与 AI 创作额度、灰度功能开关、套餐价格与减免、赞赏码配置、打赏墙录入、学生记录与题库、会员要闻。
+ * 会员后台扩展面板：权益与 AI 创作额度、福利中心配置、灰度功能开关、套餐价格与减免、赞赏码配置、打赏墙录入、学生记录与题库、会员要闻。
  */
-export type MembershipExtrasTab = "benefits" | "plans" | "sponsor" | "wall" | "students" | "questions" | "notices";
+export type MembershipExtrasTab = "benefits" | "welfare" | "plans" | "sponsor" | "wall" | "students" | "questions" | "notices";
+
+type WelfareConfigState = {
+  newbieProEnabled: boolean;
+  newbieProDays: number;
+  weeklyCheckinEnabled: boolean;
+  weeklyCheckinCoins: number;
+  streakMilestoneEnabled: boolean;
+  streakMilestoneWeeks: number;
+  streakMilestoneCoins: number;
+  streakMilestoneProDays: number;
+  inviteRewardEnabled: boolean;
+  inviteRewardCoins: number;
+  inviteRewardProDays: number;
+  inviteRewardMaxCount: number;
+  doubleEventEnabled: boolean;
+  doubleEventLabel: string;
+};
+
+type WelfareStatsState = {
+  weekKey: string;
+  weeklyCheckinUsers: number;
+  weeklyCheckinCoins: number;
+  totalNewbieProGrants: number;
+  totalReferrals: number;
+};
 
 type BenefitRow = {
   key: string;
@@ -119,6 +144,23 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
   const [noticeDraft, setNoticeDraft] = useState<Partial<Notice>>({ category: "ai", member_only: true, min_tier: "pro", active: true });
   const [aiTopic, setAiTopic] = useState("");
   const [aiHint, setAiHint] = useState("");
+  const [welfare, setWelfare] = useState<WelfareConfigState>({
+    newbieProEnabled: true,
+    newbieProDays: 7,
+    weeklyCheckinEnabled: true,
+    weeklyCheckinCoins: 200,
+    streakMilestoneEnabled: true,
+    streakMilestoneWeeks: 4,
+    streakMilestoneCoins: 100,
+    streakMilestoneProDays: 3,
+    inviteRewardEnabled: true,
+    inviteRewardCoins: 50,
+    inviteRewardProDays: 3,
+    inviteRewardMaxCount: 20,
+    doubleEventEnabled: false,
+    doubleEventLabel: "周末 / 节假日限时双倍",
+  });
+  const [welfareStats, setWelfareStats] = useState<WelfareStatsState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -131,6 +173,16 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
   const load = useCallback(async (mode: string) => {
     setBusy(true); setError("");
     try {
+      if (mode === "welfare") {
+        const res = await cloudRequest("/api/v1/admin/welfare") as {
+          config?: WelfareConfigState;
+          weekKey?: string;
+          stats?: Omit<WelfareStatsState, "weekKey">;
+        };
+        if (res.config) setWelfare(res.config);
+        if (res.stats) setWelfareStats({ weekKey: res.weekKey || "", ...res.stats });
+        return;
+      }
       const apiMode = mode === "wall" ? "sponsor" : mode;
       const data = await cloudRequest(`/api/v1/admin/membership/extras?mode=${apiMode}`) as Record<string, unknown>;
       if (apiMode === "benefits") {
@@ -181,6 +233,17 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
       setNotice(successMessage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存失败");
+    } finally { setBusy(false); }
+  };
+
+  const saveWelfare = async () => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const res = await cloudRequest("/api/v1/admin/welfare", welfare) as { config?: WelfareConfigState };
+      if (res.config) setWelfare(res.config);
+      setNotice("福利中心配置已保存并立即生效");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "保存福利配置失败");
     } finally { setBusy(false); }
   };
 
@@ -268,6 +331,7 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
           onChange={(next) => setTab(next as MembershipExtrasTab)}
           options={[
             { value: "benefits", label: "权益与 AI 额度" },
+            { value: "welfare", label: "福利中心配置" },
             { value: "plans", label: "价格与减免" },
             { value: "sponsor", label: "赞赏码" },
             { value: "wall", label: "打赏墙" },
@@ -280,6 +344,113 @@ export default function AdminMembershipExtras({ initialTab = "benefits" }: { ini
 
       {error ? <p className="membership-extras-error" role="alert">{error}</p> : null}
       {notice ? <p className="membership-extras-notice">{notice}</p> : null}
+
+      {tab === "welfare" && (
+        <div className="membership-extras-benefits">
+          {welfareStats ? (
+            <div className="ab-hero-kpi-row" style={{ marginBottom: 14 }}>
+              <div><b className="ab-kpi ab-kpi--sm">{fmtNum(welfareStats.totalNewbieProGrants)}</b><span className="ab-label">新人 Pro 累计发放</span></div>
+              <div><b className="ab-kpi ab-kpi--sm">{fmtNum(welfareStats.weeklyCheckinUsers)}</b><span className="ab-label">本周签到人数 ({welfareStats.weekKey})</span></div>
+              <div><b className="ab-kpi ab-kpi--sm">{fmtNum(welfareStats.weeklyCheckinCoins)}</b><span className="ab-label">本周已发黑卡币</span></div>
+              <div><b className="ab-kpi ab-kpi--sm">{fmtNum(welfareStats.totalReferrals)}</b><span className="ab-label">成功邀请人数</span></div>
+            </div>
+          ) : null}
+
+          <div className="membership-extras-plans">
+            <article>
+              <header>
+                <strong><Gift size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />新人注册礼（自动发放 Pro）</strong>
+                <span>{welfare.newbieProEnabled ? `送 ${welfare.newbieProDays} 天 Pro` : "已关闭"}</span>
+              </header>
+              <div className="membership-extras-form-row">
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+                  <input type="checkbox" data-tone="gold" checked={welfare.newbieProEnabled} onChange={(e) => setWelfare((p) => ({ ...p, newbieProEnabled: e.target.checked }))} />
+                  启用新人注册自动赠送 Pro 会员
+                </label>
+                <label>
+                  <span>赠送天数（0~365）</span>
+                  <input type="number" min={0} max={365} value={welfare.newbieProDays} onChange={(e) => setWelfare((p) => ({ ...p, newbieProDays: Math.max(0, Math.min(365, Number(e.target.value) || 0)) }))} />
+                </label>
+              </div>
+            </article>
+
+            <article>
+              <header>
+                <strong><Sparkles size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />应用中心每周豁免黑卡币 &amp; 连续签到里程碑</strong>
+                <span>{welfare.weeklyCheckinEnabled ? `每周 ${welfare.weeklyCheckinCoins} 币` : "已关闭"}</span>
+              </header>
+              <div className="membership-extras-form-row">
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+                  <input type="checkbox" data-tone="gold" checked={welfare.weeklyCheckinEnabled} onChange={(e) => setWelfare((p) => ({ ...p, weeklyCheckinEnabled: e.target.checked }))} />
+                  启用每周一次签到领豁免黑卡币（入库 gift_points）
+                </label>
+                <label>
+                  <span>每周豁免额度（0~100000 币）</span>
+                  <input type="number" min={0} max={100000} value={welfare.weeklyCheckinCoins} onChange={(e) => setWelfare((p) => ({ ...p, weeklyCheckinCoins: Math.max(0, Math.min(100000, Number(e.target.value) || 0)) }))} />
+                </label>
+              </div>
+              <div className="membership-extras-form-row" style={{ marginTop: 8 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+                  <input type="checkbox" data-tone="gold" checked={welfare.streakMilestoneEnabled} onChange={(e) => setWelfare((p) => ({ ...p, streakMilestoneEnabled: e.target.checked }))} />
+                  启用连续周签里程碑
+                </label>
+                <label>
+                  <span>目标周数（2~52）</span>
+                  <input type="number" min={2} max={52} value={welfare.streakMilestoneWeeks} onChange={(e) => setWelfare((p) => ({ ...p, streakMilestoneWeeks: Math.max(2, Math.min(52, Number(e.target.value) || 4)) }))} />
+                </label>
+                <label>
+                  <span>里程碑黑卡币</span>
+                  <input type="number" min={0} max={50000} value={welfare.streakMilestoneCoins} onChange={(e) => setWelfare((p) => ({ ...p, streakMilestoneCoins: Math.max(0, Math.min(50000, Number(e.target.value) || 0)) }))} />
+                </label>
+                <label>
+                  <span>里程碑赠送 Pro 天数</span>
+                  <input type="number" min={0} max={90} value={welfare.streakMilestoneProDays} onChange={(e) => setWelfare((p) => ({ ...p, streakMilestoneProDays: Math.max(0, Math.min(90, Number(e.target.value) || 0)) }))} />
+                </label>
+              </div>
+            </article>
+
+            <article>
+              <header>
+                <strong><Zap size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />邀请好友双赢礼 &amp; 限时双倍开关</strong>
+                <span>{welfare.doubleEventEnabled ? "双倍开启中" : "常规倍率"}</span>
+              </header>
+              <div className="membership-extras-form-row">
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+                  <input type="checkbox" data-tone="gold" checked={welfare.inviteRewardEnabled} onChange={(e) => setWelfare((p) => ({ ...p, inviteRewardEnabled: e.target.checked }))} />
+                  启用邀请码双向奖励
+                </label>
+                <label>
+                  <span>双方各得黑卡币</span>
+                  <input type="number" min={0} max={50000} value={welfare.inviteRewardCoins} onChange={(e) => setWelfare((p) => ({ ...p, inviteRewardCoins: Math.max(0, Math.min(50000, Number(e.target.value) || 0)) }))} />
+                </label>
+                <label>
+                  <span>双方各得 Pro 天数</span>
+                  <input type="number" min={0} max={90} value={welfare.inviteRewardProDays} onChange={(e) => setWelfare((p) => ({ ...p, inviteRewardProDays: Math.max(0, Math.min(90, Number(e.target.value) || 0)) }))} />
+                </label>
+                <label>
+                  <span>单人累计邀请上限</span>
+                  <input type="number" min={1} max={500} value={welfare.inviteRewardMaxCount} onChange={(e) => setWelfare((p) => ({ ...p, inviteRewardMaxCount: Math.max(1, Math.min(500, Number(e.target.value) || 20)) }))} />
+                </label>
+              </div>
+              <div className="membership-extras-form-row" style={{ marginTop: 8 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+                  <input type="checkbox" data-tone="gold" checked={welfare.doubleEventEnabled} onChange={(e) => setWelfare((p) => ({ ...p, doubleEventEnabled: e.target.checked }))} />
+                  开启周末 / 节假日限时双倍黑卡币签到
+                </label>
+                <label>
+                  <span>双倍活动标签文案</span>
+                  <input value={welfare.doubleEventLabel} onChange={(e) => setWelfare((p) => ({ ...p, doubleEventLabel: e.target.value.slice(0, 40) }))} placeholder="如：周末 / 节假日限时双倍" />
+                </label>
+              </div>
+              <div style={{ marginTop: 12 }}>
+                <button type="button" disabled={busy} onClick={() => void saveWelfare()} className="ab-btn-primary">
+                  <Save size={14} />保存全部福利中心配置
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+      )}
 
       {tab === "benefits" && (
         <div className="membership-extras-benefits">

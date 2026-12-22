@@ -1,0 +1,432 @@
+import { NextRequest } from "next/server";
+import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
+import {
+  ensureReferralCode,
+  getBjIsoWeekKey,
+  getRecentBjWeekKeys,
+  getWelfareConfig,
+  grantGiftCoins,
+  grantProDays,
+} from "@/lib/server/welfare";
+import { normalizeCampaignConfig } from "@/lib/apps-monthly-campaign";
+
+export const dynamic = "force-dynamic";
+
+function bjTodayString() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function bjMonthString() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 7);
+}
+
+async function buildWelfareSnapshot(userId: string | null) {
+  const admin = adminClient();
+  const now = new Date();
+  const weekKey = getBjIsoWeekKey(now);
+  const cfg = await getWelfareConfig();
+  const effectiveWeeklyCoins = cfg.doubleEventEnabled
+    ? cfg.weeklyCheckinCoins * 2
+    : cfg.weeklyCheckinCoins;
+
+  if (!userId) {
+    return {
+      signedIn: false,
+      config: cfg,
+      weekKey,
+      wallet: { paidPoints: 0, giftPoints: 0, totalPoints: 0 },
+      weeklyCheckin: {
+        enabled: cfg.weeklyCheckinEnabled,
+        weekKey,
+        baseCoins: cfg.weeklyCheckinCoins,
+        effectiveCoins: effectiveWeeklyCoins,
+        isDoubleActive: cfg.doubleEventEnabled,
+        doubleLabel: cfg.doubleEventLabel,
+        claimedThisWeek: false,
+        streakWeeks: 0,
+        milestoneEnabled: cfg.streakMilestoneEnabled,
+        milestoneTarget: cfg.streakMilestoneWeeks,
+        milestoneCoins: cfg.streakMilestoneCoins,
+        milestoneProDays: cfg.streakMilestoneProDays,
+        milestoneClaimed: false,
+        milestoneReady: false,
+      },
+      newbiePro: {
+        enabled: cfg.newbieProEnabled,
+        days: cfg.newbieProDays,
+        claimed: false,
+        membershipTier: "free",
+        membershipUntil: null,
+      },
+      student: {
+        verified: false,
+        status: null,
+        attemptsUsed: 0,
+        attemptsLeft: 3,
+        maxAttempts: 3,
+        proDays: 90,
+      },
+      memberBenefits: {
+        tier: "free",
+        membershipUntil: null,
+        flipBoostAvailable: false,
+        flipBoostUsedToday: false,
+        aiRemaining: 0,
+        aiQuota: 0,
+      },
+      invite: {
+        enabled: cfg.inviteRewardEnabled,
+        referralCode: null,
+        invitedCount: 0,
+        maxCount: cfg.inviteRewardMaxCount,
+        rewardCoins: cfg.inviteRewardCoins,
+        rewardProDays: cfg.inviteRewardProDays,
+        boundInviter: false,
+      },
+      campaignTasks: [],
+      dailyMissions: [],
+    };
+  }
+
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const today = bjTodayString();
+  const period = bjMonthString();
+  const recentWeeks = getRecentBjWeekKeys(Math.max(cfg.streakMilestoneWeeks + 2, 12), now);
+
+  const [
+    profileRes,
+    walletRes,
+    claimsRes,
+    studentVerRes,
+    studentAttemptsRes,
+    boostRes,
+    aiUsageRes,
+    referralsRes,
+    boundRefRes,
+    acqRes,
+    reviewRes,
+    devRes,
+    campaignRes,
+    referralCode,
+  ] = await Promise.all([
+    admin.from("profiles").select("id,membership_tier,membership_until").eq("id", userId).maybeSingle(),
+    admin.from("store_wallet_accounts").select("paid_points,gift_points").eq("user_id", userId).maybeSingle(),
+    admin.from("welfare_claims").select("claim_type,period_key,reward_coins,reward_pro_days,created_at").eq("user_id", userId),
+    admin.from("student_verifications").select("status,pro_days,membership_until").eq("user_id", userId).maybeSingle(),
+    admin.from("student_quiz_attempts").select("id").eq("user_id", userId),
+    admin.from("member_flip_boosts").select("id").eq("user_id", userId).eq("used_date", today).maybeSingle(),
+    admin.from("member_ai_usage").select("used").eq("user_id", userId).eq("period", period).maybeSingle(),
+    admin.from("user_invite_referrals").select("id").eq("inviter_id", userId),
+    admin.from("user_invite_referrals").select("id,referral_code").eq("invitee_id", userId).maybeSingle(),
+    admin.from("app_acquisitions").select("id").eq("user_id", userId).gte("created_at", monthStart),
+    admin.from("app_reviews").select("id").eq("user_id", userId).gte("created_at", monthStart),
+    admin.from("developers").select("id").eq("user_id", userId).maybeSingle(),
+    admin.from("app_platform_settings").select("value").eq("key", "apps_monthly_campaign").maybeSingle(),
+    ensureReferralCode(userId),
+  ]);
+
+  const rawTier = String((profileRes.data as { membership_tier?: string } | null)?.membership_tier || "free");
+  const untilStr = (profileRes.data as { membership_until?: string | null } | null)?.membership_until || null;
+  const activeTier =
+    (rawTier === "pro" || rawTier === "plus") && (!untilStr || Date.parse(untilStr) > Date.now())
+      ? rawTier
+      : "free";
+
+  const paidPoints = Number(walletRes.data?.paid_points || 0);
+  const giftPoints = Number(walletRes.data?.gift_points || 0);
+
+  const claims = claimsRes.data || [];
+  const weeklyClaimKeys = new Set(
+    claims.filter((c) => c.claim_type === "weekly_checkin").map((c) => String(c.period_key)),
+  );
+  const claimedThisWeek = weeklyClaimKeys.has(weekKey);
+
+  // 计算连续周签周数（若本周未签则从上周起算，保持连签感知）
+  let streakWeeks = 0;
+  const startIdx = claimedThisWeek ? 0 : 1;
+  for (let i = startIdx; i < recentWeeks.length; i += 1) {
+    if (weeklyClaimKeys.has(recentWeeks[i])) streakWeeks += 1;
+    else break;
+  }
+
+  const milestoneKey = `cycle-${Math.floor(Math.max(streakWeeks, 1) / Math.max(1, cfg.streakMilestoneWeeks)) || 1}-${cfg.streakMilestoneWeeks}w`;
+  const milestoneClaimed = claims.some(
+    (c) => c.claim_type === "streak_milestone" && c.period_key === milestoneKey,
+  );
+  const milestoneReady =
+    cfg.streakMilestoneEnabled &&
+    streakWeeks >= cfg.streakMilestoneWeeks &&
+    !milestoneClaimed;
+
+  const newbieClaimed = claims.some((c) => c.claim_type === "newbie_pro");
+  const studentAttempts = (studentAttemptsRes.data || []).length;
+  const flipBoostUsedToday = Boolean(boostRes.data?.id);
+  const flipBoostAvailable = activeTier === "pro" && !flipBoostUsedToday;
+  const aiQuota = activeTier === "pro" ? 20 : activeTier === "plus" ? 8 : 2;
+  const aiUsed = Number((aiUsageRes.data as { used?: number } | null)?.used || 0);
+
+  // 应用中心月度任务整合
+  const campaign = normalizeCampaignConfig(campaignRes.data?.value, now);
+  const campaignClaimed = new Set(
+    claims.filter((c) => c.claim_type === "apps_campaign_task").map((c) => String(c.period_key)),
+  );
+  const monthlyAcq = (acqRes.data || []).length;
+  const monthlyRev = (reviewRes.data || []).length;
+  const isDev = Boolean(devRes.data?.id);
+  const campaignTasks = campaign.enabled
+    ? campaign.tasks.map((t) => {
+        const rawVal = t.metric === "reviews" ? monthlyRev : t.metric === "developer" ? (isDev ? 1 : 0) : monthlyAcq;
+        const pKey = `${campaign.campaignId}:${t.id}`;
+        return {
+          id: t.id,
+          title: t.title,
+          rewardCoins: t.rewardCoins,
+          progress: Math.min(t.target, rawVal),
+          target: t.target,
+          completed: rawVal >= t.target,
+          claimed: campaignClaimed.has(pKey),
+          href: t.href,
+        };
+      })
+    : [];
+
+  return {
+    signedIn: true,
+    config: cfg,
+    weekKey,
+    wallet: {
+      paidPoints,
+      giftPoints,
+      totalPoints: paidPoints + giftPoints,
+    },
+    weeklyCheckin: {
+      enabled: cfg.weeklyCheckinEnabled,
+      weekKey,
+      baseCoins: cfg.weeklyCheckinCoins,
+      effectiveCoins: effectiveWeeklyCoins,
+      isDoubleActive: cfg.doubleEventEnabled,
+      doubleLabel: cfg.doubleEventLabel,
+      claimedThisWeek,
+      streakWeeks,
+      milestoneEnabled: cfg.streakMilestoneEnabled,
+      milestoneTarget: cfg.streakMilestoneWeeks,
+      milestoneCoins: cfg.streakMilestoneCoins,
+      milestoneProDays: cfg.streakMilestoneProDays,
+      milestoneClaimed,
+      milestoneReady,
+    },
+    newbiePro: {
+      enabled: cfg.newbieProEnabled,
+      days: cfg.newbieProDays,
+      claimed: newbieClaimed,
+      membershipTier: activeTier,
+      membershipUntil: untilStr,
+    },
+    student: {
+      verified: Boolean(studentVerRes.data),
+      status: (studentVerRes.data as { status?: string } | null)?.status || null,
+      attemptsUsed: studentAttempts,
+      attemptsLeft: Math.max(0, 3 - studentAttempts),
+      maxAttempts: 3,
+      proDays: 90,
+    },
+    memberBenefits: {
+      tier: activeTier,
+      membershipUntil: untilStr,
+      flipBoostAvailable,
+      flipBoostUsedToday,
+      aiRemaining: Math.max(0, aiQuota - aiUsed),
+      aiQuota,
+    },
+    invite: {
+      enabled: cfg.inviteRewardEnabled,
+      referralCode,
+      invitedCount: (referralsRes.data || []).length,
+      maxCount: cfg.inviteRewardMaxCount,
+      rewardCoins: cfg.inviteRewardCoins,
+      rewardProDays: cfg.inviteRewardProDays,
+      boundInviter: Boolean(boundRefRes.data),
+    },
+    campaignTasks,
+  };
+}
+
+export async function GET(req: NextRequest) {
+  return respond(async () => {
+    const { user } = await context(req, false);
+    return buildWelfareSnapshot(user?.id || null);
+  });
+}
+
+export async function POST(req: NextRequest) {
+  return respond(async () => {
+    const { user } = await context(req, true);
+    const body = await jsonBody(req);
+    const action = String(body.action || "");
+    const admin = adminClient();
+    const cfg = await getWelfareConfig();
+    const now = new Date();
+    const weekKey = getBjIsoWeekKey(now);
+
+    if (action === "weekly_checkin") {
+      if (!cfg.weeklyCheckinEnabled || cfg.weeklyCheckinCoins <= 0) {
+        throw new ApiError(400, "每周签到领黑卡币活动暂未开启");
+      }
+      const rewardCoins = cfg.doubleEventEnabled
+        ? cfg.weeklyCheckinCoins * 2
+        : cfg.weeklyCheckinCoins;
+
+      const { error: insErr } = await admin.from("welfare_claims").insert({
+        user_id: user!.id,
+        claim_type: "weekly_checkin",
+        period_key: weekKey,
+        reward_coins: rewardCoins,
+        reward_pro_days: 0,
+        meta: { doubleEvent: cfg.doubleEventEnabled, baseCoins: cfg.weeklyCheckinCoins },
+      });
+      if (insErr) {
+        if (insErr.code === "23505") throw new ApiError(409, "本周已经签到领取过黑卡币啦，下周一再来");
+        dbError(insErr);
+      }
+
+      await grantGiftCoins({
+        userId: user!.id,
+        coins: rewardCoins,
+        kind: "welfare_weekly_checkin",
+        refType: "welfare_checkin",
+        refId: weekKey,
+        idempotencyKey: `welfare_week:${user!.id}:${weekKey}`,
+        note: cfg.doubleEventEnabled
+          ? `福利中心 · ${weekKey} 签到黑卡币（${cfg.doubleEventLabel}双倍）`
+          : `福利中心 · ${weekKey} 应用中心每周豁免黑卡币`,
+      });
+
+      const snapshot = await buildWelfareSnapshot(user!.id);
+      return {
+        grantedCoins: rewardCoins,
+        doubleApplied: cfg.doubleEventEnabled,
+        snapshot,
+      };
+    }
+
+    if (action === "claim_streak_milestone") {
+      if (!cfg.streakMilestoneEnabled) throw new ApiError(400, "连签里程碑活动暂未开启");
+      const snapBefore = await buildWelfareSnapshot(user!.id);
+      if (!snapBefore.weeklyCheckin.milestoneReady) {
+        throw new ApiError(400, `还需连续签到满 ${cfg.streakMilestoneWeeks} 周才可领取该里程碑礼`);
+      }
+      const milestoneKey = `cycle-${Math.floor(Math.max(snapBefore.weeklyCheckin.streakWeeks, 1) / Math.max(1, cfg.streakMilestoneWeeks)) || 1}-${cfg.streakMilestoneWeeks}w`;
+      const { error: insErr } = await admin.from("welfare_claims").insert({
+        user_id: user!.id,
+        claim_type: "streak_milestone",
+        period_key: milestoneKey,
+        reward_coins: cfg.streakMilestoneCoins,
+        reward_pro_days: cfg.streakMilestoneProDays,
+        meta: { streakWeeks: snapBefore.weeklyCheckin.streakWeeks },
+      });
+      if (insErr) {
+        if (insErr.code === "23505") throw new ApiError(409, "本周期连签里程碑奖励已领取");
+        dbError(insErr);
+      }
+
+      if (cfg.streakMilestoneCoins > 0) {
+        await grantGiftCoins({
+          userId: user!.id,
+          coins: cfg.streakMilestoneCoins,
+          kind: "welfare_streak_bonus",
+          refType: "welfare_streak",
+          refId: milestoneKey,
+          idempotencyKey: `welfare_streak:${user!.id}:${milestoneKey}`,
+          note: `福利中心 · 连续签到 ${cfg.streakMilestoneWeeks} 周里程碑奖励`,
+        });
+      }
+      if (cfg.streakMilestoneProDays > 0) {
+        await grantProDays(user!.id, cfg.streakMilestoneProDays);
+      }
+
+      const snapshot = await buildWelfareSnapshot(user!.id);
+      return {
+        grantedCoins: cfg.streakMilestoneCoins,
+        grantedProDays: cfg.streakMilestoneProDays,
+        snapshot,
+      };
+    }
+
+    if (action === "bind_referral") {
+      if (!cfg.inviteRewardEnabled) throw new ApiError(400, "邀请好友双赢活动暂未开启");
+      const rawCode = String(body.referralCode || "").trim().toUpperCase();
+      if (!/^HK[A-Z0-9]{4,10}$/.test(rawCode)) {
+        throw new ApiError(400, "邀请码格式不正确（形如 HKXXXXXX）");
+      }
+
+      const { data: inviter } = await admin
+        .from("profiles")
+        .select("id,nickname")
+        .eq("referral_code", rawCode)
+        .maybeSingle();
+      if (!inviter) throw new ApiError(404, "未找到该好友邀请码，请核对后重试");
+      if (inviter.id === user!.id) throw new ApiError(400, "不能填写自己的邀请码");
+
+      const { data: alreadyBound } = await admin
+        .from("user_invite_referrals")
+        .select("id")
+        .eq("invitee_id", user!.id)
+        .maybeSingle();
+      if (alreadyBound) throw new ApiError(409, "你已经绑定过好友邀请码，无法重复领取");
+
+      const { count: inviterCount } = await admin
+        .from("user_invite_referrals")
+        .select("id", { count: "exact", head: true })
+        .eq("inviter_id", inviter.id);
+      if ((inviterCount || 0) >= cfg.inviteRewardMaxCount) {
+        throw new ApiError(409, "该好友的邀请奖励名额已满");
+      }
+
+      const nowIso = new Date().toISOString();
+      const { error: refErr } = await admin.from("user_invite_referrals").insert({
+        inviter_id: inviter.id,
+        invitee_id: user!.id,
+        referral_code: rawCode,
+        inviter_rewarded_at: nowIso,
+        invitee_rewarded_at: nowIso,
+      });
+      if (refErr) {
+        if (refErr.code === "23505") throw new ApiError(409, "你已经绑定过好友邀请码");
+        dbError(refErr);
+      }
+
+      // 双方同时发奖
+      const rewardUsers = [
+        { uid: user!.id, role: "invitee", note: `福利中心 · 接受好友邀请奖励（${rawCode}）` },
+        { uid: inviter.id, role: "inviter", note: `福利中心 · 成功邀请好友奖励` },
+      ];
+      for (const target of rewardUsers) {
+        if (cfg.inviteRewardCoins > 0) {
+          await grantGiftCoins({
+            userId: target.uid,
+            coins: cfg.inviteRewardCoins,
+            kind: "welfare_invite_bonus",
+            refType: "welfare_invite",
+            refId: `${inviter.id}:${user!.id}`,
+            idempotencyKey: `welfare_inv:${target.role}:${inviter.id}:${user!.id}`,
+            note: target.note,
+          });
+        }
+        if (cfg.inviteRewardProDays > 0) {
+          await grantProDays(target.uid, cfg.inviteRewardProDays);
+        }
+      }
+
+      const snapshot = await buildWelfareSnapshot(user!.id);
+      return {
+        grantedCoins: cfg.inviteRewardCoins,
+        grantedProDays: cfg.inviteRewardProDays,
+        inviterNickname: inviter.nickname || "黑卡好友",
+        snapshot,
+      };
+    }
+
+    throw new ApiError(400, "未知的福利操作");
+  });
+}
