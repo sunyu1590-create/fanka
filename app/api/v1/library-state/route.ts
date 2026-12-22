@@ -21,6 +21,7 @@ import { rebuildPostMedia } from "@/lib/server/media-assets";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
 import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
+import { adminClient } from "@/lib/server/admin-client";
 const mediaVariants = (path: string) => {
   const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp|gif)$/i);
   return match ? [`${match[1]}${match[2]}-480.webp`, `${match[1]}${match[2]}-960.webp`] : [];
@@ -242,24 +243,33 @@ export async function POST(req: NextRequest) {
       dbError(statsError);
       const ratingCount = stats?.rating_count || 0;
       const rarityTier = cardRarityTier(ratingCount ? stats!.rating_sum / ratingCount : 0, ratingCount);
-      // 幂等预写入 opened_at，彻底消除新账号/首次翻卡触发 card has not been opened 的时序竞态
-      await db
-        .from("user_interactions")
-        .upsert(
-          { user_id: user!.id, post_id: row.id, opened_at: new Date().toISOString() },
-          { onConflict: "user_id,post_id", ignoreDuplicates: true },
-        );
+      // 使用 service_role 幂等确保 user_interactions.opened_at 持久化写入（兼容已存在但 opened_at 为空的老记录），
+      // 彻底消除 confirm_daily_flip 抛出 card has not been opened 导致 HTTP 409。
+      const admin = adminClient();
+      const nowIso = new Date().toISOString();
+      const ensureOpened = async () => {
+        const up = await admin
+          .from("user_interactions")
+          .upsert(
+            { user_id: user!.id, post_id: row.id, opened_at: nowIso },
+            { onConflict: "user_id,post_id" },
+          );
+        if (up.error) {
+          await admin
+            .from("user_interactions")
+            .update({ opened_at: nowIso })
+            .eq("user_id", user!.id)
+            .eq("post_id", row.id)
+            .is("opened_at", null);
+        }
+      };
+      await ensureOpened();
       let confirmed = await db.rpc("confirm_daily_flip", {
         p_post_id: row.id,
         p_idempotency_key: idempotencyKey,
       });
       if (confirmed.error?.message.includes("card has not been opened")) {
-        await db
-          .from("user_interactions")
-          .upsert(
-            { user_id: user!.id, post_id: row.id, opened_at: new Date().toISOString() },
-            { onConflict: "user_id,post_id" },
-          );
+        await ensureOpened();
         confirmed = await db.rpc("confirm_daily_flip", {
           p_post_id: row.id,
           p_idempotency_key: idempotencyKey,

@@ -245,7 +245,13 @@ private val SettingGroups = listOf(
         SettingsEntry("decor-card", "卡片装扮", HeikaIconRes.Image),
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
     ),
-    "其他" to listOf(SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy), SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info), SettingsEntry("support", "客服中心", HeikaIconRes.Vip), SettingsEntry("about", "关于黑卡", HeikaIconRes.Info)),
+    "其他" to listOf(
+        SettingsEntry("motion-lab", "动效工作台 · Beta", HeikaIconRes.Magic),
+        SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy),
+        SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info),
+        SettingsEntry("support", "客服中心", HeikaIconRes.Vip),
+        SettingsEntry("about", "关于黑卡", HeikaIconRes.Info),
+    ),
 )
 
 /* ---------- 统一的设置视觉：一级、二级、三级共用同一套行与卡片 ---------- */

@@ -1350,7 +1350,13 @@ fun HeikaNativeApp(
                         onSupport = { nav.navigate("support") },
                         onAbout = { nav.navigate("about") },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
-                        onSection = { section -> nav.navigate("settings/$section") },
+                        onSection = { section ->
+                            when (section) {
+                                "motion-lab" -> nav.navigate("motion-lab")
+                                "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
+                                else -> nav.navigate("settings/$section")
+                            }
+                        },
                     )
                 }
                 heikaDepthRoute("edit-profile") {
