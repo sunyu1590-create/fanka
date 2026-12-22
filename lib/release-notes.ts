@@ -7,6 +7,13 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.89.1",
+    date: "2026.12.23",
+    notes: [
+      { category: "问题修复", text: "修复视频流评论发布后点击删除报错的问题：统一采用 deleted_at 软删除与清空正文方式，消除 comments_status_check 数据库约束冲突，网页端与安卓端同步生效" },
+    ],
+  },
+  {
     version: "2.89.0",
     date: "2026.12.22",
     notes: [

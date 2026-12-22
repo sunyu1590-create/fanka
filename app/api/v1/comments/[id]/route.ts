@@ -42,9 +42,10 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     }
 
     const nowIso = new Date().toISOString();
+    // 软删除：comments_status_check 仅允许 visible/hidden，通过 deleted_at + 清空正文软删（与 library-comments 保持一致）
     const { error: delErr } = await admin
       .from("comments")
-      .update({ status: "deleted", deleted_at: nowIso, pinned: false, pinned_at: null })
+      .update({ body: "", deleted_at: nowIso, pinned: false, pinned_at: null })
       .eq("id", commentId);
     dbError(delErr);
     return { id: commentId, deleted: true };

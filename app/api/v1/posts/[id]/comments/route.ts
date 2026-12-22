@@ -64,9 +64,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     const postId = uuid((await params).id);
     const parentId = body.parent_id ? uuid(body.parent_id, "回复目标") : null;
     if (parentId) {
-      const { data: parent, error: parentError } = await db.from("comments").select("id,post_id,status").eq("id", parentId).maybeSingle();
+      const { data: parent, error: parentError } = await db.from("comments").select("id,post_id,status,deleted_at").eq("id", parentId).maybeSingle();
       dbError(parentError);
-      if (!parent || parent.post_id !== postId || parent.status !== "visible") throw new ApiError(400, "回复目标无效或已删除");
+      if (!parent || parent.post_id !== postId || parent.status !== "visible" || parent.deleted_at) throw new ApiError(400, "回复目标无效或已删除");
     }
     const { data, error } = await db.from("comments").insert({ post_id: postId, author_id: user!.id, body: textField(body.body, "评论", 1, 1000), parent_id: parentId }).select("id,author_id,parent_id,body,created_at").single();
     dbError(error);
