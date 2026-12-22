@@ -29,14 +29,14 @@ android {
         applicationId = "com.heika.community.lite"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         resourceConfigurations += listOf("zh", "en")
         buildConfigField("String", "WEB_APP_URL", "\"$normalizedWebUrl\"")
         buildConfigField("String", "WEB_APP_ORIGIN", "\"${webUri.scheme}://${webUri.rawAuthority}\"")
         buildConfigField("String", "WEB_APP_HOSTS", "\"heika.cloud,www.heika.cloud\"")
         buildConfigField("String", "BRIDGE_PROTOCOL_VERSION_TEXT", "\"2\"")
-        buildConfigField("String", "VERSION_CODE_TEXT", "\"2\"")
+        buildConfigField("String", "VERSION_CODE_TEXT", "\"3\"")
         manifestPlaceholders["webHost"] = webUri.host
     }
 

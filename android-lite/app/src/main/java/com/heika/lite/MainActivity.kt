@@ -55,7 +55,6 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var root: FrameLayout? = null
-    private var pullRefreshLayout: LitePullRefreshLayout? = null
     private var webView: WebView? = null
     private var bridge: LiteBridge? = null
     private var recoveryOverlay: View? = null
@@ -175,15 +174,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         }
         view.setOnLongClickListener { handleWebLongClick(view) }
 
-        val refreshHost = pullRefreshLayout ?: LitePullRefreshLayout(this) {
-            diagnostics.record("pull_to_refresh")
-            webView?.reload()
-        }.also {
-            pullRefreshLayout = it
-            container.addView(it, FrameLayout.LayoutParams(MATCH, MATCH))
-        }
-        refreshHost.attachWebView(view)
-        refreshHost.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+        container.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
         showLoadingOverlay()
 
         val restored = savedInstanceState != null && view.restoreState(savedInstanceState) != null
@@ -256,7 +247,6 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
         override fun onPageFinished(view: WebView, url: String?) {
             diagnostics.record("web_page_finished")
-            pullRefreshLayout?.finishRefreshing()
             if (!webContentVisible) hideLoadingOverlay()
         }
 
@@ -265,7 +255,6 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
                 diagnostics.record("web_resource_error", error.errorCode.toLong())
                 return
             }
-            pullRefreshLayout?.finishRefreshing()
             if (error.errorCode == ERROR_HOST_LOOKUP || error.errorCode == ERROR_CONNECT ||
                 error.errorCode == ERROR_TIMEOUT
             ) {
@@ -686,10 +675,14 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
     private fun applyTheme(dark: Boolean) {
         root?.setBackgroundColor(backgroundColorForTheme())
-        pullRefreshLayout?.applyTheme(dark)
-        val barColor = backgroundColorForTheme()
-        window.statusBarColor = barColor
-        window.navigationBarColor = barColor
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
@@ -703,8 +696,12 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
     private fun applySystemBarPadding(container: FrameLayout) {
         ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            // WebView 边到边铺满物理全屏，状态栏与底部导航栏安全区交由网页 env(safe-area-inset-*) 单侧适配，
+            // 彻底消除顶部双倍留白；此处仅响应软键盘高度，确保聊天输入框被顶起。
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val imeBottom = (ime.bottom - nav.bottom).coerceAtLeast(0)
+            view.setPadding(0, 0, 0, imeBottom)
             insets
         }
         ViewCompat.requestApplyInsets(container)

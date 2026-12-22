@@ -24,7 +24,7 @@ use url::Url;
 
 const HOME_URL: &str = "https://heika.cloud/";
 const APPS_URL: &str = "https://heika.cloud/apps";
-const DESKTOP_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 HEIKA-Desktop/0.2.0";
+const DESKTOP_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 HEIKA-Desktop/0.3.0";
 
 struct DesktopState {
     dnd: AtomicBool,
