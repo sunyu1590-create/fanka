@@ -425,7 +425,12 @@ fun HeikaNativeApp(
                 val navSpatialMs = HeikaMotion.scaled(HeikaMotion.spatial, motionSettings.mode, motionSettings.speed)
                 val isReduceMode = HeikaMotion.normalizeMode(motionSettings.mode) == "reduce"
                 val useDepthPush = !isReduceMode && !motionSettings.turboPerformance
-                val depthDurationMs = HeikaMotion.scaled(260, motionSettings.mode, motionSettings.speed).coerceIn(110, 420)
+                val labCfg = com.heika.nativeapp.ui.MotionLabStore.config
+                LaunchedEffect(Unit) { com.heika.nativeapp.ui.MotionLabStore.ensureLoaded(context) }
+                val depthDurationMs = if (labCfg.enabled) labCfg.durationMs else HeikaMotion.scaled(260, motionSettings.mode, motionSettings.speed).coerceIn(110, 420)
+                val depthEasing = if (labCfg.enabled) labCfg.preset.easing else HeikaMotion.openEasing
+                val depthRetreatScale = if (labCfg.enabled) (1f - labCfg.backdropDepth).coerceIn(0.88f, 1f) else 0.94f
+                val depthRetreatAlpha = if (labCfg.enabled) (1f - labCfg.dimAlpha).coerceIn(0.45f, 1f) else 0.78f
                 val latestSharedEnabled by rememberUpdatedState(sharedEnabled)
                 var depthBlurActive by remember { mutableStateOf(false) }
                 DisposableEffect(nav) {
@@ -468,8 +473,22 @@ fun HeikaNativeApp(
                             // 目标页背景先落位，剩下的连续感交给共享元素；快速淡入避免和飞行抢注意力。
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (useDepthPush) {
-                            // iOS 景深推进：二/三/四级页面从右向左非线性覆盖滑入整屏
-                            slideInHorizontally(tween(depthDurationMs, easing = HeikaMotion.openEasing)) { it }
+                            // iOS 景深推进 / 动效工作台 Beta 实时驱动
+                            if (labCfg.enabled && labCfg.preset.styleKind == "lift_up") {
+                                slideInVertically(tween(depthDurationMs, easing = depthEasing)) { (it * 0.14f).toInt() } +
+                                    scaleIn(tween(depthDurationMs, easing = depthEasing), initialScale = 0.94f) +
+                                    fadeIn(tween(depthDurationMs, easing = depthEasing))
+                            } else if (labCfg.enabled && labCfg.preset.styleKind == "rise_sheet") {
+                                slideInVertically(tween(depthDurationMs, easing = depthEasing)) { (it * 0.85f).toInt() }
+                            } else if (labCfg.enabled && labCfg.preset.styleKind == "fade_zoom") {
+                                scaleIn(tween(depthDurationMs, easing = depthEasing), initialScale = 0.93f) +
+                                    fadeIn(tween(depthDurationMs, easing = depthEasing))
+                            } else if (labCfg.enabled && labCfg.preset.styleKind == "expand_center") {
+                                scaleIn(tween(depthDurationMs, easing = depthEasing), initialScale = 0.88f) +
+                                    fadeIn(tween(depthDurationMs, easing = depthEasing))
+                            } else {
+                                slideInHorizontally(tween(depthDurationMs, easing = depthEasing)) { it }
+                            }
                         } else {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
                         }
@@ -485,10 +504,10 @@ fun HeikaNativeApp(
                             // 源页只做柔和淡出且时长覆盖弹簧飞行，避免提前消失或位移和飞行的元素打架。
                             fadeOut(tween(navSpatialMs, easing = HeikaMotion.spatialEasing))
                         } else if (useDepthPush) {
-                            // 原界面视差左退 + 景深微缩 + 轻微压暗（高斯模糊由 heikaDepthRoute 在 PostExit 层驱动）
-                            slideOutHorizontally(tween(depthDurationMs, easing = HeikaMotion.spatialEasing)) { -(it * 0.24f).toInt() } +
-                                scaleOut(tween(depthDurationMs, easing = HeikaMotion.spatialEasing), targetScale = 0.94f) +
-                                fadeOut(tween(depthDurationMs, easing = HeikaMotion.spatialEasing), targetAlpha = 0.78f)
+                            // 原界面视差左退 + 景深微缩 + 轻微压暗（受动效工作台 Beta 实时参数控制）
+                            slideOutHorizontally(tween(depthDurationMs, easing = depthEasing)) { -(it * 0.24f).toInt() } +
+                                scaleOut(tween(depthDurationMs, easing = depthEasing), targetScale = depthRetreatScale) +
+                                fadeOut(tween(depthDurationMs, easing = depthEasing), targetAlpha = depthRetreatAlpha)
                         } else {
                             fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
                         }
@@ -504,9 +523,9 @@ fun HeikaNativeApp(
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         } else if (useDepthPush) {
                             // 返回时原界面从左侧视差回位 + 景深放大还原
-                            slideInHorizontally(tween(depthDurationMs, easing = HeikaMotion.spatialEasing)) { -(it * 0.24f).toInt() } +
-                                scaleIn(tween(depthDurationMs, easing = HeikaMotion.spatialEasing), initialScale = 0.94f) +
-                                fadeIn(tween(depthDurationMs, easing = HeikaMotion.spatialEasing), initialAlpha = 0.78f)
+                            slideInHorizontally(tween(depthDurationMs, easing = depthEasing)) { -(it * 0.24f).toInt() } +
+                                scaleIn(tween(depthDurationMs, easing = depthEasing), initialScale = depthRetreatScale) +
+                                fadeIn(tween(depthDurationMs, easing = depthEasing), initialAlpha = depthRetreatAlpha)
                         } else {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         }
@@ -1105,6 +1124,7 @@ fun HeikaNativeApp(
                             // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
                             "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
                             "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
+                            "motion-lab" -> nav.navigate("motion-lab")
                             "decor-bg-hub" -> nav.navigate("background-center")
                             "decor-global-bg" -> nav.navigate("global-bg")
                             "decor-home-bg" -> nav.navigate("home-bg")
@@ -1156,6 +1176,11 @@ fun HeikaNativeApp(
                         onBack = { nav.popBackStack() },
                         onOpenFeedback = { nav.navigate("feedback") },
                         viewModel = networkRegionNoticeViewModel,
+                    )
+                }
+                heikaDepthRoute("motion-lab") {
+                    com.heika.nativeapp.feature.settings.MotionLabScreen(
+                        onBack = { nav.popBackStack() },
                     )
                 }
                 heikaDepthRoute("liquid-glass-settings") {

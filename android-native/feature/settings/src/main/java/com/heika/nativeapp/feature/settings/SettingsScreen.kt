@@ -963,6 +963,16 @@ fun SettingsDetailScreen(
                             )
                         }
                     }
+                    item { SettingsGroupTitle("实验室（Beta）") }
+                    item {
+                        SettingsGroup {
+                            SettingsRow(
+                                "动效工作台 · Beta",
+                                if (com.heika.nativeapp.ui.MotionLabStore.config.enabled) "已启用 · ${com.heika.nativeapp.ui.MotionLabStore.config.preset.name}" else "12 种卡片引出预设",
+                                HeikaIconRes.Magic,
+                            ) { onSection("motion-lab") }
+                        }
+                    }
                     item { SettingsGroupTitle("动效模式") }
                     item { ChoiceList(SettingIconKey.TRANSITION, listOf("enhanced" to "增强", "standard" to "标准", "reduce" to "极简"), motionSettings.mode, viewModel::setMotionMode) }
                     item { SettingsGroupTitle("动画速度") }

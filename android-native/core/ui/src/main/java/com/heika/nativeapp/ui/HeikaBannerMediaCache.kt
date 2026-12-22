@@ -34,8 +34,8 @@ class HeikaBannerMediaCache @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     companion object {
-        /** 扩至 160 MB 以稳定保留最近 3 条 + 预加载下 3 条视频缓存。 */
-        private const val MAX_BYTES = 160L * 1024 * 1024
+        /** 扩至 240 MB 以稳定保留最近 3 条 + 预加载下 6 条视频缓存。 */
+        private const val MAX_BYTES = 240L * 1024 * 1024
         private const val DIR = "heika-banner-media"
     }
 
@@ -142,14 +142,14 @@ class HeikaBannerMediaCache @Inject constructor(
 
     /**
      * 滑动窗口缓存管理（视频流专用）：
-     * - 保留 [currentIndex - 3, currentIndex + 3] 窗口，离开窗口自动取消预取；
-     * - Wi-Fi（或未开启「仅 Wi-Fi」时）：预加载下 3 条（+1: 2.5MB, +2: 1.5MB, +3: 1MB）；
+     * - 保留 [currentIndex - 3, currentIndex + 6] 窗口，离开窗口自动取消预取；
+     * - Wi-Fi（或未开启「仅 Wi-Fi」时）：阶梯预加载下 6 条（+1: 2.5MB, +2: 2MB, +3: 1.5MB, +4: 1MB, +5: 768KB, +6: 512KB）；
      * - 蜂窝且关闭「仅 Wi-Fi」时：仅轻预取 +1（512KB）；
      * - 遇到 .m3u8 自动预取 master.m3u8 + 首档子列表 + 首片 seg_000.ts，切页秒开。
      */
     fun updateVideoFeedWindow(currentIndex: Int, urls: List<String>, wifiOnlyNext3: Boolean = false) {
         if (urls.isEmpty()) return
-        val keepRange = (currentIndex - 3).coerceAtLeast(0)..(currentIndex + 3).coerceAtMost(urls.lastIndex)
+        val keepRange = (currentIndex - 3).coerceAtLeast(0)..(currentIndex + 6).coerceAtMost(urls.lastIndex)
         val keepUrls = keepRange.mapNotNull { urls.getOrNull(it)?.takeIf(String::isNotBlank) }.toSet()
 
         synchronized(lock) {
@@ -164,7 +164,14 @@ class HeikaBannerMediaCache @Inject constructor(
         if (wifiOnlyNext3 && !wifi) return
 
         val budgets = if (wifi) {
-            listOf(1 to 2_621_440L, 2 to 1_572_864L, 3 to 1_048_576L)
+            listOf(
+                1 to 2_621_440L,
+                2 to 2_097_152L,
+                3 to 1_572_864L,
+                4 to 1_048_576L,
+                5 to 786_432L,
+                6 to 524_288L,
+            )
         } else {
             listOf(1 to 524_288L)
         }

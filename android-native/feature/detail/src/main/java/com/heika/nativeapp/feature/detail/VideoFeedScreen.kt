@@ -586,7 +586,13 @@ fun VideoFeedScreen(
                         )
                     }
 
+                    val targetUrl = entry.hlsUrl?.takeIf { it.isNotBlank() } ?: entry.videoUrl
+                    val isThisVideoReady = isActive &&
+                        controller.activeItem?.url == targetUrl &&
+                        controller.hasRenderedFirstFrame
+
                     if (isActive) {
+                        androidx.compose.runtime.key(targetUrl) {
                         AndroidView(
                             factory = { ctx ->
                                 (LayoutInflater.from(ctx).inflate(
@@ -610,6 +616,7 @@ fun VideoFeedScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer(
+                                    alpha = if (isThisVideoReady) 1f else 0f,
                                     scaleX = zoomScale,
                                     scaleY = zoomScale,
                                     translationX = zoomOffset.x,
@@ -701,28 +708,24 @@ fun VideoFeedScreen(
                                     }
                                 },
                         )
-                        // 首帧渲染前平滑展示封面淡出，切换不闪黑
-                        AnimatedVisibility(
-                            visible = !controller.hasRenderedFirstFrame && !entry.posterUrl.isNullOrBlank(),
-                            enter = fadeIn(tween(120)),
-                            exit = fadeOut(tween(220)),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            AsyncImage(
-                                model = entry.posterUrl,
-                                imageLoader = LocalHeikaImageLoader.current,
-                                contentDescription = entry.title,
-                                contentScale = if (fillMode) ContentScale.Crop else ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize(),
-                            )
                         }
-                    } else if (!entry.posterUrl.isNullOrBlank()) {
+                    }
+
+                    // 严格按当前条 URL 判定首帧就绪：新页封面零延迟铺底，仅在当前视频首帧渲染完成后平滑淡出，杜绝闪上一条封面/残帧
+                    val posterAlpha by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (isThisVideoReady) 0f else 1f,
+                        animationSpec = tween(durationMillis = if (isThisVideoReady) 180 else 0),
+                        label = "posterAlpha",
+                    )
+                    if (!entry.posterUrl.isNullOrBlank() && posterAlpha > 0.01f) {
                         AsyncImage(
                             model = entry.posterUrl,
                             imageLoader = LocalHeikaImageLoader.current,
                             contentDescription = entry.title,
                             contentScale = if (fillMode) ContentScale.Crop else ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = posterAlpha },
                         )
                     }
 
@@ -1371,7 +1374,7 @@ fun VideoFeedScreen(
                                 autoplayNext = next
                                 prefs.edit().putBoolean("autoplay_next", next).apply()
                             }
-                            MoreActionTile(HeikaIcons.Download, "仅Wi-Fi", active = wifiOnlyPreload) {
+                            MoreActionTile(HeikaIcons.Download, "仅Wi-Fi·6", active = wifiOnlyPreload) {
                                 val next = !wifiOnlyPreload
                                 wifiOnlyPreload = next
                                 prefs.edit().putBoolean("wifi_only_preload", next).apply()
