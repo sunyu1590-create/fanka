@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { cloudRequest } from "@/lib/cloud";
+import { cloudFetch } from "@/lib/cloud";
 import { AppImage } from "./AppImage";
 import { IpArrowRight, IpClose, IpDownload, IpEarth, IpExternal, IpRefresh } from "./IconParkIcons";
 import type { AppCardItem } from "./AppsHomeClient";
@@ -135,11 +135,21 @@ export default function AppQuickAcquireDrawer({
     setError("");
     setNotice("");
     try {
-      const res = (await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
-        action: "acquire",
-        channelId: ch.id,
-        platform: typeof navigator !== "undefined" ? navigator.platform : "web",
-      })) as { mode?: string; url?: string } | null;
+      const resp = await cloudFetch(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "acquire",
+          channelId: ch.id,
+          platform: typeof navigator !== "undefined" ? navigator.platform : "web",
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        error?: string;
+        data?: { mode?: string; url?: string };
+      };
+      if (!resp.ok) throw new Error(payload.error || "获取失败，请先登录或前往详情页");
+      const res = payload.data ?? null;
       if (!res?.url) throw new Error("获取地址暂不可用");
       writeQuickAcquired(app.slug, {
         versionName: latestVersion,

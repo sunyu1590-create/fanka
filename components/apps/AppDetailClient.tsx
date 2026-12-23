@@ -9,7 +9,7 @@ import dynamic from "next/dynamic";
 import { ThumbsUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { cloudRequest, publicRequest } from "@/lib/cloud";
+import { cloudFetch, cloudRequest, publicRequest } from "@/lib/cloud";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import AppsShell from "./AppsShell";
 import { MarkdownContent } from "../MarkdownContent";
@@ -444,17 +444,27 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     setNotice("");
     setError("");
     try {
-      const res = await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
-        action: "acquire",
-        channelId: ch.id,
-        platform: typeof navigator !== "undefined" ? navigator.platform : "web",
-      }) as {
-        mode: string;
-        url: string;
-        fileName?: string;
-        sha256?: string;
-        guestQuota?: { used: number; remaining: number; limit: number } | null;
-      } | null;
+      const resp = await cloudFetch(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "acquire",
+          channelId: ch.id,
+          platform: typeof navigator !== "undefined" ? navigator.platform : "web",
+        }),
+      });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        error?: string;
+        data?: {
+          mode: string;
+          url: string;
+          fileName?: string;
+          sha256?: string;
+          guestQuota?: { used: number; remaining: number; limit: number } | null;
+        };
+      };
+      if (!resp.ok) throw new Error(payload.error || "获取失败，请先登录或购买对应权益");
+      const res = payload.data ?? null;
       if (!res?.url) throw new Error("获取地址暂不可用");
       if (res.guestQuota) {
         setGuestQuota({

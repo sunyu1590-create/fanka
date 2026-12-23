@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.9",
+    date: "2026.12.23",
+    notes: [
+      { category: "体验优化", text: "重构新人欢迎导览为「真实页面 + 聚光灯悬浮窗」实景导览：直接加载真实翻刊主页、真实精选卡片流与探索中心，搭配悬浮说明卡一步步讲解核心玩法，并支持实时切换黑卡翻刊与瀑布流首页" },
+      { category: "体验优化", text: "大幅精简福利中心页面文案：移除每周签到卡片内与领奖弹窗中的重复限制提示，将完整双币种与发放规则统一收拢至底部「更多规则说明」与右上角规则弹窗" },
+      { category: "问题修复", text: "修复未登录访客在应用中心尚有每日免费额度时点击获取链接提示「链接无效」的问题，改为直接透传访客请求完成真实下载/跳转链接获取" },
+    ],
+  },
+  {
     version: "2.90.8",
     date: "2026.12.23",
     notes: [

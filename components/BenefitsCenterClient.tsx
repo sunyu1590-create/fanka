@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   Check,
   ChevronDown,
+  ChevronRight,
   Coins,
   Copy,
   Crown,
@@ -178,7 +179,7 @@ export default function BenefitsCenterClient() {
       setCelebration({
         title: "恭喜获得每周签到福利",
         items: [{ label: "应用黑卡币", value: `+${coins}` }],
-        note: "已存入应用黑卡币，可在应用中心购买应用与权益时优先抵扣（不可用于商城）。",
+        note: "",
         secondaryHref: "/apps",
         secondaryLabel: "前往应用中心",
       });
@@ -318,7 +319,7 @@ export default function BenefitsCenterClient() {
         setCelebration({
           title: "恭喜获得应用中心福利",
           items: [{ label: "应用黑卡币", value: `+${coins}` }],
-          note: "已存入应用黑卡币，可在应用中心购买时优先抵扣（不可用于商城）。",
+          note: "",
           secondaryHref: "/apps",
           secondaryLabel: "前往应用中心",
         });
@@ -507,10 +508,6 @@ export default function BenefitsCenterClient() {
                         </button>
                       ) : null}
                     </div>
-
-                    <p className="wf-body-desc">
-                      签到发放为「应用黑卡币」，仅限在应用中心购买应用与权益时使用，不可用于商城购买软件资源。
-                    </p>
                   </div>
                 ) : null}
               </section>
@@ -890,6 +887,25 @@ export default function BenefitsCenterClient() {
                 ) : null}
               </section>
             ) : null}
+
+            <section className="wf-card" aria-label="更多规则说明">
+              <button
+                type="button"
+                className="wf-card-head"
+                onClick={() => setRulesOpen(true)}
+              >
+                <span className="wf-card-icon" aria-hidden="true">
+                  <HelpCircle size={17} />
+                </span>
+                <span className="wf-card-meta">
+                  <strong>更多规则说明</strong>
+                  <small>应用黑卡币与通用黑卡币范围、签到周期与细则</small>
+                </span>
+                <span className="wf-card-right">
+                  <ChevronRight size={16} />
+                </span>
+              </button>
+            </section>
           </>
         )}
       </div>
@@ -918,7 +934,7 @@ export default function BenefitsCenterClient() {
                 </div>
               ))}
             </div>
-            <p className="wf-celebrate-note">{celebration.note}</p>
+            {celebration.note ? <p className="wf-celebrate-note">{celebration.note}</p> : null}
             <div className="wf-celebrate-actions">
               <button
                 type="button"

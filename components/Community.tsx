@@ -6187,44 +6187,7 @@ export default function Community({
     const segment = window.location.pathname.split("/").filter(Boolean)[0] || "";
     return ["p", "post", "series", "topic", "topics", "download", "membership", "link-warning", "store"].includes(segment);
   })();
-  if ((!state.onboardingDone && !deepLink) || replayWelcome)
-    return (
-      <WelcomeOnboarding
-        homeMode={state.homeMode}
-        interests={state.interests}
-        topicOptions={topicOptions}
-        onSelectHomeMode={(mode) => update((current) => ({ ...current, homeMode: mode }))}
-        onToggleInterest={(tag) =>
-          update((s) => ({
-            ...s,
-            interests: s.interests.includes(tag)
-              ? s.interests.filter((t) => t !== tag)
-              : [...s.interests, tag],
-          }))
-        }
-        onComplete={(destination = "home") => {
-          update((s) => ({ ...s, onboardingDone: true }));
-          setReplayWelcome(false);
-          if (typeof window !== "undefined") {
-            const url = new URL(window.location.href);
-            if (url.searchParams.has("welcome")) {
-              url.searchParams.delete("welcome");
-              window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-            }
-          }
-          if (destination === "benefits") {
-            window.location.href = "/benefits";
-          } else if (destination === "apps") {
-            window.location.href = "/apps";
-          } else if (destination === "explore") {
-            setTab("exploration-center");
-          } else if (destination === "ai") {
-            setTab("discover");
-            queuedDiscoverChannel.current = "ai";
-          }
-        }}
-      />
-    );
+  const showWelcomeTour = (!state.onboardingDone && !deepLink) || replayWelcome;
   const currentExperience = experienceProgress(experienceSummary.total);
   const visibleOwnPosts = selectedSeriesId ? state.own.filter((post) => post.seriesId === selectedSeriesId) : state.own;
   // 「我的作品」瀑布流只展示已提交的内容（不含草稿），与 APP 端一致；草稿在编辑器与作品管理中查看
@@ -8683,6 +8646,57 @@ export default function Community({
         onLogin={() => { setLoginWall(null); setTab("messages"); }}
         onRegister={() => { setLoginWall(null); setTab("messages"); }}
       />
+      {showWelcomeTour && (
+        <WelcomeOnboarding
+          isReplay={replayWelcome}
+          homeMode={state.homeMode}
+          interests={state.interests}
+          topicOptions={topicOptions}
+          onSelectHomeMode={(mode) => update((current) => ({ ...current, homeMode: mode }))}
+          onToggleInterest={(tag) =>
+            update((s) => ({
+              ...s,
+              interests: s.interests.includes(tag)
+                ? s.interests.filter((t) => t !== tag)
+                : [...s.interests, tag],
+            }))
+          }
+          onNavigateStep={(targetTab) => {
+            if (targetTab === "discover") {
+              setTab("discover");
+              if (discoverChannel !== "community") switchDiscoverChannel("community");
+            } else {
+              setTab(targetTab);
+            }
+            if (typeof window !== "undefined") {
+              window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+            }
+          }}
+          onComplete={(destination = "home") => {
+            update((s) => ({ ...s, onboardingDone: true }));
+            setReplayWelcome(false);
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href);
+              if (url.searchParams.has("welcome")) {
+                url.searchParams.delete("welcome");
+                window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+              }
+            }
+            if (destination === "benefits") {
+              window.location.href = "/benefits";
+            } else if (destination === "apps") {
+              window.location.href = "/apps";
+            } else if (destination === "explore") {
+              setTab("exploration-center");
+            } else if (destination === "ai") {
+              setTab("discover");
+              queuedDiscoverChannel.current = "ai";
+            } else {
+              setTab("today");
+            }
+          }}
+        />
+      )}
     </main>
   );
   // PageLayoutRegistry：页面级布局意图（默认不显示附加侧栏，仅授权一级页面开启简报/流行）
