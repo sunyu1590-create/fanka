@@ -1,8 +1,8 @@
 package com.heika.nativeapp.feature.apps
 
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,47 +17,95 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
-import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
-import com.heika.nativeapp.ui.HeikaLiquidSegmentedBar
 import com.heika.nativeapp.ui.LiquidGlassTier
-import com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+
+private val ANDROID_PLATFORM_OPTIONS = listOf(
+    "web" to "Web",
+    "android" to "Android",
+    "ios" to "iOS",
+    "macos" to "macOS",
+    "windows" to "Windows",
+    "linux" to "Linux",
+)
+
+private val ANDROID_CHANNEL_OPTIONS = listOf(
+    "heika_hosted" to "黑卡托管",
+    "web_app" to "Web 应用",
+    "github" to "GitHub",
+    "wechat_miniprogram" to "微信小程序",
+    "agent_platform" to "Agent 平台",
+)
+
+private fun buildHighlightedAnnotated(text: String, term: String, highlightColor: Color) = buildAnnotatedString {
+    val clean = term.trim()
+    if (clean.isEmpty() || text.isEmpty()) {
+        append(text)
+        return@buildAnnotatedString
+    }
+    val lower = text.lowercase()
+    val needle = clean.lowercase()
+    var cursor = 0
+    while (cursor < text.length) {
+        val idx = lower.indexOf(needle, startIndex = cursor)
+        if (idx < 0) {
+            append(text.substring(cursor))
+            break
+        }
+        if (idx > cursor) append(text.substring(cursor, idx))
+        withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.Bold, background = highlightColor.copy(alpha = 0.18f))) {
+            append(text.substring(idx, idx + needle.length))
+        }
+        cursor = idx + needle.length
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,9 +127,15 @@ fun AppsDiscoverScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val p = rememberAppsPalette()
     val hazeState = remember { HazeState() }
-    val glassEnabled = rememberHeikaLiquidGlassEnabled()
+    val focusManager = LocalFocusManager.current
     val motion = com.heika.nativeapp.ui.LocalHeikaMotion.current
     val discoverListState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    LaunchedEffect(state.notice) {
+        val msg = state.notice ?: return@LaunchedEffect
+        com.heika.nativeapp.ui.HeikaNoticeBus.show(msg, com.heika.nativeapp.ui.HeikaNoticeKind.INFO)
+        viewModel.clearNotice()
+    }
 
     LaunchedEffect(discoverListState.isScrollInProgress, motion.turboPerformance, motion.smartPrompts) {
         if (discoverListState.isScrollInProgress && !motion.turboPerformance && motion.smartPrompts) {
@@ -107,17 +161,17 @@ fun AppsDiscoverScreen(
         viewModel.initParams(initialQuery, initialCategory, initialSort, initialOpenSource, initialChannel)
     }
 
-    val editorPicks = remember(state.curatedPool) { state.curatedPool.filter { it.featured }.take(3) }
-    val highRatedPicks = remember(state.curatedPool) { state.curatedPool.sortedByDescending { it.rating }.take(3) }
-    val openSourcePicks = remember(state.curatedPool) { state.curatedPool.filter { it.openSource }.take(3) }
+    val activeCategoryName = remember(state.category, state.categories) {
+        if (state.category == "all") null else state.categories.firstOrNull { it.slug == state.category }?.name ?: state.category
+    }
 
     Box(
         modifier = Modifier
-            .fillMaxSize().statusBarsPadding()
+            .fillMaxSize()
+            .statusBarsPadding()
             .background(p.bg),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 顶部固定液态玻璃壳（不随内容滚动）
             AppsShellHeader(
                 hazeState = hazeState,
                 showSearchButton = false,
@@ -127,117 +181,530 @@ fun AppsDiscoverScreen(
                 onOpenMall = onOpenMall,
             )
 
-            // 搜索 + 筛选 + 排序 Tab 固定在顶部，仅下方内容随滑动滚动
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(p.bg)
-                        .padding(horizontal = 16.dp)
+            // 固定搜索 + 两级筛选 + 排序 Tab
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(p.bg)
+                    .padding(horizontal = 16.dp)
                     .padding(top = 4.dp, bottom = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(p.surface)
+                            .border(
+                                width = 1.dp,
+                                color = if (state.searchFocused) p.gold.copy(alpha = 0.55f) else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
+                        Icon(HeikaIcons.Search, contentDescription = null, tint = if (state.searchFocused) p.gold else p.ink3, modifier = Modifier.size(16.dp))
+                        BasicTextField(
+                            value = state.query,
+                            onValueChange = { viewModel.updateQuery(it) },
+                            singleLine = true,
+                            cursorBrush = SolidColor(p.gold),
+                            textStyle = TextStyle(color = p.ink, fontSize = 14.sp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    focusManager.clearFocus()
+                                    viewModel.submitSearch()
+                                },
+                            ),
+                            decorationBox = { inner ->
+                                if (state.query.isEmpty()) Text("搜索应用、拼音、开发者或关键词", color = p.ink3, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                inner()
+                            },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.surface)
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(16.dp))
-                            BasicTextField(
-                                value = state.query,
-                                onValueChange = { viewModel.updateQuery(it) },
-                                singleLine = true,
-                                cursorBrush = SolidColor(p.gold),
-                                textStyle = TextStyle(color = p.ink, fontSize = 14.sp),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { viewModel.submitSearch() }),
-                                decorationBox = { inner ->
-                                    if (state.query.isEmpty()) Text("搜索应用、开发者或关键词", color = p.ink3, fontSize = 14.sp)
-                                    inner()
-                                },
-                                modifier = Modifier.weight(1f),
+                                .onFocusChanged { viewModel.setSearchFocused(it.isFocused) },
+                        )
+                        if (state.query.isNotEmpty()) {
+                            Icon(
+                                imageVector = HeikaIcons.Close,
+                                contentDescription = "清空",
+                                tint = p.ink3,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { viewModel.clearQuery() },
                             )
-                            if (state.query.isNotEmpty()) {
-                                Icon(
-                                    imageVector = HeikaIcons.Close,
-                                    contentDescription = "清空",
-                                    tint = p.ink3,
-                                    modifier = Modifier.size(15.dp).clickable {
-                                        viewModel.updateQuery("")
-                                        viewModel.submitSearch()
-                                    },
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.surface)
-                                .clickable { viewModel.setFilterSheetOpen(true) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(HeikaIcons.Filter, contentDescription = "多维筛选", tint = p.ink, modifier = Modifier.size(18.dp))
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(36.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            val sorts = listOf("latest" to "最新", "popular" to "最多获取", "rating" to "最高评分", "featured" to "精选")
-                            sorts.forEach { (key, label) ->
-                                val active = state.sort == key
-                                Column(
-                                    modifier = Modifier.fillMaxHeight().clickable { viewModel.selectSort(key) },
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(label, color = if (active) p.ink else p.ink3, fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
-                                    Spacer(Modifier.height(4.dp))
-                                    Box(Modifier.width(14.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(if (active) p.gold else Color.Transparent))
+
+                    if (state.searchFocused) {
+                        Text(
+                            text = "取消",
+                            color = p.ink2,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    viewModel.setSearchFocused(false)
                                 }
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("共 ${state.total} 款", color = p.ink3, fontSize = 11.5.sp, maxLines = 1)
-                            Row(
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(p.surface).padding(2.dp),
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                        )
+                    } else {
+                        Box(modifier = Modifier.size(40.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(p.surface)
+                                    .border(
+                                        width = 0.8.dp,
+                                        color = if (state.activeFilterCount > 0) p.gold.copy(alpha = 0.5f) else Color.Transparent,
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable { viewModel.setFilterSheetOpen(true) },
+                                contentAlignment = Alignment.Center,
                             ) {
+                                Icon(
+                                    HeikaIcons.Filter,
+                                    contentDescription = "多维筛选",
+                                    tint = if (state.activeFilterCount > 0) p.gold else p.ink,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            if (state.activeFilterCount > 0) {
                                 Box(
-                                    modifier = Modifier.size(width = 28.dp, height = 26.dp).clip(RoundedCornerShape(6.dp))
-                                        .background(if (state.viewMode != "card") p.surface3 else Color.Transparent)
-                                        .clickable { viewModel.setViewMode("list") },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 4.dp, y = (-4).dp)
+                                        .size(17.dp)
+                                        .clip(CircleShape)
+                                        .background(p.gold),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text("☰", color = if (state.viewMode != "card") p.gold else p.ink3, fontSize = 13.sp)
-                                }
-                                Box(
-                                    modifier = Modifier.size(width = 28.dp, height = 26.dp).clip(RoundedCornerShape(6.dp))
-                                        .background(if (state.viewMode == "card") p.surface3 else Color.Transparent)
-                                        .clickable { viewModel.setViewMode("card") },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("▦", color = if (state.viewMode == "card") p.gold else p.ink3, fontSize = 13.sp)
+                                    Text(
+                                        text = "${state.activeFilterCount}",
+                                        color = Color(0xFF0B0C0F),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 }
                             }
                         }
                     }
                 }
+
+                // 聚焦展开：三态搜索建议面板（零态历史+热搜+分类 / 输入态应用直达+联想词）
+                if (state.searchFocused) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = p.surface,
+                        border = BorderStroke(0.6.dp, p.line),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (state.query.isNotBlank()) {
+                                if (state.suggest.directApps.isNotEmpty()) {
+                                    Text("应用直达", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        state.suggest.directApps.forEach { app ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(p.surface2)
+                                                    .clickable {
+                                                        focusManager.clearFocus()
+                                                        viewModel.setSearchFocused(false)
+                                                        onOpenAppDetail(app.slug)
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                AppSquircleIcon(app.iconUrl, app.name, size = 32.dp, cornerRadius = 8.dp)
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = buildHighlightedAnnotated(app.name, state.query, p.gold),
+                                                        color = p.ink,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = app.tagline.ifBlank { app.categoryName ?: "直达详情" },
+                                                        color = p.ink3,
+                                                        fontSize = 11.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                Text("直达 →", color = p.gold, fontSize = 11.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (state.suggest.keywords.isNotEmpty()) {
+                                    Text("相关联想", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        state.suggest.keywords.forEach { kw ->
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = p.surface2,
+                                                border = BorderStroke(0.5.dp, p.line),
+                                                modifier = Modifier.clickable {
+                                                    focusManager.clearFocus()
+                                                    viewModel.submitSearch(kw)
+                                                },
+                                            ) {
+                                                Text(
+                                                    text = buildHighlightedAnnotated(kw, state.query, p.gold),
+                                                    color = p.ink,
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            viewModel.submitSearch()
+                                        },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = p.gold.copy(alpha = 0.12f),
+                                    border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.35f)),
+                                ) {
+                                    Text(
+                                        text = "搜索「${state.query.trim()}」全部结果 →",
+                                        color = p.gold,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                    )
+                                }
+                            } else {
+                                if (state.recentSearches.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("最近搜索", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "清空",
+                                            color = p.ink3,
+                                            fontSize = 11.5.sp,
+                                            modifier = Modifier.clickable { viewModel.clearRecentSearches() },
+                                        )
+                                    }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        state.recentSearches.forEach { word ->
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = p.surface2,
+                                                border = BorderStroke(0.5.dp, p.line),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Text(
+                                                        word,
+                                                        color = p.ink,
+                                                        fontSize = 12.sp,
+                                                        modifier = Modifier.clickable {
+                                                            focusManager.clearFocus()
+                                                            viewModel.submitSearch(word)
+                                                        },
+                                                    )
+                                                    Icon(
+                                                        HeikaIcons.Close,
+                                                        contentDescription = "删除",
+                                                        tint = p.ink3,
+                                                        modifier = Modifier
+                                                            .size(12.dp)
+                                                            .clickable { viewModel.removeRecentSearch(word) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (state.suggest.hotKeywords.isNotEmpty()) {
+                                    Text("大家都在搜", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        state.suggest.hotKeywords.forEach { kw ->
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = p.surface2,
+                                                border = BorderStroke(0.5.dp, p.gold.copy(alpha = 0.25f)),
+                                                modifier = Modifier.clickable {
+                                                    focusManager.clearFocus()
+                                                    viewModel.submitSearch(kw)
+                                                },
+                                            ) {
+                                                Text(
+                                                    kw,
+                                                    color = p.ink,
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (state.suggest.hotCategories.isNotEmpty()) {
+                                    Text("热门分类", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        state.suggest.hotCategories.forEach { cat ->
+                                            val active = state.category == cat.slug
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (active) p.gold.copy(alpha = 0.16f) else p.surface2,
+                                                border = BorderStroke(0.5.dp, if (active) p.gold else p.line),
+                                                modifier = Modifier.clickable {
+                                                    focusManager.clearFocus()
+                                                    viewModel.selectCategory(cat.slug)
+                                                },
+                                            ) {
+                                                Text(
+                                                    "${cat.name} ${cat.count}",
+                                                    color = if (active) p.gold else p.ink,
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 表层单行横向高频快筛条
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    item {
+                        val active = "android" in state.platforms
+                        val cnt = state.facets.platform["android"]
+                        QuickFilterChip(
+                            label = if (cnt != null) "适配 Android $cnt" else "适配 Android",
+                            active = active,
+                            onClick = { viewModel.togglePlatform("android") },
+                        )
+                    }
+                    item {
+                        QuickFilterChip(
+                            label = if (state.facets.openSource > 0) "开源 ${state.facets.openSource}" else "开源",
+                            active = state.openSource,
+                            onClick = { viewModel.toggleOpenSource() },
+                        )
+                    }
+                    item {
+                        val active = "web_app" in state.channels
+                        val cnt = state.facets.channel["web_app"]
+                        QuickFilterChip(
+                            label = if (cnt != null) "即开即用 $cnt" else "即开即用",
+                            active = active,
+                            onClick = { viewModel.toggleChannel("web_app") },
+                        )
+                    }
+                    item {
+                        val active = state.pricing == "free"
+                        val cnt = state.facets.pricing["free"]
+                        QuickFilterChip(
+                            label = if (cnt != null) "免费 $cnt" else "免费",
+                            active = active,
+                            onClick = { viewModel.toggleFreeOnly() },
+                        )
+                    }
+                    item {
+                        QuickFilterChip(
+                            label = activeCategoryName?.let { "分类：$it" } ?: "全部分类 ▾",
+                            active = state.category != "all",
+                            onClick = { viewModel.setFilterSheetOpen(true) },
+                        )
+                    }
+                    items(state.savedPresets, key = { it.id }) { preset ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = p.surface,
+                            border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.35f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    "★ ${preset.label}",
+                                    color = p.gold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.clickable { viewModel.applyPreset(preset) },
+                                )
+                                Icon(
+                                    HeikaIcons.Close,
+                                    contentDescription = "删除预设",
+                                    tint = p.ink3,
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clickable { viewModel.deletePreset(preset.id) },
+                                )
+                            }
+                        }
+                    }
+                    if (state.activeFilterCount > 0) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = p.gold.copy(alpha = 0.1f),
+                                border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.4f)),
+                                modifier = Modifier.clickable { viewModel.saveCurrentPreset() },
+                            ) {
+                                Text(
+                                    "+ 存为常用",
+                                    color = p.gold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 已选筛选条件外露条（可单删或一键清空）
+                if (state.activeFilterCount > 0) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (state.category != "all") {
+                            item {
+                                ActiveConditionChip(activeCategoryName ?: state.category) { viewModel.selectCategory("all") }
+                            }
+                        }
+                        if (state.pricing != "all") {
+                            val prLabel = when (state.pricing) {
+                                "free" -> "免费"
+                                "freemium" -> "免费+增值"
+                                else -> "付费"
+                            }
+                            item {
+                                ActiveConditionChip(prLabel) { viewModel.selectPricing("all") }
+                            }
+                        }
+                        if (state.openSource) {
+                            item { ActiveConditionChip("仅看开源") { viewModel.toggleOpenSource() } }
+                        }
+                        items(state.platforms.toList(), key = { "plat:$it" }) { plat ->
+                            val lbl = ANDROID_PLATFORM_OPTIONS.firstOrNull { it.first == plat }?.second ?: plat
+                            ActiveConditionChip(lbl) { viewModel.togglePlatform(plat) }
+                        }
+                        items(state.channels.toList(), key = { "ch:$it" }) { ch ->
+                            val lbl = ANDROID_CHANNEL_OPTIONS.firstOrNull { it.first == ch }?.second ?: ch
+                            ActiveConditionChip(lbl) { viewModel.toggleChannel(ch) }
+                        }
+                        item {
+                            Text(
+                                "清空筛选",
+                                color = p.ink3,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier
+                                    .clickable { viewModel.clearFiltersOnly() }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+
+                // 排序 Tab + 计数 + 视图切换
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        val sorts = buildList {
+                            if (state.appliedQuery.isNotBlank()) add("relevance" to "综合相关")
+                            add("latest" to "最新")
+                            add("popular" to "最多获取")
+                            add("rating" to "最高评分")
+                            add("featured" to "精选")
+                        }
+                        items(sorts, key = { it.first }) { (key, label) ->
+                            val active = state.sort == key
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .clickable { viewModel.selectSort(key) },
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(label, color = if (active) p.ink else p.ink3, fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                                Spacer(Modifier.height(4.dp))
+                                Box(Modifier.width(14.dp).height(2.dp).clip(RoundedCornerShape(1.dp)).background(if (active) p.gold else Color.Transparent))
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("共 ${state.total} 款", color = p.ink3, fontSize = 11.5.sp, maxLines = 1)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(p.surface)
+                                .padding(2.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 28.dp, height = 26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (state.viewMode != "card") p.surface3 else Color.Transparent)
+                                    .clickable { viewModel.setViewMode("list") },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("☰", color = if (state.viewMode != "card") p.gold else p.ink3, fontSize = 13.sp)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 28.dp, height = 26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (state.viewMode == "card") p.surface3 else Color.Transparent)
+                                    .clickable { viewModel.setViewMode("card") },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("▦", color = if (state.viewMode == "card") p.gold else p.ink3, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
 
             Box(
                 modifier = Modifier
@@ -252,280 +719,383 @@ fun AppsDiscoverScreen(
                         top = 8.dp,
                         bottom = rememberAppsBottomContentPadding(),
                     ),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    when {
+                        state.loading -> items(6) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(64.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(p.surface))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.fillMaxWidth(0.42f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(p.surface))
+                                    Box(Modifier.fillMaxWidth(0.68f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(p.surface))
+                                }
+                            }
+                        }
 
-                when {
-                    state.loading -> items(6) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(64.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(p.surface))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.fillMaxWidth(0.42f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(p.surface))
-                                Box(Modifier.fillMaxWidth(0.68f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(p.surface))
+                        state.error != null -> item {
+                            AppsEmptyBlock(state.error ?: "加载失败", "点击重试", actionLabel = "重试") { viewModel.load() }
+                        }
+
+                        state.items.isEmpty() -> item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 48.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = if (state.appliedQuery.isNotBlank()) "未找到与「${state.appliedQuery}」匹配的应用" else "当前筛选条件下暂无应用",
+                                    color = p.ink,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                )
+                                state.didYouMean?.let { suggestion ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = p.gold.copy(alpha = 0.12f),
+                                        border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.4f)),
+                                        modifier = Modifier.clickable { viewModel.submitSearch(suggestion) },
+                                    ) {
+                                        Text(
+                                            "你是不是想搜：$suggestion ？",
+                                            color = p.gold,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (state.activeFilterCount > 0 && state.unfilteredQueryTotal > 0) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = p.gold,
+                                            modifier = Modifier.clickable { viewModel.clearFiltersOnly() },
+                                        ) {
+                                            Text(
+                                                "移除筛选，查看 ${state.unfilteredQueryTotal} 款",
+                                                color = Color(0xFF0B0C0F),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            )
+                                        }
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = p.surface,
+                                            border = BorderStroke(0.5.dp, p.gold.copy(alpha = 0.35f)),
+                                            modifier = Modifier.clickable { viewModel.resetFilters() },
+                                        ) {
+                                            Text("重置筛选", color = p.gold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = p.surface,
+                                        border = BorderStroke(0.5.dp, p.line),
+                                        modifier = Modifier.clickable { onOpenPublish() },
+                                    ) {
+                                        Text("去发布 / 求收录", color = p.ink2, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        state.viewMode == "card" -> {
+                            val rows = state.items.chunked(4)
+                            items(rows, key = { row -> row.joinToString(",") { it.id } }) { rowItems ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    rowItems.forEach { app ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(68.dp)
+                                                .clickable { onOpenAppDetail(app.slug) },
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            AppSquircleIcon(app.iconUrl, app.name, size = 52.dp, cornerRadius = 10.dp)
+                                            Text(
+                                                text = buildHighlightedAnnotated(app.name, state.appliedQuery, p.gold),
+                                                color = p.ink,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        }
+                                    }
+                                    repeat(4 - rowItems.size) { Spacer(Modifier.width(68.dp)) }
+                                }
+                            }
+                        }
+
+                        else -> items(state.items, key = { it.id }) { app ->
+                            Column(Modifier.padding(horizontal = 16.dp)) {
+                                DiscoverListRow(
+                                    app = app,
+                                    highlightQuery = state.appliedQuery,
+                                    acquired = app.slug in state.acquiredSlugs,
+                                    comparing = state.compareItems.any { it.id == app.id },
+                                    onClick = { onOpenAppDetail(app.slug) },
+                                    onBookmark = { viewModel.openCollections(app) },
+                                    onCompare = { viewModel.toggleCompare(app) },
+                                )
                             }
                         }
                     }
-                    state.error != null -> item {
-                        AppsEmptyBlock(state.error ?: "加载失败", "点击重试", actionLabel = "重试") { viewModel.load() }
+                }
+
+                // 悬浮应用对比栏（选中 ≥ 1 款时出现）
+                if (state.compareItems.isNotEmpty()) {
+                    HeikaLiquidGlassBox(
+                        hazeState = hazeState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 78.dp)
+                            .fillMaxWidth(),
+                        tier = LiquidGlassTier.Navigation,
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "已选对比 (${state.compareItems.size}/3)",
+                                color = p.ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "清空",
+                                    color = p.ink2,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.clickable { viewModel.clearCompare() },
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = p.gold,
+                                    modifier = Modifier.clickable(enabled = state.compareItems.size >= 2) {
+                                        viewModel.setCompareOpen(true)
+                                    },
+                                ) {
+                                    Text(
+                                        text = if (state.compareItems.size >= 2) "开始对比" else "再选 1 款",
+                                        color = Color(0xFF0B0C0F),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
-                    state.items.isEmpty() -> item {
+                }
+
+                // 全维分面筛选弹窗（与 Web 100% 对齐，含实时分面计数）
+                if (state.filterSheetOpen) {
+                    AppsGlassModal(onDismissRequest = { viewModel.setFilterSheetOpen(false) }, hazeState = hazeState) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .padding(18.dp)
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text("暂无匹配应用", color = p.ink3, fontSize = 13.sp)
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = p.surface,
-                                border = BorderStroke(0.5.dp, p.gold.copy(alpha = 0.3f)),
-                                modifier = Modifier.clickable { viewModel.resetFilters() },
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("重置筛选", color = p.gold, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                Text("多维筛选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text("重置", color = p.gold, fontSize = 12.sp, modifier = Modifier.clickable { viewModel.clearFiltersOnly() })
+                            }
+
+                            if (state.categories.isNotEmpty()) {
+                                Text("分类", color = p.ink2, fontSize = 12.sp)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AppFilterPill("全部", state.category == "all") { viewModel.selectCategory("all") }
+                                    state.categories.forEach { cat ->
+                                        val cnt = state.facets.category[cat.slug] ?: 0
+                                        val active = state.category == cat.slug
+                                        Box(modifier = Modifier.alpha(if (!active && cnt == 0) 0.42f else 1f)) {
+                                            AppFilterPill("${cat.name} $cnt", active) { viewModel.selectCategory(cat.slug) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text("定价与开源", color = p.ink2, fontSize = 12.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("all" to "全部", "free" to "免费", "freemium" to "免费+增值", "paid" to "付费").forEach { (k, label) ->
+                                    val cnt = if (k == "all") null else (state.facets.pricing[k] ?: 0)
+                                    val active = state.pricing == k
+                                    Box(modifier = Modifier.alpha(if (!active && cnt == 0) 0.42f else 1f)) {
+                                        AppFilterPill(if (cnt != null) "$label $cnt" else label, active) { viewModel.selectPricing(k) }
+                                    }
+                                }
+                                val osCnt = state.facets.openSource
+                                Box(modifier = Modifier.alpha(if (!state.openSource && osCnt == 0) 0.42f else 1f)) {
+                                    AppFilterPill("仅看开源 $osCnt", state.openSource) { viewModel.toggleOpenSource() }
+                                }
+                            }
+
+                            Text("支持平台", color = p.ink2, fontSize = 12.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ANDROID_PLATFORM_OPTIONS.forEach { (k, label) ->
+                                    val cnt = state.facets.platform[k] ?: 0
+                                    val active = k in state.platforms
+                                    Box(modifier = Modifier.alpha(if (!active && cnt == 0) 0.42f else 1f)) {
+                                        AppFilterPill("$label $cnt", active) { viewModel.togglePlatform(k) }
+                                    }
+                                }
+                            }
+
+                            Text("分发渠道", color = p.ink2, fontSize = 12.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ANDROID_CHANNEL_OPTIONS.forEach { (k, label) ->
+                                    val cnt = state.facets.channel[k] ?: 0
+                                    val active = k in state.channels
+                                    Box(modifier = Modifier.alpha(if (!active && cnt == 0) 0.42f else 1f)) {
+                                        AppFilterPill("$label $cnt", active) { viewModel.toggleChannel(k) }
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.setFilterSheetOpen(false) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.gold,
+                            ) {
+                                Box(modifier = Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                                    Text("查看 ${state.total} 款应用", color = Color(0xFF0B0C0F), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
-                    state.viewMode == "card" -> {
-                        val rows = state.items.chunked(4)
-                        items(rows, key = { row -> row.joinToString(",") { it.id } }) { rowItems ->
+                }
+
+                // 应用对比弹窗
+                if (state.compareOpen && state.compareItems.size >= 2) {
+                    AppsGlassModal(onDismissRequest = { viewModel.setCompareOpen(false) }, hazeState = hazeState) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                rowItems.forEach { app ->
+                                Text("应用多维对比", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Icon(
+                                    imageVector = HeikaIcons.Close,
+                                    contentDescription = "关闭",
+                                    tint = p.ink2,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { viewModel.setCompareOpen(false) },
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                state.compareItems.forEach { item ->
                                     Column(
-                                        modifier = Modifier.width(68.dp).clickable { onOpenAppDetail(app.slug) },
+                                        modifier = Modifier.weight(1f),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        AppSquircleIcon(app.iconUrl, app.name, size = 52.dp, cornerRadius = 10.dp)
-                                        Text(app.name, color = p.ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                        AppSquircleIcon(item.iconUrl, item.name, size = 44.dp)
+                                        Text(item.name, color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                repeat(4 - rowItems.size) { Spacer(Modifier.width(68.dp)) }
                             }
-                        }
-                    }
-                    else -> items(state.items, key = { it.id }) { app ->
-                        Column(Modifier.padding(horizontal = 16.dp)) {
-                            DiscoverListRow(
-                                app = app,
-                                acquired = app.slug in state.acquiredSlugs,
-                                comparing = state.compareItems.any { it.id == app.id },
-                                onClick = { onOpenAppDetail(app.slug) },
-                                onBookmark = { viewModel.openCollections(app) },
-                                onCompare = { viewModel.toggleCompare(app) },
-                            )
+                            HorizontalDivider(color = p.line, thickness = 0.5.dp)
+                            CompareMetricRow("评分", state.compareItems.map { if (it.ratingCount > 0) "★ ${String.format("%.1f", it.rating)}" else "★ 5.0" })
+                            CompareMetricRow("获取数", state.compareItems.map { "${it.acquisitions}" })
+                            CompareMetricRow("定价", state.compareItems.map { if (it.priceCoins > 0) "${it.priceCoins} 币" else "免费" })
+                            CompareMetricRow("开源", state.compareItems.map { if (it.openSource) "开源" else "闭源" })
+                            CompareMetricRow("分类", state.compareItems.map { it.category?.name ?: "工具" })
                         }
                     }
                 }
-            }
 
-        // 悬浮应用对比栏（选中 ≥ 1 款时出现）
-        if (state.compareItems.isNotEmpty()) {
-            HeikaLiquidGlassBox(
-                hazeState = hazeState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 78.dp)
-                    .fillMaxWidth(),
-                tier = LiquidGlassTier.Navigation,
-                shape = RoundedCornerShape(16.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "已选对比 (${state.compareItems.size}/3)",
-                        color = p.ink,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                if (state.collectionsOpen) {
+                    AppsCollectionsDialog(
+                        hazeState = hazeState,
+                        collections = state.collections,
+                        targetApp = state.bookmarkTargetApp,
+                        busy = state.collectionsBusy,
+                        onDismiss = { viewModel.closeCollections() },
+                        onCreate = { viewModel.createCollection(it) },
+                        onToggleApp = { cid, slug -> viewModel.toggleCollectionApp(cid, slug) },
+                        onDelete = { viewModel.deleteCollection(it) },
+                        onOpenDiscover = { viewModel.closeCollections() },
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "清空",
-                            color = p.ink2,
-                            fontSize = 12.sp,
-                            modifier = Modifier.clickable { viewModel.clearCompare() },
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = p.gold,
-                            modifier = Modifier.clickable(enabled = state.compareItems.size >= 2) {
-                                viewModel.setCompareOpen(true)
-                            },
-                        ) {
-                            Text(
-                                text = if (state.compareItems.size >= 2) "开始对比" else "再选 1 款",
-                                color = Color(0xFF0B0C0F),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
                 }
             }
-        }
-
-        // 多维筛选同窗口弹窗
-        if (state.filterSheetOpen) {
-            AppsGlassModal(onDismissRequest = { viewModel.setFilterSheetOpen(false) }, hazeState = hazeState) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("多维筛选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("重置", color = p.gold, fontSize = 12.sp, modifier = Modifier.clickable { viewModel.resetFilters() })
-                    }
-                    Text("定价方式", color = p.ink2, fontSize = 12.sp)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("all" to "全部", "free" to "免费", "paid" to "付费").forEach { (k, label) ->
-                            AppFilterPill(label, state.pricing == k) { viewModel.selectPricing(k) }
-                        }
-                        AppFilterPill("仅看开源", state.openSource) { viewModel.toggleOpenSource() }
-                    }
-                    Text("支持平台", color = p.ink2, fontSize = 12.sp)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("web" to "Web", "android" to "Android", "ios" to "iOS", "macos" to "macOS", "windows" to "Windows").forEach { (k, label) ->
-                            AppFilterPill(label, k in state.platforms) { viewModel.togglePlatform(k) }
-                        }
-                    }
-                    Text("分发渠道", color = p.ink2, fontSize = 12.sp)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("heika_hosted" to "黑卡托管", "web_app" to "Web 应用", "github" to "GitHub").forEach { (k, label) ->
-                            AppFilterPill(label, k in state.channels) { viewModel.toggleChannel(k) }
-                        }
-                    }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().clickable { viewModel.setFilterSheetOpen(false) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = p.primaryBg,
-                    ) {
-                        Box(modifier = Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                            Text("完成", color = p.primaryInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 应用对比弹窗（1:1 对标 AppCompareModal）
-        if (state.compareOpen && state.compareItems.size >= 2) {
-            AppsGlassModal(onDismissRequest = { viewModel.setCompareOpen(false) }, hazeState = hazeState) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("应用多维对比", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Icon(
-                            imageVector = HeikaIcons.Close,
-                            contentDescription = "关闭",
-                            tint = p.ink2,
-                            modifier = Modifier.size(18.dp).clickable { viewModel.setCompareOpen(false) },
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        state.compareItems.forEach { item ->
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                AppSquircleIcon(item.iconUrl, item.name, size = 44.dp)
-                                Text(item.name, color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                    CompareMetricRow("评分", state.compareItems.map { if (it.ratingCount > 0) "★ ${String.format("%.1f", it.rating)}" else "★ 5.0" })
-                    CompareMetricRow("获取数", state.compareItems.map { "${it.acquisitions}" })
-                    CompareMetricRow("定价", state.compareItems.map { if (it.priceCoins > 0) "${it.priceCoins} 币" else "免费" })
-                    CompareMetricRow("开源", state.compareItems.map { if (it.openSource) "开源" else "闭源" })
-                    CompareMetricRow("分类", state.compareItems.map { it.category?.name ?: "工具" })
-                }
-                }
-            }
-        }
-
-        if (state.collectionsOpen) {
-            AppsCollectionsDialog(
-                hazeState = hazeState,
-                collections = state.collections,
-                targetApp = state.bookmarkTargetApp,
-                busy = state.collectionsBusy,
-                onDismiss = { viewModel.closeCollections() },
-                onCreate = { viewModel.createCollection(it) },
-                onToggleApp = { cid, slug -> viewModel.toggleCollectionApp(cid, slug) },
-                onDelete = { viewModel.deleteCollection(it) },
-                onOpenDiscover = { viewModel.closeCollections() },
-            )
-        }
         }
     }
 }
 
 @Composable
-private fun CuratedGroupBlock(
-    title: String,
-    apps: List<HeikaAppItem>,
-    compareItems: List<HeikaAppItem>,
-    onOpenApp: (String) -> Unit,
-    onToggleCompare: (HeikaAppItem) -> Unit,
+private fun QuickFilterChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
 ) {
     val p = rememberAppsPalette()
-    if (apps.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, color = p.ink2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text("${apps.size}", color = p.ink3, fontSize = 11.sp)
-        }
-        apps.forEach { item ->
-            val comparing = compareItems.any { it.id == item.id }
-            Surface(
-                modifier = Modifier.fillMaxWidth().clickable { onOpenApp(item.slug) },
-                shape = RoundedCornerShape(8.dp),
-                color = p.surface2,
-                border = BorderStroke(0.6.dp, p.line),
-            ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    AppSquircleIcon(item.iconUrl, item.name, size = 38.dp, cornerRadius = 9.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.name, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item.tagline, color = p.ink3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text("★ ${if (item.ratingCount > 0) String.format("%.1f", item.rating) else "5.0"}", color = p.gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (comparing) p.gold.copy(alpha = 0.16f) else p.surface3,
-                        border = BorderStroke(0.6.dp, if (comparing) p.goldLine else p.lineStrong),
-                        modifier = Modifier.clickable { onToggleCompare(item) },
-                    ) {
-                        Text(
-                            text = if (comparing) "已选" else "对比",
-                            color = if (comparing) p.gold else p.ink2,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-            }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (active) p.gold.copy(alpha = 0.16f) else p.surface,
+        border = BorderStroke(0.6.dp, if (active) p.gold.copy(alpha = 0.6f) else p.line),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            color = if (active) p.gold else p.ink2,
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+@Composable
+private fun ActiveConditionChip(
+    label: String,
+    onRemove: () -> Unit,
+) {
+    val p = rememberAppsPalette()
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = p.gold.copy(alpha = 0.14f),
+        border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.45f)),
+        modifier = Modifier.clickable(onClick = onRemove),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(label, color = p.gold, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            Icon(HeikaIcons.Close, contentDescription = "移除", tint = p.gold, modifier = Modifier.size(11.dp))
         }
     }
 }
@@ -533,6 +1103,7 @@ private fun CuratedGroupBlock(
 @Composable
 private fun DiscoverListRow(
     app: HeikaAppItem,
+    highlightQuery: String,
     acquired: Boolean,
     comparing: Boolean,
     onClick: () -> Unit,
@@ -540,18 +1111,26 @@ private fun DiscoverListRow(
     onCompare: () -> Unit,
 ) {
     val p = rememberAppsPalette()
+    val snippet = app.matchMeta?.snippet?.takeIf { highlightQuery.isNotBlank() && app.matchMeta?.field != "name" }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(app.name, color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = buildHighlightedAnnotated(app.name, highlightQuery, p.gold),
+                    color = p.ink,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (app.developer?.verified == true) {
                     Icon(HeikaIcons.Check, contentDescription = null, tint = p.gold, modifier = Modifier.size(13.dp))
                 }
@@ -563,6 +1142,28 @@ private fun DiscoverListRow(
                 add(if (app.acquisitions > 0) "${app.acquisitions} 获取" else "新作")
             }.joinToString(" · ")
             Text(meta, color = p.ink3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (snippet != null) {
+                Text(
+                    text = buildHighlightedAnnotated(snippet, app.matchMeta?.highlightTerm ?: highlightQuery, p.gold),
+                    color = p.ink2,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (comparing) p.gold.copy(alpha = 0.16f) else p.surface,
+            border = BorderStroke(0.5.dp, if (comparing) p.gold.copy(alpha = 0.55f) else p.line),
+            modifier = Modifier.clickable(onClick = onCompare),
+        ) {
+            Text(
+                text = if (comparing) "已比" else "对比",
+                color = if (comparing) p.gold else p.ink3,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            )
         }
         Box(
             modifier = Modifier
@@ -579,54 +1180,6 @@ private fun DiscoverListRow(
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-        }
-    }
-}
-
-@Composable
-private fun DiscoverGridCard(
-    app: HeikaAppItem,
-    acquired: Boolean,
-    comparing: Boolean,
-    onClick: () -> Unit,
-    onCompare: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = rememberAppsPalette()
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = p.surface,
-        border = BorderStroke(0.5.dp, p.line.copy(alpha = 0.45f)),
-    ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val cardCover = app.coverUrl?.takeIf { it.isNotBlank() } ?: app.screenshots.firstOrNull()
-            if (!cardCover.isNullOrBlank()) {
-                coil3.compose.AsyncImage(
-                    model = cardCover,
-                    contentDescription = app.name,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(92.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
-                AppTier3Badge(if (acquired) "已获取" else if (app.priceCoins > 0) "${app.priceCoins}币" else "免费", accent = if (acquired) p.gold else null)
-            }
-            Text(app.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(app.tagline, color = p.ink2, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("★ ${if (app.ratingCount > 0) String.format("%.1f", app.rating) else "5.0"}", color = p.gold, fontSize = 11.sp)
-                Text(
-                    text = if (comparing) "已选对比" else "+ 对比",
-                    color = if (comparing) p.gold else p.ink3,
-                    fontSize = 11.sp,
-                    modifier = Modifier.clickable(onClick = onCompare),
-                )
-            }
         }
     }
 }

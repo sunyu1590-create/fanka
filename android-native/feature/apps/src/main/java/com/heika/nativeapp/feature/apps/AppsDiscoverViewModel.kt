@@ -2,13 +2,17 @@ package com.heika.nativeapp.feature.apps
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.data.AppCategory
 import com.heika.nativeapp.data.AppCollectionItem
+import com.heika.nativeapp.data.AppSearchFacets
+import com.heika.nativeapp.data.AppSuggestResult
 import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.HeikaAppItem
+import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +22,8 @@ import kotlinx.coroutines.launch
 data class AppsDiscoverState(
     val loading: Boolean = true,
     val query: String = "",
+    val appliedQuery: String = "",
+    val searchFocused: Boolean = false,
     val category: String = "all",
     val pricing: String = "all",
     val openSource: Boolean = false,
@@ -30,6 +36,13 @@ data class AppsDiscoverState(
     val items: List<HeikaAppItem> = emptyList(),
     val curatedPool: List<HeikaAppItem> = emptyList(),
     val total: Int = 0,
+    val unfilteredQueryTotal: Int = 0,
+    val facets: AppSearchFacets = AppSearchFacets(),
+    val didYouMean: String? = null,
+    val suggest: AppSuggestResult = AppSuggestResult(),
+    val recentSearches: List<String> = emptyList(),
+    val savedPresets: List<SavedFilterPreset> = emptyList(),
+    val notice: String? = null,
     val compareItems: List<HeikaAppItem> = emptyList(),
     val compareOpen: Boolean = false,
     val filterSheetOpen: Boolean = false,
@@ -39,7 +52,14 @@ data class AppsDiscoverState(
     val collectionsBusy: Boolean = false,
     val acquiredSlugs: Set<String> = emptySet(),
     val error: String? = null,
-)
+) {
+    val activeFilterCount: Int
+        get() = (if (category != "all") 1 else 0) +
+            platforms.size +
+            channels.size +
+            (if (pricing != "all") 1 else 0) +
+            (if (openSource) 1 else 0)
+}
 
 @HiltViewModel
 class AppsDiscoverViewModel @Inject constructor(
@@ -49,35 +69,91 @@ class AppsDiscoverViewModel @Inject constructor(
     private val _state = MutableStateFlow(AppsDiscoverState())
     val state: StateFlow<AppsDiscoverState> = _state.asStateFlow()
 
+    private var loadJob: Job? = null
+    private var suggestJob: Job? = null
+
     fun initParams(query: String, category: String, sort: String, openSource: Boolean, channel: String) {
+        val cleanQ = query.trim()
+        val effectiveSort = sort.ifBlank { if (cleanQ.isNotBlank()) "relevance" else "latest" }
         _state.update {
             it.copy(
-                query = query,
+                query = cleanQ,
+                appliedQuery = cleanQ,
                 category = category.ifBlank { "all" },
-                sort = sort.ifBlank { "latest" },
+                sort = effectiveSort,
                 openSource = openSource,
                 channels = if (channel.isNotBlank()) setOf(channel) else emptySet(),
                 acquiredSlugs = local.acquiredSlugs(),
+                recentSearches = local.recentSearches(),
+                savedPresets = local.savedFilterPresets(),
             )
         }
         load()
-        loadCuratedPool()
+        loadSuggest(cleanQ, immediate = true)
     }
 
     fun refreshLocal() {
-        _state.update { it.copy(acquiredSlugs = local.acquiredSlugs()) }
+        _state.update {
+            it.copy(
+                acquiredSlugs = local.acquiredSlugs(),
+                recentSearches = local.recentSearches(),
+                savedPresets = local.savedFilterPresets(),
+            )
+        }
     }
 
-    fun updateQuery(q: String) = _state.update { it.copy(query = q) }
+    fun setSearchFocused(focused: Boolean) {
+        _state.update { it.copy(searchFocused = focused) }
+        if (focused) {
+            loadSuggest(_state.value.query, immediate = _state.value.query.isBlank())
+        }
+    }
 
-    fun submitSearch() {
-        val q = _state.value.query.trim()
+    fun updateQuery(q: String) {
+        _state.update { it.copy(query = q) }
+        loadSuggest(q, immediate = q.isBlank())
+    }
+
+    fun submitSearch(overrideQuery: String? = null) {
+        val q = (overrideQuery ?: _state.value.query).trim()
         if (q.isNotBlank()) local.addRecentSearch(q)
+        _state.update {
+            val nextSort = if (q.isNotBlank()) "relevance" else if (it.sort == "relevance") "latest" else it.sort
+            it.copy(
+                query = q,
+                appliedQuery = q,
+                sort = nextSort,
+                searchFocused = false,
+                recentSearches = local.recentSearches(),
+            )
+        }
         load()
     }
 
+    fun clearQuery() {
+        _state.update {
+            it.copy(
+                query = "",
+                appliedQuery = "",
+                sort = if (it.sort == "relevance") "latest" else it.sort,
+            )
+        }
+        load()
+        loadSuggest("", immediate = true)
+    }
+
+    fun removeRecentSearch(word: String) {
+        local.removeRecentSearch(word)
+        _state.update { it.copy(recentSearches = local.recentSearches()) }
+    }
+
+    fun clearRecentSearches() {
+        local.clearRecentSearches()
+        _state.update { it.copy(recentSearches = emptyList()) }
+    }
+
     fun selectCategory(slug: String) {
-        _state.update { it.copy(category = slug) }
+        _state.update { it.copy(category = slug, searchFocused = false) }
         load()
     }
 
@@ -88,6 +164,11 @@ class AppsDiscoverViewModel @Inject constructor(
 
     fun selectPricing(pricing: String) {
         _state.update { it.copy(pricing = pricing) }
+        load()
+    }
+
+    fun toggleFreeOnly() {
+        _state.update { it.copy(pricing = if (it.pricing == "free") "all" else "free") }
         load()
     }
 
@@ -112,24 +193,102 @@ class AppsDiscoverViewModel @Inject constructor(
         load()
     }
 
+    fun clearFiltersOnly() {
+        _state.update {
+            it.copy(
+                category = "all",
+                pricing = "all",
+                openSource = false,
+                platforms = emptySet(),
+                channels = emptySet(),
+            )
+        }
+        load()
+    }
+
     fun resetFilters() {
         _state.update {
             it.copy(
                 query = "",
+                appliedQuery = "",
                 category = "all",
                 pricing = "all",
                 openSource = false,
                 platforms = emptySet(),
                 channels = emptySet(),
                 sort = "latest",
+                searchFocused = false,
             )
         }
         load()
     }
 
+    fun saveCurrentPreset() {
+        val s = _state.value
+        if (s.activeFilterCount == 0) return
+        val parts = mutableListOf<String>()
+        if (s.openSource) parts += "开源"
+        when (s.pricing) {
+            "free" -> parts += "免费"
+            "freemium" -> parts += "增值"
+            "paid" -> parts += "付费"
+        }
+        if (s.category != "all") {
+            parts += s.categories.firstOrNull { it.slug == s.category }?.name ?: s.category
+        }
+        if (s.platforms.isNotEmpty()) {
+            parts += s.platforms.take(2).joinToString("/") { it.replaceFirstChar(Char::uppercase) }
+        }
+        if (s.channels.isNotEmpty()) {
+            val chLabel = when (s.channels.first()) {
+                "web_app" -> "即开即用"
+                "heika_hosted" -> "黑卡托管"
+                "github" -> "GitHub"
+                "wechat_miniprogram" -> "小程序"
+                "agent_platform" -> "Agent"
+                else -> s.channels.first()
+            }
+            parts += chLabel
+        }
+        val label = parts.take(2).joinToString(" · ").ifBlank { "常用筛选" }
+        val id = "${s.category}|${s.pricing}|${if (s.openSource) 1 else 0}|${s.platforms.sorted().joinToString(",")}|${s.channels.sorted().joinToString(",")}"
+        val next = local.saveFilterPreset(
+            SavedFilterPreset(
+                id = id,
+                label = label,
+                category = s.category,
+                pricing = s.pricing,
+                openSource = s.openSource,
+                platforms = s.platforms,
+                channels = s.channels,
+            ),
+        )
+        _state.update { it.copy(savedPresets = next, notice = "已保存常用筛选「$label」") }
+    }
+
+    fun applyPreset(preset: SavedFilterPreset) {
+        _state.update {
+            it.copy(
+                category = preset.category,
+                pricing = preset.pricing,
+                openSource = preset.openSource,
+                platforms = preset.platforms,
+                channels = preset.channels,
+            )
+        }
+        load()
+    }
+
+    fun deletePreset(id: String) {
+        val next = local.deleteFilterPreset(id)
+        _state.update { it.copy(savedPresets = next) }
+    }
+
+    fun clearNotice() = _state.update { it.copy(notice = null) }
+
     fun setViewMode(mode: String) = _state.update { it.copy(viewMode = mode) }
     fun toggleCuratedCollapsed() = _state.update { it.copy(curatedCollapsed = !it.curatedCollapsed) }
-    fun setFilterSheetOpen(open: Boolean) = _state.update { it.copy(filterSheetOpen = open) }
+    fun setFilterSheetOpen(open: Boolean) = _state.update { it.copy(filterSheetOpen = open, searchFocused = false) }
     fun setCompareOpen(open: Boolean) = _state.update { it.copy(compareOpen = open) }
 
     fun toggleCompare(app: HeikaAppItem) {
@@ -140,20 +299,32 @@ class AppsDiscoverViewModel @Inject constructor(
             } else {
                 (current.compareItems + app).take(3)
             }
-            current.copy(compareItems = next)
+            val msg = if (!exists && current.compareItems.size >= 3) "最多同时对比 3 款应用" else null
+            current.copy(compareItems = next, notice = msg ?: current.notice)
         }
     }
 
     fun clearCompare() = _state.update { it.copy(compareItems = emptyList(), compareOpen = false) }
 
+    private fun loadSuggest(q: String, immediate: Boolean = false) {
+        suggestJob?.cancel()
+        suggestJob = viewModelScope.launch(HeikaCoroutineGuard) {
+            if (!immediate) delay(160)
+            runCatching { repo.suggest(q) }.onSuccess { res ->
+                _state.update { it.copy(suggest = res) }
+            }
+        }
+    }
+
     fun load() {
         val snap = _state.value
-        viewModelScope.launch(HeikaCoroutineGuard) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch(HeikaCoroutineGuard) {
             _state.update { it.copy(loading = true, error = null) }
             runCatching {
                 repo.list(
                     view = "discover",
-                    query = snap.query.trim(),
+                    query = snap.appliedQuery.trim(),
                     category = if (snap.category == "all") "" else snap.category,
                     pricing = if (snap.pricing == "all") "" else snap.pricing,
                     openSource = snap.openSource,
@@ -168,19 +339,13 @@ class AppsDiscoverViewModel @Inject constructor(
                         categories = if (res.categories.isNotEmpty()) res.categories else it.categories,
                         items = res.items,
                         total = res.total,
+                        unfilteredQueryTotal = res.unfilteredQueryTotal,
+                        facets = res.facets,
+                        didYouMean = res.didYouMean,
                     )
                 }
             }.onFailure { err ->
                 _state.update { it.copy(loading = false, error = err.message ?: "加载失败") }
-            }
-        }
-    }
-
-    private fun loadCuratedPool() {
-        viewModelScope.launch(HeikaCoroutineGuard) {
-            runCatching { repo.list(view = "home") }.onSuccess { res ->
-                val pool = res.sections.flatMap { it.items }.distinctBy { it.id }
-                _state.update { it.copy(curatedPool = pool) }
             }
         }
     }

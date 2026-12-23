@@ -60,6 +60,44 @@ data class AppVersion(
     val createdAt: String = "",
 )
 
+data class AppMatchMeta(
+    val field: String = "",
+    val snippet: String? = null,
+    val highlightTerm: String? = null,
+)
+
+data class AppSearchFacets(
+    val category: Map<String, Int> = emptyMap(),
+    val pricing: Map<String, Int> = emptyMap(),
+    val platform: Map<String, Int> = emptyMap(),
+    val channel: Map<String, Int> = emptyMap(),
+    val openSource: Int = 0,
+)
+
+data class AppSuggestApp(
+    val id: String,
+    val slug: String,
+    val name: String,
+    val tagline: String,
+    val iconUrl: String?,
+    val categoryName: String? = null,
+    val openSource: Boolean = false,
+    val priceCoins: Int = 0,
+)
+
+data class AppSuggestCategory(
+    val slug: String,
+    val name: String,
+    val count: Int,
+)
+
+data class AppSuggestResult(
+    val hotKeywords: List<String> = emptyList(),
+    val hotCategories: List<AppSuggestCategory> = emptyList(),
+    val directApps: List<AppSuggestApp> = emptyList(),
+    val keywords: List<String> = emptyList(),
+)
+
 data class HeikaAppItem(
     val id: String,
     val slug: String,
@@ -91,6 +129,7 @@ data class HeikaAppItem(
     val channels: List<AppChannel>,
     val versions: List<AppVersion>,
     val updatedAt: String = "",
+    val matchMeta: AppMatchMeta? = null,
 )
 
 data class AppSection(val key: String, val title: String, val subtitle: String, val items: List<HeikaAppItem>)
@@ -109,6 +148,9 @@ data class AppsHome(
     val items: List<HeikaAppItem>,
     val total: Int,
     val guestQuota: AppsGuestQuota? = null,
+    val unfilteredQueryTotal: Int = total,
+    val facets: AppSearchFacets = AppSearchFacets(),
+    val didYouMean: String? = null,
 )
 
 data class AppReview(
@@ -362,6 +404,15 @@ class AppsRepository @Inject constructor(
         }
         val data = request(path) ?: JSONObject()
         val gq = data.optJSONObject("guestQuota")
+        val facetsJson = data.optJSONObject("facets")
+        val parsedFacets = AppSearchFacets(
+            category = jsonIntMap(facetsJson?.optJSONObject("category")),
+            pricing = jsonIntMap(facetsJson?.optJSONObject("pricing")),
+            platform = jsonIntMap(facetsJson?.optJSONObject("platform")),
+            channel = jsonIntMap(facetsJson?.optJSONObject("channel")),
+            openSource = facetsJson?.optInt("openSource", 0) ?: 0,
+        )
+        val totalCount = data.optInt("total")
         AppsHome(
             enabled = data.optBoolean("enabled", true),
             categories = data.optJSONArray("categories").jsonObjects().map(::category),
@@ -374,7 +425,7 @@ class AppsRepository @Inject constructor(
                 )
             },
             items = data.optJSONArray("items").jsonObjects().map(::app),
-            total = data.optInt("total"),
+            total = totalCount,
             guestQuota = gq?.let {
                 AppsGuestQuota(
                     used = it.optInt("appAcquireUsed", 0),
@@ -383,6 +434,37 @@ class AppsRepository @Inject constructor(
                     listCapped = it.optBoolean("listCapped", false),
                 )
             },
+            unfilteredQueryTotal = data.optInt("unfilteredQueryTotal", totalCount),
+            facets = parsedFacets,
+            didYouMean = data.optString("didYouMean").takeIf { it.isNotBlank() && it != "null" },
+        )
+    }
+
+    suspend fun suggest(query: String = ""): AppSuggestResult = withContext(Dispatchers.IO) {
+        val path = if (query.isBlank()) "/api/v1/apps/suggest" else "/api/v1/apps/suggest?q=${encode(query.trim())}"
+        val data = request(path) ?: JSONObject()
+        AppSuggestResult(
+            hotKeywords = strings(data.optJSONArray("hotKeywords")),
+            hotCategories = data.optJSONArray("hotCategories").jsonObjects().map {
+                AppSuggestCategory(
+                    slug = it.optString("slug"),
+                    name = it.optString("name"),
+                    count = it.optInt("count", 0),
+                )
+            },
+            directApps = data.optJSONArray("directApps").jsonObjects().map {
+                AppSuggestApp(
+                    id = it.optString("id"),
+                    slug = it.optString("slug"),
+                    name = it.optString("name"),
+                    tagline = it.optString("tagline"),
+                    iconUrl = it.optString("iconUrl").takeIf { s -> s.isNotBlank() && s != "null" },
+                    categoryName = it.optString("categoryName").takeIf { s -> s.isNotBlank() && s != "null" },
+                    openSource = it.optBoolean("isOpenSource"),
+                    priceCoins = it.optInt("priceCoins", 0),
+                )
+            },
+            keywords = strings(data.optJSONArray("keywords")),
         )
     }
 
@@ -733,10 +815,10 @@ class AppsRepository @Inject constructor(
                 )
             },
             series7d = analytics?.optJSONArray("series7d").jsonObjects().map {
-                DevAnalyticsPoint(it.optString("date"), it.optInt("views"), it.optInt("acquisitions"))
+                DevAnalyticsPoint(it.optString("label").ifBlank { it.optString("date") }, it.optInt("views"), it.optInt("acquisitions"))
             },
             series30d = analytics?.optJSONArray("series30d").jsonObjects().map {
-                DevAnalyticsPoint(it.optString("date"), it.optInt("views"), it.optInt("acquisitions"))
+                DevAnalyticsPoint(it.optString("label").ifBlank { it.optString("date") }, it.optInt("views"), it.optInt("acquisitions"))
             },
             storageUsedBytes = devObj.optLong("storage_used_bytes"),
             storageQuotaBytes = devObj.optLong("storage_quota_bytes", 2L * 1024L * 1024L * 1024L),
@@ -1002,7 +1084,25 @@ class AppsRepository @Inject constructor(
             )
         },
         updatedAt = row.optString("updatedAt"),
+        matchMeta = row.optJSONObject("matchMeta")?.let { m ->
+            AppMatchMeta(
+                field = m.optString("field"),
+                snippet = m.optString("snippet").takeIf { it.isNotBlank() && it != "null" },
+                highlightTerm = m.optString("highlightTerm").takeIf { it.isNotBlank() && it != "null" },
+            )
+        },
     )
+
+    private fun jsonIntMap(obj: JSONObject?): Map<String, Int> {
+        if (obj == null) return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            out[k] = obj.optInt(k, 0)
+        }
+        return out
+    }
 
     private fun review(row: JSONObject): AppReview {
         var body = row.optString("body")
@@ -1045,25 +1145,36 @@ class AppsRepository @Inject constructor(
     // ---------- 请求 ----------
 
     private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject? {
-        val url = BuildConfig.API_BASE_URL + path
-        var token = auth.currentToken()
-        var response = send(url, method, body, token)
-        if (response.code() == 401 && token != null) {
-            response.body()?.close(); response.errorBody()?.close()
-            val refreshed = auth.retryAfterUnauthorized()
-            if (refreshed != null) {
-                token = refreshed
-                response = send(url, method, body, token)
+        val upperMethod = method.uppercase()
+        suspend fun execute(): JSONObject? {
+            val url = BuildConfig.API_BASE_URL + path
+            var token = auth.currentToken()
+            var response = send(url, upperMethod, body, token)
+            if (response.code() == 401 && token != null) {
+                response.body()?.close(); response.errorBody()?.close()
+                val refreshed = auth.retryAfterUnauthorized()
+                if (refreshed != null) {
+                    token = refreshed
+                    response = send(url, upperMethod, body, token)
+                }
             }
+            val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
+            val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
+            if (!response.isSuccessful) {
+                val message = sequenceOf("error", "message", "details").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
+                throw IOException(message ?: "应用中心暂时不可用（HTTP ${response.code()}）")
+            }
+            if (upperMethod != "GET") {
+                NativeSwrCache.invalidatePrefix("/api/v1/apps")
+            }
+            val data = if (root.has("data") && !root.isNull("data")) root.opt("data") else root
+            return data as? JSONObject
         }
-        val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
-        val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
-        if (!response.isSuccessful) {
-            val message = sequenceOf("error", "message", "details").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
-            throw IOException(message ?: "应用中心暂时不可用（HTTP ${response.code()}）")
+        if (upperMethod == "GET") {
+            val userScope = auth.current()?.userId ?: "anon"
+            return NativeSwrCache.dedupeInflight("apps:GET:$userScope:$path") { execute() }
         }
-        val data = if (root.has("data") && !root.isNull("data")) root.opt("data") else root
-        return data as? JSONObject
+        return execute()
     }
 
     private suspend fun send(url: String, method: String, body: JSONObject?, token: String?): Response<ResponseBody> {

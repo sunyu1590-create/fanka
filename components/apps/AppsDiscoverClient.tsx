@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { resolveCuratedCover, useCuratedPrefs, type SearchCuratedModuleKey } from "@/lib/apps-curated-prefs";
 import { cloudFetch } from "@/lib/cloud";
 import AppsShell from "./AppsShell";
 import type { CompareAppItem } from "./AppCompareModal";
@@ -12,29 +11,69 @@ import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDra
 const AppCollectionsPanel = dynamic(() => import("./AppCollectionsDrawer"), { ssr: false });
 const AppCompareModal = dynamic(() => import("./AppCompareModal"), { ssr: false });
 import { AppImage } from "./AppImage";
-import { IosSwitch } from "./IosSwitch";
 import {
   IpApplication,
-  IpArrowDown,
-  IpArrowUp,
   IpBookmark,
   IpCertified,
-  IpChevronDown,
-  IpChevronUp,
   IpClose,
   IpFilter,
   IpHistory,
   IpList,
   IpRefresh,
   IpSearch,
-  IpSettingConfig,
   IpSparkles,
-  IpStar,
-  IpUndo,
 } from "./IconParkIcons";
 import type { AppCardItem } from "./AppsHomeClient";
 
 const RECENT_KEY = "heika-apps-recent-searches";
+const PRESETS_KEY = "heika-apps-filter-presets-v1";
+
+type MatchMeta = {
+  field: "name" | "tagline" | "developer" | "category" | "description" | "alias" | "fuzzy";
+  snippet?: string;
+  highlightTerm?: string;
+};
+
+type DiscoverAppItem = AppCardItem & {
+  matchMeta?: MatchMeta;
+};
+
+type FacetsState = {
+  category: Record<string, number>;
+  pricing: Record<string, number>;
+  platform: Record<string, number>;
+  channel: Record<string, number>;
+  openSource: number;
+};
+
+type SuggestApp = {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  iconUrl: string | null;
+  categoryName: string | null;
+  isOpenSource: boolean;
+  priceCoins: number;
+  matchMeta: MatchMeta | null;
+};
+
+type SuggestData = {
+  hotKeywords: string[];
+  hotCategories: { slug: string; name: string; count: number }[];
+  directApps: SuggestApp[];
+  keywords: string[];
+};
+
+type FilterPreset = {
+  id: string;
+  label: string;
+  category: string;
+  pricing: string;
+  openSource: boolean;
+  platforms: string[];
+  channels: string[];
+};
 
 const PLATFORM_OPTIONS = [
   { value: "web", label: "Web" },
@@ -53,12 +92,20 @@ const CHANNEL_OPTIONS = [
   { value: "agent_platform", label: "Agent 平台" },
 ];
 
-const SORT_OPTIONS = [
+const BASE_SORT_OPTIONS = [
   { value: "latest", label: "最新发布" },
   { value: "popular", label: "最多获取" },
   { value: "rating", label: "最高评分" },
   { value: "featured", label: "编辑精选" },
 ];
+
+const EMPTY_FACETS: FacetsState = {
+  category: {},
+  pricing: {},
+  platform: {},
+  channel: {},
+  openSource: 0,
+};
 
 function detectLocalPlatform(): { key: string; label: string } | null {
   if (typeof navigator === "undefined") return null;
@@ -71,52 +118,87 @@ function detectLocalPlatform(): { key: string; label: string } | null {
   return null;
 }
 
+function HighlightText({ text, term }: { text: string; term?: string }) {
+  const clean = (term || "").trim();
+  if (!clean || !text) return <>{text}</>;
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  try {
+    const regex = new RegExp(`(${escaped})`, "ig");
+    const parts = text.split(regex);
+    if (parts.length <= 1) return <>{text}</>;
+    return (
+      <>
+        {parts.map((part, i) =>
+          part.toLowerCase() === clean.toLowerCase() ? (
+            <mark key={i} className="apc-hl">
+              {part}
+            </mark>
+          ) : (
+            <Fragment key={i}>{part}</Fragment>
+          ),
+        )}
+      </>
+    );
+  } catch {
+    return <>{text}</>;
+  }
+}
+
 export default function AppsDiscoverClient() {
   const searchParams = useSearchParams();
   const suffix = searchParams?.get("app") === "1" ? "?app=1" : "";
-  const { prefs, updatePrefs, reset } = useCuratedPrefs();
 
-  const [query, setQuery] = useState(() => searchParams?.get("q") || "");
-  const [appliedQuery, setAppliedQuery] = useState(() => searchParams?.get("q") || "");
+  const initQ = searchParams?.get("q") || "";
+  const [query, setQuery] = useState(initQ);
+  const [appliedQuery, setAppliedQuery] = useState(initQ);
   const [category, setCategory] = useState(() => searchParams?.get("category") || "all");
   const [platforms, setPlatforms] = useState<string[]>(() => (searchParams?.get("platform") || "").split(",").filter(Boolean));
   const [pricing, setPricing] = useState(() => searchParams?.get("pricing") || "all");
   const [channels, setChannels] = useState<string[]>(() => (searchParams?.get("channel") || "").split(",").filter(Boolean));
   const [openSourceOnly, setOpenSourceOnly] = useState(() => searchParams?.get("openSource") === "1");
-  const [sort, setSort] = useState(() => searchParams?.get("sort") || "latest");
+  const [sort, setSort] = useState(() => searchParams?.get("sort") || (initQ ? "relevance" : "latest"));
   const [page, setPage] = useState(() => Math.max(1, Number(searchParams?.get("page")) || 1));
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [curatedConfigOpen, setCuratedConfigOpen] = useState(false);
 
   const [categories, setCategories] = useState<{ slug: string; name: string }[]>([]);
-  const [items, setItems] = useState<AppCardItem[]>([]);
-  const [curatedPool, setCuratedPool] = useState<AppCardItem[]>([]);
+  const [items, setItems] = useState<DiscoverAppItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [unfilteredQueryTotal, setUnfilteredQueryTotal] = useState(0);
+  const [facets, setFacets] = useState<FacetsState>(EMPTY_FACETS);
+  const [didYouMean, setDidYouMean] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [compareItems, setCompareItems] = useState<CompareAppItem[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"list" | "card">("list");
-  const [curatedCollapsed, setCuratedCollapsed] = useState(false);
   const [bookmarkSlug, setBookmarkSlug] = useState<string | null>(null);
   const [quickAcquireApp, setQuickAcquireApp] = useState<AppCardItem | null>(null);
   const [acquiredMap, setAcquiredMap] = useState<Record<string, { acquiredAt?: string }>>({});
   const [discoverNotice, setDiscoverNotice] = useState("");
   const [error, setError] = useState("");
-  const [recent, setRecent] = useState<string[]>([]);
-  const abortRef = useRef<AbortController | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const lastQueryRef = useRef<string>(appliedQuery);
 
-  const auditMode = prefs.audit.enableCuratedPreview || prefs.audit.showCuratedBadgeOverlay;
+  // Search UX state: history, presets, focus panel & live suggest
+  const [recent, setRecent] = useState<string[]>([]);
+  const [presets, setPresets] = useState<FilterPreset[]>([]);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [suggest, setSuggest] = useState<SuggestData>({ hotKeywords: [], hotCategories: [], directApps: [], keywords: [] });
+  const [localPlatform, setLocalPlatform] = useState<{ key: string; label: string } | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchWrapRef = useRef<HTMLDivElement | null>(null);
+  const lastQueryRef = useRef<string>(appliedQuery);
 
   useEffect(() => {
     setAcquiredMap(readAcquiredSlugMap());
+    setLocalPlatform(detectLocalPlatform());
     try {
       const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-      if (Array.isArray(saved)) setRecent(saved.filter((x) => typeof x === "string").slice(0, 6));
+      if (Array.isArray(saved)) setRecent(saved.filter((x) => typeof x === "string").slice(0, 8));
+      const savedPresets = JSON.parse(localStorage.getItem(PRESETS_KEY) || "[]");
+      if (Array.isArray(savedPresets)) setPresets(savedPresets.slice(0, 4));
       const savedView = localStorage.getItem("heika-apps-discover-view-v1");
       if (savedView === "card" || savedView === "list") setViewMode(savedView);
-      if (localStorage.getItem("heika-apps-curated-collapsed-v1") === "1") setCuratedCollapsed(true);
     } catch {
       /* ignore */
     }
@@ -128,6 +210,19 @@ export default function AppsDiscoverClient() {
     return () => window.clearTimeout(t);
   }, [discoverNotice]);
 
+  // Close suggest panel on outside click
+  useEffect(() => {
+    if (!searchFocused) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [searchFocused]);
+
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -135,13 +230,15 @@ export default function AppsDiscoverClient() {
           setDrawerOpen(false);
           return;
         }
-        if (curatedConfigOpen) {
-          setCuratedConfigOpen(false);
+        if (searchFocused) {
+          setSearchFocused(false);
+          searchInputRef.current?.blur();
           return;
         }
         if (document.activeElement === searchInputRef.current && query) {
           setQuery("");
           setAppliedQuery("");
+          setSort("latest");
           setPage(1);
         }
         return;
@@ -155,39 +252,37 @@ export default function AppsDiscoverClient() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen, curatedConfigOpen, query]);
+  }, [drawerOpen, searchFocused, query]);
 
+  // Live debounced suggest & hot keywords
   useEffect(() => {
-    if (!prefs.searchCurated.enabled) {
-      setCuratedPool([]);
-      return;
-    }
-    let active = true;
-    (async () => {
+    const timer = window.setTimeout(async () => {
+      suggestAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      suggestAbortRef.current = ctrl;
       try {
-        const res = await cloudFetch("/api/v1/apps?view=home", { cache: "no-store" });
+        const qs = new URLSearchParams();
+        if (query.trim()) qs.set("q", query.trim());
+        const res = await cloudFetch(`/api/v1/apps/suggest${qs.toString() ? `?${qs.toString()}` : ""}`, {
+          cache: "no-store",
+          signal: ctrl.signal,
+        });
+        if (!res.ok) return;
         const json = await res.json();
-        if (!active || !res.ok) return;
-        const sections = (json.data?.sections || []) as { items: AppCardItem[] }[];
-        const seen = new Set<string>();
-        const merged: AppCardItem[] = [];
-        for (const sec of sections) {
-          for (const it of sec.items || []) {
-            if (!seen.has(it.id)) {
-              seen.add(it.id);
-              merged.push(it);
-            }
-          }
+        if (json?.data && !ctrl.signal.aborted) {
+          setSuggest({
+            hotKeywords: json.data.hotKeywords || [],
+            hotCategories: json.data.hotCategories || [],
+            directApps: json.data.directApps || [],
+            keywords: json.data.keywords || [],
+          });
         }
-        setCuratedPool(merged);
       } catch {
         /* ignore */
       }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [prefs.searchCurated.enabled]);
+    }, query.trim() ? 160 : 0);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -200,7 +295,7 @@ export default function AppsDiscoverClient() {
       setPricing(sp.get("pricing") || "all");
       setChannels((sp.get("channel") || "").split(",").filter(Boolean));
       setOpenSourceOnly(sp.get("openSource") === "1");
-      setSort(sp.get("sort") || "latest");
+      setSort(sp.get("sort") || (nextQ ? "relevance" : "latest"));
       setPage(Math.max(1, Number(sp.get("page")) || 1));
     };
     window.addEventListener("popstate", onPopState);
@@ -228,6 +323,9 @@ export default function AppsDiscoverClient() {
       setCategories(json.data?.categories || []);
       setItems(json.data?.items || []);
       setTotal(json.data?.total || 0);
+      setUnfilteredQueryTotal(json.data?.unfilteredQueryTotal ?? json.data?.total ?? 0);
+      setFacets(json.data?.facets || EMPTY_FACETS);
+      setDidYouMean(json.data?.didYouMean || null);
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") return;
       setError(e instanceof Error ? e.message : "加载失败");
@@ -246,7 +344,7 @@ export default function AppsDiscoverClient() {
       if (pricing !== "all") urlQs.set("pricing", pricing);
       if (channels.length) urlQs.set("channel", channels.join(","));
       if (openSourceOnly) urlQs.set("openSource", "1");
-      if (sort !== "latest") urlQs.set("sort", sort);
+      if (sort !== (appliedQuery ? "relevance" : "latest")) urlQs.set("sort", sort);
       if (page > 1) urlQs.set("page", String(page));
       const nextUrl = `${window.location.pathname}${urlQs.toString() ? `?${urlQs.toString()}` : ""}`;
       if (lastQueryRef.current !== appliedQuery) {
@@ -262,11 +360,15 @@ export default function AppsDiscoverClient() {
 
   const submitSearch = (qText: string) => {
     const clean = qText.trim();
+    setQuery(clean);
     setPage(1);
     setAppliedQuery(clean);
+    setSort(clean ? "relevance" : sort === "relevance" ? "latest" : sort);
+    setSearchFocused(false);
+    searchInputRef.current?.blur();
     if (clean) {
       const lower = clean.toLowerCase();
-      const next = [clean, ...recent.filter((r) => r.toLowerCase() !== lower)].slice(0, 6);
+      const next = [clean, ...recent.filter((r) => r.toLowerCase() !== lower)].slice(0, 8);
       setRecent(next);
       try {
         localStorage.setItem(RECENT_KEY, JSON.stringify(next));
@@ -276,16 +378,39 @@ export default function AppsDiscoverClient() {
     }
   };
 
-  const resetFilters = () => {
-    setQuery("");
-    setAppliedQuery("");
+  const removeRecentItem = (word: string) => {
+    const next = recent.filter((r) => r !== word);
+    setRecent(next);
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const clearRecent = () => {
+    setRecent([]);
+    try {
+      localStorage.removeItem(RECENT_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const clearFiltersOnly = () => {
     setCategory("all");
     setPlatforms([]);
     setPricing("all");
     setChannels([]);
     setOpenSourceOnly(false);
-    setSort("latest");
     setPage(1);
+  };
+
+  const resetFilters = () => {
+    setQuery("");
+    setAppliedQuery("");
+    clearFiltersOnly();
+    setSort("latest");
   };
 
   const toggleValue = (list: string[], val: string, setter: (next: string[]) => void) => {
@@ -293,68 +418,70 @@ export default function AppsDiscoverClient() {
     setPage(1);
   };
 
-  const moveCuratedModule = (idx: number, dir: -1 | 1) => {
-    updatePrefs((prev) => {
-      const mods = [...prev.searchCurated.modules];
-      const target = idx + dir;
-      if (target < 0 || target >= mods.length) return prev;
-      [mods[idx], mods[target]] = [mods[target], mods[idx]];
-      return { ...prev, searchCurated: { ...prev.searchCurated, modules: mods } };
-    });
-  };
-
-  const toggleCuratedModule = (key: SearchCuratedModuleKey) => {
-    updatePrefs((prev) => ({
-      ...prev,
-      searchCurated: {
-        ...prev.searchCurated,
-        modules: prev.searchCurated.modules.map((m) => (m.key === key ? { ...m, enabled: !m.enabled } : m)),
-      },
-    }));
-  };
-
-  const curatedModulesData = useMemo(() => {
-    const pool = curatedPool.length ? curatedPool : items;
-    const perGroup = prefs.searchCurated.perGroup;
-    return prefs.searchCurated.modules
-      .filter((m) => m.enabled)
-      .map((m) => {
-        let list: AppCardItem[] = [];
-        if (m.key === "editor_picks") {
-          const featured = pool.filter((x) => x.featured);
-          list = (featured.length ? featured : pool).slice(0, perGroup);
-        } else if (m.key === "high_rated") {
-          list = [...pool].sort((a, b) => (b.ratingAverage || 0) - (a.ratingAverage || 0)).slice(0, perGroup);
-        } else {
-          const os = pool.filter((x) => x.isOpenSource);
-          list = (os.length ? os : pool).slice(0, perGroup);
-        }
-        return { ...m, items: list };
-      })
-      .filter((g) => g.items.length > 0);
-  }, [curatedPool, items, prefs.searchCurated]);
-
-  const relatedCuratedMatches = useMemo(() => {
-    if (!appliedQuery) return [];
-    const q = appliedQuery.toLowerCase();
-    return curatedPool
-      .filter((x) => x.featured && (x.name.toLowerCase().includes(q) || (x.tagline || "").toLowerCase().includes(q)))
-      .slice(0, 3);
-  }, [appliedQuery, curatedPool]);
-
   const advancedCount =
     (category !== "all" ? 1 : 0) + platforms.length + channels.length + (pricing !== "all" ? 1 : 0) + (openSourceOnly ? 1 : 0);
 
-  const [localPlatform, setLocalPlatform] = useState<{ key: string; label: string } | null>(null);
-  useEffect(() => {
-    setLocalPlatform(detectLocalPlatform());
-  }, []);
   const isLocalPlatformSelected = Boolean(localPlatform && platforms.includes(localPlatform.key));
+  const isInstantWebSelected = channels.includes("web_app");
+
+  const saveCurrentPreset = () => {
+    if (advancedCount === 0) return;
+    const parts: string[] = [];
+    if (openSourceOnly) parts.push("开源");
+    if (pricing === "free") parts.push("免费");
+    else if (pricing === "paid") parts.push("付费");
+    else if (pricing === "freemium") parts.push("增值");
+    if (category !== "all") {
+      const cName = categories.find((c) => c.slug === category)?.name || category;
+      parts.push(cName);
+    }
+    if (platforms.length) {
+      parts.push(platforms.map((p) => PLATFORM_OPTIONS.find((o) => o.value === p)?.label || p).slice(0, 2).join("/"));
+    }
+    if (channels.length) {
+      parts.push(channels.map((c) => CHANNEL_OPTIONS.find((o) => o.value === c)?.label || c).slice(0, 1).join("/"));
+    }
+    const label = parts.slice(0, 2).join(" · ") || "常用筛选";
+    const id = `${category}|${pricing}|${openSourceOnly ? 1 : 0}|${[...platforms].sort().join(",")}|${[...channels].sort().join(",")}`;
+    const next: FilterPreset[] = [
+      { id, label, category, pricing, openSource: openSourceOnly, platforms: [...platforms], channels: [...channels] },
+      ...presets.filter((p) => p.id !== id),
+    ].slice(0, 4);
+    setPresets(next);
+    try {
+      localStorage.setItem(PRESETS_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+    setDiscoverNotice(`已保存常用筛选「${label}」`);
+  };
+
+  const applyPreset = (p: FilterPreset) => {
+    setCategory(p.category);
+    setPricing(p.pricing);
+    setOpenSourceOnly(p.openSource);
+    setPlatforms(p.platforms);
+    setChannels(p.channels);
+    setPage(1);
+  };
+
+  const deletePreset = (id: string) => {
+    const next = presets.filter((p) => p.id !== id);
+    setPresets(next);
+    try {
+      localStorage.setItem(PRESETS_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
 
   const toggleCompareItem = useCallback((item: AppCardItem) => {
     setCompareItems((prev) => {
       if (prev.some((c) => c.id === item.id)) return prev.filter((c) => c.id !== item.id);
-      if (prev.length >= 3) return prev;
+      if (prev.length >= 3) {
+        setDiscoverNotice("最多同时对比 3 款应用");
+        return prev;
+      }
       return [
         ...prev,
         {
@@ -379,17 +506,75 @@ export default function AppsDiscoverClient() {
     try {
       const raw = JSON.parse(sessionStorage.getItem("heika-apps-compare") || "[]");
       if (Array.isArray(raw) && raw.length) setCompareItems(raw.slice(0, 3));
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   useEffect(() => {
-    try { sessionStorage.setItem("heika-apps-compare", JSON.stringify(compareItems)); } catch { /* ignore */ }
+    try {
+      sessionStorage.setItem("heika-apps-compare", JSON.stringify(compareItems));
+    } catch {
+      /* ignore */
+    }
   }, [compareItems]);
+
+  const sortOptions = useMemo(
+    () => (appliedQuery ? [{ value: "relevance", label: "综合相关" }, ...BASE_SORT_OPTIONS] : BASE_SORT_OPTIONS),
+    [appliedQuery],
+  );
+
+  const activeCategoryName = useMemo(
+    () => (category === "all" ? null : categories.find((c) => c.slug === category)?.name || category),
+    [category, categories],
+  );
+
+  const activeFilterChips = useMemo(() => {
+    const chips: { key: string; label: string; onRemove: () => void }[] = [];
+    if (category !== "all") {
+      chips.push({
+        key: `cat:${category}`,
+        label: activeCategoryName || category,
+        onRemove: () => {
+          setCategory("all");
+          setPage(1);
+        },
+      });
+    }
+    if (pricing !== "all") {
+      const pLabel = pricing === "free" ? "免费" : pricing === "freemium" ? "免费+增值" : "付费";
+      chips.push({
+        key: `pricing:${pricing}`,
+        label: pLabel,
+        onRemove: () => {
+          setPricing("all");
+          setPage(1);
+        },
+      });
+    }
+    for (const p of platforms) {
+      const pLabel = PLATFORM_OPTIONS.find((o) => o.value === p)?.label || p;
+      chips.push({
+        key: `plat:${p}`,
+        label: pLabel,
+        onRemove: () => toggleValue(platforms, p, setPlatforms),
+      });
+    }
+    for (const c of channels) {
+      const cLabel = CHANNEL_OPTIONS.find((o) => o.value === c)?.label || c;
+      chips.push({
+        key: `ch:${c}`,
+        label: cLabel,
+        onRemove: () => toggleValue(channels, c, setChannels),
+      });
+    }
+    return chips;
+  }, [category, activeCategoryName, pricing, platforms, channels]);
 
   return (
     <AppsShell>
       <div className="apc-discover-flow">
-        <div className="apc-discover-sticky">
+        <div className="apc-discover-sticky" ref={searchWrapRef}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -397,13 +582,14 @@ export default function AppsDiscoverClient() {
             }}
             className="apc-search-row"
           >
-            <div className="apc-search-box">
+            <div className={`apc-search-box${searchFocused ? " is-focused" : ""}`}>
               <IpSearch size={16} />
               <input
                 ref={searchInputRef}
                 value={query}
+                onFocus={() => setSearchFocused(true)}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索应用、开发者或关键词"
+                placeholder="搜索应用、拼音、开发者或关键词"
                 aria-label="搜索应用"
               />
               {query && (
@@ -413,6 +599,7 @@ export default function AppsDiscoverClient() {
                   onClick={() => {
                     setQuery("");
                     setAppliedQuery("");
+                    if (sort === "relevance") setSort("latest");
                     setPage(1);
                   }}
                   aria-label="清空搜索"
@@ -423,18 +610,228 @@ export default function AppsDiscoverClient() {
             </div>
             <button
               type="button"
-              className="apc-filter-btn"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="打开筛选"
-              title="筛选"
+              className={`apc-filter-btn${advancedCount > 0 ? " has-active" : ""}`}
+              onClick={() => {
+                setSearchFocused(false);
+                setDrawerOpen(true);
+              }}
+              aria-label="打开多维筛选"
+              title="多维筛选"
             >
               <IpFilter size={18} />
-              {advancedCount > 0 && <i className="apc-filter-dot" aria-hidden="true" />}
+              {advancedCount > 0 && <span className="apc-filter-badge">{advancedCount}</span>}
             </button>
           </form>
+
+          {/* 聚焦展开：零态（历史+热搜+分类） / 输入态（应用直达+联想词） */}
+          {searchFocused && (
+            <div className="apc-suggest-panel" role="region" aria-label="搜索建议">
+              {query.trim() ? (
+                <>
+                  {suggest.directApps.length > 0 && (
+                    <div className="apc-suggest-group">
+                      <div className="apc-suggest-head">
+                        <span>应用直达</span>
+                      </div>
+                      <div className="apc-suggest-apps">
+                        {suggest.directApps.map((app) => (
+                          <Link
+                            key={app.id}
+                            href={`/apps/${encodeURIComponent(app.slug)}${suffix}`}
+                            className="apc-suggest-app-row"
+                            onClick={() => setSearchFocused(false)}
+                          >
+                            <AppImage src={app.iconUrl} alt={app.name} squircle fallbackSize={16} style={{ width: 32, height: 32, objectFit: "cover", borderRadius: 8, flexShrink: 0 }} />
+                            <div className="apc-suggest-app-meta">
+                              <strong>
+                                <HighlightText text={app.name} term={query} />
+                              </strong>
+                              <span>{app.tagline || app.categoryName || "直达详情"}</span>
+                            </div>
+                            <span className="apc-suggest-go">直达 →</span>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {suggest.keywords.length > 0 && (
+                    <div className="apc-suggest-group">
+                      <div className="apc-suggest-head">
+                        <span>相关联想</span>
+                      </div>
+                      <div className="apc-suggest-chips">
+                        {suggest.keywords.map((kw) => (
+                          <button key={kw} type="button" className="apc-suggest-chip" onClick={() => submitSearch(kw)}>
+                            <IpSearch size={12} />
+                            <span>
+                              <HighlightText text={kw} term={query} />
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <button type="button" className="apc-suggest-submit" onClick={() => submitSearch(query)}>
+                    搜索「{query.trim()}」全部结果 →
+                  </button>
+                </>
+              ) : (
+                <>
+                  {recent.length > 0 && (
+                    <div className="apc-suggest-group">
+                      <div className="apc-suggest-head">
+                        <span>
+                          <IpHistory size={12} /> 最近搜索
+                        </span>
+                        <button type="button" className="apc-suggest-clear" onClick={clearRecent}>
+                          清空
+                        </button>
+                      </div>
+                      <div className="apc-suggest-chips">
+                        {recent.map((w) => (
+                          <span key={w} className="apc-history-chip">
+                            <button type="button" onClick={() => submitSearch(w)}>
+                              {w}
+                            </button>
+                            <button type="button" className="apc-history-del" onClick={() => removeRecentItem(w)} aria-label={`删除 ${w}`}>
+                              <IpClose size={10} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {suggest.hotKeywords.length > 0 && (
+                    <div className="apc-suggest-group">
+                      <div className="apc-suggest-head">
+                        <span>
+                          <IpSparkles size={12} /> 大家都在搜
+                        </span>
+                      </div>
+                      <div className="apc-suggest-chips">
+                        {suggest.hotKeywords.map((kw) => (
+                          <button key={kw} type="button" className="apc-suggest-chip is-hot" onClick={() => submitSearch(kw)}>
+                            {kw}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {suggest.hotCategories.length > 0 && (
+                    <div className="apc-suggest-group">
+                      <div className="apc-suggest-head">
+                        <span>热门分类</span>
+                      </div>
+                      <div className="apc-suggest-chips">
+                        {suggest.hotCategories.map((c) => (
+                          <button
+                            key={c.slug}
+                            type="button"
+                            className={`apc-suggest-chip${category === c.slug ? " is-active" : ""}`}
+                            onClick={() => {
+                              setCategory(c.slug);
+                              setPage(1);
+                              setSearchFocused(false);
+                            }}
+                          >
+                            {c.name} <em className="apc-chip-count">{c.count}</em>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* 表层单行横向高频快筛条 */}
+          <div className="apc-quick-strip" role="region" aria-label="快捷筛选">
+            {localPlatform && (
+              <button
+                type="button"
+                className={`apc-qpill${isLocalPlatformSelected ? " active" : ""}`}
+                onClick={() => toggleValue(platforms, localPlatform.key, setPlatforms)}
+              >
+                适配 {localPlatform.label}
+                {facets.platform[localPlatform.key] !== undefined && <em>{facets.platform[localPlatform.key]}</em>}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`apc-qpill${openSourceOnly ? " active" : ""}`}
+              onClick={() => {
+                setOpenSourceOnly((v) => !v);
+                setPage(1);
+              }}
+            >
+              开源
+              {facets.openSource > 0 && <em>{facets.openSource}</em>}
+            </button>
+            <button
+              type="button"
+              className={`apc-qpill${isInstantWebSelected ? " active" : ""}`}
+              onClick={() => toggleValue(channels, "web_app", setChannels)}
+            >
+              即开即用
+              {facets.channel.web_app !== undefined && <em>{facets.channel.web_app}</em>}
+            </button>
+            <button
+              type="button"
+              className={`apc-qpill${pricing === "free" ? " active" : ""}`}
+              onClick={() => {
+                setPricing((p) => (p === "free" ? "all" : "free"));
+                setPage(1);
+              }}
+            >
+              免费
+              {facets.pricing.free !== undefined && <em>{facets.pricing.free}</em>}
+            </button>
+            <button
+              type="button"
+              className={`apc-qpill${category !== "all" ? " active" : ""}`}
+              onClick={() => setDrawerOpen(true)}
+            >
+              {activeCategoryName ? `分类：${activeCategoryName}` : "全部分类 ▾"}
+            </button>
+
+            {/* 已保存的常用筛选组合 */}
+            {presets.map((p) => (
+              <span key={p.id} className="apc-preset-pill">
+                <button type="button" onClick={() => applyPreset(p)}>
+                  ★ {p.label}
+                </button>
+                <button type="button" className="apc-preset-del" onClick={() => deletePreset(p.id)} aria-label={`删除预设 ${p.label}`}>
+                  <IpClose size={10} />
+                </button>
+              </span>
+            ))}
+
+            {advancedCount > 0 && (
+              <button type="button" className="apc-qpill is-save" onClick={saveCurrentPreset}>
+                + 存为常用
+              </button>
+            )}
+          </div>
+
+          {/* 已选非表层筛选条件外露条（支持单删与一键清空） */}
+          {activeFilterChips.length > 0 && (
+            <div className="apc-active-chips">
+              {activeFilterChips.map((chip) => (
+                <button key={chip.key} type="button" className="apc-active-chip" onClick={chip.onRemove}>
+                  <span>{chip.label}</span>
+                  <IpClose size={11} />
+                </button>
+              ))}
+              <button type="button" className="apc-active-clear" onClick={clearFiltersOnly}>
+                清空筛选
+              </button>
+            </div>
+          )}
+
           <div className="apc-sort-row">
             <div className="apc-sort-tabs" role="tablist" aria-label="排序方式">
-              {SORT_OPTIONS.map((opt) => (
+              {sortOptions.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
@@ -458,7 +855,11 @@ export default function AppsDiscoverClient() {
                   className={viewMode === "list" ? "active" : ""}
                   onClick={() => {
                     setViewMode("list");
-                    try { localStorage.setItem("heika-apps-discover-view-v1", "list"); } catch { /* ignore */ }
+                    try {
+                      localStorage.setItem("heika-apps-discover-view-v1", "list");
+                    } catch {
+                      /* ignore */
+                    }
                   }}
                   aria-pressed={viewMode === "list"}
                   aria-label="列表视图"
@@ -470,7 +871,11 @@ export default function AppsDiscoverClient() {
                   className={viewMode === "card" ? "active" : ""}
                   onClick={() => {
                     setViewMode("card");
-                    try { localStorage.setItem("heika-apps-discover-view-v1", "card"); } catch { /* ignore */ }
+                    try {
+                      localStorage.setItem("heika-apps-discover-view-v1", "card");
+                    } catch {
+                      /* ignore */
+                    }
                   }}
                   aria-pressed={viewMode === "card"}
                   aria-label="宫格视图"
@@ -520,39 +925,100 @@ export default function AppsDiscoverClient() {
           )
         ) : !items.length ? (
           <div className="apc-empty">
-            <p>暂无匹配应用</p>
-            <button type="button" className="apc-reset-btn" onClick={resetFilters}>
-              重置筛选
-            </button>
+            <p className="apc-empty-title">
+              {appliedQuery ? `未找到与「${appliedQuery}」匹配的应用` : "暂无匹配应用"}
+            </p>
+            {didYouMean && (
+              <button type="button" className="apc-dym-btn" onClick={() => submitSearch(didYouMean)}>
+                你是不是想搜：<strong>{didYouMean}</strong>？
+              </button>
+            )}
+            <div className="apc-empty-actions">
+              {advancedCount > 0 && unfilteredQueryTotal > 0 ? (
+                <button type="button" className="apc-reset-btn is-primary" onClick={clearFiltersOnly}>
+                  移除筛选条件，查看全部 {unfilteredQueryTotal} 款
+                </button>
+              ) : (
+                <button type="button" className="apc-reset-btn" onClick={resetFilters}>
+                  重置搜索与筛选
+                </button>
+              )}
+              <Link
+                href={`/apps/publish${appliedQuery ? `?name=${encodeURIComponent(appliedQuery)}${suffix ? "&app=1" : ""}` : suffix}`}
+                className="apc-reset-btn"
+              >
+                去发布 / 求收录
+              </Link>
+            </div>
           </div>
         ) : viewMode === "list" ? (
           <div className="apc-flat-list">
             {items.map((item) => {
               const isAcquired = Boolean(acquiredMap[item.slug]);
+              const isComparing = compareItems.some((c) => c.id === item.id);
               const meta = [
                 item.isOpenSource ? "开源" : null,
                 item.category?.name || null,
                 item.ratingCount > 0 ? `${item.ratingAverage.toFixed(1)}分` : null,
                 item.acquisitionCount > 0 ? `${item.acquisitionCount} 获取` : "新作",
-              ].filter(Boolean).join(" · ");
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              const showSnippet = Boolean(appliedQuery && item.matchMeta?.snippet && item.matchMeta.field !== "name");
               return (
                 <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apc-flat-row">
                   <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={19} style={{ width: 44, height: 44, objectFit: "cover", flexShrink: 0 }} />
                   <div className="apc-row-main">
-                    <strong>{item.name}{item.developer?.verified && <IpCertified size={13} color="#D4AF37" />}</strong>
+                    <strong>
+                      <HighlightText text={item.name} term={appliedQuery} />
+                      {item.developer?.verified && <IpCertified size={13} color="#D4AF37" />}
+                    </strong>
                     <span>{meta}</span>
+                    {showSnippet && (
+                      <span className="apc-match-snippet">
+                        <HighlightText text={item.matchMeta!.snippet!} term={item.matchMeta?.highlightTerm || appliedQuery} />
+                      </span>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    className={`apc-cta-btn${isAcquired ? " is-open" : ""}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setQuickAcquireApp(item);
-                    }}
-                  >
-                    {isAcquired ? "打开" : item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
-                  </button>
+                  <div className="apc-row-actions">
+                    <button
+                      type="button"
+                      className={`apc-mini-act${isComparing ? " active" : ""}`}
+                      title={isComparing ? "移出对比" : "加入对比"}
+                      aria-label={isComparing ? "移出对比" : "加入对比"}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleCompareItem(item);
+                      }}
+                    >
+                      {isComparing ? "已比" : "对比"}
+                    </button>
+                    <button
+                      type="button"
+                      className="apc-mini-icon-act"
+                      title="加入装机清单"
+                      aria-label="加入装机清单"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setBookmarkSlug(item.slug);
+                      }}
+                    >
+                      <IpBookmark size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`apc-cta-btn${isAcquired ? " is-open" : ""}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setQuickAcquireApp(item);
+                      }}
+                    >
+                      {isAcquired ? "打开" : item.priceCoins > 0 ? `${item.priceCoins} 黑卡币` : "获取"}
+                    </button>
+                  </div>
                 </Link>
               );
             })}
@@ -562,7 +1028,9 @@ export default function AppsDiscoverClient() {
             {items.map((item) => (
               <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apc-icon-cell">
                 <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={22} style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 10 }} />
-                <span>{item.name}</span>
+                <span>
+                  <HighlightText text={item.name} term={appliedQuery} />
+                </span>
               </Link>
             ))}
           </div>
@@ -570,104 +1038,39 @@ export default function AppsDiscoverClient() {
 
         {!loading && !error && items.length > 0 && total > 16 && (
           <div className="apc-pager">
-            <button type="button" disabled={page <= 1} onClick={() => { setPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => {
+                setPage((p) => Math.max(1, p - 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
               上一页
             </button>
-            <span>{page} / {Math.ceil(total / 16)}</span>
-            <button type="button" disabled={page * 16 >= total} onClick={() => { setPage((p) => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+            <span>
+              {page} / {Math.ceil(total / 16)}
+            </span>
+            <button
+              type="button"
+              disabled={page * 16 >= total}
+              onClick={() => {
+                setPage((p) => p + 1);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
               下一页
             </button>
           </div>
         )}
       </div>
 
-      {curatedConfigOpen && (
-        <div className="apps-drawer-backdrop" onClick={() => setCuratedConfigOpen(false)} role="dialog" aria-modal="true" aria-label="精选栏设置">
-          <div className="apps-drawer-sheet" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong style={{ fontSize: 15.5, fontWeight: 600 }}>精选栏设置</strong>
-              <button type="button" className="apps-icon-btn" onClick={() => setCuratedConfigOpen(false)} aria-label="关闭设置">
-                <IpClose size={15} />
-              </button>
-            </div>
-
-            <div className="apps-toggle-row">
-              <strong style={{ fontSize: 13.5, fontWeight: 500 }}>显示搜索页精选栏</strong>
-              <IosSwitch
-                checked={prefs.searchCurated.enabled}
-                onChange={(checked) => updatePrefs((prev) => ({ ...prev, searchCurated: { ...prev.searchCurated, enabled: checked } }))}
-                ariaLabel="显示搜索页精选栏"
-              />
-            </div>
-
-            <div className="apps-field">
-              <span className="apps-label">子模块与顺序</span>
-              <div style={{ display: "grid", gap: 8 }}>
-                {prefs.searchCurated.modules.map((mod, idx) => (
-                  <div key={mod.key} className="apps-toggle-row">
-                    <span style={{ fontSize: 13.5, fontWeight: 500 }}>{mod.label}</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <button
-                        type="button"
-                        className="apps-icon-btn"
-                        disabled={idx === 0}
-                        onClick={() => moveCuratedModule(idx, -1)}
-                        aria-label={`上移${mod.label}`}
-                        style={{ width: 28, height: 28 }}
-                      >
-                        <IpArrowUp size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="apps-icon-btn"
-                        disabled={idx === prefs.searchCurated.modules.length - 1}
-                        onClick={() => moveCuratedModule(idx, 1)}
-                        aria-label={`下移${mod.label}`}
-                        style={{ width: 28, height: 28 }}
-                      >
-                        <IpArrowDown size={13} />
-                      </button>
-                      <IosSwitch checked={mod.enabled} onChange={() => toggleCuratedModule(mod.key)} ariaLabel={`启用${mod.label}`} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="apps-field">
-              <span className="apps-label">每组数量</span>
-              <div style={{ display: "flex", gap: 8 }}>
-                {([2, 4, 6] as const).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className={prefs.searchCurated.perGroup === n ? "apps-btn-primary" : "apps-btn-ghost"}
-                    style={{ flex: 1, padding: "7px 0", fontSize: 12.5 }}
-                    onClick={() => updatePrefs((prev) => ({ ...prev, searchCurated: { ...prev.searchCurated, perGroup: n } }))}
-                  >
-                    {n} 项
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
-              <button type="button" className="apps-btn-ghost" onClick={reset}>
-                <IpUndo size={13} /> 恢复默认
-              </button>
-              <button type="button" className="apps-btn-primary" onClick={() => setCuratedConfigOpen(false)}>
-                完成
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+      {/* 全维分面筛选抽屉（带实时命中数） */}
       {drawerOpen && (
-        <div className="apps-drawer-backdrop" onClick={() => setDrawerOpen(false)} role="dialog" aria-modal="true" aria-label="高级筛选">
+        <div className="apps-drawer-backdrop" onClick={() => setDrawerOpen(false)} role="dialog" aria-modal="true" aria-label="多维筛选">
           <div className="apps-drawer-sheet" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong style={{ fontSize: 15.5, fontWeight: 600 }}>筛选</strong>
+              <strong style={{ fontSize: 15.5, fontWeight: 600 }}>多维筛选</strong>
               <button type="button" className="apps-icon-btn" onClick={() => setDrawerOpen(false)} aria-label="关闭筛选">
                 <IpClose size={15} />
               </button>
@@ -686,80 +1089,130 @@ export default function AppsDiscoverClient() {
                 >
                   全部
                 </button>
-                {categories.map((c) => (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    className={`apps-pill${category === c.slug ? " active" : ""}`}
-                    onClick={() => {
-                      setCategory(c.slug);
-                      setPage(1);
-                    }}
-                  >
-                    {c.name}
-                  </button>
-                ))}
+                {categories.map((c) => {
+                  const cnt = facets.category[c.slug] ?? 0;
+                  const active = category === c.slug;
+                  return (
+                    <button
+                      key={c.slug}
+                      type="button"
+                      className={`apps-pill${active ? " active" : ""}${!active && cnt === 0 ? " is-zero" : ""}`}
+                      onClick={() => {
+                        setCategory(c.slug);
+                        setPage(1);
+                      }}
+                    >
+                      {c.name} <em className="apc-facet-cnt">{cnt}</em>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
-              <span className="apps-label">价格</span>
+              <span className="apps-label">定价与开源</span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {([
-                  ["all", "全部"],
-                  ["free", "免费"],
-                  ["freemium", "免费+增值"],
-                  ["paid", "付费"],
-                ] as const).map(([v, l]) => (
-                  <button
-                    key={v}
-                    type="button"
-                    className={`apps-pill${pricing === v ? " active" : ""}`}
-                    onClick={() => {
-                      setPricing(v);
-                      setPage(1);
-                    }}
-                  >
-                    {l}
-                  </button>
-                ))}
+                {(
+                  [
+                    ["all", "全部"],
+                    ["free", "免费"],
+                    ["freemium", "免费+增值"],
+                    ["paid", "付费"],
+                  ] as const
+                ).map(([v, l]) => {
+                  const cnt = v === "all" ? null : (facets.pricing[v] ?? 0);
+                  const active = pricing === v;
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      className={`apps-pill${active ? " active" : ""}${!active && cnt === 0 ? " is-zero" : ""}`}
+                      onClick={() => {
+                        setPricing(v);
+                        setPage(1);
+                      }}
+                    >
+                      {l} {cnt !== null && <em className="apc-facet-cnt">{cnt}</em>}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  className={`apps-pill${openSourceOnly ? " active" : ""}${!openSourceOnly && facets.openSource === 0 ? " is-zero" : ""}`}
+                  onClick={() => {
+                    setOpenSourceOnly((v) => !v);
+                    setPage(1);
+                  }}
+                >
+                  仅看开源 <em className="apc-facet-cnt">{facets.openSource}</em>
+                </button>
               </div>
             </div>
 
             <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
-              <span className="apps-label">平台</span>
+              <span className="apps-label">支持平台</span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {PLATFORM_OPTIONS.map((p) => (
-                  <button key={p.value} type="button" className={`apps-pill${platforms.includes(p.value) ? " active" : ""}`} onClick={() => toggleValue(platforms, p.value, setPlatforms)}>
-                    {p.label}
-                  </button>
-                ))}
+                {PLATFORM_OPTIONS.map((p) => {
+                  const cnt = facets.platform[p.value] ?? 0;
+                  const active = platforms.includes(p.value);
+                  return (
+                    <button
+                      key={p.value}
+                      type="button"
+                      className={`apps-pill${active ? " active" : ""}${!active && cnt === 0 ? " is-zero" : ""}`}
+                      onClick={() => toggleValue(platforms, p.value, setPlatforms)}
+                    >
+                      {p.label} <em className="apc-facet-cnt">{cnt}</em>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div className="apps-field" style={{ paddingTop: 10, borderTop: "1px solid var(--apps-line)" }}>
-              <span className="apps-label">渠道</span>
+              <span className="apps-label">分发渠道</span>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {CHANNEL_OPTIONS.map((c) => (
-                  <button key={c.value} type="button" className={`apps-pill${channels.includes(c.value) ? " active" : ""}`} onClick={() => toggleValue(channels, c.value, setChannels)}>
-                    {c.label}
-                  </button>
-                ))}
+                {CHANNEL_OPTIONS.map((c) => {
+                  const cnt = facets.channel[c.value] ?? 0;
+                  const active = channels.includes(c.value);
+                  return (
+                    <button
+                      key={c.value}
+                      type="button"
+                      className={`apps-pill${active ? " active" : ""}${!active && cnt === 0 ? " is-zero" : ""}`}
+                      onClick={() => toggleValue(channels, c.value, setChannels)}
+                    >
+                      {c.label} <em className="apc-facet-cnt">{cnt}</em>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <div style={{ position: "sticky", bottom: 0, display: "flex", justifyContent: "space-between", gap: 10, paddingTop: 12, borderTop: "1px solid var(--apps-line)", background: "var(--apps-surface)" }}>
-              <button type="button" className="apps-btn-ghost" onClick={resetFilters}>
+            <div
+              style={{
+                position: "sticky",
+                bottom: 0,
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 10,
+                paddingTop: 12,
+                borderTop: "1px solid var(--apps-line)",
+                background: "var(--apps-surface)",
+              }}
+            >
+              <button type="button" className="apps-btn-ghost" onClick={clearFiltersOnly}>
                 重置
               </button>
               <button type="button" className="apps-btn-primary" onClick={() => setDrawerOpen(false)}>
-                完成
+                查看 {total} 款应用
               </button>
             </div>
           </div>
         </div>
       )}
-          {compareItems.length > 0 && (
+
+      {compareItems.length > 0 && (
         <div className="apps-compare-bar" role="region" aria-label="应用对比栏">
           <span style={{ fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
             已选 <strong>{compareItems.length}</strong> / 3 款应用
@@ -787,6 +1240,7 @@ export default function AppsDiscoverClient() {
           </div>
         </div>
       )}
+
       <AppCompareModal
         open={compareOpen}
         items={compareItems}
@@ -806,12 +1260,7 @@ export default function AppsDiscoverClient() {
           <div className="apps-drawer-sheet apps-collections-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="apps-sheet-head">
               <strong>加入装机清单</strong>
-              <button
-                type="button"
-                className="apps-icon-btn"
-                onClick={() => setBookmarkSlug(null)}
-                aria-label="关闭装机清单"
-              >
+              <button type="button" className="apps-icon-btn" onClick={() => setBookmarkSlug(null)} aria-label="关闭装机清单">
                 <IpClose size={15} />
               </button>
             </div>
@@ -826,6 +1275,7 @@ export default function AppsDiscoverClient() {
           </div>
         </div>
       )}
+
       <AppQuickAcquireDrawer
         app={quickAcquireApp}
         suffix={suffix}

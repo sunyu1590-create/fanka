@@ -393,6 +393,44 @@ fun AppsHomeScreen(
                             }
                         }
 
+                        // 5.0 场景精选快捷入口（移至常用应用之上，首屏直达）
+                        item {
+                            val scenes = listOf(
+                                Triple("AI 效率", "智能体与工作流") { onOpenDiscover("", "", "featured", false, "") },
+                                Triple("开源必备", "透明可审计") { onOpenDiscover("", "", "latest", true, "") },
+                                Triple("即开即用", "免装网页应用") { onOpenDiscover("", "", "latest", false, "web_app") },
+                                Triple("人气热榜", "口碑精选排行") { onOpenDiscover("", "", "popular", false, "") },
+                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                scenes.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        pair.forEach { (title, sub, action) ->
+                                            Surface(
+                                                modifier = Modifier.weight(1f).clickable(onClick = action),
+                                                shape = RoundedCornerShape(13.dp),
+                                                color = p.surface,
+                                                border = BorderStroke(0.5.dp, p.line),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text(sub, color = p.ink3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // 5.1 高密度纯图标矩阵
                         if (iconGridItems.isNotEmpty()) {
                             item {
@@ -459,44 +497,6 @@ fun AppsHomeScreen(
                                                     }
                                                 }
                                                 repeat(4 - rowItems.size) { Spacer(Modifier.width(68.dp)) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 5.5 场景精选快捷入口（对标 Apple/小米应用商店场景分层）
-                        item {
-                            val scenes = listOf(
-                                Triple("AI 效率", "智能体与工作流") { onOpenDiscover("", "", "featured", false, "") },
-                                Triple("开源必备", "透明可审计") { onOpenDiscover("", "", "latest", true, "") },
-                                Triple("即开即用", "免装网页应用") { onOpenDiscover("", "", "latest", false, "web_app") },
-                                Triple("人气热榜", "口碑精选排行") { onOpenDiscover("", "", "popular", false, "") },
-                            )
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                scenes.chunked(2).forEach { pair ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        pair.forEach { (title, sub, action) ->
-                                            Surface(
-                                                modifier = Modifier.weight(1f).clickable(onClick = action),
-                                                shape = RoundedCornerShape(13.dp),
-                                                color = p.surface,
-                                                border = BorderStroke(0.5.dp, p.line),
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                                ) {
-                                                    Text(title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                    Text(sub, color = p.ink3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                }
                                             }
                                         }
                                     }

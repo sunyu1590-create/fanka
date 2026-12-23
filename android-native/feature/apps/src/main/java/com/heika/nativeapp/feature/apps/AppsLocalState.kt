@@ -8,6 +8,16 @@ import javax.inject.Singleton
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class SavedFilterPreset(
+    val id: String,
+    val label: String,
+    val category: String,
+    val pricing: String,
+    val openSource: Boolean,
+    val platforms: Set<String>,
+    val channels: Set<String>,
+)
+
 data class ContinuityAppRecord(
     val slug: String,
     val name: String,
@@ -37,11 +47,78 @@ class AppsLocalState @Inject constructor(
     fun addRecentSearch(query: String) {
         val clean = query.trim()
         if (clean.isBlank()) return
-        val next = listOf(clean) + recentSearches().filterNot { it == clean }
-        prefs.edit { putString("recent_searches", JSONArray(next.take(6)).toString()) }
+        val next = listOf(clean) + recentSearches().filterNot { it.equals(clean, ignoreCase = true) }
+        prefs.edit { putString("recent_searches", JSONArray(next.take(8)).toString()) }
+    }
+
+    fun removeRecentSearch(query: String) {
+        val next = recentSearches().filterNot { it == query }
+        prefs.edit { putString("recent_searches", JSONArray(next).toString()) }
     }
 
     fun clearRecentSearches() = prefs.edit { remove("recent_searches") }
+
+    fun savedFilterPresets(): List<SavedFilterPreset> {
+        val raw = prefs.getString("filter_presets_v1", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id")
+                val label = o.optString("label")
+                if (id.isBlank() || label.isBlank()) return@mapNotNull null
+                val plats = o.optJSONArray("platforms")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) }.toSet() } ?: emptySet()
+                val chs = o.optJSONArray("channels")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) }.toSet() } ?: emptySet()
+                SavedFilterPreset(
+                    id = id,
+                    label = label,
+                    category = o.optString("category", "all").ifBlank { "all" },
+                    pricing = o.optString("pricing", "all").ifBlank { "all" },
+                    openSource = o.optBoolean("openSource", false),
+                    platforms = plats,
+                    channels = chs,
+                )
+            }.take(4)
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveFilterPreset(preset: SavedFilterPreset): List<SavedFilterPreset> {
+        val next = (listOf(preset) + savedFilterPresets().filterNot { it.id == preset.id }).take(4)
+        val arr = JSONArray()
+        next.forEach { p ->
+            arr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("label", p.label)
+                    .put("category", p.category)
+                    .put("pricing", p.pricing)
+                    .put("openSource", p.openSource)
+                    .put("platforms", JSONArray(p.platforms.toList()))
+                    .put("channels", JSONArray(p.channels.toList())),
+            )
+        }
+        prefs.edit { putString("filter_presets_v1", arr.toString()) }
+        return next
+    }
+
+    fun deleteFilterPreset(id: String): List<SavedFilterPreset> {
+        val next = savedFilterPresets().filterNot { it.id == id }
+        val arr = JSONArray()
+        next.forEach { p ->
+            arr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("label", p.label)
+                    .put("category", p.category)
+                    .put("pricing", p.pricing)
+                    .put("openSource", p.openSource)
+                    .put("platforms", JSONArray(p.platforms.toList()))
+                    .put("channels", JSONArray(p.channels.toList())),
+            )
+        }
+        prefs.edit { putString("filter_presets_v1", arr.toString()) }
+        return next
+    }
 
     fun acquiredSlugs(): Set<String> = prefs.getStringSet("acquired_slugs", emptySet()) ?: emptySet()
 
