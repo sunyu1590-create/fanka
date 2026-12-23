@@ -6,8 +6,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -16,6 +21,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +46,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -51,12 +61,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -64,7 +73,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,7 +88,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -213,8 +229,56 @@ fun VideoFeedScreen(
     var commentDraft by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<VideoCommentUi?>(null) }
     var lastTapMs by remember { mutableStateOf(0L) }
-    var showDblHeart by remember { mutableStateOf(false) }
+    var lastTapPos by remember { mutableStateOf(Offset.Zero) }
+    var heartSeq by remember { mutableLongStateOf(0L) }
+    var lastHeartColorIdx by remember { mutableIntStateOf(-1) }
+    val heartBursts = remember { mutableStateListOf<HeartBurst>() }
+    var lastSettledPage by remember { mutableIntStateOf(-1) }
     var justFollowedIds by remember { mutableStateOf(setOf<String>()) }
+
+    fun performTickHaptic() {
+        val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            HapticFeedbackConstants.CLOCK_TICK
+        } else {
+            HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        view.performHapticFeedback(flag)
+    }
+
+    fun performConfirmHaptic() {
+        val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        view.performHapticFeedback(flag)
+    }
+
+    fun spawnHeartBurst(position: Offset) {
+        val palette = DOUYIN_HEART_COLORS
+        var nextIdx = Random.nextInt(palette.size)
+        if (palette.size > 1 && nextIdx == lastHeartColorIdx) {
+            nextIdx = (nextIdx + 1 + Random.nextInt(palette.size - 1)) % palette.size
+        }
+        lastHeartColorIdx = nextIdx
+        val burstId = ++heartSeq
+        val tilt = Random.nextFloat() * 44f - 22f
+        val burst = HeartBurst(
+            id = burstId,
+            position = position,
+            color = palette[nextIdx],
+            rotationDeg = tilt,
+            seed = Random.nextInt(10000),
+        )
+        heartBursts.add(burst)
+        if (heartBursts.size > 12) {
+            heartBursts.removeAt(0)
+        }
+        scope.launch {
+            delay(920L)
+            heartBursts.removeAll { it.id == burstId }
+        }
+    }
 
     val prefs = remember(context) { context.getSharedPreferences("heika_video", Context.MODE_PRIVATE) }
     val posPrefs = remember(context) { context.getSharedPreferences("heika_video_pos", Context.MODE_PRIVATE) }
@@ -288,13 +352,6 @@ fun VideoFeedScreen(
         if (drawerEntry != null) {
             isHolding2x = false
             controller.setSpeed(playbackSpeed)
-        }
-    }
-
-    LaunchedEffect(showDblHeart) {
-        if (showDblHeart) {
-            delay(560L)
-            showDblHeart = false
         }
     }
 
@@ -403,8 +460,15 @@ fun VideoFeedScreen(
         snapAnimationSpec = tween(durationMillis = 360, easing = HeikaMotion.iosSheet),
     )
 
-    LaunchedEffect(pagerState.currentPage, items, wifiOnlyPreload) {
-        val current = items.getOrNull(pagerState.currentPage)
+    // 关键修复：按 settledPage 切换播放，避免滑动中途 50% 偏移时立刻销毁上一页 PlayerView 导致上一张封面回闪
+    LaunchedEffect(pagerState.settledPage, items, wifiOnlyPreload) {
+        val settled = pagerState.settledPage
+        if (lastSettledPage != -1 && lastSettledPage != settled) {
+            performTickHaptic()
+        }
+        lastSettledPage = settled
+        heartBursts.clear()
+        val current = items.getOrNull(settled)
         zoomScale = 1f
         zoomOffset = Offset.Zero
         scrubbing = false
@@ -435,7 +499,7 @@ fun VideoFeedScreen(
             }
         }
         val windowUrls = items.map { it.hlsUrl?.takeIf(String::isNotBlank) ?: it.videoUrl }
-        controller.updateVideoFeedWindow(pagerState.currentPage, windowUrls, wifiOnlyPreload)
+        controller.updateVideoFeedWindow(settled, windowUrls, wifiOnlyPreload)
     }
 
     LaunchedEffect(pagerState.currentPage, controller.currentPositionMs, controller.durationMs) {
@@ -554,7 +618,8 @@ fun VideoFeedScreen(
                 }
 
                 val entry = items[page]
-                val isActive = page == pagerState.currentPage
+                val isActive = page == pagerState.settledPage
+                val isDeparting = page == pagerState.settledPage && pagerState.isScrollInProgress
                 val bodyExpanded = entry.id in expandedBodyIds
                 val hasLongBody = entry.body.isNotBlank() && entry.body.trim() != entry.title.trim()
                 val liked = entry.id in likedIds
@@ -686,15 +751,20 @@ fun VideoFeedScreen(
                                         }
                                         if (quickUp != null) {
                                             val now = android.os.SystemClock.uptimeMillis()
+                                            val tapPos = down.position
+                                            val distFromLast = (tapPos - lastTapPos).getDistance()
                                             if (isFullscreen) {
                                                 fsControlsVisible = !fsControlsVisible
-                                            } else if (now - lastTapMs < 260L) {
-                                                lastTapMs = 0L
-                                                showDblHeart = true
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            } else if (now - lastTapMs < 280L && distFromLast < 220f) {
+                                                lastTapMs = now
+                                                lastTapPos = tapPos
+                                                spawnHeartBurst(tapPos)
+                                                performConfirmHaptic()
                                                 if (entry.id !in likedIds) onLike(entry)
                                             } else {
                                                 lastTapMs = now
+                                                lastTapPos = tapPos
+                                                performTickHaptic()
                                                 controller.togglePlayPause()
                                             }
                                         } else if (!movedTooFar && !isMultiTouch && zoomScale <= 1.02f) {
@@ -719,9 +789,10 @@ fun VideoFeedScreen(
                         }
                     }
 
-                    // 严格按当前条 URL 判定首帧就绪：新页封面零延迟铺底，仅在当前视频首帧渲染完成后平滑淡出，杜绝闪上一条封面/残帧
+                    // 严格按当前条 URL 判定首帧就绪：仅在新页尚未渲染首帧时显示封面，滑离页不回闪静态封面
+                    val showPoster = !isThisVideoReady && !isDeparting
                     val posterAlpha by androidx.compose.animation.core.animateFloatAsState(
-                        targetValue = if (isThisVideoReady) 0f else 1f,
+                        targetValue = if (showPoster) 1f else 0f,
                         animationSpec = tween(durationMillis = if (isThisVideoReady) 180 else 0),
                         label = "posterAlpha",
                     )
@@ -737,22 +808,19 @@ fun VideoFeedScreen(
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = isActive && showDblHeart,
-                        enter = fadeIn(spring(stiffness = 520f)) + scaleIn(initialScale = 0.88f),
-                        exit = fadeOut(spring(stiffness = 380f)) + scaleOut(targetScale = 1.04f),
-                        modifier = Modifier.align(Alignment.Center),
-                    ) {
-                        Icon(
-                            imageVector = HeikaIcons.LikeFilled,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(64.dp),
-                        )
+                    // 抖音标准双击跟手彩色漂浮爱心 + 粒子爆发层（支持连点并发、每次随机不重复配色）
+                    if (isActive && heartBursts.isNotEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            heartBursts.forEach { burst ->
+                                androidx.compose.runtime.key(burst.id) {
+                                    DouyinHeartBurstOverlay(burst = burst)
+                                }
+                            }
+                        }
                     }
 
                     AnimatedVisibility(
-                        visible = isActive && !controller.isPlaying && !controller.isBuffering && !isHolding2x && !showDblHeart,
+                        visible = isActive && !controller.isPlaying && !controller.isBuffering && !isHolding2x && heartBursts.isEmpty(),
                         enter = fadeIn(spring(stiffness = 500f)) + scaleIn(initialScale = 0.9f),
                         exit = fadeOut(spring(stiffness = 500f)) + scaleOut(targetScale = 0.94f),
                         modifier = Modifier.align(Alignment.Center),
@@ -855,11 +923,15 @@ fun VideoFeedScreen(
 
                             VideoRailCleanButton(
                                 icon = if (liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
-                                tint = if (liked) Color(0xFFFF5B6E) else Color.White,
+                                tint = if (liked) Color(0xFFFF3B5C) else Color.White,
                                 label = "$likeCount",
+                                active = liked,
                                 shadow = railTextShadow,
                                 compact = isCompactHeight,
-                            ) { onLike(entry) }
+                            ) {
+                                performConfirmHaptic()
+                                onLike(entry)
+                            }
 
                             VideoRailCleanButton(
                                 icon = HeikaIcons.ChatBubbleOutline,
@@ -868,6 +940,7 @@ fun VideoFeedScreen(
                                 shadow = railTextShadow,
                                 compact = isCompactHeight,
                             ) {
+                                performTickHaptic()
                                 drawerEntry = entry
                                 onOpenComments(entry)
                             }
@@ -876,9 +949,13 @@ fun VideoFeedScreen(
                                 icon = if (saved) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline,
                                 tint = if (saved) Color(0xFFE6C678) else Color.White,
                                 label = "$saveCount",
+                                active = saved,
                                 shadow = railTextShadow,
                                 compact = isCompactHeight,
-                            ) { onBookmark(entry) }
+                            ) {
+                                performTickHaptic()
+                                onBookmark(entry)
+                            }
 
                             VideoRailCleanButton(
                                 icon = HeikaIcons.More,
@@ -887,6 +964,7 @@ fun VideoFeedScreen(
                                 shadow = railTextShadow,
                                 compact = isCompactHeight,
                             ) {
+                                performTickHaptic()
                                 moreEntry = entry
                                 onOpenMore(entry)
                             }
@@ -1947,23 +2025,40 @@ fun VideoFeedScreen(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            OutlinedTextField(
-                                value = commentDraft,
-                                onValueChange = { commentDraft = it },
-                                placeholder = { Text("写下你的评论…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.45f)) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(999.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color.White.copy(alpha = 0.35f),
-                                    unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 40.dp, max = 104.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (commentDraft.isEmpty()) {
+                                    Text(
+                                        "写下你的评论…",
+                                        fontSize = 13.5.sp,
+                                        color = Color.White.copy(alpha = 0.45f),
+                                        maxLines = 1,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = commentDraft,
+                                    onValueChange = { commentDraft = it },
+                                    textStyle = TextStyle(
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 19.sp,
+                                    ),
+                                    cursorBrush = SolidColor(Color(0xFFD8BA7A)),
+                                    maxLines = 4,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                             val canSend = commentDraft.trim().isNotEmpty() && !commentSending
                             Box(
                                 modifier = Modifier
@@ -1971,6 +2066,7 @@ fun VideoFeedScreen(
                                     .clip(CircleShape)
                                     .background(if (canSend) Color.White else Color.White.copy(alpha = 0.24f))
                                     .clickable(enabled = canSend) {
+                                        performTickHaptic()
                                         val text = commentDraft.trim()
                                         val parentId = replyTarget?.id
                                         commentDraft = ""
@@ -2256,16 +2352,138 @@ private fun VideoSlimProgressBar(
     }
 }
 
-/** 极简无胶囊右侧操作按钮（纯图标 + 柔和阴影 + 计数/标签） */
+private val DOUYIN_HEART_COLORS = listOf(
+    Color(0xFFFF3B5C), // 珊瑚红
+    Color(0xFFFF4D8D), // 玫粉
+    Color(0xFFF4C86A), // 香槟金
+    Color(0xFFA855F7), // 霓虹紫
+    Color(0xFF22D3EE), // 冰青
+    Color(0xFFFF7849), // 落日橙
+    Color(0xFF34D399), // 翡翠青
+    Color(0xFFEC4899), // 亮洋红
+)
+
+@Stable
+private data class HeartBurst(
+    val id: Long,
+    val position: Offset,
+    val color: Color,
+    val rotationDeg: Float,
+    val seed: Int,
+)
+
+/** 抖音标准双击跟手彩色爱心 + 放射微粒动画 */
+@Composable
+private fun DouyinHeartBurstOverlay(burst: HeartBurst) {
+    val density = LocalDensity.current
+    val scaleAnim = remember(burst.id) { Animatable(0.25f) }
+    val alphaAnim = remember(burst.id) { Animatable(1f) }
+    val liftAnim = remember(burst.id) { Animatable(0f) }
+    val particleAnim = remember(burst.id) { Animatable(0f) }
+
+    LaunchedEffect(burst.id) {
+        launch {
+            scaleAnim.animateTo(
+                targetValue = 1.28f,
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
+            )
+            scaleAnim.animateTo(
+                targetValue = 1.0f,
+                animationSpec = tween(durationMillis = 120),
+            )
+            delay(180L)
+            scaleAnim.animateTo(
+                targetValue = 1.48f,
+                animationSpec = tween(durationMillis = 360),
+            )
+        }
+        launch {
+            particleAnim.animateTo(1f, animationSpec = tween(durationMillis = 480))
+        }
+        launch {
+            delay(260L)
+            liftAnim.animateTo(-96f, animationSpec = tween(durationMillis = 520))
+        }
+        launch {
+            delay(360L)
+            alphaAnim.animateTo(0f, animationSpec = tween(durationMillis = 420))
+        }
+    }
+
+    val heartSizeDp = 92.dp
+    val halfPx = with(density) { (heartSizeDp / 2).toPx() }
+    val liftPx = with(density) { liftAnim.value.dp.toPx() }
+
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = (burst.position.x - halfPx).roundToInt(),
+                    y = (burst.position.y - halfPx + liftPx).roundToInt(),
+                )
+            }
+            .size(heartSizeDp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val p = particleAnim.value
+        if (p in 0.02f..0.98f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val maxR = size.minDimension * 0.62f
+                val particleAlpha = (1f - p).coerceIn(0f, 1f)
+                for (i in 0 until 8) {
+                    val angle = (i * (2.0 * PI / 8.0)) + (burst.seed % 100) * 0.01
+                    val r = maxR * (0.35f + 0.65f * p)
+                    val px = cx + (cos(angle) * r).toFloat()
+                    val py = cy + (sin(angle) * r).toFloat()
+                    val dotRadius = (4.5f * (1f - p * 0.65f)).coerceAtLeast(1.2f)
+                    drawCircle(
+                        color = burst.color.copy(alpha = particleAlpha * 0.9f),
+                        radius = dotRadius,
+                        center = Offset(px, py),
+                    )
+                }
+            }
+        }
+        Icon(
+            imageVector = HeikaIcons.LikeFilled,
+            contentDescription = null,
+            tint = burst.color,
+            modifier = Modifier
+                .size(72.dp)
+                .graphicsLayer {
+                    scaleX = scaleAnim.value
+                    scaleY = scaleAnim.value
+                    rotationZ = burst.rotationDeg
+                    alpha = alphaAnim.value
+                },
+        )
+    }
+}
+
+/** 极简无胶囊右侧操作按钮（纯图标弹性回弹 + 柔和阴影 + 滚动计数） */
 @Composable
 private fun VideoRailCleanButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color,
     label: String,
     shadow: Shadow,
+    active: Boolean = false,
     compact: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val iconScale = remember { Animatable(1f) }
+    LaunchedEffect(active) {
+        if (active) {
+            iconScale.snapTo(0.82f)
+            iconScale.animateTo(
+                targetValue = 1.24f,
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
+            )
+            iconScale.animateTo(1f, animationSpec = tween(140))
+        }
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 3.dp),
@@ -2277,14 +2495,33 @@ private fun VideoRailCleanButton(
             )
             .padding(horizontal = 4.dp, vertical = if (compact) 0.dp else 2.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(if (compact) 23.dp else 29.dp))
-        Text(
-            label,
-            style = TextStyle(shadow = shadow),
-            color = Color.White.copy(alpha = 0.94f),
-            fontSize = if (compact) 10.5.sp else 11.5.sp,
-            fontWeight = FontWeight.Medium,
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier
+                .size(if (compact) 23.dp else 29.dp)
+                .graphicsLayer {
+                    scaleX = iconScale.value
+                    scaleY = iconScale.value
+                },
         )
+        AnimatedContent(
+            targetState = label,
+            transitionSpec = {
+                (slideInVertically { it / 2 } + fadeIn(tween(140))) togetherWith
+                    (slideOutVertically { -it / 2 } + fadeOut(tween(110)))
+            },
+            label = "railCount",
+        ) { targetLabel ->
+            Text(
+                targetLabel,
+                style = TextStyle(shadow = shadow),
+                color = Color.White.copy(alpha = 0.94f),
+                fontSize = if (compact) 10.5.sp else 11.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 

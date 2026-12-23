@@ -363,7 +363,7 @@ export default function BenefitsCenterClient() {
         {/* 极简顶栏 */}
         <header className="wf-topbar">
           <div className="wf-topbar-left">
-            <Link href="/" className="wf-icon-btn" aria-label="返回黑卡">
+            <Link href="/" className="wf-icon-btn wf-back-btn" aria-label="返回黑卡">
               <ArrowLeft size={16} />
             </Link>
             <h1 className="wf-title">福利中心</h1>
@@ -761,6 +761,12 @@ export default function BenefitsCenterClient() {
                     ) : (
                       <p className="wf-body-desc">你已兑换过好友邀请码，可继续分享你的专属码邀请新朋友。</p>
                     )}
+
+                    <div className="wf-btn-row">
+                      <Link href="/benefits/invite" className="wf-btn-ghost">
+                        进入邀请中心 · 查看邀请记录
+                      </Link>
+                    </div>
                   </div>
                 ) : null}
               </section>

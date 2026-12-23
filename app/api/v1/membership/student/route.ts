@@ -202,18 +202,9 @@ export async function POST(req: NextRequest) {
 
 /** 发放 Pro 会员：已有 Pro 则顺延到期时间（可与现有会员叠加）。 */
 async function grantProMembership(userId: string, from: Date, until: Date) {
-  const admin = adminClient();
-  const { data: profile } = await admin.from("profiles").select("membership_tier,membership_until").eq("id", userId).maybeSingle();
-  const tier = String((profile as { membership_tier?: string } | null)?.membership_tier || "free");
-  const currentUntil = (profile as { membership_until?: string } | null)?.membership_until;
-  const base = tier === "pro" && currentUntil && new Date(currentUntil).getTime() > from.getTime()
-    ? new Date(currentUntil)
-    : from;
-  const finalUntil = new Date(Math.max(base.getTime(), until.getTime()));
-  await admin
-    .from("profiles")
-    .update({ membership_tier: "pro", membership_until: finalUntil.toISOString() })
-    .eq("id", userId);
+  const days = Math.max(1, Math.round((until.getTime() - from.getTime()) / 86400000));
+  const { grantProDays } = await import("@/lib/server/welfare");
+  await grantProDays(userId, days);
 }
 
 function shuffle<T>(items: T[]): T[] {

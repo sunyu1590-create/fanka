@@ -82,7 +82,11 @@ async function buildWelfareSnapshot(userId: string | null) {
         maxCount: cfg.inviteRewardMaxCount,
         rewardCoins: cfg.inviteRewardCoins,
         rewardProDays: cfg.inviteRewardProDays,
+        totalRewardCoins: 0,
+        totalRewardProDays: 0,
         boundInviter: false,
+        boundInviterInfo: null,
+        records: [],
       },
       campaignTasks: [],
       dailyMissions: [],
@@ -96,6 +100,7 @@ async function buildWelfareSnapshot(userId: string | null) {
 
   const [
     profileRes,
+    membershipRes,
     walletRes,
     claimsRes,
     studentVerRes,
@@ -110,15 +115,25 @@ async function buildWelfareSnapshot(userId: string | null) {
     campaignRes,
     referralCode,
   ] = await Promise.all([
-    admin.from("profiles").select("id,membership_tier,membership_until").eq("id", userId).maybeSingle(),
+    admin.from("profiles").select("id,membership_tier").eq("id", userId).maybeSingle(),
+    admin.from("user_memberships").select("tier,expires_at,is_permanent").eq("user_id", userId).maybeSingle(),
     admin.from("store_wallet_accounts").select("paid_points,gift_points").eq("user_id", userId).maybeSingle(),
     admin.from("welfare_claims").select("claim_type,period_key,reward_coins,reward_pro_days,created_at").eq("user_id", userId),
     admin.from("student_verifications").select("status,pro_days,membership_until").eq("user_id", userId).maybeSingle(),
     admin.from("student_quiz_attempts").select("id").eq("user_id", userId),
     admin.from("member_flip_boosts").select("id").eq("user_id", userId).eq("used_date", today).maybeSingle(),
     admin.from("member_ai_usage").select("used").eq("user_id", userId).eq("period", period).maybeSingle(),
-    admin.from("user_invite_referrals").select("id").eq("inviter_id", userId),
-    admin.from("user_invite_referrals").select("id,referral_code").eq("invitee_id", userId).maybeSingle(),
+    admin
+      .from("user_invite_referrals")
+      .select("id,invitee_id,referral_code,inviter_rewarded_at,created_at")
+      .eq("inviter_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    admin
+      .from("user_invite_referrals")
+      .select("id,inviter_id,referral_code,invitee_rewarded_at,created_at")
+      .eq("invitee_id", userId)
+      .maybeSingle(),
     admin.from("app_acquisitions").select("id").eq("user_id", userId).gte("created_at", monthStart),
     admin.from("app_reviews").select("id").eq("user_id", userId).gte("created_at", monthStart),
     admin.from("developers").select("id").eq("user_id", userId).maybeSingle(),
@@ -126,12 +141,69 @@ async function buildWelfareSnapshot(userId: string | null) {
     ensureReferralCode(userId),
   ]);
 
-  const rawTier = String((profileRes.data as { membership_tier?: string } | null)?.membership_tier || "free");
-  const untilStr = (profileRes.data as { membership_until?: string | null } | null)?.membership_until || null;
+  const mRow = membershipRes.data as { tier?: string | null; expires_at?: string | null; is_permanent?: boolean | null } | null;
+  const rawTier = String(mRow?.tier || (profileRes.data as { membership_tier?: string } | null)?.membership_tier || "free");
+  const untilStr = mRow?.is_permanent ? null : (mRow?.expires_at || null);
   const activeTier =
-    (rawTier === "pro" || rawTier === "plus") && (!untilStr || Date.parse(untilStr) > Date.now())
+    (rawTier === "pro" || rawTier === "plus") && (mRow?.is_permanent || !untilStr || Date.parse(untilStr) > Date.now())
       ? rawTier
       : "free";
+
+  // 关联拉取邀请记录好友信息与已绑定的邀请人信息
+  const referralRows = (referralsRes.data || []) as Array<{
+    id: string;
+    invitee_id: string;
+    referral_code: string;
+    inviter_rewarded_at: string | null;
+    created_at: string;
+  }>;
+  const boundRow = boundRefRes.data as {
+    id: string;
+    inviter_id: string;
+    referral_code: string;
+    invitee_rewarded_at: string | null;
+    created_at: string;
+  } | null;
+
+  const relatedProfileIds = Array.from(
+    new Set([
+      ...referralRows.map((r) => r.invitee_id).filter(Boolean),
+      ...(boundRow?.inviter_id ? [boundRow.inviter_id] : []),
+    ]),
+  );
+  const relatedProfilesMap = new Map<string, { nickname: string; avatarUrl: string | null }>();
+  if (relatedProfileIds.length > 0) {
+    const { data: relProfiles } = await admin
+      .from("profiles")
+      .select("id,nickname,avatar_url")
+      .in("id", relatedProfileIds);
+    for (const p of (relProfiles || []) as Array<{ id: string; nickname?: string | null; avatar_url?: string | null }>) {
+      relatedProfilesMap.set(p.id, {
+        nickname: p.nickname || "黑卡好友",
+        avatarUrl: p.avatar_url || null,
+      });
+    }
+  }
+  const inviteRecords = referralRows.map((r) => {
+    const prof = relatedProfilesMap.get(r.invitee_id);
+    return {
+      id: r.id,
+      inviteeNickname: prof?.nickname || "黑卡好友",
+      inviteeAvatar: prof?.avatarUrl || null,
+      createdAt: r.created_at,
+      rewardCoins: cfg.inviteRewardCoins,
+      rewardProDays: cfg.inviteRewardProDays,
+      status: r.inviter_rewarded_at ? "已到账" : "处理中",
+    };
+  });
+  const boundInviterInfo = boundRow
+    ? {
+        nickname: relatedProfilesMap.get(boundRow.inviter_id)?.nickname || "黑卡好友",
+        avatarUrl: relatedProfilesMap.get(boundRow.inviter_id)?.avatarUrl || null,
+        referralCode: boundRow.referral_code,
+        boundAt: boundRow.created_at,
+      }
+    : null;
 
   const paidPoints = Number(walletRes.data?.paid_points || 0);
   const giftPoints = Number(walletRes.data?.gift_points || 0);
@@ -242,11 +314,15 @@ async function buildWelfareSnapshot(userId: string | null) {
     invite: {
       enabled: cfg.inviteRewardEnabled,
       referralCode,
-      invitedCount: (referralsRes.data || []).length,
+      invitedCount: referralRows.length,
       maxCount: cfg.inviteRewardMaxCount,
       rewardCoins: cfg.inviteRewardCoins,
       rewardProDays: cfg.inviteRewardProDays,
-      boundInviter: Boolean(boundRefRes.data),
+      totalRewardCoins: referralRows.length * cfg.inviteRewardCoins,
+      totalRewardProDays: referralRows.length * cfg.inviteRewardProDays,
+      boundInviter: Boolean(boundRow),
+      boundInviterInfo,
+      records: inviteRecords,
     },
     campaignTasks,
   };
@@ -327,7 +403,19 @@ export async function POST(req: NextRequest) {
         dbError(insErr);
       }
 
-      const until = await grantProDays(user!.id, cfg.newbieProDays);
+      let until: string | null = null;
+      try {
+        until = await grantProDays(user!.id, cfg.newbieProDays);
+      } catch (err) {
+        // 发放失败时自动回滚占位记录，避免用户被误判为「已领取」
+        await admin
+          .from("welfare_claims")
+          .delete()
+          .eq("user_id", user!.id)
+          .eq("claim_type", "newbie_pro")
+          .eq("period_key", "once");
+        throw err;
+      }
       const snapshot = await buildWelfareSnapshot(user!.id);
       return {
         grantedProDays: cfg.newbieProDays,

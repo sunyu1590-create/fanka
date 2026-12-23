@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.3",
+    date: "2026.12.23",
+    notes: [
+      { category: "问题修复", text: "修复福利中心领取新用户 7 天 Pro 会员时的数据库字段报错（profiles.membership_until），改为准确读写 user_memberships 表并补齐失败自动回滚保护" },
+      { category: "问题修复", text: "彻底修复 Android WebView 下弹窗/规则说明/多选面板被压缩截断的问题（移除 dvh 依赖并补齐 WebView 视口与高度兜底），同时隐藏 APP 内重复网页返回键" },
+      { category: "新功能", text: "新增商业级邀请中心二级页（/benefits/invite）：支持累计收益三项概览、专属邀请码/链接/文案一键复制、好友链接自动回填绑定、三步流程图、真实邀请记录明细与防刷规则" },
+    ],
+  },
+  {
     version: "2.90.2",
     date: "2026.12.23",
     notes: [

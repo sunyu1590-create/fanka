@@ -181,8 +181,16 @@ fun NativeWebScreen(
                     // 用 Activity 作为 WebView 的 context：原生 select 选择器与文件选择器
                     // 都是 Dialog，必须挂在 Activity 窗口上；Application context 会静默不弹。
                     WebView(context.findActivity() ?: context).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.builtInZoomControls = false
+                        settings.displayZoomControls = false
                         settings.allowFileAccess = false
                         settings.allowContentAccess = true
                         settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -346,9 +354,20 @@ fun NativeWebScreen(
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 progress = 1f
-                                // 双保险：即使网页没读到 app=1，也不显示重复导航。
+                                // 双保险：隐藏重复导航 + 修复部分 Android WebView 下 dvh 弹窗被压扁截断的问题
+                                val wvFixJs = """
+                                    try{
+                                      document.documentElement.classList.add('heika-in-app');
+                                      if(!document.getElementById('__heika_wv_fix')){
+                                        var s=document.createElement('style');
+                                        s.id='__heika_wv_fix';
+                                        s.textContent='.wf-modal-mask{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;}.wf-modal{max-height:min(82vh,82%,620px)!important;}.subscription-dialog{max-height:min(90vh,90%,760px)!important;}';
+                                        (document.head||document.documentElement).appendChild(s);
+                                      }
+                                    }catch(e){};
+                                """.trimIndent()
                                 view.evaluateJavascript(
-                                    "try{document.documentElement.classList.add('heika-in-app');}catch(e){};" + themeSyncJs(themeName, themeColorHex),
+                                    wvFixJs + themeSyncJs(themeName, themeColorHex),
                                     null,
                                 )
                             }

@@ -108,29 +108,67 @@ export function getRecentBjWeekKeys(count: number, now = new Date()): string[] {
   return keys;
 }
 
-/** 发放 Pro 会员天数：已有未到期 Pro 则顺延，未开通则从此刻起算 */
+/** 发放 Pro 会员天数：已有未到期 Pro 则顺延，永久 Pro 保持不变，未开通则从此刻起算 */
 export async function grantProDays(userId: string, days: number): Promise<string | null> {
   if (!Number.isFinite(days) || days <= 0) return null;
   const admin = adminClient();
-  const { data: profile, error: readErr } = await admin
-    .from("profiles")
-    .select("membership_tier,membership_until")
-    .eq("id", userId)
-    .maybeSingle();
-  dbError(readErr);
-  const now = Date.now();
-  const tier = String((profile as { membership_tier?: string } | null)?.membership_tier || "free");
-  const currentUntil = (profile as { membership_until?: string } | null)?.membership_until;
-  const baseMs =
-    tier === "pro" && currentUntil && Date.parse(currentUntil) > now
-      ? Date.parse(currentUntil)
-      : now;
+  const [profileRes, membershipRes] = await Promise.all([
+    admin.from("profiles").select("membership_tier").eq("id", userId).maybeSingle(),
+    admin
+      .from("user_memberships")
+      .select("tier,starts_at,expires_at,is_permanent,source")
+      .eq("user_id", userId)
+      .maybeSingle(),
+  ]);
+  dbError(profileRes.error);
+  dbError(membershipRes.error);
+
+  const mRow = membershipRes.data as {
+    tier?: string | null;
+    starts_at?: string | null;
+    expires_at?: string | null;
+    is_permanent?: boolean | null;
+    source?: string | null;
+  } | null;
+
+  // 永久 Pro 不降级为限时
+  if (mRow?.tier === "pro" && (mRow.is_permanent || !mRow.expires_at)) {
+    return null;
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const currentExpiresMs = mRow?.expires_at ? Date.parse(mRow.expires_at) : NaN;
+  const isActivePro =
+    mRow?.tier === "pro" && Number.isFinite(currentExpiresMs) && currentExpiresMs > nowMs;
+  const baseMs = isActivePro ? currentExpiresMs : nowMs;
   const finalUntil = new Date(baseMs + Math.floor(days) * 86400 * 1000).toISOString();
+
+  const safeSource =
+    mRow?.source && ["legacy", "admin", "redeem", "afdian"].includes(mRow.source)
+      ? mRow.source
+      : "redeem";
+
+  const { error: upsertErr } = await admin.from("user_memberships").upsert(
+    {
+      user_id: userId,
+      tier: "pro",
+      starts_at: isActivePro && mRow?.starts_at ? mRow.starts_at : nowIso,
+      expires_at: finalUntil,
+      is_permanent: false,
+      source: safeSource,
+      updated_at: nowIso,
+    },
+    { onConflict: "user_id" },
+  );
+  dbError(upsertErr);
+
   const { error: updErr } = await admin
     .from("profiles")
-    .update({ membership_tier: "pro", membership_until: finalUntil })
+    .update({ membership_tier: "pro" })
     .eq("id", userId);
   dbError(updErr);
+
   return finalUntil;
 }
 
