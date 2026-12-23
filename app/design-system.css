@@ -8014,7 +8014,7 @@ html[data-lite="1"] .flip-cold-wave { display:none !important; }
   color: var(--action);
 }
 .collection-cover-fallback em { font-style: normal; font-size: 11px; letter-spacing: .12em; color: color-mix(in srgb, var(--action) 78%, var(--ink)); }
-.collection-hero .collection-hero-copy { display: flex; flex-direction: column; gap: 7px; padding: 0; min-width: 0; align-content: start; }
+.collection-hero .collection-hero-copy { display: flex; flex-direction: column; gap: 7px; padding: 0; min-width: 0; align-content: flex-start; }
 .collection-hero.has-cover .collection-hero-copy { min-height: 0; }
 .collection-hero .collection-hero-eyebrow { gap: 5px; }
 .collection-hero .collection-hero-eyebrow span {

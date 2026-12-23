@@ -113,7 +113,10 @@ export async function GET(req: NextRequest) {
       const q = (p.get("q") || "").trim();
       let query = db.from("store_orders").select("id,order_no,buyer_id,status,subtotal_points,total_points,paid_used,gift_used,created_at,paid_at,delivered_at,refunded_at", { count: "exact" });
       if (status !== "all") query = query.eq("status", status);
-      if (q) query = query.or(`order_no.ilike.%${q.replace(/[%_]/g, "")}%`);
+      if (q) {
+        const safeOrderQ = q.replace(/[%,_().\"\\*]/g, "");
+        if (safeOrderQ) query = query.ilike("order_no", `%${safeOrderQ}%`);
+      }
       const { data, count, error } = await query.order("created_at", { ascending: false }).limit(100);
       dbError(error);
       const ids = (data ?? []).map((row) => row.id);

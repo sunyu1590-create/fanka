@@ -69,7 +69,10 @@ export async function GET(req: NextRequest) {
       builder = builder.in("status", ["approved"]);
     }
     if (kind !== "all") builder = builder.eq("kind", kind);
-    if (query) builder = builder.or(`title.ilike.%${query.replace(/[%_]/g, "")}%,description.ilike.%${query.replace(/[%_]/g, "")}%`);
+    if (query) {
+      const safeQuery = query.replace(/[%,_().\"\\*]/g, "");
+      if (safeQuery) builder = builder.or(`title.ilike.%${safeQuery}%,description.ilike.%${safeQuery}%`);
+    }
 
     const { data, error } = await builder.order("origin", { ascending: true }).order("published_at", { ascending: false, nullsFirst: false }).limit(60);
     dbError(error);
