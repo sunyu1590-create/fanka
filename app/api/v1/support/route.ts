@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { matchFaq, matchFaqMultiTurn, FAQ_CATEGORIES, FAQ_CATEGORY_LABELS, FAQ_GROUPS } from "@/lib/support-faq";
-import { completeAiChat } from "@/lib/server/ai-provider";
+import { completeAiChat, detectAiSource, type AiSource } from "@/lib/server/ai-provider";
 
 export const dynamic = "force-dynamic";
 
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
     // 多轮 AI 客服：游客也能问，但游客只走数据库检索式答复（不消耗模型额度）。
     if (action === "chat") {
       const { db, user } = await context(req, false);
-      return chat(db, user?.id ?? null, body);
+      return chat(db, user?.id ?? null, body, detectAiSource(req, "web"));
     }
 
     const { db, user } = await context(req, true);
@@ -255,6 +255,7 @@ async function chat(
   db: Awaited<ReturnType<typeof context>>["db"],
   userId: string | null,
   body: Record<string, unknown>,
+  source: AiSource = "web",
 ) {
   const turns = Array.isArray(body.messages) ? body.messages : [];
   const history: ChatTurn[] = [];
@@ -330,7 +331,8 @@ async function chat(
       .map((turn) => `${turn.role === "user" ? "用户" : "客服"}：${turn.content}`)
       .join("\n");
     const completion = await completeAiChat({
-      purpose: "other",
+      purpose: "support_chat",
+      source,
       maxTokens: 900,
       temperature: 0.3,
       messages: [

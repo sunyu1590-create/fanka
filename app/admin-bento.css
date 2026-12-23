@@ -806,22 +806,66 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   .ab-dist-rankings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* ---------- Control Center 2.1：实时状态与通用容器 ---------- */
+/* ---------- Control Center 2.1：实时状态与 Nexus 顶栏双胶囊统一对齐 ---------- */
+.ab-nexus-btn,
 .ab-live {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: 6px;
   flex: none;
-  padding: 4px 9px 4px 8px;
+  height: 30px;
+  min-height: 30px;
+  box-sizing: border-box;
+  padding: 0 11px;
   border-radius: 999px;
+  border: 1px solid var(--ab-line);
   background: var(--ab-fill);
-  font-size: 10.5px;
+  color: var(--ab-ink);
+  font-size: 11.5px;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
+  vertical-align: middle;
+}
+.ab-nexus-btn {
+  margin-left: auto;
+  cursor: pointer;
+  letter-spacing: 0.01em;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.14s ease;
+}
+.ab-nexus-btn:hover {
+  background: var(--ab-fill-strong);
+  border-color: var(--ab-line-strong);
+}
+.ab-nexus-btn:active {
+  transform: scale(0.96);
+}
+.ab-nexus-btn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--ab-gold);
+}
+.ab-live {
+  margin-left: 0;
+  padding: 0 10px 0 9px;
+}
+.ab-topbar .ab-live:first-of-type {
+  margin-left: 0;
+}
+@media (max-width: 420px) {
+  .ab-nexus-btn,
+  .ab-live {
+    height: 28px;
+    min-height: 28px;
+    padding: 0 9px;
+    font-size: 11px;
+    gap: 5px;
+  }
 }
 .ab-live b { font-weight: 620; color: var(--ab-ink); }
-.ab-live small { color: var(--ab-ink-3); font-variant-numeric: tabular-nums; font-size: 9.5px; }
+.ab-live small { color: var(--ab-ink-3); font-variant-numeric: tabular-nums; font-size: 10px; }
 .ab-live .ab-dot { width: 6px; height: 6px; box-shadow: none; }
 .ab-live.tone-ok { color: var(--ab-emerald); }
 .ab-live.tone-ok .ab-dot { background: var(--ab-emerald); animation: ab-live-pulse 2.4s ease-in-out infinite; }
@@ -899,29 +943,36 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
 
 .ab-switch {
   position: relative;
-  width: 44px;
-  height: 26px;
+  width: 51px;
+  height: 31px;
   flex: none;
   border: 0;
   border-radius: 999px;
-  background: var(--ab-fill-strong);
+  background: #39393D;
+  box-shadow: none;
   cursor: pointer;
-  transition: background 200ms cubic-bezier(.22,.61,.36,1);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 260ms cubic-bezier(0.32, 0.72, 0, 1);
 }
+:root[data-theme="light"] .ab-switch { background: #E5E5EA; }
 .ab-switch i {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border: 0;
   border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0,0,0,.18);
-  transition: transform 220ms cubic-bezier(.22,.61,.36,1);
+  background: #FFFFFF;
+  box-shadow: none;
+  transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1), width 180ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-.ab-switch.is-on { background: var(--ab-emerald); }
-.ab-switch.is-on i { transform: translateX(18px); }
-.ab-switch[disabled] { opacity: .5; cursor: default; }
+.ab-switch:active:not([disabled]) i { width: 31px; }
+.ab-switch.is-on,
+:root[data-theme="light"] .ab-switch.is-on { background: #34C759; box-shadow: none; }
+.ab-switch.is-on i { transform: translateX(20px); box-shadow: none; }
+.ab-switch.is-on:active:not([disabled]) i { transform: translateX(16px); }
+.ab-switch[disabled] { opacity: .45; cursor: not-allowed; }
 
 .ab-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .ab-field > span { font-size: 11.5px; color: var(--ab-ink-3); letter-spacing: .01em; }
@@ -2510,7 +2561,7 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
    4) 骨架屏、统一空状态、等宽数字、悬浮批量条、一键复制编号
    ========================================================================== */
 
-/* 1. Konsta UI (MIT) 标准 iOS HIG 开关（51×31px 轨道 / 27×27px 拇指 / 按压微拉伸，排除批量多选 .ab-batch-check） */
+/* 1. 纯净扁平 Apple iOS 开关（51×31px 轨道 / 27×27px 纯白滑块 / 零阴影零描边 / 统一 #34C759 纯绿，排除批量多选 .ab-batch-check） */
 .admin-shell input[type="checkbox"]:not(.ab-batch-check) {
   -webkit-appearance: none !important;
   appearance: none !important;
@@ -2530,13 +2581,15 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   margin: 0 !important;
   border-radius: 999px !important;
   border: 0 !important;
-  background: rgba(120, 120, 128, 0.36) !important;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+  background: #39393D !important;
+  box-shadow: none !important;
   cursor: pointer !important;
   vertical-align: middle !important;
   -webkit-tap-highlight-color: transparent !important;
-  transition: background-color 0.28s cubic-bezier(0.32, 0.72, 0, 1),
-              box-shadow 0.28s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  transition: background-color 0.26s cubic-bezier(0.32, 0.72, 0, 1) !important;
+}
+:root[data-theme="light"] .admin-shell input[type="checkbox"]:not(.ab-batch-check) {
+  background: #E5E5EA !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check)::after {
   content: "" !important;
@@ -2545,21 +2598,24 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   left: 2px !important;
   width: 27px !important;
   height: 27px !important;
+  border: 0 !important;
   border-radius: 999px !important;
   background: #FFFFFF !important;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22), 0 3px 1px rgba(0, 0, 0, 0.08) !important;
-  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+  box-shadow: none !important;
+  transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1),
               width 0.18s cubic-bezier(0.32, 0.72, 0, 1) !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):active:not(:disabled)::after {
   width: 31px !important;
 }
-.admin-shell input[type="checkbox"]:not(.ab-batch-check):checked {
+.admin-shell input[type="checkbox"]:not(.ab-batch-check):checked,
+:root[data-theme="light"] .admin-shell input[type="checkbox"]:not(.ab-batch-check):checked {
   background: #34C759 !important;
-  box-shadow: inset 0 0 0 1px rgba(52, 199, 89, 0.5) !important;
+  box-shadow: none !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):checked::after {
   transform: translateX(20px) !important;
+  box-shadow: none !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):checked:active:not(:disabled)::after {
   transform: translateX(16px) !important;
@@ -2569,16 +2625,8 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   cursor: not-allowed !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):focus-visible {
-  outline: 2px solid rgba(52, 199, 89, 0.65) !important;
+  outline: 2px solid rgba(52, 199, 89, 0.55) !important;
   outline-offset: 2px !important;
-}
-
-/* 会员/权益/卡密/品牌专属香槟金 iOS 开关 */
-.admin-shell input[type="checkbox"][data-tone="gold"]:checked,
-.admin-shell .membership-extras-panel input[type="checkbox"]:not(.ab-batch-check):checked,
-.admin-shell .membership-order-verify input[type="checkbox"]:not(.ab-batch-check):checked {
-  background: #D4B475 !important;
-  box-shadow: inset 0 0 0 1px rgba(212, 180, 117, 0.55) !important;
 }
 
 /* 批量多选复选框（保持精致 OLED 圆角方框，与配置开关明确区分） */
@@ -2696,29 +2744,34 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
 .admin-shell .cc-feature__track {
   position: relative;
   flex-shrink: 0;
-  width: 40px;
-  height: 24px;
+  width: 51px;
+  height: 31px;
+  border: 0;
   border-radius: 999px;
-  background: #3FD19C;
-  box-shadow: 0 0 10px rgba(63, 209, 156, 0.28);
-  transition: background-color 0.24s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.24s ease;
+  background: #34C759;
+  box-shadow: none;
+  transition: background-color 0.26s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .admin-shell .cc-feature__track::after {
   content: "";
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 20px;
-  height: 20px;
+  width: 27px;
+  height: 27px;
+  border: 0;
   border-radius: 999px;
-  background: #F5F6FA;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.40);
-  transform: translateX(16px);
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  background: #FFFFFF;
+  box-shadow: none;
+  transform: translateX(20px);
+  transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .admin-shell .cc-feature.off .cc-feature__track {
-  background: rgba(255, 255, 255, 0.13);
+  background: #39393D;
   box-shadow: none;
+}
+:root[data-theme="light"] .admin-shell .cc-feature.off .cc-feature__track {
+  background: #E5E5EA;
 }
 .admin-shell .cc-feature.off .cc-feature__track::after {
   transform: translateX(0);
@@ -3286,4 +3339,497 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
 }
 .admin-shell .ab-card {
   contain: layout style;
+}
+
+/* ==========================================================================
+   v2.90.5 · 模型用量分端分类 / 网络提示配置 / 商城经营总览 圆角 Bento 精修
+   ========================================================================== */
+
+/* 1. 模型用量：全量圆角 Bento + 分端筛选卡片 + 可交互 30 天柱状图 */
+.admin-shell .admin-ai-center {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+.admin-shell .admin-ai-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+@media (min-width: 900px) {
+  .admin-shell .admin-ai-metrics {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+}
+.admin-shell .admin-ai-metrics > article {
+  border-radius: 18px !important;
+  border: 1px solid var(--ab-line) !important;
+  background: var(--ab-surface) !important;
+  padding: 14px 15px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+@media (max-width: 899px) {
+  .admin-shell .admin-ai-metrics > article:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+.admin-shell .admin-ai-metrics > article span {
+  font-size: 11.5px;
+  color: var(--ab-ink-3);
+}
+.admin-shell .admin-ai-metrics > article strong {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ab-ink);
+}
+.admin-shell .admin-ai-metrics > article small,
+.admin-shell .admin-ai-metrics > article em {
+  font-size: 11.5px;
+  font-style: normal;
+  color: var(--ab-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.admin-shell .admin-ai-center-panel {
+  border-radius: 20px !important;
+  border: 1px solid var(--ab-line) !important;
+  background: var(--ab-surface) !important;
+  padding: 16px !important;
+}
+.admin-shell .admin-ai-source-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 12px;
+}
+.admin-shell .admin-ai-source-tabs::-webkit-scrollbar { display: none; }
+.admin-shell .admin-ai-source-tabs > button {
+  flex: none;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--ab-line);
+  background: var(--ab-fill);
+  color: var(--ab-ink-2);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.admin-shell .admin-ai-source-tabs > button.active {
+  background: var(--ab-gold);
+  border-color: var(--ab-gold);
+  color: #111316;
+  font-weight: 650;
+}
+.admin-shell .admin-ai-source-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (min-width: 900px) {
+  .admin-shell .admin-ai-source-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.admin-shell .admin-ai-source-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--ab-line);
+  background: var(--ab-surface-2, var(--ab-fill));
+  color: var(--ab-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.14s ease;
+}
+.admin-shell .admin-ai-source-card:active { transform: scale(0.985); }
+.admin-shell .admin-ai-source-card.active {
+  border-color: var(--ab-gold);
+  background: color-mix(in srgb, var(--ab-gold) 12%, var(--ab-surface));
+}
+.admin-shell .admin-ai-source-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+.admin-shell .admin-ai-source-card__top strong { font-weight: 620; color: var(--ab-ink); }
+.admin-shell .admin-ai-source-card__top span { font-size: 11px; color: var(--ab-gold); font-variant-numeric: tabular-nums; font-weight: 600; }
+.admin-shell .admin-ai-source-card__val {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.admin-shell .admin-ai-source-card__val small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ab-ink-3);
+}
+.admin-shell .admin-ai-source-card__bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ab-fill-strong);
+  overflow: hidden;
+}
+.admin-shell .admin-ai-source-card__bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ab-gold), #e5cb8f);
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.admin-shell .admin-ai-source-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ab-ink-3);
+}
+.admin-shell .admin-ai-daily-chart {
+  display: flex !important;
+  align-items: flex-end !important;
+  gap: 4px !important;
+  height: 154px !important;
+  padding: 10px 4px 4px !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.admin-shell .admin-ai-daily-chart::-webkit-scrollbar { display: none; }
+.admin-shell .admin-ai-daily-col {
+  flex: 1 0 14px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.admin-shell .admin-ai-daily-bar-wrap {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.admin-shell .admin-ai-daily-bar-wrap > i {
+  display: block;
+  width: 100%;
+  max-width: 12px;
+  min-height: 4px;
+  border-radius: 999px 999px 3px 3px;
+  background: linear-gradient(180deg, #E2C785 0%, #C8A86B 100%);
+  transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, transform 0.16s ease;
+}
+.admin-shell .admin-ai-daily-col.is-zero .admin-ai-daily-bar-wrap > i {
+  background: var(--ab-fill-strong);
+  opacity: 0.45;
+}
+.admin-shell .admin-ai-daily-col.active .admin-ai-daily-bar-wrap > i {
+  background: linear-gradient(180deg, #34C759 0%, #24A148 100%);
+  transform: scaleX(1.18);
+}
+.admin-shell .admin-ai-daily-col small {
+  font-size: 9.5px;
+  color: var(--ab-ink-3);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.admin-shell .admin-ai-daily-col.active small {
+  color: var(--ab-ink);
+  font-weight: 650;
+}
+.admin-shell .admin-ai-req-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.admin-shell .admin-ai-req-source {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ab-gold) 14%, transparent);
+  color: var(--ab-gold);
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* 2. 网络提示配置：双圆角 Bento 卡 + 预览 + 对齐双按钮 + 底部安全留白 */
+.admin-shell .cc-stack {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+.admin-shell .ab-net-preview-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ab-line);
+  background: var(--ab-fill);
+  color: var(--ab-ink-2);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.admin-shell .ab-net-preview-box {
+  margin-top: 10px;
+  padding: 13px 14px;
+  border-radius: 15px;
+  border: 1px solid color-mix(in srgb, var(--ab-gold) 30%, var(--ab-line));
+  background: color-mix(in srgb, var(--ab-gold) 7%, var(--ab-surface));
+}
+.admin-shell .ab-net-preview-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+.admin-shell .ab-net-preview-box__head span {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ab-fill-strong);
+  color: var(--ab-ink-2);
+}
+.admin-shell .ab-net-preview-box p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ab-ink-2);
+}
+.admin-shell .ab-net-param-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.admin-shell .ab-net-param-full {
+  grid-column: 1 / -1;
+}
+.admin-shell .ab-net-actions {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.admin-shell .ab-net-actions > button {
+  height: 44px !important;
+  min-height: 44px !important;
+  border-radius: 14px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  font-size: 13.5px !important;
+  font-weight: 620 !important;
+}
+.admin-shell .ab-net-hint {
+  margin: 14px 0 0;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: var(--ab-fill);
+  color: var(--ab-ink-3);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* 3. 商城经营总览：消除左侧总览裁切、消除数字粘连、3 大业务分组 Bento + 7 日横向趋势 */
+.admin-shell .ab-store {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+.admin-shell .store-admin-tabs {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 4px 2px 6px !important;
+  margin: 0 !important;
+}
+.admin-shell .store-admin-tabs::-webkit-scrollbar { display: none; }
+.admin-shell .store-admin-tabs > button {
+  flex: none !important;
+  height: 34px !important;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--ab-line) !important;
+  background: var(--ab-surface) !important;
+  color: var(--ab-ink-2) !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  white-space: nowrap !important;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.admin-shell .store-admin-tabs > button.active {
+  background: var(--ab-gold) !important;
+  border-color: var(--ab-gold) !important;
+  color: #111316 !important;
+  font-weight: 660 !important;
+}
+.admin-shell .store-admin-overview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.admin-shell .store-admin-group {
+  border-radius: 20px;
+  border: 1px solid var(--ab-line);
+  background: var(--ab-surface);
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.admin-shell .store-admin-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.admin-shell .store-admin-group__head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ab-ink);
+}
+.admin-shell .store-admin-group__head small {
+  font-size: 11px;
+  color: var(--ab-ink-3);
+}
+.admin-shell .store-admin-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+@media (min-width: 900px) {
+  .admin-shell .store-admin-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+.admin-shell .store-kpi-card {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  padding: 13px 14px !important;
+  border-radius: 16px !important;
+  border: 1px solid var(--ab-line) !important;
+  background: var(--ab-surface-2, var(--ab-fill)) !important;
+  color: var(--ab-ink) !important;
+  text-align: left !important;
+  min-width: 0;
+}
+.admin-shell .store-kpi-card > span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ab-ink-3);
+  line-height: 1.3;
+}
+.admin-shell .store-kpi-card > strong {
+  display: block;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ab-ink);
+}
+.admin-shell .store-kpi-card > small {
+  display: block;
+  font-size: 11px;
+  color: var(--ab-ink-3);
+}
+.admin-shell .store-kpi-card.is-action {
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.14s ease;
+}
+.admin-shell .store-kpi-card.is-action:active { transform: scale(0.985); }
+.admin-shell .store-kpi-card.is-action.is-alert {
+  border-color: color-mix(in srgb, var(--ab-gold) 45%, var(--ab-line)) !important;
+  background: color-mix(in srgb, var(--ab-gold) 9%, var(--ab-surface)) !important;
+}
+.admin-shell .store-kpi-card.is-action.is-alert > strong {
+  color: var(--ab-gold);
+}
+.admin-shell .store-admin-days-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.admin-shell .store-day-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.admin-shell .store-day-row__date {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ab-ink-2);
+}
+.admin-shell .store-day-row__track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ab-fill-strong);
+  overflow: hidden;
+}
+.admin-shell .store-day-row__track > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ab-gold), #e5cb8f);
+}
+.admin-shell .store-day-row__val {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ab-ink);
+  white-space: nowrap;
+}
+.admin-shell .store-admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.admin-shell .store-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.admin-shell .store-admin-note {
+  margin: 0;
+  padding: 10px 13px;
+  border-radius: 13px;
+  background: var(--ab-fill);
+  color: var(--ab-ink-3);
+  font-size: 12px;
+  line-height: 1.5;
 }

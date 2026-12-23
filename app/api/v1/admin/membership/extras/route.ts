@@ -421,7 +421,8 @@ export async function POST(req: NextRequest) {
       const topic = String(body.topic || "").trim().slice(0, 200);
       const category = ["ai", "product", "community", "event"].includes(String(body.category)) ? String(body.category) : "ai";
       const completion = await completeAiChat({
-        purpose: "summary",
+        purpose: "member_notice",
+        source: "admin_system",
         maxTokens: 1600,
         temperature: 0.6,
         jsonObject: true,

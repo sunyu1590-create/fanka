@@ -67,7 +67,104 @@ export async function GET(req: NextRequest) {
     for (const item of failedItems.data || []) {
       if (!lastErrorByBatch.has(item.batch_id) && item.error_message) lastErrorByBatch.set(item.batch_id, item.error_message);
     }
-    return { batches: (batches.data || []).map((batch) => ({ ...batch, current_post_title: batch.current_post_id ? titleByPostId.get(batch.current_post_id) || null : null, task_usage: usageByBatch[batch.id] || null, last_error: lastErrorByBatch.get(batch.id) || null })), reviewItems: items, classificationItems, metrics: metrics.data || {}, preview: preview.data || null };
+
+    // 按调用端（网页端 / 安卓 APP 端 / 应用中心 / 后台系统）与细粒度用途实时聚合
+    const rawUsageRes = await admin
+      .from("ai_usage_events")
+      .select("request_id,task_id,source,purpose,model,status,elapsed_ms,input_tokens,output_tokens,output_tokens_per_second,total_tokens,estimated_cost,currency,created_at")
+      .order("created_at", { ascending: false })
+      .limit(5000);
+    let usageRows: Array<Record<string, unknown>> = [];
+    if (!rawUsageRes.error && Array.isArray(rawUsageRes.data)) {
+      usageRows = rawUsageRes.data as Array<Record<string, unknown>>;
+    } else {
+      // 兼容尚未执行 source 列迁移的旧库
+      const fallbackRes = await admin
+        .from("ai_usage_events")
+        .select("request_id,task_id,purpose,model,status,elapsed_ms,input_tokens,output_tokens,output_tokens_per_second,total_tokens,estimated_cost,currency,created_at")
+        .order("created_at", { ascending: false })
+        .limit(5000);
+      usageRows = (fallbackRes.data || []) as Array<Record<string, unknown>>;
+    }
+    const inferSource = (row: Record<string, unknown>): "web" | "android_app" | "apps_center" | "admin_system" => {
+      const explicit = String(row.source || "");
+      if (explicit === "web" || explicit === "android_app" || explicit === "apps_center" || explicit === "admin_system") {
+        return explicit;
+      }
+      const p = String(row.purpose || "");
+      if (p.startsWith("apps_")) return "apps_center";
+      if (!row.task_id && ["polish", "markdown", "title", "support_chat"].includes(p)) return "web";
+      return "admin_system";
+    };
+    const sourceOrder = ["web", "android_app", "apps_center", "admin_system"] as const;
+    type SourceAcc = {
+      source: (typeof sourceOrder)[number];
+      input_tokens: number;
+      output_tokens: number;
+      total_tokens: number;
+      requests: number;
+      success: number;
+      failure: number;
+      purposeMap: Map<string, { purpose: string; input_tokens: number; output_tokens: number; total_tokens: number; requests: number }>;
+    };
+    const sourceMap = new Map<string, SourceAcc>(
+      sourceOrder.map((src) => [src, { source: src, input_tokens: 0, output_tokens: 0, total_tokens: 0, requests: 0, success: 0, failure: 0, purposeMap: new Map() }]),
+    );
+    for (const row of usageRows) {
+      const src = inferSource(row);
+      const acc = sourceMap.get(src)!;
+      const inTok = Number(row.input_tokens) || 0;
+      const outTok = Number(row.output_tokens) || 0;
+      const totTok = Number(row.total_tokens) || inTok + outTok;
+      acc.input_tokens += inTok;
+      acc.output_tokens += outTok;
+      acc.total_tokens += totTok;
+      acc.requests += 1;
+      if (row.status === "success") acc.success += 1;
+      else acc.failure += 1;
+      const p = String(row.purpose || "other");
+      const pAcc = acc.purposeMap.get(p) || { purpose: p, input_tokens: 0, output_tokens: 0, total_tokens: 0, requests: 0 };
+      pAcc.input_tokens += inTok;
+      pAcc.output_tokens += outTok;
+      pAcc.total_tokens += totTok;
+      pAcc.requests += 1;
+      acc.purposeMap.set(p, pAcc);
+    }
+    const bySource = sourceOrder.map((src) => {
+      const acc = sourceMap.get(src)!;
+      return {
+        source: acc.source,
+        input_tokens: acc.input_tokens,
+        output_tokens: acc.output_tokens,
+        total_tokens: acc.total_tokens,
+        requests: acc.requests,
+        success: acc.success,
+        failure: acc.failure,
+        purposes: [...acc.purposeMap.values()].sort((a, b) => b.total_tokens - a.total_tokens),
+      };
+    });
+    const baseMetrics = (metrics.data && typeof metrics.data === "object" ? metrics.data : {}) as Record<string, unknown>;
+    const enrichedRecent = usageRows.slice(0, 30).map((row) => ({
+      request_id: String(row.request_id || ""),
+      source: inferSource(row),
+      purpose: String(row.purpose || "other"),
+      model: String(row.model || ""),
+      status: String(row.status || "success"),
+      elapsed_ms: Number(row.elapsed_ms) || 0,
+      input_tokens: Number(row.input_tokens) || 0,
+      output_tokens: Number(row.output_tokens) || 0,
+      output_tokens_per_second: row.output_tokens_per_second == null ? null : Number(row.output_tokens_per_second),
+      total_tokens: Number(row.total_tokens) || 0,
+      estimated_cost: row.estimated_cost == null ? null : Number(row.estimated_cost),
+      currency: row.currency ? String(row.currency) : null,
+      created_at: String(row.created_at || ""),
+    }));
+    const enrichedMetrics = {
+      ...baseMetrics,
+      bySource,
+      recent: enrichedRecent.length ? enrichedRecent : (baseMetrics.recent || []),
+    };
+    return { batches: (batches.data || []).map((batch) => ({ ...batch, current_post_title: batch.current_post_id ? titleByPostId.get(batch.current_post_id) || null : null, task_usage: usageByBatch[batch.id] || null, last_error: lastErrorByBatch.get(batch.id) || null })), reviewItems: items, classificationItems, metrics: enrichedMetrics, preview: preview.data || null };
   });
 }
 

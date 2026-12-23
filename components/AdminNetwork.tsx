@@ -35,6 +35,7 @@ function NetworkNoticePanel() {
   const [form, setForm] = useState<NetworkNoticeSettings>(NETWORK_NOTICE_DEFAULTS);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   const [message, setMessage] = useState("");
   useAdminToastSync(message);
 
@@ -63,40 +64,87 @@ function NetworkNoticePanel() {
     setForm((current) => ({ ...current, [key]: Number(value) }));
 
   return (
-    <div className="cc-stack">
-      <Group>
-        {loading ? <Empty title="正在读取网络提示配置" /> : <>
-          <div className="ab-card__head" style={{ marginBottom: 14 }}>
-            <span className="ab-card__title">网络访问提示</span>
-            <span className="ab-card__badge">版本 {form.version}</span>
-          </div>
-          <label className="announcement-admin-switch">
-            <input type="checkbox" checked={form.enabled} onChange={(event) => setForm((current) => ({ ...current, enabled: event.target.checked }))} />
-            <span>启用首次访问说明与弱网提醒</span>
-          </label>
-          <label className="announcement-admin-field">
-            <span>真实服务区域</span>
-            <input maxLength={40} value={form.region} onChange={(event) => setForm((current) => ({ ...current, region: event.target.value }))} placeholder="请填写当前实际部署区域" />
-          </label>
-          <label className="announcement-admin-field">
-            <span>提示文案</span>
-            <textarea rows={5} maxLength={1000} value={form.message} onChange={(event) => setForm((current) => ({ ...current, message: event.target.value }))} placeholder="说明可能的访问延迟和可选建议；不要承诺线路效果。" />
-            <small>{form.message.length}/1000</small>
-          </label>
-          <div className="cc2-form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12 }}>
-            <label className="announcement-admin-field"><span>重复提示周期（天）</span><input type="number" min={1} max={60} value={form.cooldown_days} onChange={(event) => numeric("cooldown_days", event.target.value)} /></label>
-            <label className="announcement-admin-field"><span>慢网阈值（毫秒）</span><input type="number" min={300} max={10000} step={100} value={form.latency_threshold_ms} onChange={(event) => numeric("latency_threshold_ms", event.target.value)} /></label>
-            <label className="announcement-admin-field"><span>采样次数</span><input type="number" min={1} max={5} value={form.sample_count} onChange={(event) => numeric("sample_count", event.target.value)} /></label>
-            <label className="announcement-admin-field"><span>采样间隔（毫秒）</span><input type="number" min={100} max={1000} step={50} value={form.sample_interval_ms} onChange={(event) => numeric("sample_interval_ms", event.target.value)} /></label>
-            <label className="announcement-admin-field"><span>单次超时（毫秒）</span><input type="number" min={1000} max={10000} step={250} value={form.timeout_ms} onChange={(event) => numeric("timeout_ms", event.target.value)} /></label>
-          </div>
-          <div className="announcement-admin-actions">
-            <button type="button" className="primary-button" onClick={() => void save()} disabled={saving}>{saving ? "保存中…" : "保存配置"}</button>
-            <button type="button" className="soft-button" onClick={() => void load()} disabled={saving}><RefreshCw size={14} />重新读取</button>
-          </div>
-          <p className="cc-note">检测只测量本站轻量接口的应用层响应耗时，不读取 IP 归属、SIM 卡地区或 VPN 状态。配置变更会递增版本并允许客户端重新显示说明。</p>
-        </>}
-      </Group>
+    <div className="cc-stack ab-net-notice-wrap">
+      {loading ? (
+        <Group><Empty title="正在读取网络提示配置" /></Group>
+      ) : (
+        <>
+          <Group>
+            <div className="ab-card__head" style={{ marginBottom: 14 }}>
+              <div>
+                <span className="ab-card__title">网络访问提示</span>
+                <p className="ab-sub" style={{ marginTop: 2 }}>控制首次访问说明与弱网提醒文案</p>
+              </div>
+              <span className="ab-card__badge">版本 {form.version}</span>
+            </div>
+            <label className="announcement-admin-switch">
+              <input type="checkbox" checked={form.enabled} onChange={(event) => setForm((current) => ({ ...current, enabled: event.target.checked }))} />
+              <span>启用首次访问说明与弱网提醒</span>
+            </label>
+            <label className="announcement-admin-field" style={{ marginTop: 12 }}>
+              <span>真实服务区域</span>
+              <input maxLength={40} value={form.region} onChange={(event) => setForm((current) => ({ ...current, region: event.target.value }))} placeholder="例如：新加坡 / 香港 / 东京" />
+            </label>
+            <label className="announcement-admin-field" style={{ marginTop: 12 }}>
+              <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span>提示文案</span>
+                <small style={{ color: "var(--ab-ink-3)", fontVariantNumeric: "tabular-nums" }}>{form.message.length}/1000</small>
+              </span>
+              <textarea rows={4} maxLength={1000} value={form.message} onChange={(event) => setForm((current) => ({ ...current, message: event.target.value }))} placeholder="说明可能的访问延迟和可选建议；不要承诺线路效果。" />
+            </label>
+            <div style={{ marginTop: 10, display: "flex", justifyContent: "flex-end" }}>
+              <button type="button" className="ab-net-preview-btn" onClick={() => setShowPreview((v) => !v)}>
+                {showPreview ? "收起前台预览" : "预览提示效果"}
+              </button>
+            </div>
+            {showPreview ? (
+              <div className="ab-net-preview-box">
+                <div className="ab-net-preview-box__head">
+                  <strong>网络访问说明</strong>
+                  <span>{form.region.trim() || "当前部署区域"}</span>
+                </div>
+                <p>{form.message.trim() || "暂未填写提示文案，前台将使用默认弱网说明。"}</p>
+              </div>
+            ) : null}
+          </Group>
+
+          <Group>
+            <div className="ab-card__head" style={{ marginBottom: 14 }}>
+              <div>
+                <span className="ab-card__title">弱网探测参数</span>
+                <p className="ab-sub" style={{ marginTop: 2 }}>应用层轻量接口探测阈值与频次</p>
+              </div>
+            </div>
+            <div className="ab-net-param-grid">
+              <label className="announcement-admin-field">
+                <span>重复提示周期（天）</span>
+                <input type="number" min={1} max={60} value={form.cooldown_days} onChange={(event) => numeric("cooldown_days", event.target.value)} />
+              </label>
+              <label className="announcement-admin-field">
+                <span>慢网阈值（毫秒）</span>
+                <input type="number" min={300} max={10000} step={100} value={form.latency_threshold_ms} onChange={(event) => numeric("latency_threshold_ms", event.target.value)} />
+              </label>
+              <label className="announcement-admin-field">
+                <span>采样次数</span>
+                <input type="number" min={1} max={5} value={form.sample_count} onChange={(event) => numeric("sample_count", event.target.value)} />
+              </label>
+              <label className="announcement-admin-field">
+                <span>采样间隔（毫秒）</span>
+                <input type="number" min={100} max={1000} step={50} value={form.sample_interval_ms} onChange={(event) => numeric("sample_interval_ms", event.target.value)} />
+              </label>
+              <label className="announcement-admin-field ab-net-param-full">
+                <span>单次超时（毫秒）</span>
+                <input type="number" min={1000} max={10000} step={250} value={form.timeout_ms} onChange={(event) => numeric("timeout_ms", event.target.value)} />
+              </label>
+            </div>
+            <div className="ab-net-actions">
+              <button type="button" className="primary-button" onClick={() => void save()} disabled={saving}>{saving ? "保存中…" : "保存配置"}</button>
+              <button type="button" className="soft-button" onClick={() => void load()} disabled={saving}><RefreshCw size={14} />重新读取</button>
+            </div>
+            <p className="ab-net-hint">检测只测量本站轻量接口的应用层响应耗时，不读取 IP 归属、SIM 卡地区或 VPN 状态。配置变更会递增版本并允许客户端重新显示说明。</p>
+          </Group>
+        </>
+      )}
       {message ? <div className={`cc-notice ${message.includes("失败") ? "warn" : ""}`} role="status">{message}</div> : null}
     </div>
   );

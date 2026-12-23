@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.5",
+    date: "2026.12.23",
+    notes: [
+      { category: "新功能", text: "管理后台「模型用量」支持按全平台调用端（网页端、安卓原生 APP、应用中心 AI、后台系统与审核）精准分类统计与筛选，补全应用中心改写/日志/视觉提示词、智能客服与会员要闻等全部真实接口埋点，并修复 30 天用量柱状图与圆角 Bento 排版" },
+      { category: "体验优化", text: "网页端与管理后台所有开关全面精修为纯净扁平 Apple iOS 规范（开启 #34C759 纯绿、关闭浅灰/深灰、纯白圆形滑块零阴影零描边、移除香槟金覆盖），并统一对齐后台顶栏 Nexus 与实时状态双胶囊" },
+      { category: "体验优化", text: "重构管理后台「网络提示配置」（双圆角 Bento 卡片、前台效果实时预览、等高按钮与底部安全留白）与「商城经营总览」（修复左侧总览裁切与数值粘连，按交易/黑卡币/待办三大业务分组展示与 7 日横向趋势条）" },
+    ],
+  },
+  {
     version: "2.90.4",
     date: "2026.12.23",
     notes: [

@@ -1899,24 +1899,30 @@ html, body, .app, .page, .detail, .modal, .topic-detail-page, .moderation-page,
 :root[data-theme="light"] .rarity-SS { background: #f3ead4; color: #806832; }
 :root[data-theme="light"] .rarity-SSS { background: #eee6f4; color: #72538a; }
 :root[data-theme="light"] .flip-rarity-reveal { background: color-mix(in srgb, #fff 88%, transparent); }
-/* Konsta UI (MIT) 标准 iOS HIG 开关规范：51×31px 轨道 + 27×27px 纯白拇指 + 按压微拉伸 */
-.toggle-switch { position: relative; width: 51px; height: 31px; flex: none; padding: 2px; border: 0; border-radius: 999px; background: rgba(120, 120, 128, 0.32); transition: background-color 280ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 280ms cubic-bezier(0.32, 0.72, 0, 1); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.toggle-switch i { display: block; width: 27px; height: 27px; transform: translateX(0); border-radius: 999px; background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16), 0 3px 1px rgba(0, 0, 0, 0.06); transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), width 180ms cubic-bezier(0.32, 0.72, 0, 1); }
+/* 纯净扁平 Apple iOS 开关规范（Web 前台通用）：51×31px 轨道 + 27×27px 纯白圆形滑块，零阴影零描边 */
+.toggle-switch { position: relative; width: 51px; height: 31px; flex: none; padding: 2px; border: 0; border-radius: 999px; background: #39393D; box-shadow: none; transition: background-color 260ms cubic-bezier(0.32, 0.72, 0, 1); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:root[data-theme="light"] .toggle-switch { background: #E5E5EA; }
+.toggle-switch i { display: block; width: 27px; height: 27px; transform: translateX(0); border: 0; border-radius: 999px; background: #FFFFFF; box-shadow: none; transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1), width 180ms cubic-bezier(0.32, 0.72, 0, 1); }
 .toggle-switch:active:not(:disabled) i { width: 31px; }
-.toggle-switch.on { background: #34c759; box-shadow: inset 0 0 0 1px rgba(46, 174, 78, 0.45); }
-.toggle-switch.on i { transform: translateX(20px); background: #fff; }
+.toggle-switch.on,
+:root[data-theme="light"] .toggle-switch.on { background: #34C759; box-shadow: none; }
+.toggle-switch.on i { transform: translateX(20px); background: #FFFFFF; box-shadow: none; }
 .toggle-switch.on:active:not(:disabled) i { transform: translateX(16px); }
-.apps-ios-switch { position: relative; display: inline-flex; align-items: center; width: 51px; height: 31px; flex: none; padding: 2px; border: 0; border-radius: 999px; background: rgba(120, 120, 128, 0.32); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 280ms cubic-bezier(0.32, 0.72, 0, 1); }
-.apps-ios-switch-thumb { display: block; width: 27px; height: 27px; border-radius: 999px; background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16), 0 3px 1px rgba(0, 0, 0, 0.06); transform: translateX(0); transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), width 180ms cubic-bezier(0.32, 0.72, 0, 1); }
+.apps-ios-switch { position: relative; display: inline-flex; align-items: center; width: 51px; height: 31px; flex: none; padding: 2px; border: 0; border-radius: 999px; background: #39393D; box-shadow: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+:root[data-theme="light"] .apps-ios-switch { background: #E5E5EA; }
+.apps-ios-switch-thumb { display: block; width: 27px; height: 27px; border: 0; border-radius: 999px; background: #FFFFFF; box-shadow: none; transform: translateX(0); transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1), width 180ms cubic-bezier(0.32, 0.72, 0, 1); }
 .apps-ios-switch:active:not(:disabled) .apps-ios-switch-thumb { width: 31px; }
-.apps-ios-switch.checked { background: #34c759; }
-.apps-ios-switch.checked .apps-ios-switch-thumb { transform: translateX(20px); }
+.apps-ios-switch.checked,
+:root[data-theme="light"] .apps-ios-switch.checked { background: #34C759; box-shadow: none; }
+.apps-ios-switch.checked .apps-ios-switch-thumb { transform: translateX(20px); box-shadow: none; }
 .apps-ios-switch.checked:active:not(:disabled) .apps-ios-switch-thumb { transform: translateX(16px); }
 .apps-ios-switch:disabled { opacity: 0.45; cursor: not-allowed; }
-.profile-visibility-row input[type="checkbox"] { width: 51px; height: 31px; appearance: none; position: relative; flex: none; margin: 0; border: 0; border-radius: 999px; background: rgba(120, 120, 128, 0.32); cursor: pointer; transition: background-color 280ms cubic-bezier(0.32, 0.72, 0, 1); }
-.profile-visibility-row input[type="checkbox"]::after { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 999px; background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16), 0 3px 1px rgba(0, 0, 0, 0.06); content: ""; transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), width 180ms cubic-bezier(0.32, 0.72, 0, 1); }
-.profile-visibility-row input[type="checkbox"]:checked { background: #34c759; }
-.profile-visibility-row input[type="checkbox"]:checked::after { transform: translateX(20px); }
+.profile-visibility-row input[type="checkbox"] { width: 51px; height: 31px; appearance: none; position: relative; flex: none; margin: 0; border: 0; border-radius: 999px; background: #39393D; box-shadow: none; cursor: pointer; transition: background-color 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+:root[data-theme="light"] .profile-visibility-row input[type="checkbox"] { background: #E5E5EA; }
+.profile-visibility-row input[type="checkbox"]::after { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border: 0; border-radius: 999px; background: #FFFFFF; box-shadow: none; content: ""; transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1), width 180ms cubic-bezier(0.32, 0.72, 0, 1); }
+.profile-visibility-row input[type="checkbox"]:checked,
+:root[data-theme="light"] .profile-visibility-row input[type="checkbox"]:checked { background: #34C759; box-shadow: none; }
+.profile-visibility-row input[type="checkbox"]:checked::after { transform: translateX(20px); box-shadow: none; }
 
 .choice-select { position: relative; z-index: 1; min-width: 0; }
 .choice-select.is-open { z-index: 30; }

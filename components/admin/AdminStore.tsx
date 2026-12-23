@@ -213,37 +213,122 @@ export default function AdminStore({ view, onNotice, onNavigate }: {
       {error && <p className="moderation-feedback error" role="alert">{error}</p>}
       {loading && !data ? <p className="moderation-empty"><Loader2 size={16} className="spin"/> 正在读取商城数据…</p> : null}
 
-      {!loading && kind === "overview" && overview?.metrics && (
-        <>
-          <div className="store-admin-metrics">
-            {[
-              ["7 日订单", num(overview.metrics.orders7d)],
-              ["7 日消费黑卡币", num(overview.metrics.revenuePoints).toLocaleString("zh-CN")],
-              ["已确认充值", `¥${(num(overview.metrics.cashCents) / 100).toFixed(2)}`],
-              ["充值黑卡币", num(overview.metrics.rechargePoints).toLocaleString("zh-CN")],
-              ["购物黑卡币余额", num(overview.metrics.totalLiability).toLocaleString("zh-CN")],
-              ["赠送黑卡币", num(overview.metrics.walletGift).toLocaleString("zh-CN")],
-              ["待结算收益", num((overview.metrics.earnings as Row)?.pending).toLocaleString("zh-CN")],
-              ["可结算收益", num((overview.metrics.earnings as Row)?.available).toLocaleString("zh-CN")],
-              ["待审核充值", num(overview.metrics.pendingRecharges)],
-              ["待处理退款", num(overview.metrics.pendingRefunds)],
-              ["待核商品举报", num(overview.metrics.pendingStoreReports)],
-              ["待处理提现", num(overview.metrics.pendingWithdrawals)],
-              ["待付款黑卡币", num(overview.metrics.pendingWithdrawalPoints).toLocaleString("zh-CN")],
-            ].map(([title, value]) => <div key={String(title)}><span>{title}</span><strong>{value}</strong></div>)}
+      {!loading && kind === "overview" && overview?.metrics && (() => {
+        const m = overview.metrics;
+        const maxDayOrders = Math.max(1, ...(overview.days || []).map((item) => item.orders));
+        const maxDayPoints = Math.max(1, ...(overview.days || []).map((item) => item.points));
+        const todoCards: Array<{ title: string; value: number; target: string }> = [
+          { title: "待审核充值", value: num(m.pendingRecharges), target: "store-recharges" },
+          { title: "待处理退款", value: num(m.pendingRefunds), target: "store-refunds" },
+          { title: "待核商品举报", value: num(m.pendingStoreReports), target: "store-reports" },
+          { title: "待处理提现", value: num(m.pendingWithdrawals), target: "store-withdrawals" },
+        ];
+        return (
+          <div className="store-admin-overview-stack">
+            <section className="store-admin-group">
+              <div className="store-admin-group__head">
+                <h3>交易与充值</h3>
+                <span>近 7 日实时口径</span>
+              </div>
+              <div className="store-admin-metrics">
+                {[
+                  ["7 日订单", `${num(m.orders7d)} 单`],
+                  ["7 日消费黑卡币", num(m.revenuePoints).toLocaleString("zh-CN")],
+                  ["已确认充值", `¥${(num(m.cashCents) / 100).toFixed(2)}`],
+                  ["充值黑卡币", num(m.rechargePoints).toLocaleString("zh-CN")],
+                ].map(([title, value]) => (
+                  <div key={String(title)} className="store-kpi-card">
+                    <span>{title}</span>
+                    <strong>{value}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="store-admin-group">
+              <div className="store-admin-group__head">
+                <h3>黑卡币与结算</h3>
+                <span>商城通用币 / 应用黑卡币分账</span>
+              </div>
+              <div className="store-admin-metrics">
+                {[
+                  ["购物黑卡币余额", num(m.totalLiability).toLocaleString("zh-CN")],
+                  ["应用黑卡币（赠送）", num(m.walletGift).toLocaleString("zh-CN")],
+                  ["待结算收益", num((m.earnings as Row)?.pending).toLocaleString("zh-CN")],
+                  ["可结算收益", num((m.earnings as Row)?.available).toLocaleString("zh-CN")],
+                  ["待付款黑卡币", num(m.pendingWithdrawalPoints).toLocaleString("zh-CN")],
+                ].map(([title, value]) => (
+                  <div key={String(title)} className="store-kpi-card">
+                    <span>{title}</span>
+                    <strong>{value}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="store-admin-group">
+              <div className="store-admin-group__head">
+                <h3>待办处理队列</h3>
+                <span>点击卡片直达处理</span>
+              </div>
+              <div className="store-admin-metrics">
+                {todoCards.map((item) => (
+                  <button
+                    key={item.title}
+                    type="button"
+                    className={`store-kpi-card is-action${item.value > 0 ? " is-alert" : ""}`}
+                    onClick={() => onNavigate(item.target)}
+                  >
+                    <span>{item.title}</span>
+                    <strong>{item.value}</strong>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {overview.notice ? <div className="store-admin-note">{String(overview.notice)}</div> : null}
+
+            <section className="store-admin-group">
+              <div className="store-admin-group__head">
+                <h3>最近 7 天走势</h3>
+                <span>订单数 · 消费黑卡币</span>
+              </div>
+              <div className="store-admin-days-list">
+                {(overview.days || []).map((day) => {
+                  const pct = day.points > 0
+                    ? Math.max(6, Math.round((day.points / maxDayPoints) * 100))
+                    : day.orders > 0
+                      ? Math.max(6, Math.round((day.orders / maxDayOrders) * 100))
+                      : 0;
+                  return (
+                    <div key={day.date} className="store-day-row">
+                      <span className="store-day-row__date">{day.date.slice(5)}</span>
+                      <div className="store-day-row__track">
+                        <i style={{ width: `${pct}%` }} />
+                      </div>
+                      <strong className="store-day-row__val">{day.orders} 单 · {day.points.toLocaleString("zh-CN")} 币</strong>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="store-admin-group">
+              <div className="store-admin-group__head">
+                <h3>最近订单</h3>
+                <span>{(overview.recentOrders || []).length} 条记录</span>
+              </div>
+              {(overview.recentOrders || []).length ? (
+                <div className="sc-tablewrap"><table className="sc-table"><thead><tr><th>订单</th><th>买家</th><th>状态</th><th>黑卡币</th><th>时间</th></tr></thead><tbody>
+                  {(overview.recentOrders || []).map((row) => <tr key={String(row.id)}><td>{String(row.id).slice(0, 8)}</td><td>{String(row.buyer || "")}</td><td>{label(row.status)}</td><td>{num(row.points)}</td><td>{date(row.createdAt)}</td></tr>)}
+                </tbody></table></div>
+              ) : (
+                <p className="moderation-empty">还没有订单。</p>
+              )}
+            </section>
           </div>
-          <div className="store-admin-note">{String(overview.notice || "")}</div>
-          <h3 className="store-admin-h3">最近 7 天</h3>
-          <div className="store-admin-days">
-            {(overview.days || []).map((day) => <div key={day.date}><span>{day.date.slice(5)}</span><i style={{ height: `${Math.min(100, (day.points / Math.max(1, ...(overview.days || []).map((item) => item.points))) * 100)}%` }}/><strong>{day.points}</strong><small>{day.orders} 单</small></div>)}
-          </div>
-          <h3 className="store-admin-h3">最近订单</h3>
-          <div className="sc-tablewrap"><table className="sc-table"><thead><tr><th>订单</th><th>买家</th><th>状态</th><th>黑卡币</th><th>时间</th></tr></thead><tbody>
-            {(overview.recentOrders || []).map((row) => <tr key={String(row.id)}><td>{String(row.id).slice(0, 8)}</td><td>{String(row.buyer || "")}</td><td>{label(row.status)}</td><td>{num(row.points)}</td><td>{date(row.createdAt)}</td></tr>)}
-          </tbody></table></div>
-          {!(overview.recentOrders || []).length && <p className="moderation-empty">还没有订单。</p>}
-        </>
-      )}
+        );
+      })()}
 
       {!loading && kind === "products" && (
         <>

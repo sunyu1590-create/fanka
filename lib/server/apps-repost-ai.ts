@@ -334,7 +334,8 @@ export async function enrichRepoWithDeepSeek(
   ].join("\n\n");
 
   const completion = await completeAiChat({
-    purpose: "summary",
+    purpose: "apps_repost",
+    source: "apps_center",
     model: "deepseek-chat",
     jsonObject: true,
     temperature: 0.35,
@@ -451,7 +452,8 @@ export async function aiSummarizeChangelog(changelog: string): Promise<{ bullets
   if (raw.length < 30) return { bullets: fallback, source: "heuristic" };
   try {
     const completion = await completeAiChat({
-      purpose: "summary",
+      purpose: "apps_changelog",
+      source: "apps_center",
       messages: [
         {
           role: "system",
@@ -724,7 +726,8 @@ export async function generateVisualPrompts(input: {
         ? "浅色纯净画廊风（磨砂雾白/浅银灰底、柔和顶部漫反射自然光、拉丝铝与光学玻璃）"
         : "深色旗舰发布会风（深邃黑曜石/深石墨底、单侧棚拍轮廓柔光、CNC 阳极氧化金属与高透光学玻璃）";
     const completion = await completeAiChat({
-      purpose: "summary",
+      purpose: "apps_visual_prompts",
+      source: "apps_center",
       messages: [
         {
           role: "system",
@@ -790,7 +793,8 @@ export async function generateColdStartPostDraft(input: {
   const fallbackContent = `${safeTag}\n\n目前已在黑卡应用中心上架，欢迎体验并在评论区反馈使用感受。`;
   try {
     const completion = await completeAiChat({
-      purpose: "summary",
+      purpose: "apps_cold_start",
+      source: "apps_center",
       messages: [
         {
           role: "system",

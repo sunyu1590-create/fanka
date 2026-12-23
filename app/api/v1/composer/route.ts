@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
-import { completeAiChat } from "@/lib/server/ai-provider";
+import { completeAiChat, detectAiSource } from "@/lib/server/ai-provider";
 import { describeRoute, normalizeAiRoute, normalizeTopicSuggestions, pickTopicsByRules, routeByRules, type ComposerRoute } from "@/lib/composer-routing";
 
 export const runtime = "nodejs";
@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
     try {
       const result = await completeAiChat({
         purpose: "classification",
+        source: detectAiSource(req, "web"),
         maxTokens: 500,
         temperature: 0.2,
         jsonObject: true,

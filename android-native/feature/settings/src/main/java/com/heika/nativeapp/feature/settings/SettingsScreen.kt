@@ -246,7 +246,6 @@ private val SettingGroups = listOf(
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
     ),
     "其他" to listOf(
-        SettingsEntry("privacy", "隐私与权限", HeikaIconRes.Privacy),
         SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info),
         SettingsEntry("support", "客服中心", HeikaIconRes.Vip),
         SettingsEntry("about", "关于黑卡", HeikaIconRes.Info),
@@ -783,11 +782,18 @@ fun SettingsDetailScreen(
             when (section) {
                 "certification" -> item { CertificationSettingsContent() }
                 "account" -> {
+                    item { SettingsGroupTitle("资料与权益") }
                     item {
                         SettingsGroup {
                             SettingsRow("编辑个人资料", "更新头像、昵称和简介", HeikaIconRes.Profile, onClick = onEditProfile)
                             SettingsDivider()
-                            SettingsRow("账号与安全", "查看当前登录状态、切换账号或退出", HeikaIconRes.Shield, onClick = onAccount)
+                            SettingsRow("会员与支持", "查看账号当前权益", HeikaIconRes.Vip, onClick = onMembership)
+                        }
+                    }
+                    item { SettingsGroupTitle("安全与权限") }
+                    item {
+                        SettingsGroup {
+                            SettingsRow("登录状态与账号切换", "查看当前登录状态、切换账号或退出", HeikaIconRes.Shield, onClick = onAccount)
                             SettingsDivider()
                             SettingsRow(
                                 if (recoveryCodesLoading) "正在生成…" else "生成账号恢复码",
@@ -797,7 +803,7 @@ fun SettingsDetailScreen(
                                 onClick = { if (!recoveryCodesLoading) recoveryConfirm = true },
                             )
                             SettingsDivider()
-                            SettingsRow("会员与支持", "查看账号当前权益", HeikaIconRes.Vip, onClick = onMembership)
+                            SettingsRow("隐私与权限", "安全中心、可见性、私聊范围与安全提醒", HeikaIconRes.Privacy) { onSection("privacy") }
                         }
                     }
                     privacyError?.let { error -> item { SettingsHint(error, isError = true) } }

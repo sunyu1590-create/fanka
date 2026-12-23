@@ -13,11 +13,22 @@ type ReviewHistoryRow = { id: number; postId: string | null; title: string; chan
 type ClassificationItem = { id: string; batch_id: string; post_id: string | null; status: string; result: ClassificationResult | null; error_message: string | null; updated_at: string; post: { id: string; title: string; channel: string } | null };
 type Profile = { nickname: string };
 type ReviewItem = { id: string; batch_id: string; post_id: string | null; status: string; result: ReviewResult | null; result_history: Array<{ result: ReviewResult; model: string | null; recorded_at: string; status: string }>; error_message: string | null; created_at: string; updated_at: string; post: { id: string; title: string; body: string; channel: string; status: string; author_id: string | null; profiles: Profile | Profile[] | null } | null };
-type UsageEntry = { request_id: string; purpose: string; model: string; status: string; elapsed_ms: number; input_tokens: number; output_tokens: number; output_tokens_per_second: number | null; total_tokens: number; estimated_cost: number | null; currency: string | null; created_at: string };
+type UsageEntry = { request_id: string; source?: string; purpose: string; model: string; status: string; elapsed_ms: number; input_tokens: number; output_tokens: number; output_tokens_per_second: number | null; total_tokens: number; estimated_cost: number | null; currency: string | null; created_at: string };
+type SourceUsageRow = {
+  source: "web" | "android_app" | "apps_center" | "admin_system";
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  requests: number;
+  success: number;
+  failure: number;
+  purposes: Array<{ purpose: string; input_tokens: number; output_tokens: number; total_tokens: number; requests: number }>;
+};
 type Metrics = {
   periods?: Record<string, { tokens: number; costs: Record<string, number> | null; requests: number; success?: number; failure?: number }>;
   daily?: Array<{ day: string; tokens: number; costs: Record<string, number> | null; requests: number }>;
   purpose?: Array<{ purpose: string; input_tokens: number; output_tokens: number; total_tokens: number; requests: number }>;
+  bySource?: SourceUsageRow[];
   model?: Array<{ model: string; total_tokens: number; requests: number }>;
   recent?: UsageEntry[];
   pricingConfigured?: boolean;
@@ -25,7 +36,27 @@ type Metrics = {
 type Price = { model: string; version: string; currency: string; input_per_million: number; cache_hit_input_per_million: number | null; output_per_million: number; valid_from: string };
 type ModelState = { configs: Array<{ purpose: string; model: string; updated_at: string }>; availableModels: string[]; models?: string[]; usageModels?: Array<{ model: string; requests: number }>; discoveryAvailable: boolean; history: Array<{ purpose: string; model: string; changed_at: string; profiles: { nickname: string } | { nickname: string }[] | null }>; prices: Price[] };
 
-const purposeLabels: Record<string, string> = { review: "内容审核", summary: "内容总结", classification: "自动分类", polish: "正文润色", markdown: "Markdown 优化", title: "标题生成", other: "其他 AI 功能" };
+const sourceLabels: Record<string, { label: string; desc: string }> = {
+  web: { label: "网页端", desc: "AI 工作台、发布向导与网页客服" },
+  android_app: { label: "安卓 APP 端", desc: "移动端触发的创作、分类与问答" },
+  apps_center: { label: "应用中心", desc: "GitHub 精编、更新日志、视觉提示词与发帖草稿" },
+  admin_system: { label: "后台与自动化", desc: "内容审核、批量摘要、自动分类与会员要闻" },
+};
+const purposeLabels: Record<string, string> = {
+  review: "内容安全审核",
+  summary: "内容总结 / 摘要",
+  classification: "自动分类与标签",
+  polish: "AI 工作台 · 正文润色",
+  markdown: "AI 工作台 · Markdown 优化",
+  title: "AI 工作台 · 标题建议",
+  apps_repost: "应用中心 · 项目精编",
+  apps_changelog: "应用中心 · 日志提炼",
+  apps_visual_prompts: "应用中心 · 视觉提示词",
+  apps_cold_start: "应用中心 · 社区推荐草稿",
+  support_chat: "AI 智能客服",
+  member_notice: "后台 · 会员要闻生成",
+  other: "其他 AI 功能",
+};
 const taskLabels: Record<string, string> = { summary_all: "全量生成 AI 总结", summary_incremental: "增量生成 AI 总结", review_pending: "一键 AI 审核", classification: "自动分类与标签" };
 const statusLabels: Record<string, string> = { queued: "等待启动", running: "处理中", paused: "已暂停", completed: "已完成", cancelled: "已中止", failed: "任务失败" };
 const firstProfile = (value: Profile | Profile[] | null | undefined) => Array.isArray(value) ? value[0] || null : value || null;
@@ -72,6 +103,8 @@ export default function AdminAITasks({ mode = "all" }: { mode?: "review" | "usag
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [reviewFocus, setReviewFocus] = useState(false);
   const [reviewCursor, setReviewCursor] = useState(0);
+  const [sourceFilter, setSourceFilter] = useState<"all" | "web" | "android_app" | "apps_center" | "admin_system">("all");
+  const [activeDay, setActiveDay] = useState<string | null>(null);
   const [history, setHistory] = useState<ReviewHistoryRow[]>([]);
   const [historyFilters, setHistoryFilters] = useState({ days: "30", channel: "all", result: "all", q: "" });
   const [historyPage, setHistoryPage] = useState(1);
@@ -155,6 +188,22 @@ export default function AdminAITasks({ mode = "all" }: { mode?: "review" | "usag
     });
   };
   const dailyMaximum = useMemo(() => Math.max(1, ...(metrics.daily || []).map((day) => Number(day.tokens) || 0)), [metrics.daily]);
+  const totalSourceTokens = useMemo(() => Math.max(1, (metrics.bySource || []).reduce((acc, row) => acc + (Number(row.total_tokens) || 0), 0)), [metrics.bySource]);
+  const visiblePurposes = useMemo(() => {
+    if (sourceFilter === "all") return metrics.purpose || [];
+    const found = (metrics.bySource || []).find((row) => row.source === sourceFilter);
+    return found?.purposes || [];
+  }, [metrics.bySource, metrics.purpose, sourceFilter]);
+  const visibleRecent = useMemo(() => {
+    const list = metrics.recent || [];
+    if (sourceFilter === "all") return list.slice(0, 14);
+    return list.filter((row) => row.source === sourceFilter).slice(0, 14);
+  }, [metrics.recent, sourceFilter]);
+  const selectedDayRow = useMemo(() => {
+    const list = metrics.daily || [];
+    if (!list.length) return null;
+    return list.find((d) => d.day === activeDay) || list[list.length - 1];
+  }, [metrics.daily, activeDay]);
   const latestPrices = useMemo(() => {
     const map = new Map<string, Price>();
     for (const price of modelState?.prices || []) if (!map.has(price.model)) map.set(price.model, price);
@@ -182,18 +231,115 @@ export default function AdminAITasks({ mode = "all" }: { mode?: "review" | "usag
     </section>
     {metrics.periods?.allTime && <p className="admin-ai-data-note">成功 {formatTokens(metrics.periods.allTime.success || 0)} 次 · 失败 {formatTokens(metrics.periods.allTime.failure || 0)} 次。费用为按已配置价格版本计算的预估值；未配置价格时不展示金额。</p>}
 
+    <section className="admin-ai-center-panel">
+      <div className="admin-ai-panel-title">
+        <h3>按调用端分类统计</h3>
+        <small>点击渠道可筛选下方用途与请求明细</small>
+      </div>
+      <div className="admin-ai-source-tabs" role="tablist" aria-label="按调用端筛选">
+        <button type="button" className={sourceFilter === "all" ? "active" : ""} onClick={() => setSourceFilter("all")}>全部渠道</button>
+        {(["web", "android_app", "apps_center", "admin_system"] as const).map((key) => (
+          <button key={key} type="button" className={sourceFilter === key ? "active" : ""} onClick={() => setSourceFilter(key)}>
+            {sourceLabels[key].label}
+          </button>
+        ))}
+      </div>
+      <div className="admin-ai-source-grid">
+        {(metrics.bySource || []).map((row) => {
+          const meta = sourceLabels[row.source] || { label: row.source, desc: "" };
+          const pct = row.total_tokens > 0 ? Math.max(2, Math.round((row.total_tokens / totalSourceTokens) * 100)) : 0;
+          const active = sourceFilter === row.source;
+          return (
+            <button
+              key={row.source}
+              type="button"
+              className={`admin-ai-source-card${active ? " active" : ""}`}
+              onClick={() => setSourceFilter((curr) => (curr === row.source ? "all" : row.source))}
+            >
+              <div className="admin-ai-source-card__top">
+                <strong>{meta.label}</strong>
+                <span>{pct}%</span>
+              </div>
+              <div className="admin-ai-source-card__val">{formatTokens(row.total_tokens)} <small>Token</small></div>
+              <div className="admin-ai-source-card__bar"><i style={{ width: `${pct}%` }} /></div>
+              <div className="admin-ai-source-card__meta">
+                <span>{formatTokens(row.requests)} 次请求 · 成功 {formatTokens(row.success)}</span>
+                <small>{meta.desc}</small>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+
     <div className="admin-ai-center-grid">
-      <section className="admin-ai-center-panel"><div className="admin-ai-panel-title"><h3>每日用量趋势</h3><small>最近 30 天</small></div>
-        <div className="admin-ai-daily-chart">{(metrics.daily || []).map((day) => <div key={day.day} title={`${day.day.slice(0, 10)} · ${formatTokens(day.tokens)} Token · ${formatMoney(day.costs, day.requests)}`}><i style={{ height: `${Math.max(3, Number(day.tokens) / dailyMaximum * 100)}%` }}/><span>{day.day.slice(8, 10)}</span></div>)}</div>
+      <section className="admin-ai-center-panel">
+        <div className="admin-ai-panel-title">
+          <h3>每日用量趋势</h3>
+          <small>
+            {selectedDayRow
+              ? `${selectedDayRow.day.slice(5, 10)} · ${formatTokens(selectedDayRow.tokens)} Token · ${formatTokens(selectedDayRow.requests)} 次`
+              : "最近 30 天"}
+          </small>
+        </div>
+        <div className="admin-ai-daily-chart">
+          {(metrics.daily || []).map((day) => {
+            const tokens = Number(day.tokens) || 0;
+            const barPct = tokens > 0 ? Math.max(8, Math.round((tokens / dailyMaximum) * 100)) : 3;
+            const isSelected = selectedDayRow?.day === day.day;
+            return (
+              <button
+                type="button"
+                key={day.day}
+                className={`admin-ai-daily-col${isSelected ? " active" : ""}${tokens === 0 ? " is-zero" : ""}`}
+                title={`${day.day.slice(0, 10)} · ${formatTokens(tokens)} Token · ${formatMoney(day.costs, day.requests)}`}
+                onClick={() => setActiveDay(day.day)}
+              >
+                <div className="admin-ai-daily-bar-wrap">
+                  <i style={{ height: `${barPct}%` }} />
+                </div>
+                <span>{day.day.slice(8, 10)}</span>
+              </button>
+            );
+          })}
+        </div>
         {!metrics.daily?.length && <p className="admin-ai-data-note">暂无 AI 请求记录。</p>}
       </section>
-      <section className="admin-ai-center-panel"><div className="admin-ai-panel-title"><h3>按用途统计</h3><small>累计真实请求</small></div>
-        {metrics.purpose?.length ? <div className="admin-ai-breakdown">{metrics.purpose.map((row) => <div key={row.purpose}><span>{purposeLabels[row.purpose] || row.purpose}</span><strong>{formatTokens(row.total_tokens)}</strong><small>输入 {formatTokens(row.input_tokens)} · 输出 {formatTokens(row.output_tokens)} · {row.requests} 次</small></div>)}</div> : <p className="admin-ai-data-note">尚无统计记录。</p>}
+      <section className="admin-ai-center-panel">
+        <div className="admin-ai-panel-title">
+          <h3>按用途统计</h3>
+          <small>{sourceFilter === "all" ? "全端累计" : sourceLabels[sourceFilter].label}</small>
+        </div>
+        {visiblePurposes.length ? (
+          <div className="admin-ai-breakdown">
+            {visiblePurposes.map((row) => (
+              <div key={row.purpose}>
+                <span>{purposeLabels[row.purpose] || row.purpose}</span>
+                <strong>{formatTokens(row.total_tokens)}</strong>
+                <small>输入 {formatTokens(row.input_tokens)} · 输出 {formatTokens(row.output_tokens)} · {row.requests} 次</small>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="admin-ai-data-note">{sourceFilter === "all" ? "尚无统计记录。" : `${sourceLabels[sourceFilter].label}暂无调用记录。`}</p>
+        )}
       </section>
     </div>
-    <section className="admin-ai-center-panel"><div className="admin-ai-panel-title"><h3>模型使用与最近请求</h3><small>不记录原始密钥或创作正文</small></div>
+    <section className="admin-ai-center-panel"><div className="admin-ai-panel-title"><h3>模型使用与最近请求</h3><small>{sourceFilter === "all" ? "不记录原始密钥或创作正文" : `已筛选：${sourceLabels[sourceFilter].label}`}</small></div>
       <div className="admin-ai-model-summary">{metrics.model?.map((row) => <span key={row.model}><strong>{row.model}</strong> · {formatTokens(row.total_tokens)} Token · {row.requests} 次</span>)}</div>
-      <div className="admin-ai-request-list">{metrics.recent?.slice(0, 12).map((row) => <div key={row.request_id}><span className={row.status === "success" ? "ok" : "failed"}>{row.status === "success" ? "成功" : "失败"}</span><strong>{purposeLabels[row.purpose] || row.purpose}</strong><small>{row.model} · 输入 {formatTokens(row.input_tokens)} / 输出 {formatTokens(row.output_tokens)} · {row.elapsed_ms} ms · 平均输出 {row.output_tokens_per_second == null ? "暂无" : `${Number(row.output_tokens_per_second).toFixed(1)} Token/秒`}</small><time>{new Date(row.created_at).toLocaleString("zh-CN")}</time></div>)}</div>
+      <div className="admin-ai-request-list">
+        {visibleRecent.length ? visibleRecent.map((row) => (
+          <div key={row.request_id}>
+            <span className={row.status === "success" ? "ok" : "failed"}>{row.status === "success" ? "成功" : "失败"}</span>
+            <div className="admin-ai-req-head">
+              <strong>{purposeLabels[row.purpose] || row.purpose}</strong>
+              {row.source ? <em className="admin-ai-req-source">{sourceLabels[row.source]?.label || row.source}</em> : null}
+            </div>
+            <small>{row.model} · 输入 {formatTokens(row.input_tokens)} / 输出 {formatTokens(row.output_tokens)} · {row.elapsed_ms} ms · 平均输出 {row.output_tokens_per_second == null ? "暂无" : `${Number(row.output_tokens_per_second).toFixed(1)} Token/秒`}</small>
+            <time>{new Date(row.created_at).toLocaleString("zh-CN")}</time>
+          </div>
+        )) : <p className="admin-ai-data-note">当前筛选条件下暂无最近请求。</p>}
+      </div>
     </section>
 
     <section className="admin-ai-center-panel"><div className="admin-ai-panel-title"><h3>模型与价格配置</h3><small>候选模型合并服务端列表与近 30 天真实请求</small></div>

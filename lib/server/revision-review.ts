@@ -126,6 +126,7 @@ export async function processNextRevisionReview(worker = "ai-worker") {
     const model = await modelForPurpose("review");
     const completion = await completeAiChat({
       purpose: "review",
+      source: "admin_system",
       model,
       messages: buildMessages(job, scan),
       maxTokens: 1200,

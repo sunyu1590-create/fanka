@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, context, jsonBody, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { markdownPreservationIssues } from "@/lib/markdown-preservation.mjs";
-import { completeAiChat } from "@/lib/server/ai-provider";
+import { completeAiChat, detectAiSource } from "@/lib/server/ai-provider";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { consumeMemberAiCredits, refundMemberAiCredits, resolveMemberBenefits } from "@/lib/server/member-benefits";
@@ -143,6 +143,7 @@ export async function POST(req: NextRequest) {
           requestedModels.map(async (modelId) => {
             const res = await completeAiChat({
               purpose,
+              source: detectAiSource(req, "web"),
               model: modelId,
               maxTokens,
               temperature: 0.7,
@@ -207,6 +208,7 @@ export async function POST(req: NextRequest) {
     try {
       result = await completeAiChat({
         purpose,
+        source: detectAiSource(req, "web"),
         model: requestedModels[0],
         maxTokens,
         temperature: 0.7,

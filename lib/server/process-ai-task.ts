@@ -97,6 +97,7 @@ export async function processNextAiTask() {
     ];
     const completion = await completeAiChat({
       purpose,
+      source: "admin_system",
       model,
       messages,
       // deepseek-flash 会先产生推理内容，max_tokens 同时覆盖推理与正文。

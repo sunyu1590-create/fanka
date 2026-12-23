@@ -44,6 +44,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(221, "2026.12.23", listOf(
+        "调整设置中心层级：将「隐私与权限」从「其他」移入「账号与安全」下的「安全与权限」分组，并将内层重复项更名为「登录状态与账号切换」，同步更新设置搜索分组索引",
+        "同步网页端与管理后台 v2.90.5：AI 模型用量全端分类统计、纯净扁平 iOS 开关、顶栏 Nexus/实时胶囊对齐，以及网络提示配置与商城经营总览 UI 重构",
+    )),
     NativeRelease(220, "2026.12.23", listOf(
         "修复视频流快速连续点赞时偶发误触暂停/播放控件的问题：引入 240ms 单击防抖、450ms 连点爱心锁定窗、右侧操作栏间隙防穿透拦截与 44dp 触控热区",
         "同步服务端 AI 创作额度单源校验与真实扣减、主页作品固定置顶弹窗与主页置顶排序，并在「第三方许可与开源声明」补充 Konsta UI（MIT）致谢",
