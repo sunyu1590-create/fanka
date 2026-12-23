@@ -7605,13 +7605,17 @@ html[data-lite="1"] .flip-cold-wave { display:none !important; }
 .mine-collections-head strong { color:var(--ink); font-size:13px; font-weight:640; }
 .public-profile-collections-head small,
 .mine-collections-head small { color:var(--muted); font-size:11px; }
-.public-profile-collection-row { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; scrollbar-width:none; }
-.public-profile-collection-row::-webkit-scrollbar { display:none; }
-.public-profile-collection { display:flex; align-items:center; gap:9px; flex:none; width:196px; padding:8px 10px; border:1px solid var(--line); border-radius:12px; background:var(--surface); text-align:left; }
-.public-profile-collection-cover { flex:none; width:34px; height:34px; border-radius:9px; background:linear-gradient(150deg,color-mix(in srgb,var(--action) 20%,transparent),transparent); background-size:cover; background-position:center; }
-.public-profile-collection-copy { display:flex; flex-direction:column; gap:2px; min-width:0; }
-.public-profile-collection-copy strong { overflow:hidden; color:var(--ink); font-size:12.5px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
-.public-profile-collection-copy small { color:var(--muted); font-size:10.5px; }
+.public-profile-collection-row { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding-bottom:4px; }
+@media (min-width: 720px) {
+  .public-profile-collection-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.public-profile-collection { display:flex; align-items:center; gap:12px; width:100%; min-width:0; padding:11px 13px; border:1px solid var(--line); border-radius:14px; background:var(--surface); text-align:left; cursor:pointer; transition:border-color .16s ease, background-color .16s ease; }
+.public-profile-collection:hover { border-color:color-mix(in srgb, var(--action) 42%, var(--line)); }
+.public-profile-collection-cover { flex:none; width:44px; height:44px; border-radius:10px; background:linear-gradient(150deg,color-mix(in srgb,var(--action) 20%,transparent),transparent); background-size:cover; background-position:center; }
+.public-profile-collection-copy { display:flex; flex:1; flex-direction:column; gap:3px; min-width:0; }
+.public-profile-collection-copy strong { overflow:hidden; color:var(--ink); font-size:13.5px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.public-profile-collection-copy small { color:var(--muted); font-size:11px; }
+.public-profile-collection-arrow { flex:none; color:var(--muted); opacity:.72; }
 .mine-collections { margin-top:14px; }
 .mine-collection-row { display:flex; flex-direction:column; gap:6px; }
 .mine-collection-card { display:flex; align-items:center; gap:10px; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); text-align:left; }

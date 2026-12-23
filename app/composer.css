@@ -753,3 +753,100 @@ html.is-composing .bottom-nav,html.is-composing .compose,html.is-composing .floa
     border-color: color-mix(in srgb, var(--action) 42%, var(--line));
   }
 }
+
+/* === v2.90.6 · 发布页附件与定时发布紧凑对齐修正 === */
+.composer-attachments {
+  margin: 0 0 10px !important;
+  padding: 10px 12px !important;
+  border-radius: 13px !important;
+}
+.composer-attachments .composer-section-heading {
+  margin-bottom: 8px !important;
+  min-height: 20px;
+}
+.composer-attachments .composer-section-heading strong {
+  font-size: 13px;
+}
+.composer-attachment-foot {
+  gap: 8px;
+}
+.composer-attachment-add {
+  min-height: 32px !important;
+  height: 32px;
+  padding: 0 11px !important;
+  border-radius: 8px !important;
+  font-size: 12px !important;
+}
+.composer-settings-group {
+  display: flex;
+  flex-direction: column;
+  padding: 0 13px !important;
+  border-radius: 13px !important;
+}
+.composer-settings-group .composer-setting-row {
+  width: 100% !important;
+  min-height: 46px !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 8px 0 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  box-sizing: border-box;
+}
+.composer-settings-group .composer-setting-row > span {
+  flex: none;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.composer-settings-group .composer-setting-row small {
+  flex: 1;
+  text-align: right;
+  font-size: 12px;
+}
+.composer-schedule-controls {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.composer-schedule-input {
+  width: auto !important;
+  max-width: 186px !important;
+  min-width: 0 !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 8px !important;
+  background: var(--surface) !important;
+  color: var(--muted) !important;
+  font-size: 12px !important;
+  line-height: 1 !important;
+  outline: none !important;
+  color-scheme: dark;
+}
+:root[data-theme="light"] .composer-schedule-input {
+  color-scheme: light;
+}
+.composer-schedule-input.has-value {
+  color: var(--ink) !important;
+  border-color: color-mix(in srgb, var(--action) 42%, var(--line)) !important;
+}
+.composer-schedule-clear {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}

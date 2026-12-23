@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.6",
+    date: "2026.12.23",
+    notes: [
+      { category: "体验优化", text: "网页端个人主页「合集」列表改为竖向全宽卡片排布（桌面端自适应双列，移动端单列竖排），消除横向滑动截断问题" },
+      { category: "问题修复", text: "修复网页端发布页「附件」卡片与「定时发布」行过高、分隔线未铺满宽度的排版问题，统一为紧凑单行对齐并新增定时发布一键清除" },
+    ],
+  },
+  {
     version: "2.90.5",
     date: "2026.12.23",
     notes: [

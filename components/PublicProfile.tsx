@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Heart, LockKeyhole, MessageCircle, MoreHorizontal, Share2, UserRound } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Heart, LockKeyhole, MessageCircle, MoreHorizontal, Share2, UserRound } from "lucide-react";
 import AnimatedNotice from "./AnimatedNotice";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import ProfileBadgeList, { type ProfileBadge } from "./ProfileBadgeList";
@@ -381,6 +381,7 @@ export default function PublicProfile({
                           <strong>{item.title}</strong>
                           <small>{item.publishedCount || 0} 章 · {item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</small>
                         </span>
+                        <ChevronRight size={15} className="public-profile-collection-arrow" aria-hidden="true" />
                       </button>)}
                     </div>
                   ) : <div className="public-profile-empty">{emptyText}</div>

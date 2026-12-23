@@ -8523,16 +8523,28 @@ export default function Community({
                 <ComposerAttachments items={composerAttachments} quota={attachmentQuota} busy={attachmentBusy} error={attachmentError} progress={attachmentProgress} retryAvailable={attachmentRetryFiles.length > 0} onAdd={(files) => void addComposerAttachments(files)} onRetry={() => void retryComposerAttachments()} onRemove={(path) => void removeComposerAttachment(path)}/>
                 
                 <div className="composer-settings-group">
-                  <label className="composer-setting-row" style={{ cursor: "pointer" }}>
+                  <div className="composer-setting-row composer-schedule-row">
                     <span>定时发布</span>
-                    <input
-                      type="datetime-local"
-                      value={scheduledAt}
-                      onChange={(e) => setScheduledAt(e.target.value)}
-                      style={{ background: "transparent", border: 0, color: "inherit", fontSize: 12, textAlign: "right", outline: "none" }}
-                      aria-label="定时发布时间"
-                    />
-                  </label>
+                    <div className="composer-schedule-controls">
+                      <input
+                        type="datetime-local"
+                        value={scheduledAt}
+                        onChange={(e) => setScheduledAt(e.target.value)}
+                        className={`composer-schedule-input${scheduledAt ? " has-value" : ""}`}
+                        aria-label="定时发布时间"
+                      />
+                      {scheduledAt ? (
+                        <button
+                          type="button"
+                          className="composer-schedule-clear"
+                          onClick={() => setScheduledAt("")}
+                          aria-label="清除定时发布"
+                        >
+                          清除
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
                   <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("topics")}><span># 话题</span><small>{writeTopics.length ? writeTopics.map(topic=>`#${topic}`).join(" ") : "添加话题标签（最多 5 个）"}</small><ChevronRight size={16}/></button>
                   {writeTopics.length > 0 && (
                     <div className="composer-inline-topics" aria-label="当前话题">
