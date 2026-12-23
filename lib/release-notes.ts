@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.11",
+    date: "2026.12.23",
+    notes: [
+      { category: "体验优化", text: "升级实景新人导览悬浮窗为「紧贴高亮目标动态定位 + 指向小三角箭头」，按目标所在位置自动滑移至其正下方或正上方；补齐 AI 专区（探索 AI 资源）与专题合集（本周精选）专属锚点与异步渲染监听，并新增进度点直达跳转与键盘方向键/Esc 快捷键" },
+      { category: "问题修复", text: "修复已登录用户在应用中心首页与发现页仍错误显示「游客每日可免费获取 2 款应用」横幅及列表截断的问题，统一改用带登录态的 cloudFetch 请求" },
+    ],
+  },
+  {
     version: "2.90.10",
     date: "2026.12.23",
     notes: [

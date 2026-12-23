@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
+import { cloudFetch } from "@/lib/cloud";
 import AppsShell from "./AppsShell";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
 import { WelcomeAppsTourOverlay } from "@/components/WelcomeOnboarding";
@@ -99,7 +100,7 @@ export default function AppsHomeClient() {
     try {
       const qs = new URLSearchParams({ view: "home" });
       if (cat !== "all") qs.set("category", cat);
-      const res = await fetch(`/api/v1/apps?${qs.toString()}`, { cache: "no-store" });
+      const res = await cloudFetch(`/api/v1/apps?${qs.toString()}`, { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "应用中心加载失败");
       setEnabled(json.data?.enabled !== false);

@@ -339,7 +339,7 @@ export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden =
       {searchTerm || contentType || categoryId ? <ResultsSection heading={searchTerm ? `“${searchTerm}”的结果` : selectedCategory?.name || typeLabels[contentType] || "全部 AI 内容"} eyebrow={searchTerm ? "搜索结果" : "筛选结果"} total={total} error={error} loading={loading} items={list} card={card} hasMore={list.length < total} onMore={() => void loadMore()} /> : <>
         <div className="ai-space-editorial-home">
           {/* 探索入口：初进可见、随内容自然滚出，不做粘性、不跟随滚动方向重新出现 */}
-          <button type="button" className="ai-space-explore-entry" onClick={openCategories}>
+          <button type="button" className="ai-space-explore-entry" data-tour="ai-featured" onClick={openCategories}>
             <span className="ai-space-explore-icon" aria-hidden="true"><Compass size={16}/></span>
             <span className="ai-space-explore-copy"><strong>探索 AI 资源</strong><small>按 Agent、Prompt、Skills 与教程分类进入资源中心</small></span>
             <ChevronRight size={16} aria-hidden="true"/>

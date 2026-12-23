@@ -13572,7 +13572,7 @@ html.heika-in-app .auth-exit {
   width: min(440px, calc(100vw - 24px));
   padding: 16px 18px;
   border-radius: 20px;
-  border: 1px solid rgba(200, 168, 107, 0.36);
+  border: 1px solid rgba(200, 168, 107, 0.42);
   background: rgba(17, 19, 24, 0.96);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.58);
   backdrop-filter: blur(18px);
@@ -13581,6 +13581,29 @@ html.heika-in-app .auth-exit {
   flex-direction: column;
   gap: 10px;
   z-index: 122;
+  transition: top 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hw-coach-card.is-dynamic {
+  bottom: auto;
+}
+.hw-coach-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: rgba(17, 19, 24, 0.98);
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+  transition: left 0.25s ease;
+}
+.hw-coach-arrow.is-up {
+  top: -7px;
+  border-top: 1px solid rgba(200, 168, 107, 0.42);
+  border-left: 1px solid rgba(200, 168, 107, 0.42);
+}
+.hw-coach-arrow.is-down {
+  bottom: -7px;
+  border-right: 1px solid rgba(200, 168, 107, 0.42);
+  border-bottom: 1px solid rgba(200, 168, 107, 0.42);
 }
 .hw-coach-card.is-bottom {
   bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
@@ -13692,11 +13715,17 @@ html.heika-in-app .auth-exit {
   gap: 5px;
 }
 .hw-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.18);
+  cursor: pointer;
   transition: width 0.2s ease, background-color 0.2s ease;
+}
+.hw-dot:hover {
+  background: rgba(200, 168, 107, 0.72);
 }
 .hw-dot.is-done {
   background: rgba(200, 168, 107, 0.55);

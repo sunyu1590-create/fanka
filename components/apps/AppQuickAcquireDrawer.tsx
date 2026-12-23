@@ -107,7 +107,7 @@ export default function AppQuickAcquireDrawer({
     setLoading(true);
     setError("");
     setNotice("");
-    fetch(`/api/v1/apps/${encodeURIComponent(app.slug)}`, { cache: "no-store" })
+    cloudFetch(`/api/v1/apps/${encodeURIComponent(app.slug)}`, { cache: "no-store" })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || "加载渠道失败");

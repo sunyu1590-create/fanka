@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -50,14 +50,21 @@ type SpotlightRect = {
   height: number;
 };
 
+type PopoverPosition = {
+  top: number;
+  placement: "below" | "above";
+  arrowLeft: number;
+};
+
 type TourStop = {
   id: string;
+  label: string;
   route: WelcomeTourRoute;
   kicker: string;
   title: string;
   description: string;
   selectors: string[];
-  mode?: "exact" | "first-row" | "first-child";
+  mode?: "exact" | "first-row";
   pills?: string[];
 };
 
@@ -66,6 +73,7 @@ const TOTAL_STEPS = 7;
 const MAIN_TOUR_STOPS: readonly TourStop[] = [
   {
     id: "flip",
+    label: "黑卡翻刊",
     route: { tab: "today" },
     kicker: "01 / 07 · 黑卡翻刊主页",
     title: "每天 5 张精选黑卡，翻完也能自由逛",
@@ -76,6 +84,7 @@ const MAIN_TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: "discover",
+    label: "精选流",
     route: { tab: "discover", channel: "community" },
     kicker: "02 / 07 · 精选信息流",
     title: "真实卡片流与顶部多频道入口",
@@ -87,33 +96,36 @@ const MAIN_TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: "ai",
+    label: "AI 专区",
     route: { tab: "discover", channel: "ai" },
     kicker: "03 / 07 · AI 内容专区",
-    title: "黑卡 AI 内容流与智能创作工作台",
+    title: "黑卡 AI 内容流与资源中心",
     description:
-      "这里聚合 AI 前沿内容、精选提示词与创作案例；登录会员还可直接调用 AI 创作与阅读辅助额度。",
-    selectors: ['[data-tour="discover-ai"]'],
-    mode: "first-child",
-    pills: ["AI 前沿内容", "创作灵感", "Pro/Plus 专属额度"],
+      "高亮入口可按 Agent、Prompt、Skills 与教程分类浏览 AI 精选内容；登录会员还可直接调用 AI 创作与阅读辅助额度。",
+    selectors: ['[data-tour="ai-featured"]', ".ai-space-explore-entry", ".ai-space-nav"],
+    mode: "exact",
+    pills: ["Agent / Prompt", "Skills 精选", "AI 创作额度"],
   },
   {
     id: "series",
+    label: "专题合集",
     route: { tab: "discover", channel: "series" },
     kicker: "04 / 07 · 专题合集",
     title: "系统化专题合集，一键订阅追更",
     description:
-      "创作者会把同主题好内容整理成系列合集，支持整套收藏与订阅更新，告别零散翻找。",
-    selectors: ['[data-tour="discover-series"]'],
-    mode: "first-child",
-    pills: ["专题合集", "一键订阅", "系统化阅读"],
+      "创作者会把同主题好内容整理成系列合集，点击即可从头按顺序阅读，支持整套收藏与更新提醒。",
+    selectors: ['[data-tour="series-featured"]', ".series-hero-main", ".series-featured"],
+    mode: "exact",
+    pills: ["本周精选合集", "一键订阅", "系统化阅读"],
   },
   {
     id: "explore",
+    label: "探索中心",
     route: { tab: "exploration-center" },
     kicker: "05 / 07 · 探索中心与福利入口",
     title: "翻卡足迹、每日任务与福利中心",
     description:
-      "高亮的卡片就是「福利中心」直达入口；探索中心还汇聚了连续翻卡日历、卡片接龙、好友共探与探索月报。",
+      "高亮卡片就是「福利中心」直达入口；探索中心还汇聚了连续翻卡日历、卡片接龙、好友共探与探索月报。",
     selectors: ['[data-tour="explore-welfare"]', ".explore-welfare-banner"],
     mode: "exact",
     pills: ["福利中心直达", "探索日历", "卡片接龙", "探索月报"],
@@ -127,22 +139,27 @@ function clampSpotlight(rect: { top: number; left: number; width: number; height
   const top = Math.max(8, rect.top - pad);
   const left = Math.max(8, rect.left - pad);
   const width = Math.max(40, Math.min(rect.width + pad * 2, vw - left - 8));
-  const maxHeight = Math.max(44, Math.min(vh * 0.52, vh - top - 230));
-  const height = Math.max(40, Math.min(rect.height + pad * 2, maxHeight));
+  const maxHeight = Math.max(44, Math.min(vh * 0.48, vh - top - 24));
+  const height = Math.max(36, Math.min(rect.height + pad * 2, maxHeight));
   return { top, left, width, height };
 }
 
 function measureSpotlight(
   selectors: string[],
-  mode: "exact" | "first-row" | "first-child" = "exact",
+  mode: "exact" | "first-row" = "exact",
   allowScroll = false,
 ): SpotlightRect | null {
   if (typeof window === "undefined" || selectors.length === 0) return null;
   for (const selector of selectors) {
-    const el = document.querySelector(selector) as HTMLElement | null;
+    let el: HTMLElement | null = null;
+    try {
+      el = document.querySelector(selector) as HTMLElement | null;
+    } catch {
+      continue;
+    }
     if (!el) continue;
     const style = window.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden") continue;
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
 
     let targetEl: HTMLElement = el;
     let customRect: { top: number; left: number; width: number; height: number } | null = null;
@@ -156,7 +173,6 @@ function measureSpotlight(
       if (children.length > 0) {
         const first = children[0].getBoundingClientRect();
         const second = children[1]?.getBoundingClientRect();
-        // 如果前两张卡处于同一行（瀑布流双列），合并框选整行完整卡片，绝不腰斩
         if (second && Math.abs(second.top - first.top) < 40) {
           const top = Math.min(first.top, second.top);
           const left = Math.min(first.left, second.left);
@@ -167,27 +183,13 @@ function measureSpotlight(
           targetEl = children[0];
         }
       }
-    } else if (mode === "first-child") {
-      // 在 AI 专区 / 合集页中寻找首个高度适中且可见的内容块或卡片，避免框住整个超长容器
-      const candidates = Array.from(
-        el.querySelectorAll<HTMLElement>(
-          "article, section, .ai-space-hero, .ai-space-card, .series-card, .discover-series-card, .feed-card, .card, > div > div",
-        ),
-      ).filter((node) => {
-        const r = node.getBoundingClientRect();
-        return r.width >= 120 && r.height >= 56 && r.height <= window.innerHeight * 0.56;
-      });
-      if (candidates.length > 0) {
-        targetEl = candidates[0];
-      }
     }
 
     if (allowScroll) {
       const checkRect = customRect ?? targetEl.getBoundingClientRect();
-      if (checkRect.top < 64 || checkRect.top + checkRect.height > window.innerHeight - 220) {
+      if (checkRect.top < 64 || checkRect.top + checkRect.height > window.innerHeight - 100) {
         targetEl.scrollIntoView({ behavior: "instant" as ScrollBehavior, block: "center" });
         if (customRect && el.matches('[data-tour="today-feed"]')) {
-          // 滚动后重新计算双列首行坐标
           const c0 = el.children[0]?.getBoundingClientRect();
           const c1 = el.children[1]?.getBoundingClientRect();
           if (c0 && c1 && Math.abs(c1.top - c0.top) < 40) {
@@ -214,6 +216,49 @@ function measureSpotlight(
   return null;
 }
 
+function computePopoverPosition(
+  spot: SpotlightRect | null,
+  cardWidth: number,
+  cardHeight: number,
+): PopoverPosition | null {
+  if (!spot || typeof window === "undefined") return null;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const gap = 16;
+  const safeTop = 16;
+  const safeBottom = 18;
+  const effectiveW = Math.min(cardWidth || 420, vw - 24);
+  const effectiveH = cardHeight || 220;
+
+  const spaceBelow = vh - (spot.top + spot.height) - safeBottom;
+  const spaceAbove = spot.top - safeTop;
+
+  let placement: "below" | "above" = "below";
+  let top = spot.top + spot.height + gap;
+
+  if (spaceBelow >= effectiveH + gap) {
+    placement = "below";
+    top = spot.top + spot.height + gap;
+  } else if (spaceAbove >= effectiveH + gap) {
+    placement = "above";
+    top = spot.top - effectiveH - gap;
+  } else if (spaceAbove > spaceBelow) {
+    placement = "above";
+    top = Math.max(safeTop, spot.top - effectiveH - gap);
+  } else {
+    placement = "below";
+    top = Math.min(vh - effectiveH - safeBottom, spot.top + spot.height + gap);
+  }
+
+  top = Math.max(safeTop, Math.min(top, vh - effectiveH - safeBottom));
+
+  const cardLeft = (vw - effectiveW) / 2;
+  const targetCenterX = spot.left + spot.width / 2;
+  const arrowLeft = Math.max(28, Math.min(effectiveW - 28, targetCenterX - cardLeft));
+
+  return { top, placement, arrowLeft };
+}
+
 export default function WelcomeOnboarding({
   isReplay = false,
   initialStep = 0,
@@ -233,44 +278,96 @@ export default function WelcomeOnboarding({
   );
   const [step, setStep] = useState(safeInitial);
   const [spot, setSpot] = useState<SpotlightRect | null>(null);
+  const [cardSize, setCardSize] = useState<{ w: number; h: number }>({ w: 420, h: 230 });
 
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const currentStop = MAIN_TOUR_STOPS[step] ?? MAIN_TOUR_STOPS[0];
   const navigateRef = useRef(onNavigateStep);
   navigateRef.current = onNavigateStep;
+  const goToAppsRef = useRef(onGoToAppsTour);
+  goToAppsRef.current = onGoToAppsTour;
+  const completeRef = useRef(onComplete);
+  completeRef.current = onComplete;
+
+  const syncCardSize = useCallback(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setCardSize((prev) =>
+        Math.abs(prev.w - rect.width) > 2 || Math.abs(prev.h - rect.height) > 2
+          ? { w: rect.width, h: rect.height }
+          : prev,
+      );
+    }
+  }, []);
 
   useEffect(() => {
     if (phase !== "tour") return;
     navigateRef.current(currentStop.route);
 
     let cancelled = false;
+    let rafId = 0;
     const syncSpot = (allowScroll = false) => {
       if (cancelled) return;
-      setSpot(measureSpotlight(currentStop.selectors, currentStop.mode, allowScroll));
+      const next = measureSpotlight(currentStop.selectors, currentStop.mode, allowScroll);
+      setSpot(next);
+      syncCardSize();
     };
 
-    const raf = window.requestAnimationFrame(() => syncSpot(true));
-    const t1 = window.setTimeout(() => syncSpot(true), 160);
+    rafId = window.requestAnimationFrame(() => syncSpot(true));
+    const t1 = window.setTimeout(() => syncSpot(true), 150);
     const t2 = window.setTimeout(() => syncSpot(false), 420);
-    const t3 = window.setTimeout(() => syncSpot(false), 850);
+    const t3 = window.setTimeout(() => syncSpot(false), 900);
+
+    // 监听异步渲染（AI 专区、合集、翻卡流加载完成即刻对齐高亮框）
+    let mutRaf = 0;
+    const observer = new MutationObserver(() => {
+      if (mutRaf) return;
+      mutRaf = window.requestAnimationFrame(() => {
+        mutRaf = 0;
+        syncSpot(false);
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
 
     const onViewportChange = () => syncSpot(false);
     window.addEventListener("resize", onViewportChange, { passive: true });
     window.addEventListener("scroll", onViewportChange, { passive: true });
     return () => {
       cancelled = true;
-      window.cancelAnimationFrame(raf);
+      window.cancelAnimationFrame(rafId);
+      if (mutRaf) window.cancelAnimationFrame(mutRaf);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
+      observer.disconnect();
       window.removeEventListener("resize", onViewportChange);
       window.removeEventListener("scroll", onViewportChange);
     };
-  }, [phase, step, currentStop, homeMode]);
+  }, [phase, step, currentStop, homeMode, syncCardSize]);
 
-  const placeAtTop = useMemo(() => {
-    if (!spot || typeof window === "undefined") return false;
-    return spot.top > window.innerHeight * 0.58;
-  }, [spot]);
+  // 桌面端键盘快捷键：左右切换、Esc 退出
+  useEffect(() => {
+    if (phase !== "tour") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        completeRef.current("home");
+      } else if (e.key === "ArrowRight") {
+        if (step < MAIN_TOUR_STOPS.length - 1) setStep((s) => s + 1);
+        else goToAppsRef.current();
+      } else if (e.key === "ArrowLeft" && step > 0) {
+        setStep((s) => Math.max(0, s - 1));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase, step]);
+
+  const popoverPos = useMemo(
+    () => computePopoverPosition(spot, cardSize.w, cardSize.h),
+    [spot, cardSize.w, cardSize.h],
+  );
 
   // Phase 1: 仅首次注册且兴趣不足 3 个时弹出轻量选方向浮窗
   if (phase === "topics") {
@@ -359,7 +456,19 @@ export default function WelcomeOnboarding({
         <div className="hw-tour-scrim" aria-hidden="true" />
       )}
 
-      <div className={`hw-coach-card${placeAtTop ? " is-top" : " is-bottom"}`}>
+      <div
+        ref={cardRef}
+        className={`hw-coach-card${popoverPos ? " is-dynamic" : " is-bottom"}`}
+        style={popoverPos ? { top: `${popoverPos.top}px` } : undefined}
+      >
+        {popoverPos && (
+          <span
+            className={`hw-coach-arrow${popoverPos.placement === "below" ? " is-up" : " is-down"}`}
+            style={{ left: `${popoverPos.arrowLeft}px` }}
+            aria-hidden="true"
+          />
+        )}
+
         <div className="hw-coach-head">
           <span className="hw-kicker">
             {currentStop.id === "flip" ? (
@@ -415,11 +524,19 @@ export default function WelcomeOnboarding({
         )}
 
         <div className="hw-coach-foot">
-          <div className="hw-dots" aria-hidden="true">
+          <div className="hw-dots" role="tablist" aria-label="导览步骤切换">
             {Array.from({ length: TOTAL_STEPS }).map((_, idx) => (
-              <span
+              <button
                 key={idx}
+                type="button"
+                role="tab"
+                aria-selected={idx === step}
+                aria-label={`跳到第 ${idx + 1} 步`}
                 className={`hw-dot${idx === step ? " is-current" : ""}${idx < step ? " is-done" : ""}`}
+                onClick={() => {
+                  if (idx < MAIN_TOUR_STOPS.length) setStep(idx);
+                  else onGoToAppsTour();
+                }}
               />
             ))}
           </div>
@@ -463,6 +580,21 @@ export function WelcomeAppsTourOverlay({
 }) {
   const [subStep, setSubStep] = useState<"apps" | "gift">("apps");
   const [spot, setSpot] = useState<SpotlightRect | null>(null);
+  const [cardSize, setCardSize] = useState<{ w: number; h: number }>({ w: 420, h: 230 });
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  const syncCardSize = useCallback(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setCardSize((prev) =>
+        Math.abs(prev.w - rect.width) > 2 || Math.abs(prev.h - rect.height) > 2
+          ? { w: rect.width, h: rect.height }
+          : prev,
+      );
+    }
+  }, []);
 
   useEffect(() => {
     if (subStep !== "apps") {
@@ -479,29 +611,56 @@ export function WelcomeAppsTourOverlay({
           allowScroll,
         ),
       );
+      syncCardSize();
     };
     const raf = window.requestAnimationFrame(() => sync(true));
     const t1 = window.setTimeout(() => sync(true), 240);
     const t2 = window.setTimeout(() => sync(false), 680);
     const t3 = window.setTimeout(() => sync(false), 1200);
+
+    let mutRaf = 0;
+    const observer = new MutationObserver(() => {
+      if (mutRaf) return;
+      mutRaf = window.requestAnimationFrame(() => {
+        mutRaf = 0;
+        sync(false);
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
     const onViewport = () => sync(false);
     window.addEventListener("resize", onViewport, { passive: true });
     window.addEventListener("scroll", onViewport, { passive: true });
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(raf);
+      if (mutRaf) window.cancelAnimationFrame(mutRaf);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
+      observer.disconnect();
       window.removeEventListener("resize", onViewport);
       window.removeEventListener("scroll", onViewport);
     };
-  }, [subStep]);
+  }, [subStep, syncCardSize]);
 
-  const placeAtTop = useMemo(() => {
-    if (!spot || typeof window === "undefined") return false;
-    return spot.top > window.innerHeight * 0.58;
-  }, [spot]);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onFinish("apps");
+      else if (e.key === "ArrowRight" && subStep === "apps") setSubStep("gift");
+      else if (e.key === "ArrowLeft") {
+        if (subStep === "gift") setSubStep("apps");
+        else onBackToExplore();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [subStep, onBackToExplore, onFinish]);
+
+  const popoverPos = useMemo(
+    () => (subStep === "apps" ? computePopoverPosition(spot, cardSize.w, cardSize.h) : null),
+    [subStep, spot, cardSize.w, cardSize.h],
+  );
 
   return (
     <div
@@ -528,8 +687,18 @@ export function WelcomeAppsTourOverlay({
       ) : null}
 
       <div
-        className={`hw-coach-card${subStep === "gift" ? " is-centered" : placeAtTop ? " is-top" : " is-bottom"}`}
+        ref={cardRef}
+        className={`hw-coach-card${subStep === "gift" ? " is-centered" : popoverPos ? " is-dynamic" : " is-bottom"}`}
+        style={subStep === "apps" && popoverPos ? { top: `${popoverPos.top}px` } : undefined}
       >
+        {subStep === "apps" && popoverPos && (
+          <span
+            className={`hw-coach-arrow${popoverPos.placement === "below" ? " is-up" : " is-down"}`}
+            style={{ left: `${popoverPos.arrowLeft}px` }}
+            aria-hidden="true"
+          />
+        )}
+
         <div className="hw-coach-head">
           <span className="hw-kicker">
             {subStep === "apps" ? <Grid2x2 size={12} /> : <Gift size={12} />}
@@ -558,11 +727,19 @@ export function WelcomeAppsTourOverlay({
               <span>应用黑卡币抵扣</span>
             </div>
             <div className="hw-coach-foot">
-              <div className="hw-dots" aria-hidden="true">
+              <div className="hw-dots" role="tablist" aria-label="导览步骤切换">
                 {Array.from({ length: TOTAL_STEPS }).map((_, idx) => (
-                  <span
+                  <button
                     key={idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === 5}
+                    aria-label={`跳到第 ${idx + 1} 步`}
                     className={`hw-dot${idx === 5 ? " is-current" : ""}${idx < 5 ? " is-done" : ""}`}
+                    onClick={() => {
+                      if (idx < 5) window.location.assign(`/?welcome_step=${idx}`);
+                      else if (idx === 6) setSubStep("gift");
+                    }}
                   />
                 ))}
               </div>

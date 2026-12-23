@@ -231,7 +231,7 @@ export default function SeriesChannel({ accountId, onOpenSeries, onLogin }: Prop
         <span>{data.featured.length} 个合集</span>
       </header>
       <div className={`series-hero${featuredRest.length ? " has-side" : ""}`}>
-        {featuredMain && <button type="button" className="series-hero-main" onClick={() => onOpenSeries(featuredMain.id)}>
+        {featuredMain && <button type="button" className="series-hero-main" data-tour="series-featured" onClick={() => onOpenSeries(featuredMain.id)}>
           <span className="series-hero-cover"><Cover card={featuredMain}  /></span>
           <span className="series-hero-copy">
             <span className="series-overline"><Sparkles size={12} />{KIND[featuredMain.kind] || "合集"} · {featuredMain.chapters} 篇</span>

@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs, type SearchCuratedModuleKey } from "@/lib/apps-curated-prefs";
+import { cloudFetch } from "@/lib/cloud";
 import AppsShell from "./AppsShell";
 import type { CompareAppItem } from "./AppCompareModal";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
@@ -164,7 +165,7 @@ export default function AppsDiscoverClient() {
     let active = true;
     (async () => {
       try {
-        const res = await fetch("/api/v1/apps?view=home", { cache: "no-store" });
+        const res = await cloudFetch("/api/v1/apps?view=home", { cache: "no-store" });
         const json = await res.json();
         if (!active || !res.ok) return;
         const sections = (json.data?.sections || []) as { items: AppCardItem[] }[];
@@ -221,7 +222,7 @@ export default function AppsDiscoverClient() {
       if (channels.length) qs.set("channel", channels.join(","));
       if (openSourceOnly) qs.set("openSource", "1");
 
-      const res = await fetch(`/api/v1/apps?${qs.toString()}`, { cache: "no-store", signal: ctrl.signal });
+      const res = await cloudFetch(`/api/v1/apps?${qs.toString()}`, { cache: "no-store", signal: ctrl.signal });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "搜索失败");
       setCategories(json.data?.categories || []);
