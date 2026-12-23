@@ -67,7 +67,7 @@ type PendingRevision = {
 
 type AdminAppsState = {
   pendingRevisions: PendingRevision[];
-  apps: { id: string; slug: string; status: string; featured: boolean; pricing_type: string; acquisition_count: number }[];
+  apps: { id: string; slug: string; name?: string; icon_url?: string | null; status: string; featured: boolean; pricing_type: string; acquisition_count: number }[];
   sections: { section_key: string; title: string; enabled: boolean; sort_order: number; max_items: number }[];
   settings: { appsEnabled: boolean; maxFileBytes: number };
   quarantinedFiles?: { id: string; app_id: string; file_name: string; size_bytes: number; sha256: string; scan_status: string; scan_summary: string | null; created_at: string }[];
@@ -159,6 +159,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
     tasks: { id: string; metric: "reviews" | "acquisitions" | "developer"; title: string; target: number; rewardCoins: number; href: string }[];
   } | null>(null);
   const [selectedRevId, setSelectedRevId] = useState<string>("");
+  const [selectedRevIds, setSelectedRevIds] = useState<string[]>([]);
   const [precheckExpanded, setPrecheckExpanded] = useState(false);
   const [basicInfoExpanded, setBasicInfoExpanded] = useState(false);
   const [precheckOnlyRisks, setPrecheckOnlyRisks] = useState(false);
@@ -167,8 +168,12 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
   const [appSearch, setAppSearch] = useState("");
   const [appStatusFilter, setAppStatusFilter] = useState("all");
   const [releaseBusy, setReleaseBusy] = useState(false);
-  const [releaseItems, setReleaseItems] = useState<{ appId: string; name: string; repo: string; currentVersion: string; latestVersion: string | null; hasUpdate: boolean; htmlUrl: string; status: string; error?: string }[]>([]);
+  const [releaseSyncingIds, setReleaseSyncingIds] = useState<string[]>([]);
+  const [releaseOnlyUpdates, setReleaseOnlyUpdates] = useState(false);
+  const [releaseItems, setReleaseItems] = useState<{ appId: string; name: string; repo: string; currentVersion: string; latestVersion: string | null; hasUpdate: boolean; htmlUrl: string; checkMode?: string; status: string; error?: string }[]>([]);
   const [releaseChecked, setReleaseChecked] = useState(false);
+  const [catalogExpandedId, setCatalogExpandedId] = useState<string | null>(null);
+  const [catalogShowAll, setCatalogShowAll] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkItems, setLinkItems] = useState<{ channelId: string; appName: string; label: string; url: string; status: string; httpStatus: number | null; latencyMs: number }[]>([]);
   const [linkChecked, setLinkChecked] = useState(false);
@@ -289,10 +294,50 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
               <small style={{ color: "var(--muted)" }}>开发者提交新应用或修订版本后，将自动进入此队列</small>
             </section>
           ) : (
+            <>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "10px 12px", marginBottom: 10, borderRadius: 12, background: "rgba(255,255,255,0.03)", border: "1px solid var(--border, rgba(255,255,255,0.09))" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", userSelect: "none" }}>
+                <input
+                  type="checkbox"
+                  checked={pendingList.length > 0 && pendingList.every((r) => selectedRevIds.includes(r.id))}
+                  onChange={(e) => setSelectedRevIds(e.target.checked ? pendingList.map((r) => r.id) : [])}
+                />
+                <span>全选（已选 {selectedRevIds.filter((id) => pendingList.some((r) => r.id === id)).length} / {pendingList.length}）</span>
+              </label>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="soft-button"
+                  disabled={busy || selectedRevIds.filter((id) => pendingList.some((r) => r.id === id)).length === 0}
+                  onClick={async () => {
+                    const ids = selectedRevIds.filter((id) => pendingList.some((r) => r.id === id));
+                    if (!ids.length) return;
+                    await act({ action: "batch_approve_revisions", revisionIds: ids, note: "多选批量审核通过上架" }, `已批量通过 ${ids.length} 款应用并恢复上架可见`);
+                    setSelectedRevIds([]);
+                  }}
+                >
+                  <IpCheck size={14} /> 一键审批所选
+                </button>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={busy || pendingList.length === 0}
+                  onClick={async () => {
+                    const ids = pendingList.map((r) => r.id);
+                    if (!ids.length) return;
+                    await act({ action: "batch_approve_revisions", revisionIds: ids, note: "全部一键审核通过上架" }, `已全部一键通过 ${ids.length} 款应用并恢复上架可见`);
+                    setSelectedRevIds([]);
+                  }}
+                >
+                  <IpCheck size={14} /> 全部一键通过（{pendingList.length}）
+                </button>
+              </div>
+            </div>
             <div className="admin-review-split">
               <div className="admin-review-list" role="listbox" aria-label="待审核应用列表">
                 {pendingList.map((rev) => {
                   const active = selectedRev?.id === rev.id;
+                  const checked = selectedRevIds.includes(rev.id);
                   const dev = rev.apps?.developers;
                   return (
                     <button
@@ -304,8 +349,19 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                       onClick={() => { setSelectedRevId(rev.id); setPrecheckOnlyRisks(false); }}
                     >
                       <div className="admin-review-item-head">
+                        <input
+                          type="checkbox"
+                          aria-label={`选择 ${rev.name}`}
+                          checked={checked}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            setSelectedRevIds((prev) => e.target.checked ? Array.from(new Set([...prev, rev.id])) : prev.filter((id) => id !== rev.id));
+                          }}
+                          style={{ marginRight: 6, flexShrink: 0, cursor: "pointer" }}
+                        />
                         {rev.icon_url ? (
-                          <AppImage src={rev.icon_url} alt={rev.name} className="admin-review-item-icon" squircle fallbackSize={18} />
+                          <AppImage src={rev.icon_url} alt={rev.name} className="admin-review-item-icon" squircle skipVariant fallbackSize={18} />
                         ) : (
                           <span className="admin-review-item-icon placeholder">
                             <IpApplication size={18} />
@@ -344,7 +400,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                     <div className="admin-review-detail-head">
                       <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                         {selectedRev.icon_url ? (
-                          <AppImage src={selectedRev.icon_url} alt={selectedRev.name} className="admin-review-detail-icon" squircle fallbackSize={22} />
+                          <AppImage src={selectedRev.icon_url} alt={selectedRev.name} className="admin-review-detail-icon" squircle skipVariant fallbackSize={22} />
                         ) : (
                           <span className="admin-review-detail-icon placeholder">
                             <IpApplication size={22} />
@@ -640,138 +696,325 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                 );
               })()}
             </div>
+            </>
           )}
         </>
       ) : activeTab === "catalog" ? (
-        <section className="admin-user-detail-section">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <h3 style={{ margin: 0 }}>已登记应用（{data.apps.length}）</h3>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <input value={appSearch} onChange={(e) => setAppSearch(e.target.value)} placeholder="按应用标识筛选…" style={{ width: 150, fontSize: 12 }} />
-              {(["all", "published", "pending_review", "draft", "suspended"] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  className={appStatusFilter === st ? "primary-button" : "soft-button"}
-                  style={{ fontSize: 11.5, padding: "4px 10px" }}
-                  onClick={() => setAppStatusFilter(st)}
-                >
-                  {APP_STATUS_LABEL[st] || st}
-                </button>
-              ))}
-            </div>
-          </div>
-          {data.apps
-            .filter((a) => (appStatusFilter === "all" || a.status === appStatusFilter) && (!appSearch.trim() || a.slug.toLowerCase().includes(appSearch.trim().toLowerCase())))
-            .map((a) => (
-              <div key={a.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span style={{ fontVariantNumeric: "tabular-nums" }}>
-                  <strong>{a.slug}</strong> · {APP_STATUS_LABEL[a.status] || a.status}{a.featured ? " · 精选" : ""} · 获取 {a.acquisition_count}
-                </span>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {a.status === "published" && (
-                    <button
-                      type="button"
-                      className="soft-button"
-                      disabled={busy}
-                      onClick={() => void act({ action: "toggle_featured", appId: a.id, featured: !a.featured }, a.featured ? `已取消 ${a.slug} 精选推荐` : `已设 ${a.slug} 为精选推荐`)}
-                    >
-                      {a.featured ? "取消精选" : "设为精选"}
-                    </button>
-                  )}
-                  {a.status === "published" && (
-                    <button
-                      type="button"
-                      className="admin-user-delete"
-                      disabled={busy}
-                      onClick={async () => {
-                        const reason = await promptInApp("请输入紧急下架原因（至少 3 个字）", "", { title: "紧急下架应用", danger: true });
-                        if (reason && reason.trim().length >= 3) {
-                          void act({ action: "takedown_app", appId: a.id, reason: reason.trim() }, `已紧急下架 ${a.slug}`);
-                        }
-                      }}
-                    >
-                      <IpShield size={12} /> 紧急下架
-                    </button>
-                  )}
-                  {a.status === "suspended" && (
-                    <button
-                      type="button"
-                      className="primary-button"
-                      disabled={busy}
-                      onClick={async () => {
-                        const reason = await promptInApp("请输入恢复上架原因", "整改复核通过", { title: "恢复应用上架" });
-                        if (reason && reason.trim().length >= 2) {
-                          void act({ action: "restore_app", appId: a.id, reason: reason.trim() }, `已恢复 ${a.slug}`);
-                        }
-                      }}
-                    >
-                      恢复上架
-                    </button>
-                  )}
-                </div>
+        (() => {
+          const q = appSearch.trim().toLowerCase();
+          const counts: Record<string, number> = { all: data.apps.length };
+          for (const a of data.apps) counts[a.status] = (counts[a.status] || 0) + 1;
+          const filtered = data.apps.filter((a) => {
+            if (appStatusFilter !== "all" && a.status !== appStatusFilter) return false;
+            if (!q) return true;
+            return a.slug.toLowerCase().includes(q) || (a.name || "").toLowerCase().includes(q);
+          });
+          const limitActive = !catalogShowAll && !q && appStatusFilter === "all" && filtered.length > 20;
+          const visibleApps = limitActive ? filtered.slice(0, 20) : filtered;
+          return (
+            <section className="admin-user-detail-section admin-catalog-section">
+              <div className="admin-catalog-head">
+                <h3>应用目录（{data.apps.length}）</h3>
+                <input
+                  className="admin-catalog-search"
+                  value={appSearch}
+                  onChange={(e) => setAppSearch(e.target.value)}
+                  placeholder="搜应用名或标识…"
+                />
               </div>
-            ))}
-        </section>
-      ) : activeTab === "safety" ? (
-        <>
-          <section className="admin-user-detail-section" style={{ display: "grid", gap: 10 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <div>
-                <h3 style={{ margin: 0 }}>上游 Release 自动巡检</h3>
-                <small style={{ color: "var(--muted)" }}>对比所有 GitHub 搬运应用的最新 Release 标签，发现新版即时提醒</small>
+              <div className="admin-catalog-pills">
+                {(["all", "published", "pending_review", "draft", "suspended"] as const).map((st) => {
+                  const cnt = counts[st] || 0;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`admin-catalog-pill ${appStatusFilter === st ? "primary-button" : "soft-button"}`}
+                      onClick={() => setAppStatusFilter(st)}
+                    >
+                      {APP_STATUS_LABEL[st] || st} {cnt}
+                    </button>
+                  );
+                })}
               </div>
-              <button
-                type="button"
-                className="soft-button"
-                disabled={releaseBusy}
-                onClick={async () => {
-                  setReleaseBusy(true);
-                  try {
-                    const res = (await cloudRequest("/api/v1/admin/apps/health", { action: "check_upstream_releases" })) as { checked?: number; updates?: number; items?: typeof releaseItems } | null;
-                    setReleaseItems(res?.items || []);
-                    setReleaseChecked(true);
-                    setNotice(`已完成 ${res?.checked || 0} 个仓库巡检，发现 ${res?.updates || 0} 个可更新版本`);
-                  } catch (e) {
-                    setError(e instanceof Error ? e.message : "巡检失败");
-                  } finally {
-                    setReleaseBusy(false);
-                  }
-                }}
-              >
-                <IpRefresh size={13} /> {releaseBusy ? "巡检中…" : "立即巡检"}
-              </button>
-            </div>
-            {releaseChecked && releaseItems.length === 0 && (
-              <p className="moderation-empty" style={{ margin: 0 }}>暂无绑定 GitHub 的搬运应用</p>
-            )}
-            {releaseItems.length > 0 && (
-              <div style={{ display: "grid", gap: 8 }}>
-                {releaseItems.map((it) => (
-                  <div key={it.appId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 8, fontSize: 12.5 }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <strong>{it.name}</strong> <small style={{ color: "var(--muted)" }}>({it.repo})</small>
-                      <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>
-                        当前 {it.currentVersion} → 上游 {it.latestVersion || (it.status === "no_release" ? "无 Release" : it.error || "未知")}
+              {visibleApps.length === 0 ? (
+                <p className="moderation-empty" style={{ margin: 0 }}>没有匹配的应用</p>
+              ) : (
+                <div className="admin-catalog-list">
+                  {visibleApps.map((a) => {
+                    const expanded = catalogExpandedId === a.id;
+                    const displayName = (a.name || "").trim() || a.slug;
+                    return (
+                      <div key={a.id} className="admin-catalog-row">
+                        <div className="admin-catalog-main">
+                          <div className="admin-catalog-info">
+                            {a.icon_url ? (
+                              <img src={a.icon_url} alt="" className="admin-catalog-icon" loading="lazy" />
+                            ) : null}
+                            <div className="admin-catalog-text">
+                              <div className="admin-catalog-title">
+                                <span>{displayName}</span>
+                                {a.featured && <span className="admin-catalog-star" title="精选推荐">★</span>}
+                              </div>
+                              <div className="admin-catalog-meta">
+                                {a.slug} · {APP_STATUS_LABEL[a.status] || a.status} · 获取 {a.acquisition_count}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="admin-catalog-ops">
+                            {a.status === "published" && (
+                              <button
+                                type="button"
+                                className={`admin-catalog-icon-btn${a.featured ? " active" : ""}`}
+                                disabled={busy}
+                                title={a.featured ? "取消精选" : "设为精选"}
+                                aria-label={a.featured ? "取消精选" : "设为精选"}
+                                onClick={() => void act({ action: "toggle_featured", appId: a.id, featured: !a.featured }, a.featured ? `已取消 ${displayName} 精选推荐` : `已设 ${displayName} 为精选推荐`)}
+                              >
+                                {a.featured ? "★" : "☆"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={`admin-catalog-icon-btn${expanded ? " active" : ""}`}
+                              aria-label="更多操作"
+                              title="更多操作"
+                              onClick={() => setCatalogExpandedId(expanded ? null : a.id)}
+                            >
+                              ⋯
+                            </button>
+                          </div>
+                        </div>
+                        {expanded && (
+                          <div className="admin-catalog-drawer">
+                            <a
+                              href={`/apps/${encodeURIComponent(a.slug)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="soft-button"
+                              style={{ textDecoration: "none" }}
+                            >
+                              <IpExternal size={12} /> 查看应用页
+                            </a>
+                            {a.status === "published" && (
+                              <button
+                                type="button"
+                                className="soft-button"
+                                disabled={busy}
+                                onClick={() => void act({ action: "toggle_featured", appId: a.id, featured: !a.featured }, a.featured ? `已取消 ${displayName} 精选推荐` : `已设 ${displayName} 为精选推荐`)}
+                              >
+                                {a.featured ? "取消精选" : "设为精选"}
+                              </button>
+                            )}
+                            {a.status === "published" && (
+                              <button
+                                type="button"
+                                className="admin-user-delete"
+                                disabled={busy}
+                                onClick={async () => {
+                                  const reason = await promptInApp("请输入紧急下架原因（至少 3 个字）", "", { title: "紧急下架应用", danger: true });
+                                  if (reason && reason.trim().length >= 3) {
+                                    void act({ action: "takedown_app", appId: a.id, reason: reason.trim() }, `已紧急下架 ${displayName}`);
+                                  }
+                                }}
+                              >
+                                <IpShield size={12} /> 紧急下架
+                              </button>
+                            )}
+                            {a.status === "suspended" && (
+                              <button
+                                type="button"
+                                className="primary-button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  const reason = await promptInApp("请输入恢复上架原因", "整改复核通过", { title: "恢复应用上架" });
+                                  if (reason && reason.trim().length >= 2) {
+                                    void act({ action: "restore_app", appId: a.id, reason: reason.trim() }, `已恢复 ${displayName}`);
+                                  }
+                                }}
+                              >
+                                恢复上架
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
+                    );
+                  })}
+                </div>
+              )}
+              {limitActive && (
+                <button
+                  type="button"
+                  className="soft-button"
+                  style={{ width: "100%", justifyContent: "center", fontSize: 12, padding: "7px 12px" }}
+                  onClick={() => setCatalogShowAll(true)}
+                >
+                  展开其余 {filtered.length - 20} 款应用
+                </button>
+              )}
+            </section>
+          );
+        })()
+      ) : activeTab === "safety" ? (
+        <div style={{ display: "grid", gap: 12, paddingBottom: 112 }}>
+          <section className="admin-user-detail-section" style={{ display: "grid", gap: 10 }}>
+            {(() => {
+              const updatableItems = releaseItems.filter((it) => it.hasUpdate);
+              const displayedReleaseItems = releaseOnlyUpdates ? updatableItems : releaseItems;
+              const syncUpstream = async (ids: string[]) => {
+                if (!ids.length) return;
+                setReleaseSyncingIds((prev) => Array.from(new Set([...prev, ...ids])));
+                setError("");
+                try {
+                  const res = (await cloudRequest("/api/v1/admin/apps/health", {
+                    action: "sync_upstream_release",
+                    appIds: ids,
+                  })) as { synced?: number; total?: number; results?: { appId: string; ok: boolean; versionName?: string; htmlUrl?: string; error?: string }[] } | null;
+                  const resultMap = new Map((res?.results || []).map((r) => [r.appId, r]));
+                  setReleaseItems((prev) =>
+                    prev.map((row) => {
+                      const r = resultMap.get(row.appId);
+                      if (!r || !r.ok) return row;
+                      return {
+                        ...row,
+                        currentVersion: r.versionName || row.latestVersion || row.currentVersion,
+                        latestVersion: r.versionName || row.latestVersion,
+                        htmlUrl: r.htmlUrl || row.htmlUrl,
+                        hasUpdate: false,
+                        status: "up_to_date",
+                      };
+                    }),
+                  );
+                  const syncedCount = res?.synced || 0;
+                  const failed = (res?.results || []).filter((r) => !r.ok);
+                  if (failed.length > 0 && syncedCount === 0) {
+                    setError(`同步失败：${failed[0].error || "请稍后重试"}`);
+                  } else {
+                    setNotice(
+                      failed.length > 0
+                        ? `已自动同步 ${syncedCount} 款应用至最新上游版本（${failed.length} 款失败）`
+                        : `已自动同步 ${syncedCount} 款应用至最新上游版本`,
+                    );
+                  }
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : "自动同步失败");
+                } finally {
+                  setReleaseSyncingIds((prev) => prev.filter((id) => !ids.includes(id)));
+                }
+              };
+              return (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                    <div style={{ display: "grid", gap: 4, minWidth: 0, flex: "1 1 200px" }}>
+                      <h3>上游 Release 自动巡检</h3>
+                      <small style={{ color: "var(--muted)", fontSize: 12, lineHeight: 1.45 }}>
+                        语义对比 GitHub Release / Tag / 滚动提交，支持单条或一键自动同步版本
+                      </small>
                     </div>
-                    <span className={`admin-review-pill${it.hasUpdate ? "" : " subtle"}`}>
-                      {it.hasUpdate ? "有新版" : it.status === "up_to_date" ? "最新" : it.status === "no_release" ? "无发布" : "异常"}
-                    </span>
-                    <a href={it.htmlUrl} target="_blank" rel="noreferrer" className="soft-button" style={{ fontSize: 11.5, padding: "4px 10px", textDecoration: "none" }}>
-                      <IpExternal size={12} /> 查看
-                    </a>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      {updatableItems.length > 0 && (
+                        <button
+                          type="button"
+                          className="primary-button"
+                          style={{ fontSize: 12, padding: "6px 11px" }}
+                          disabled={releaseBusy || releaseSyncingIds.length > 0}
+                          onClick={() => void syncUpstream(updatableItems.map((x) => x.appId))}
+                        >
+                          {releaseSyncingIds.length > 0 ? "同步中…" : `一键更新全部（${updatableItems.length}）`}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="soft-button"
+                        disabled={releaseBusy}
+                        onClick={async () => {
+                          setReleaseBusy(true);
+                          try {
+                            const res = (await cloudRequest("/api/v1/admin/apps/health", { action: "check_upstream_releases" })) as { checked?: number; updates?: number; backfilled?: number; items?: typeof releaseItems } | null;
+                            setReleaseItems(res?.items || []);
+                            setReleaseChecked(true);
+                            const bf = res?.backfilled ? `（自动补绑 ${res.backfilled} 个）` : "";
+                            setNotice(`已完成 ${res?.checked || 0} 个仓库巡检${bf}，发现 ${res?.updates || 0} 个可更新版本`);
+                          } catch (e) {
+                            setError(e instanceof Error ? e.message : "巡检失败");
+                          } finally {
+                            setReleaseBusy(false);
+                          }
+                        }}
+                      >
+                        <IpRefresh size={13} /> {releaseBusy ? "巡检中…" : "立即巡检"}
+                      </button>
+                    </div>
                   </div>
-                ))}
-              </div>
-            )}
+                  {releaseItems.length > 0 && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`admin-catalog-pill ${!releaseOnlyUpdates ? "primary-button" : "soft-button"}`}
+                        onClick={() => setReleaseOnlyUpdates(false)}
+                      >
+                        全部 {releaseItems.length}
+                      </button>
+                      <button
+                        type="button"
+                        className={`admin-catalog-pill ${releaseOnlyUpdates ? "primary-button" : "soft-button"}`}
+                        onClick={() => setReleaseOnlyUpdates(true)}
+                      >
+                        仅看有新版 {updatableItems.length}
+                      </button>
+                    </div>
+                  )}
+                  {releaseChecked && releaseItems.length === 0 && (
+                    <p className="moderation-empty" style={{ margin: 0 }}>暂未发现含 GitHub 仓库的应用</p>
+                  )}
+                  {displayedReleaseItems.length > 0 && (
+                    <div style={{ display: "grid", gap: 8 }}>
+                      {displayedReleaseItems.map((it) => {
+                        const isSyncing = releaseSyncingIds.includes(it.appId);
+                        return (
+                          <div key={it.appId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 10, fontSize: 12.5 }}>
+                            <div style={{ minWidth: 0, flex: "1 1 180px" }}>
+                              <strong>{it.name}</strong> <small style={{ color: "var(--muted)" }}>({it.repo})</small>
+                              <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 3 }}>
+                                当前 {it.currentVersion} → 上游 {it.latestVersion || (it.status === "no_release" ? "无 Release" : it.error || "未知")}
+                                {it.checkMode === "commit" ? "（滚动更新）" : it.checkMode === "tag" ? "（Tag）" : ""}
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span className={`admin-review-pill${it.hasUpdate ? "" : " subtle"}`}>
+                                {it.hasUpdate ? "有新版" : it.status === "up_to_date" ? "最新" : it.status === "no_release" ? "无发布" : "异常"}
+                              </span>
+                              {it.hasUpdate && (
+                                <button
+                                  type="button"
+                                  className="primary-button"
+                                  style={{ fontSize: 11.5, padding: "4px 10px" }}
+                                  disabled={isSyncing}
+                                  onClick={() => void syncUpstream([it.appId])}
+                                >
+                                  {isSyncing ? "更新中…" : "一键更新"}
+                                </button>
+                              )}
+                              <a href={it.htmlUrl} target="_blank" rel="noreferrer" className="soft-button" style={{ fontSize: 11.5, padding: "4px 10px", textDecoration: "none" }}>
+                                <IpExternal size={12} /> 查看
+                              </a>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </section>
 
           <section className="admin-user-detail-section" style={{ display: "grid", gap: 10 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <div>
-                <h3 style={{ margin: 0 }}>失效外链检查</h3>
-                <small style={{ color: "var(--muted)" }}>并发探测各应用下载/官网渠道可用性（HEAD + GET 回退，5 秒超时）</small>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+              <div style={{ display: "grid", gap: 4, minWidth: 0, flex: "1 1 200px" }}>
+                <h3>失效外链检查</h3>
+                <small style={{ color: "var(--muted)", fontSize: 12, lineHeight: 1.45 }}>并发探测各应用下载/官网渠道可用性（自动区分反爬 403 与真失效）</small>
               </div>
               <button
                 type="button"
@@ -780,10 +1023,11 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                 onClick={async () => {
                   setLinkBusy(true);
                   try {
-                    const res = (await cloudRequest("/api/v1/admin/apps/health", { action: "check_channel_health" })) as { checked?: number; broken?: number; items?: typeof linkItems } | null;
+                    const res = (await cloudRequest("/api/v1/admin/apps/health", { action: "check_channel_health" })) as { checked?: number; broken?: number; restricted?: number; items?: typeof linkItems } | null;
                     setLinkItems(res?.items || []);
                     setLinkChecked(true);
-                    setNotice(`已检测 ${res?.checked || 0} 条外链，发现 ${res?.broken || 0} 条异常或超时`);
+                    const rest = res?.restricted ? `，${res.restricted} 条反爬受限` : "";
+                    setNotice(`已检测 ${res?.checked || 0} 条外链，发现 ${res?.broken || 0} 条异常或超时${rest}`);
                   } catch (e) {
                     setError(e instanceof Error ? e.message : "外链检查失败");
                   } finally {
@@ -800,13 +1044,32 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
             {linkItems.length > 0 && (
               <div style={{ display: "grid", gap: 8 }}>
                 {linkItems.map((l) => (
-                  <div key={l.channelId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 8, fontSize: 12.5 }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
+                  <div key={l.channelId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 10, fontSize: 12.5 }}>
+                    <div style={{ minWidth: 0, flex: "1 1 180px" }}>
                       <strong>{l.appName}</strong> <small style={{ color: "var(--muted)" }}>· {l.label}</small>
-                      <div style={{ fontSize: 11, color: "var(--muted)", overflowWrap: "anywhere" }}>{l.url}</div>
+                      <div style={{ fontSize: 11, color: "var(--muted)", overflowWrap: "anywhere", marginTop: 2 }}>{l.url}</div>
                     </div>
-                    <span className="admin-review-pill subtle" style={{ color: l.status === "ok" ? "#34D399" : l.status === "redirect" ? "#FBBF24" : "#F87171" }}>
-                      {l.status === "ok" ? `正常 ${l.httpStatus}` : l.status === "redirect" ? `跳转 ${l.httpStatus}` : l.status === "broken" ? `失效 ${l.httpStatus}` : "超时"} · {l.latencyMs}ms
+                    <span
+                      className="admin-review-pill subtle"
+                      style={{
+                        color:
+                          l.status === "ok"
+                            ? "#34D399"
+                            : l.status === "redirect" || l.status === "restricted"
+                              ? "#FBBF24"
+                              : "#F87171",
+                      }}
+                    >
+                      {l.status === "ok"
+                        ? `正常 ${l.httpStatus}`
+                        : l.status === "redirect"
+                          ? `跳转 ${l.httpStatus}`
+                          : l.status === "restricted"
+                            ? `反爬受限 ${l.httpStatus}`
+                            : l.status === "broken"
+                              ? `失效 ${l.httpStatus ?? "无响应"}`
+                              : "超时"}{" "}
+                      · {l.latencyMs}ms
                     </span>
                   </div>
                 ))}
@@ -933,7 +1196,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
               </div>
             )) : <small style={{ color: "var(--muted)" }}>暂无用户评价</small>}
           </section>
-        </>
+        </div>
       ) : (
         <>
           <section className="admin-user-detail-section">

@@ -86,6 +86,18 @@ export async function GET(req: NextRequest) {
       transferDisputes = [];
     }
 
+    const allAppIds = (allApps.data || []).map((a) => String(a.id)).filter(Boolean);
+    const { data: catalogRevs } = allAppIds.length
+      ? await admin.from("app_revisions").select("app_id,name,icon_url").in("app_id", allAppIds).order("revision_number", { ascending: false })
+      : { data: [] };
+    const catalogMetaMap = new Map<string, { name: string; icon_url: string | null }>();
+    for (const rv of catalogRevs || []) {
+      const aid = String(rv.app_id || "");
+      if (aid && !catalogMetaMap.has(aid)) {
+        catalogMetaMap.set(aid, { name: String(rv.name || ""), icon_url: rv.icon_url ? String(rv.icon_url) : null });
+      }
+    }
+
     return {
       pendingRevisions: (pendingRevs.data || []).map((rev: Record<string, unknown>) => {
         const pubId = (rev.apps as { public_revision_id?: string } | null)?.public_revision_id;
@@ -96,7 +108,14 @@ export async function GET(req: NextRequest) {
           previousPublic: pubId ? pubMap.get(pubId) || null : null,
         };
       }),
-      apps: allApps.data || [],
+      apps: (allApps.data || []).map((a) => {
+        const meta = catalogMetaMap.get(String(a.id));
+        return {
+          ...a,
+          name: meta?.name || a.slug,
+          icon_url: meta?.icon_url || null,
+        };
+      }),
       sections: sections.data || [],
       settings,
       reports: reports.data || [],
@@ -147,6 +166,8 @@ export async function PATCH(req: NextRequest) {
       });
       const { data: revInfo } = await admin.from("app_revisions").select("app_id,name,revision_number").eq("id", revisionId).maybeSingle();
       if (revInfo?.app_id) {
+        // Always clear soft-delete timestamp so re-submitted/previously deleted apps become publicly visible upon approval.
+        await admin.from("apps").update({ deleted_at: null, status: "published", updated_at: new Date().toISOString() }).eq("id", revInfo.app_id);
         const { data: appInfo } = await admin.from("apps").select("id,slug,owner_user_id,source_post_id").eq("id", revInfo.app_id).maybeSingle();
         if (appInfo?.slug) {
           void notifyAppSubscribers(admin, {
@@ -175,6 +196,44 @@ export async function PATCH(req: NextRequest) {
         }
       }
       return data;
+    }
+
+    if (action === "batch_approve_revisions") {
+      const rawIds = Array.isArray(body.revisionIds) ? body.revisionIds : [];
+      const revisionIds = Array.from(new Set(rawIds.map((id) => String(id || "").trim()).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))).slice(0, 60);
+      if (!revisionIds.length) throw new ApiError(400, "请选择至少一条待审核修订");
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "批量审核通过上架";
+      const approvedIds: string[] = [];
+      const failed: { revisionId: string; error: string }[] = [];
+      for (const revisionId of revisionIds) {
+        const { error } = await admin.rpc("approve_app_revision", {
+          p_revision_id: revisionId,
+          p_reviewer_id: user.id,
+          p_note: note,
+        });
+        if (error) {
+          failed.push({ revisionId, error: error.message.includes("already processed") ? "已被处理" : error.message });
+          continue;
+        }
+        const { data: revInfo } = await admin.from("app_revisions").select("app_id,name,revision_number").eq("id", revisionId).maybeSingle();
+        if (revInfo?.app_id) {
+          await admin.from("apps").update({ deleted_at: null, status: "published", updated_at: new Date().toISOString() }).eq("id", revInfo.app_id);
+        }
+        approvedIds.push(revisionId);
+      }
+      if (approvedIds.length) {
+        await admin.from("app_audit_events").insert(
+          approvedIds.map((rid) => ({
+            actor_id: user.id,
+            target_type: "app_revision",
+            target_id: rid,
+            action: "revision_approved",
+            reason: note,
+          })),
+        );
+        invalidateCachePrefix("unified_search:");
+      }
+      return { approvedIds, approvedCount: approvedIds.length, failed };
     }
 
     if (action === "reject_revision") {
@@ -329,7 +388,7 @@ export async function PATCH(req: NextRequest) {
       const { data: app } = await admin.from("apps").select("id,public_revision_id").eq("id", appId).maybeSingle();
       if (!app) throw new ApiError(404, "应用不存在");
       const nextStatus = app.public_revision_id ? "published" : "draft";
-      const { error } = await admin.from("apps").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", appId);
+      const { error } = await admin.from("apps").update({ status: nextStatus, deleted_at: null, updated_at: new Date().toISOString() }).eq("id", appId);
       dbError(error);
       await admin.from("app_audit_events").insert({
         actor_id: user.id,
