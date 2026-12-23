@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.8",
+    date: "2026.12.23",
+    notes: [
+      { category: "新功能", text: "上线全新 5 步注册后新人欢迎导览（网页端先行）：支持交互式黑卡翻刊预览与主页模式实时切换，完整介绍多维信息流、探索中心、AI 中心、应用中心与福利中心新人 7 天 Pro 见面礼，并支持在帮助中心随时重看" },
+      { category: "问题修复", text: "彻底修复管理后台「用户详情工作台」移动端卡片高度被压缩截断与页面过长问题：改为标准 Flex 独立滚动布局，并升级为顶部固定摘要 + 「账号档案 / 权益授权 / 风控记录」三段式分组切换" },
+      { category: "体验优化", text: "全面扩充帮助中心与 AI 客服知识库（新增福利中心 7 天 Pro、每周签到 200 币、双币种规则、邀请中心、AI 额度同步与全端访客限制等 10 项高频问答）；安全中心升级为六层纵深防护（新增「全端访客限流与反刷风控」并采用 3×2 对称胶囊布局）" },
+    ],
+  },
+  {
     version: "2.90.7",
     date: "2026.12.23",
     notes: [

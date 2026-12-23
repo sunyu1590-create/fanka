@@ -129,6 +129,7 @@ export default function AdminUsersWorkbench() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<UserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailTab, setDetailTab] = useState<"profile" | "entitlements" | "moderation">("profile");
   const [busy, setBusy] = useState(false);
 
   // Role editor state
@@ -181,6 +182,7 @@ export default function AdminUsersWorkbench() {
 
   const openDetail = useCallback(async (id: string) => {
     setSelectedId(id);
+    setDetailTab("profile");
     setDetailLoading(true);
     setDetail(null);
     try {
@@ -500,7 +502,7 @@ export default function AdminUsersWorkbench() {
           }}
         >
           <div className="admin-user-detail-panel">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div className="admin-user-detail-head">
               <strong style={{ fontSize: 16 }}>用户详情工作台</strong>
               <button
                 type="button"
@@ -513,262 +515,311 @@ export default function AdminUsersWorkbench() {
             </div>
 
             {detailLoading || !detail ? (
-              <p className="moderation-empty">正在读取用户完整档案…</p>
+              <div className="admin-user-detail-body">
+                <p className="moderation-empty">正在读取用户完整档案…</p>
+              </div>
             ) : (
               <>
-                <section className="admin-user-detail-section">
-                  <h3>基本信息</h3>
-                  <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
-                    <strong>{detail.profile.nickname || "探索者"} ({ROLE_LABEL[detail.profile.role]})</strong>
-                    <small style={{ color: "var(--muted)" }}>UID: {detail.profile.id}</small>
-                    <small style={{ color: "var(--muted)" }}>注册于 {new Date(detail.profile.created_at).toLocaleString("zh-CN")}</small>
+                <div className="admin-user-detail-summary">
+                  <div className="admin-user-detail-summary-top">
+                    <strong>{detail.profile.nickname || "探索者"}</strong>
+                    <span className="admin-user-detail-badge">{ROLE_LABEL[detail.profile.role]}</span>
+                    <span className="admin-user-detail-badge is-gold">
+                      {membershipSummary(detail.membership, detail.profile.membership_tier)}
+                    </span>
                   </div>
-                </section>
-
-                <section className="admin-user-detail-section">
-                  <h3><KeyRound size={14} /> 账号与密码</h3>
-                  <dl className="admin-user-kv">
-                    <div>
-                      <dt>登录账号</dt>
-                      <dd>{detail.account?.email || detail.profile.email_masked || "未绑定邮箱"}</dd>
-                    </div>
-                    <div>
-                      <dt>绑定手机号</dt>
-                      <dd>{detail.account?.phone || "未绑定手机号"}</dd>
-                    </div>
-                    <div>
-                      <dt>密码</dt>
-                      <dd>
-                        {detail.password?.configured
-                          ? `已设置 · ${PASSWORD_ALGO_LABEL[detail.password.algorithm || ""] || detail.password.algorithm || "未知算法"} 单向哈希`
-                          : "未设置密码"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>密码哈希</dt>
-                      <dd className="admin-user-mono">
-                        {detail.password?.hash_prefix
-                          ? `${detail.password.hash_prefix}… · ${detail.password.hash_length || 0} 位`
-                          : "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>最近登录</dt>
-                      <dd>{detail.account?.last_sign_in_at ? new Date(detail.account.last_sign_in_at).toLocaleString("zh-CN") : "暂无记录"}</dd>
-                    </div>
-                    <div>
-                      <dt>邮箱验证</dt>
-                      <dd>{detail.account?.email_confirmed_at ? `已验证 · ${new Date(detail.account.email_confirmed_at).toLocaleDateString("zh-CN")}` : "未验证"}</dd>
-                    </div>
-                  </dl>
-                  <small style={{ color: "var(--muted)", fontSize: 11, lineHeight: 1.6 }}>
-                    出于安全考虑，密码只以单向哈希形式保存，任何人都无法还原出明文；这里展示密码的算法与哈希前缀，用于确认账号是否已设置密码。
-                  </small>
-                </section>
-
-                <section className="admin-user-detail-section">
-                  <h3><Mail size={14} /> 邮件发送记录</h3>
-                  <div className="admin-user-email-stats">
-                    <div><strong>{detail.emails?.today ?? 0}</strong><span>今日邮件</span></div>
-                    <div><strong>{detail.emails?.last_7d ?? 0}</strong><span>近 7 天</span></div>
-                    <div>
-                      <strong style={{ fontSize: 12 }}>
-                        {detail.emails?.last_sent_at ? new Date(detail.emails.last_sent_at).toLocaleDateString("zh-CN") : "—"}
-                      </strong>
-                      <span>最近发信</span>
-                    </div>
+                  <div className="admin-user-detail-summary-meta">
+                    <span>UID: {detail.profile.id}</span>
+                    <span>注册于 {new Date(detail.profile.created_at).toLocaleString("zh-CN")}</span>
                   </div>
-                  {detail.emails?.recent?.length ? (
-                    <div className="admin-user-email-list">
-                      {detail.emails.recent.map((item) => (
-                        <div key={item.id} className="admin-user-email-row">
-                          <span>{EMAIL_PURPOSE_LABEL[item.purpose] || item.purpose}</span>
-                          <span className={`admin-user-email-status ${item.status === "sent" ? "is-ok" : "is-fail"}`} title={item.error || undefined}>
-                            {item.status === "sent" ? "已发送" : "发送失败"}
-                          </span>
-                          <time>{new Date(item.created_at).toLocaleString("zh-CN")}</time>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <small style={{ color: "var(--muted)" }}>暂无邮件发送记录（记录自本次升级后开始保存）。</small>
-                  )}
-                </section>
+                </div>
 
-                <section className="admin-user-detail-section">
-                  <h3><Shield size={14} /> 业务额度与实时权益</h3>
-                  {detail.entitlements.isUnlimited ? (
-                    <p style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>
-                      超级管理员角色生效中：每日翻卡、社区发布、AI 专区发布、附件与图片上传、账户存储均为 <strong>无限 (∞)</strong>（仍受安全审核、单文件安全校验与防并发保护）。
-                    </p>
-                  ) : (
-                    <div style={{ display: "grid", gap: 6, fontSize: 12 }}>
-                      {Object.values(detail.entitlements.quotas).map((q) => (
-                        <div key={q.label} style={{ display: "flex", justifyContent: "space-between" }}>
-                          <span>{q.label}</span>
-                          <strong>{q.isUnlimited || q.limit === null ? "∞" : `${q.used} / ${q.limit} ${q.unit}`}</strong>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
+                <div className="admin-user-detail-tabs" role="tablist" aria-label="用户详情分组">
+                  {([
+                    { id: "profile", label: "账号档案" },
+                    { id: "entitlements", label: "权益授权" },
+                    { id: "moderation", label: "风控记录" },
+                  ] as const).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={detailTab === tab.id}
+                      className={`admin-user-detail-tab${detailTab === tab.id ? " is-active" : ""}`}
+                      onClick={() => setDetailTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
 
-                <section className="admin-user-detail-section">
-                  <h3><Crown size={14} /> 会员等级与时长授权</h3>
-                  <small style={{ color: "var(--muted)" }}>
-                    当前状态：{membershipSummary(detail.membership, detail.profile.membership_tier)} · 来源：{detail.membership?.source || "无"}
-                  </small>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <ChoiceSelect
-                      label="目标会员等级"
-                      value={grantTier}
-                      onChange={(v) => setGrantTier(v as "free" | "plus" | "pro")}
-                      options={[
-                        { value: "free", label: "Free（撤销会员）" },
-                        { value: "plus", label: "Plus" },
-                        { value: "pro", label: "Pro" },
-                      ]}
-                    />
-                    <ChoiceSelect
-                      label="授权方式"
-                      value={grantMode}
-                      onChange={setGrantMode}
-                      options={[
-                        { value: "immediate", label: "立即开通" },
-                        { value: "renew", label: "同等级续期" },
-                        { value: "reopen", label: "过期后重开" },
-                        { value: "upgrade", label: "升级" },
-                        { value: "downgrade_immediate", label: "立即降级" },
-                        { value: "downgrade_after_expiry", label: "到期后切换" },
-                        { value: "revoke", label: "撤销会员" },
-                      ]}
-                    />
-                  </div>
-                  {grantTier !== "free" && grantMode !== "revoke" && (
+                <div className="admin-user-detail-body">
+                  {detailTab === "profile" && (
                     <>
-                      <ChoiceSelect
-                        label="时长方式"
-                        value={durationType}
-                        onChange={(v) => setDurationType(v as "days" | "until" | "permanent")}
-                        options={[
-                          { value: "days", label: "按天数授权" },
-                          { value: "until", label: "指定到期时间" },
-                          { value: "permanent", label: "永久会员" },
-                        ]}
-                      />
-                      {durationType === "days" && (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {["7", "30", "90", "180", "365"].map((d) => (
-                            <button key={d} type="button" className={grantDays === d ? "primary-button" : "soft-button"} onClick={() => setGrantDays(d)}>
-                              {d} 天
-                            </button>
-                          ))}
-                          <input
-                            type="number"
-                            min={1}
-                            max={36500}
-                            value={grantDays}
-                            onChange={(e) => setGrantDays(e.target.value)}
-                            style={{ width: 90 }}
-                            aria-label="自定义天数"
-                          />
+                      <section className="admin-user-detail-section">
+                        <h3><KeyRound size={14} /> 账号与密码</h3>
+                        <dl className="admin-user-kv">
+                          <div>
+                            <dt>登录账号</dt>
+                            <dd>{detail.account?.email || detail.profile.email_masked || "未绑定邮箱"}</dd>
+                          </div>
+                          <div>
+                            <dt>绑定手机号</dt>
+                            <dd>{detail.account?.phone || "未绑定手机号"}</dd>
+                          </div>
+                          <div>
+                            <dt>密码</dt>
+                            <dd>
+                              {detail.password?.configured
+                                ? `已设置 · ${PASSWORD_ALGO_LABEL[detail.password.algorithm || ""] || detail.password.algorithm || "未知算法"} 单向哈希`
+                                : "未设置密码"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>密码哈希</dt>
+                            <dd className="admin-user-mono">
+                              {detail.password?.hash_prefix
+                                ? `${detail.password.hash_prefix}… · ${detail.password.hash_length || 0} 位`
+                                : "—"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>最近登录</dt>
+                            <dd>{detail.account?.last_sign_in_at ? new Date(detail.account.last_sign_in_at).toLocaleString("zh-CN") : "暂无记录"}</dd>
+                          </div>
+                          <div>
+                            <dt>邮箱验证</dt>
+                            <dd>{detail.account?.email_confirmed_at ? `已验证 · ${new Date(detail.account.email_confirmed_at).toLocaleDateString("zh-CN")}` : "未验证"}</dd>
+                          </div>
+                        </dl>
+                        <small style={{ color: "var(--muted)", fontSize: 11, lineHeight: 1.6 }}>
+                          出于安全考虑，密码只以单向哈希形式保存，任何人都无法还原出明文；这里展示密码的算法与哈希前缀，用于确认账号是否已设置密码。
+                        </small>
+                      </section>
+
+                      <section className="admin-user-detail-section">
+                        <h3><Mail size={14} /> 邮件发送记录</h3>
+                        <div className="admin-user-email-stats">
+                          <div><strong>{detail.emails?.today ?? 0}</strong><span>今日邮件</span></div>
+                          <div><strong>{detail.emails?.last_7d ?? 0}</strong><span>近 7 天</span></div>
+                          <div>
+                            <strong style={{ fontSize: 12 }}>
+                              {detail.emails?.last_sent_at ? new Date(detail.emails.last_sent_at).toLocaleDateString("zh-CN") : "—"}
+                            </strong>
+                            <span>最近发信</span>
+                          </div>
                         </div>
-                      )}
-                      {durationType === "until" && (
-                        <input type="datetime-local" value={grantUntil} onChange={(e) => setGrantUntil(e.target.value)} />
-                      )}
+                        {detail.emails?.recent?.length ? (
+                          <div className="admin-user-email-list">
+                            {detail.emails.recent.map((item) => (
+                              <div key={item.id} className="admin-user-email-row">
+                                <span>{EMAIL_PURPOSE_LABEL[item.purpose] || item.purpose}</span>
+                                <span className={`admin-user-email-status ${item.status === "sent" ? "is-ok" : "is-fail"}`} title={item.error || undefined}>
+                                  {item.status === "sent" ? "已发送" : "发送失败"}
+                                </span>
+                                <time>{new Date(item.created_at).toLocaleString("zh-CN")}</time>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <small style={{ color: "var(--muted)" }}>暂无邮件发送记录（记录自本次升级后开始保存）。</small>
+                        )}
+                      </section>
                     </>
                   )}
-                  {previewSummary && (
-                    <div style={{ padding: 10, borderRadius: 10, background: "color-mix(in srgb, var(--action) 8%, var(--surface))", fontSize: 12 }}>
-                      <strong>授权预览：</strong>{previewSummary}
-                    </div>
-                  )}
-                  <input
-                    value={grantReason}
-                    onChange={(e) => setGrantReason(e.target.value)}
-                    placeholder="填写授权原因（至少 3 个字）"
-                  />
-                  <button type="button" className="primary-button" disabled={busy || grantReason.trim().length < 3} onClick={() => void applyMembership()}>
-                    确认执行会员授权
-                  </button>
-                </section>
 
-                <section className="admin-user-detail-section">
-                  <h3>角色权限调整</h3>
-                  <ChoiceSelect
-                    label="账号角色"
-                    value={roleDraft}
-                    onChange={(v) => setRoleDraft(v as UserRow["role"])}
-                    options={[
-                      { value: "member", label: "普通用户" },
-                      { value: "reviewer", label: "审核员" },
-                      { value: "content_manager", label: "内容管理员" },
-                      { value: "admin", label: "超级管理员（无限业务额度）" },
-                    ]}
-                  />
-                  <input
-                    value={roleReason}
-                    onChange={(e) => setRoleReason(e.target.value)}
-                    placeholder="角色变更说明（可选）"
-                  />
-                  <button
-                    type="button"
-                    className="soft-button"
-                    disabled={busy || roleDraft === detail.profile.role}
-                    onClick={() => void applyRole()}
-                  >
-                    保存角色变更
-                  </button>
-                </section>
+                  {detailTab === "entitlements" && (
+                    <>
+                      <section className="admin-user-detail-section">
+                        <h3><Shield size={14} /> 业务额度与实时权益</h3>
+                        {detail.entitlements.isUnlimited ? (
+                          <p style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>
+                            超级管理员角色生效中：每日翻卡、社区发布、AI 专区发布、附件与图片上传、账户存储均为 <strong>无限 (∞)</strong>（仍受安全审核、单文件安全校验与防并发保护）。
+                          </p>
+                        ) : (
+                          <div style={{ display: "grid", gap: 6, fontSize: 12 }}>
+                            {Object.values(detail.entitlements.quotas).map((q) => (
+                              <div key={q.label} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                                <span>{q.label}</span>
+                                <strong>{q.isUnlimited || q.limit === null ? "∞" : `${q.used} / ${q.limit} ${q.unit}`}</strong>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
 
-                {detail.profile.role !== "admin" && (
-                  <section className="admin-user-detail-section">
-                    <h3>受控管理操作</h3>
-                    <ChoiceSelect
-                      label="发言限制时长"
-                      value={restrictDuration}
-                      onChange={setRestrictDuration}
-                      options={[
-                        { value: "1h", label: "1 小时" },
-                        { value: "24h", label: "24 小时" },
-                        { value: "7d", label: "7 天" },
-                        { value: "30d", label: "30 天" },
-                        { value: "permanent", label: "永久" },
-                      ]}
-                    />
-                    <input
-                      value={restrictReason}
-                      onChange={(e) => setRestrictReason(e.target.value)}
-                      placeholder="限制原因（至少 3 个字）"
-                    />
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <button type="button" className="soft-button" disabled={busy || restrictReason.trim().length < 3} onClick={() => void applyRestriction(true)}>
-                        限制发言
-                      </button>
-                      {detail.community_restriction?.active && (
-                        <button type="button" className="soft-button" disabled={busy} onClick={() => void applyRestriction(false)}>
-                          解除限制
+                      <section className="admin-user-detail-section">
+                        <h3><Crown size={14} /> 会员等级与时长授权</h3>
+                        <small style={{ color: "var(--muted)" }}>
+                          当前状态：{membershipSummary(detail.membership, detail.profile.membership_tier)} · 来源：{detail.membership?.source || "无"}
+                        </small>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                          <ChoiceSelect
+                            label="目标会员等级"
+                            value={grantTier}
+                            onChange={(v) => setGrantTier(v as "free" | "plus" | "pro")}
+                            options={[
+                              { value: "free", label: "Free（撤销会员）" },
+                              { value: "plus", label: "Plus" },
+                              { value: "pro", label: "Pro" },
+                            ]}
+                          />
+                          <ChoiceSelect
+                            label="授权方式"
+                            value={grantMode}
+                            onChange={setGrantMode}
+                            options={[
+                              { value: "immediate", label: "立即开通" },
+                              { value: "renew", label: "同等级续期" },
+                              { value: "reopen", label: "过期后重开" },
+                              { value: "upgrade", label: "升级" },
+                              { value: "downgrade_immediate", label: "立即降级" },
+                              { value: "downgrade_after_expiry", label: "到期后切换" },
+                              { value: "revoke", label: "撤销会员" },
+                            ]}
+                          />
+                        </div>
+                        {grantTier !== "free" && grantMode !== "revoke" && (
+                          <>
+                            <ChoiceSelect
+                              label="时长方式"
+                              value={durationType}
+                              onChange={(v) => setDurationType(v as "days" | "until" | "permanent")}
+                              options={[
+                                { value: "days", label: "按天数授权" },
+                                { value: "until", label: "指定到期时间" },
+                                { value: "permanent", label: "永久会员" },
+                              ]}
+                            />
+                            {durationType === "days" && (
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                {["7", "30", "90", "180", "365"].map((d) => (
+                                  <button key={d} type="button" className={grantDays === d ? "primary-button" : "soft-button"} onClick={() => setGrantDays(d)}>
+                                    {d} 天
+                                  </button>
+                                ))}
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={36500}
+                                  value={grantDays}
+                                  onChange={(e) => setGrantDays(e.target.value)}
+                                  style={{ width: 90 }}
+                                  aria-label="自定义天数"
+                                />
+                              </div>
+                            )}
+                            {durationType === "until" && (
+                              <input type="datetime-local" value={grantUntil} onChange={(e) => setGrantUntil(e.target.value)} />
+                            )}
+                          </>
+                        )}
+                        {previewSummary && (
+                          <div style={{ padding: 10, borderRadius: 10, background: "color-mix(in srgb, var(--action) 8%, var(--surface))", fontSize: 12 }}>
+                            <strong>授权预览：</strong>{previewSummary}
+                          </div>
+                        )}
+                        <input
+                          value={grantReason}
+                          onChange={(e) => setGrantReason(e.target.value)}
+                          placeholder="填写授权原因（至少 3 个字）"
+                        />
+                        <button type="button" className="primary-button" disabled={busy || grantReason.trim().length < 3} onClick={() => void applyMembership()}>
+                          确认执行会员授权
                         </button>
-                      )}
-                      <button type="button" className="admin-user-delete" disabled={busy} onClick={() => void deleteUser()}>
-                        删除账号
-                      </button>
-                    </div>
-                  </section>
-                )}
+                      </section>
 
-                <section className="admin-user-detail-section">
-                  <h3>最近作品与操作记录</h3>
-                  <small style={{ color: "var(--muted)" }}>
-                    最近作品：{detail.recent_posts.length} 篇 · 审核记录：{detail.recent_reviews.length} 条 · 管理审计：{detail.audit_logs.length} 条
-                  </small>
-                  {detail.audit_logs.slice(0, 5).map((log) => (
-                    <div key={log.id} style={{ fontSize: 12, color: "var(--muted)", borderTop: "1px solid var(--line)", paddingTop: 6 }}>
-                      <strong>{log.action}</strong> · {log.reason || "—"} · {new Date(log.created_at).toLocaleString("zh-CN")}
-                    </div>
-                  ))}
-                </section>
+                      <section className="admin-user-detail-section">
+                        <h3>角色权限调整</h3>
+                        <ChoiceSelect
+                          label="账号角色"
+                          value={roleDraft}
+                          onChange={(v) => setRoleDraft(v as UserRow["role"])}
+                          options={[
+                            { value: "member", label: "普通用户" },
+                            { value: "reviewer", label: "审核员" },
+                            { value: "content_manager", label: "内容管理员" },
+                            { value: "admin", label: "超级管理员（无限业务额度）" },
+                          ]}
+                        />
+                        <input
+                          value={roleReason}
+                          onChange={(e) => setRoleReason(e.target.value)}
+                          placeholder="角色变更说明（可选）"
+                        />
+                        <button
+                          type="button"
+                          className="soft-button"
+                          disabled={busy || roleDraft === detail.profile.role}
+                          onClick={() => void applyRole()}
+                        >
+                          保存角色变更
+                        </button>
+                      </section>
+                    </>
+                  )}
+
+                  {detailTab === "moderation" && (
+                    <>
+                      {detail.profile.role !== "admin" ? (
+                        <section className="admin-user-detail-section">
+                          <h3>受控管理操作</h3>
+                          <ChoiceSelect
+                            label="发言限制时长"
+                            value={restrictDuration}
+                            onChange={setRestrictDuration}
+                            options={[
+                              { value: "1h", label: "1 小时" },
+                              { value: "24h", label: "24 小时" },
+                              { value: "7d", label: "7 天" },
+                              { value: "30d", label: "30 天" },
+                              { value: "permanent", label: "永久" },
+                            ]}
+                          />
+                          <input
+                            value={restrictReason}
+                            onChange={(e) => setRestrictReason(e.target.value)}
+                            placeholder="限制原因（至少 3 个字）"
+                          />
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <button type="button" className="soft-button" disabled={busy || restrictReason.trim().length < 3} onClick={() => void applyRestriction(true)}>
+                              限制发言
+                            </button>
+                            {detail.community_restriction?.active && (
+                              <button type="button" className="soft-button" disabled={busy} onClick={() => void applyRestriction(false)}>
+                                解除限制
+                              </button>
+                            )}
+                            <button type="button" className="admin-user-delete" disabled={busy} onClick={() => void deleteUser()}>
+                              删除账号
+                            </button>
+                          </div>
+                        </section>
+                      ) : (
+                        <section className="admin-user-detail-section">
+                          <h3>受控管理操作</h3>
+                          <small style={{ color: "var(--muted)" }}>超级管理员账号受保护，不可在此面板限制发言或删除。</small>
+                        </section>
+                      )}
+
+                      <section className="admin-user-detail-section">
+                        <h3>最近作品与操作记录</h3>
+                        <small style={{ color: "var(--muted)" }}>
+                          最近作品：{detail.recent_posts.length} 篇 · 审核记录：{detail.recent_reviews.length} 条 · 管理审计：{detail.audit_logs.length} 条
+                        </small>
+                        {detail.audit_logs.length ? (
+                          detail.audit_logs.slice(0, 8).map((log) => (
+                            <div key={log.id} style={{ fontSize: 12, color: "var(--muted)", borderTop: "1px solid var(--line)", paddingTop: 6 }}>
+                              <strong>{log.action}</strong> · {log.reason || "—"} · {new Date(log.created_at).toLocaleString("zh-CN")}
+                            </div>
+                          ))
+                        ) : (
+                          <small style={{ color: "var(--muted)" }}>暂无管理审计记录。</small>
+                        )}
+                      </section>
+                    </>
+                  )}
+                </div>
               </>
             )}
           </div>

@@ -2980,7 +2980,10 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   }
   .admin-shell .admin-user-detail-section {
     max-width: 100% !important;
-    overflow: hidden !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+    flex-shrink: 0 !important;
+    overflow-wrap: anywhere;
   }
   .admin-shell .admin-campaign-meta-grid {
     grid-template-columns: 1fr !important;

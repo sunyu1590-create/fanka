@@ -6,7 +6,7 @@ import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, ChevronRight, C
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 import AppealCenter from "./AppealCenter";
-import { BUILTIN_SECURITY_FAQS } from "@/lib/support-faq";
+import { BUILTIN_SUPPORT_FAQS } from "@/lib/support-faq";
 
 /**
  * 客服中心：自助答疑、AI 客服（多轮对话）、人工工单、快捷自助、黑卡动态与申诉。
@@ -118,7 +118,7 @@ export default function SupportCenter() {
       const seenQuestions = new Set(remoteFaqs.map((item) => item.question.trim()));
       const merged = [
         ...remoteFaqs,
-        ...BUILTIN_SECURITY_FAQS.filter((item) => !seenQuestions.has(item.question.trim())).map((item) => ({
+        ...BUILTIN_SUPPORT_FAQS.filter((item) => !seenQuestions.has(item.question.trim())).map((item) => ({
           id: item.id,
           category: item.category,
           question: item.question,
@@ -459,6 +459,20 @@ export default function SupportCenter() {
               type="button"
               className="support-hub-bar"
               onClick={() => {
+                setActiveCategory("membership");
+                setActiveSection("support-guide");
+              }}
+            >
+              <div>
+                <strong>最新福利与功能速览</strong>
+                <small>新人 7 天 Pro、每周签到 200 币、邀请奖励、AI 额度与应用中心</small>
+              </div>
+              <ChevronRight size={17} />
+            </button>
+            <button
+              type="button"
+              className="support-hub-bar"
+              onClick={() => {
                 setActiveCategory("account");
                 setActiveSection("support-guide");
               }}
@@ -467,10 +481,17 @@ export default function SupportCenter() {
                 <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                   <ShieldCheck size={15} /> 账号与安全帮助
                 </strong>
-                <small>二级验证 Beta、设备与会话、异地登录排查、RLS 说明</small>
+                <small>验证码登录、访客限制、二级验证 Beta、设备会话与 RLS 说明</small>
               </div>
               <ChevronRight size={17} />
             </button>
+            <Link href="/?welcome=1" className="support-hub-bar" style={{ textDecoration: "none", color: "inherit" }}>
+              <div>
+                <strong>重看黑卡新手导览</strong>
+                <small>快速了解翻刊系统、信息流、探索中心、AI 中心、应用与福利中心</small>
+              </div>
+              <ChevronRight size={17} />
+            </Link>
             <button type="button" className="support-hub-bar" onClick={() => setActiveSection("support-appeal")}>
               <div>
                 <strong>申诉与反馈</strong>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import AppLoginGate from "./AppLoginGate";
 import LoginWall from "./LoginWall";
+import WelcomeOnboarding from "./WelcomeOnboarding";
 import HomeBannerCarousel from "./HomeBannerCarousel";
 import AdSlot from "./AdSlot";
 const ReadingBackgroundPanel = dynamic(() => import("./ReadingBackgroundPanel"), { ssr: false });
@@ -896,6 +897,7 @@ export default function Community({
       | null
     >(null),
     [pendingRecoveryCodes, setPendingRecoveryCodes] = useState<string[]>([]),
+    [replayWelcome, setReplayWelcome] = useState(false),
     [pendingInvitation, setPendingInvitation] = useState<InvitationWelcome | null>(null),
     [composerPanel, setComposerPanel] = useState<"topics" | "settings" | "preview" | null>(null),
     [composerHelpTip, setComposerHelpTip] = useState<"series" | "help" | "poll" | null>(null),
@@ -1075,6 +1077,9 @@ export default function Community({
       }
     };
     read();
+    if (new URLSearchParams(window.location.search).get("welcome") === "1") {
+      setReplayWelcome(true);
+    }
     window.addEventListener("heika:recovery-codes", read);
     return () => window.removeEventListener("heika:recovery-codes", read);
   }, []);
@@ -6182,102 +6187,43 @@ export default function Community({
     const segment = window.location.pathname.split("/").filter(Boolean)[0] || "";
     return ["p", "post", "series", "topic", "topics", "download", "membership", "link-warning", "store"].includes(segment);
   })();
-  if (!state.onboardingDone && !deepLink)
+  if ((!state.onboardingDone && !deepLink) || replayWelcome)
     return (
-      <main className="heika-onboarding">
-        <header className="heika-onboarding-top">
-          <span className="heika-brand">
-            黑卡 <i>HEIKA</i>
-          </span>
-          <button
-            className="onboarding-skip"
-            onClick={() => update((s) => ({ ...s, onboardingDone: true }))}
-          >
-            先随便看看 <ArrowRight size={15} />
-          </button>
-        </header>
-        <section className="onboarding-content">
-          <div className="onboarding-heading">
-            <span className="onboarding-kicker">
-              FIND YOUR NEXT WORLD <i>8 个探索方向</i>
-            </span>
-            <h1>你想先探索什么？</h1>
-            <p>
-              黑卡有很多值得发现的内容。选几个你感兴趣的方向，我们每天从中为你精选
-              5 张，作为今日优先翻看的入口；翻完之后，还可以继续探索更多。
-            </p>
-          </div>
-          <div className="onboarding-mode-picker" role="group" aria-label="选择主页样式">
-            <strong className="onboarding-mode-title">选择主页样式</strong>
-            <div className="onboarding-mode-options">
-              {([['waterfall', '瀑布流', '多张黑卡并列浏览'], ['blackcard', '黑卡', '菱形切面组成的单张黑卡']] as const).map(([mode, label, description]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`onboarding-mode-option${state.homeMode === mode ? ' selected' : ''}`}
-                  aria-pressed={state.homeMode === mode}
-                  onClick={() => update((current) => ({ ...current, homeMode: mode }))}
-                >
-                  <span className={`mode-preview ${mode}`} aria-hidden="true" />
-                  <span className="onboarding-mode-copy"><b>{label}</b><small>{description}</small></span>
-                  <span className="onboarding-mode-check" aria-hidden="true">{state.homeMode === mode ? '✓' : ''}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="topic-grid">
-            {topicOptions.map((topic, index) => {
-              const selected = state.interests.includes(topic.tag);
-              return (
-                <button
-                  key={topic.tag}
-                  className={`topic-card topic-card-${index + 1}${selected ? " is-selected" : ""}`}
-                  aria-pressed={selected}
-                  onClick={() =>
-                    update((s) => ({
-                      ...s,
-                      interests: s.interests.includes(topic.tag)
-                        ? s.interests.filter((t) => t !== topic.tag)
-                        : [...s.interests, topic.tag],
-                    }))
-                  }
-                  style={{
-                    backgroundImage: `linear-gradient(180deg,rgba(9,10,11,.08) 10%,rgba(9,10,11,.22) 42%,rgba(9,10,11,.88) 100%),url("${topic.image}")`,
-                  }}
-                >
-                  <span className="topic-index">0{index + 1}</span>
-                  <span className="topic-check" aria-hidden="true">
-                    {selected && <Check size={17} strokeWidth={2.5} />}
-                  </span>
-                  <span className="topic-copy">
-                    <strong>{topic.title}</strong>
-                    <small>{topic.description}</small>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-        <footer className="onboarding-footer">
-          <div className="onboarding-count">
-            <strong>
-              已选 <i>{state.interests.length}</i> 个
-            </strong>
-            <span>
-              {state.interests.length < 3
-                ? "至少选择 3 个话题"
-                : "会据此挑选今日精选"}
-            </span>
-          </div>
-          <button
-            className="onboarding-start"
-            disabled={state.interests.length < 3}
-            onClick={() => update((s) => ({ ...s, onboardingDone: true }))}
-          >
-            开启探索 <ArrowRight size={18} />
-          </button>
-        </footer>
-      </main>
+      <WelcomeOnboarding
+        homeMode={state.homeMode}
+        interests={state.interests}
+        topicOptions={topicOptions}
+        onSelectHomeMode={(mode) => update((current) => ({ ...current, homeMode: mode }))}
+        onToggleInterest={(tag) =>
+          update((s) => ({
+            ...s,
+            interests: s.interests.includes(tag)
+              ? s.interests.filter((t) => t !== tag)
+              : [...s.interests, tag],
+          }))
+        }
+        onComplete={(destination = "home") => {
+          update((s) => ({ ...s, onboardingDone: true }));
+          setReplayWelcome(false);
+          if (typeof window !== "undefined") {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has("welcome")) {
+              url.searchParams.delete("welcome");
+              window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+            }
+          }
+          if (destination === "benefits") {
+            window.location.href = "/benefits";
+          } else if (destination === "apps") {
+            window.location.href = "/apps";
+          } else if (destination === "explore") {
+            setTab("exploration-center");
+          } else if (destination === "ai") {
+            setTab("discover");
+            queuedDiscoverChannel.current = "ai";
+          }
+        }}
+      />
     );
   const currentExperience = experienceProgress(experienceSummary.total);
   const visibleOwnPosts = selectedSeriesId ? state.own.filter((post) => post.seriesId === selectedSeriesId) : state.own;

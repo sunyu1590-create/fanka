@@ -1,7 +1,16 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
-import { matchFaq, matchFaqMultiTurn, FAQ_CATEGORIES, FAQ_CATEGORY_LABELS, FAQ_GROUPS } from "@/lib/support-faq";
+import { matchFaq, matchFaqMultiTurn, BUILTIN_SUPPORT_FAQS, FAQ_CATEGORIES, FAQ_CATEGORY_LABELS, FAQ_GROUPS, type FaqRow } from "@/lib/support-faq";
+
+function mergeBuiltinFaqs(remote: FaqRow[] | null | undefined): FaqRow[] {
+  const list = Array.isArray(remote) ? remote : [];
+  const seen = new Set(list.map((item) => item.question.trim()));
+  return [
+    ...list,
+    ...BUILTIN_SUPPORT_FAQS.filter((item) => !seen.has(item.question.trim())),
+  ];
+}
 import { completeAiChat, detectAiSource, type AiSource } from "@/lib/server/ai-provider";
 
 export const dynamic = "force-dynamic";
@@ -41,9 +50,9 @@ export async function GET(req: NextRequest) {
       if (!query) throw new ApiError(400, "请输入你想了解的问题");
       const admin = adminClient();
       const { data } = await admin.from("support_faqs").select("id,question,answer,keywords,category").eq("active", true).limit(300);
-      const matched = matchFaq(query, data || []);
+      const matched = matchFaq(query, mergeBuiltinFaqs(data as FaqRow[] | null));
       // 命中统计：用于反向优化产品与 FAQ
-      if (matched.length) {
+      if (matched.length && !matched[0].row.id.startsWith("builtin-")) {
         await admin.from("support_faqs").update({ hits: (matched[0].row.hits || 0) + 1 }).eq("id", matched[0].row.id);
       }
       return {
@@ -277,9 +286,9 @@ async function chat(
     .limit(300);
 
   const userHistory = history.filter((turn) => turn.role === "user").slice(0, -1).map((turn) => turn.content);
-  const matched = matchFaqMultiTurn(lastUser.content, userHistory, rows || [], 4);
+  const matched = matchFaqMultiTurn(lastUser.content, userHistory, mergeBuiltinFaqs(rows as FaqRow[] | null), 4);
 
-  if (matched.length) {
+  if (matched.length && !matched[0].row.id.startsWith("builtin-")) {
     await admin.from("support_faqs").update({ hits: (matched[0].row.hits || 0) + 1 }).eq("id", matched[0].row.id);
   }
 
