@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import {
   ApiError, dbError, jsonBody, respond, textField, uuid,
@@ -367,7 +368,7 @@ export async function POST(req: NextRequest) {
       const channel = textField(body.channel, "收款渠道", 2, 40);
       const externalTxnId = textField(body.externalTxnId, "外部交易号", 3, 80);
       const reason = textField(body.reason, "补录原因", 3, 300);
-      const orderNo = `MR${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
+      const orderNo = `MR${Date.now()}${randomBytes(4).toString("hex").toUpperCase()}`;
       const { data: created, error } = await db.rpc("store_manual_recharge_approve", {
         p_user: userId,
         p_admin: me,
@@ -501,7 +502,7 @@ export async function POST(req: NextRequest) {
       const delta = intField(body.delta, "调整黑卡币", -1_000_000_000, 1_000_000_000);
       if (!delta) throw new ApiError(400, "调整黑卡币不能为 0");
       const reason = textField(body.reason, "调整原因", 3, 300);
-      const idem = `adjust:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`;
+      const idem = `adjust:${Date.now()}:${randomBytes(6).toString("hex")}`;
       const { data: balance, error } = await db.rpc("store_wallet_apply", {
         p_user: userId, p_bucket: bucket, p_delta: delta, p_kind: "adjust",
         p_ref_type: "manual", p_ref_id: me, p_idem: idem, p_note: reason, p_actor: me,

@@ -550,7 +550,7 @@ export async function POST(req: NextRequest) {
         throw cause;
       }
       if (points <= 0) throw new ApiError(400, "充值金额过小");
-      const orderNo = `RC${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
+      const orderNo = `RC${Date.now()}${randomBytes(4).toString("hex").toUpperCase()}`;
       const { data: created, error } = await db.from("store_recharge_orders").insert({
         order_no: orderNo, user_id: me, amount_cents: amountCents, points,
         exchange_version: settings.exchangeVersion, points_per_yuan: settings.pointsPerYuan,
@@ -605,7 +605,7 @@ export async function POST(req: NextRequest) {
       const { data: existing, error: existingRefundError } = await db.from("store_refunds").select("id").eq("order_id", orderId).in("status", ["pending", "approved"]).maybeSingle();
       dbError(existingRefundError);
       if (existing) throw new ApiError(409, "该订单已有退款申请正在处理");
-      const refundNo = `RF${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
+      const refundNo = `RF${Date.now()}${randomBytes(4).toString("hex").toUpperCase()}`;
       const { data: created, error } = await db.from("store_refunds").insert({
         refund_no: refundNo, order_id: orderId, user_id: me, amount_points: amountPoints, reason, request_type: requestType, status: "pending",
       }).select("id,refund_no,status,amount_points,created_at").single();

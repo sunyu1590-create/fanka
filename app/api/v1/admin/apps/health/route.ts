@@ -1,10 +1,55 @@
 import { NextRequest } from "next/server";
+import dns from "node:dns/promises";
+import net from "node:net";
 import { ApiError, jsonBody, respond } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
 import { parseGithubRepoUrl } from "@/lib/server/apps-repost-ai";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function isPrivateIp(ip: string): boolean {
+  const normalized = ip.trim().toLowerCase();
+  if (!normalized) return true;
+  if (normalized.startsWith("::ffff:")) return isPrivateIp(normalized.slice(7));
+  const family = net.isIP(normalized);
+  if (family === 4) {
+    const parts = normalized.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (family === 6) {
+    if (normalized === "::" || normalized === "::1") return true;
+    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
+    if (normalized.startsWith("fe80") || normalized.startsWith("ff")) return true;
+    return false;
+  }
+  return true;
+}
+
+async function isSafePublicUrl(rawUrl: string): Promise<boolean> {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || !host.includes(".")) {
+      return false;
+    }
+    if (net.isIP(host)) return !isPrivateIp(host);
+    const records = await dns.lookup(host, { all: true });
+    return records.length > 0 && records.every((r) => !isPrivateIp(r.address));
+  } catch {
+    return false;
+  }
+}
 
 type ReleaseCheckRow = {
   appId: string;
@@ -183,6 +228,19 @@ export async function POST(req: NextRequest) {
         const url = String(ch.url);
         const appName = nameMap.get(ch.app_id) || "未命名应用";
         try {
+          if (!(await isSafePublicUrl(url))) {
+            return {
+              channelId: ch.id,
+              appId: ch.app_id,
+              appName,
+              label: String(ch.label || ch.channel_type),
+              channelType: String(ch.channel_type),
+              url,
+              status: "broken",
+              httpStatus: null,
+              latencyMs: Date.now() - started,
+            };
+          }
           let res = await fetch(url, {
             method: "HEAD",
             redirect: "manual",
