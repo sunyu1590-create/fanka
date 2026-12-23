@@ -8,7 +8,6 @@ import {
   CalendarCheck,
   Check,
   ChevronDown,
-  ChevronRight,
   Coins,
   Copy,
   Crown,
@@ -888,24 +887,21 @@ export default function BenefitsCenterClient() {
               </section>
             ) : null}
 
-            <section className="wf-card" aria-label="更多规则说明">
+            <div style={{ textAlign: "center", padding: "6px 0 10px" }}>
               <button
                 type="button"
-                className="wf-card-head"
                 onClick={() => setRulesOpen(true)}
+                style={{
+                  border: 0,
+                  background: "transparent",
+                  color: "rgba(243, 241, 234, 0.48)",
+                  fontSize: 12,
+                  cursor: "pointer",
+                }}
               >
-                <span className="wf-card-icon" aria-hidden="true">
-                  <HelpCircle size={17} />
-                </span>
-                <span className="wf-card-meta">
-                  <strong>更多规则说明</strong>
-                  <small>应用黑卡币与通用黑卡币范围、签到周期与细则</small>
-                </span>
-                <span className="wf-card-right">
-                  <ChevronRight size={16} />
-                </span>
+                详细双币种与发放规则请点击右上角「?」查看
               </button>
-            </section>
+            </div>
           </>
         )}
       </div>

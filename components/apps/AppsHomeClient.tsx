@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
+import { WelcomeAppsTourOverlay } from "@/components/WelcomeOnboarding";
 import { AppImage } from "./AppImage";
 import {
   IpArrowRight,
@@ -352,7 +353,7 @@ export default function AppsHomeClient() {
               const rankApps = (trendingSection?.items || pool).slice(0, 3);
               const openDetail = (slug: string) => router.push(`/apps/${encodeURIComponent(slug)}${suffix}`);
               return (
-                <section className="apc-spotlight-section" aria-label="本周精选">
+                <section className="apc-spotlight-section" data-tour="apps-showcase" aria-label="本周精选">
                   <div className="apc-section-head">
                     <h1>本周精选</h1>
                     <span className="apc-section-count">编辑推荐</span>
@@ -683,6 +684,22 @@ export default function AppsHomeClient() {
         onClose={() => setQuickAcquireApp(null)}
         onAcquired={(slug) => setAcquiredMap((prev) => ({ ...prev, [slug]: { acquiredAt: new Date().toISOString() } }))}
       />
+      {searchParams?.get("welcome_tour") === "apps" && (
+        <WelcomeAppsTourOverlay
+          onBackToExplore={() => {
+            window.location.assign("/?welcome_step=4");
+          }}
+          onFinish={(destination) => {
+            if (destination === "benefits") {
+              window.location.assign("/benefits");
+            } else if (destination === "home") {
+              window.location.assign("/");
+            } else {
+              router.replace(`/apps${suffix}`);
+            }
+          }}
+        />
+      )}
     </AppsShell>
   );
 }

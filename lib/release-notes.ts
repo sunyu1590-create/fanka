@@ -7,6 +7,14 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.10",
+    date: "2026.12.23",
+    notes: [
+      { category: "体验优化", text: "升级实景新人导览为 7 步完整链路并改为专属 data-tour 精准锚点圈选：依次真实展示黑卡翻刊主页、精选信息流、AI 内容专区、专题合集、探索中心福利入口与真实应用中心（/apps），彻底解决圈选错位、截断卡片与漏圈问题" },
+      { category: "体验优化", text: "移除福利中心底部重复的「更多规则说明」卡片，统一收口指向右上角「?」规则入口" },
+    ],
+  },
+  {
     version: "2.90.9",
     date: "2026.12.23",
     notes: [

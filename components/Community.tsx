@@ -898,6 +898,7 @@ export default function Community({
     >(null),
     [pendingRecoveryCodes, setPendingRecoveryCodes] = useState<string[]>([]),
     [replayWelcome, setReplayWelcome] = useState(false),
+    [welcomeInitialStep, setWelcomeInitialStep] = useState(0),
     [pendingInvitation, setPendingInvitation] = useState<InvitationWelcome | null>(null),
     [composerPanel, setComposerPanel] = useState<"topics" | "settings" | "preview" | null>(null),
     [composerHelpTip, setComposerHelpTip] = useState<"series" | "help" | "poll" | null>(null),
@@ -1077,7 +1078,13 @@ export default function Community({
       }
     };
     read();
-    if (new URLSearchParams(window.location.search).get("welcome") === "1") {
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get("welcome") === "1") {
+      setWelcomeInitialStep(0);
+      setReplayWelcome(true);
+    } else if (qs.has("welcome_step")) {
+      const parsedStep = Number.parseInt(qs.get("welcome_step") || "0", 10);
+      setWelcomeInitialStep(Number.isFinite(parsedStep) ? Math.max(0, parsedStep) : 0);
       setReplayWelcome(true);
     }
     window.addEventListener("heika:recovery-codes", read);
@@ -6357,7 +6364,7 @@ export default function Community({
               <span className="brand"><span>黑卡</span><i>HEIKA</i></span>
             </button>
           )}
-          <nav className="dtb-nav" aria-label="主入口">
+          <nav className="dtb-nav" data-tour="discover-tabs" aria-label="主入口">
             <button type="button" className={tab === "today" ? "active" : ""} aria-current={tab === "today" ? "page" : undefined} onClick={() => leaveDetailThen(() => { setTab("today"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); })}>首页</button>
             <button type="button" className={tab === "discover" && discoverChannel !== "ai" && discoverChannel !== "series" && discoverChannel !== "mall" ? "active" : ""} aria-current={tab === "discover" && discoverChannel !== "ai" && discoverChannel !== "series" && discoverChannel !== "mall" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") setTab("discover"); if (discoverChannel !== "community") switchDiscoverChannel("community"); })}>发现</button>
             <button type="button" className={tab === "discover" && discoverChannel === "ai" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "ai" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "ai"; } else if (discoverChannel !== "ai") switchDiscoverChannel("ai"); })}>AI 专区</button>
@@ -6396,7 +6403,7 @@ export default function Community({
       </header>
       {!hideSecondaryHeader && <header className={`topline${secondaryTitle ? " secondary-topline" : ""}${tab === "mine" && !secondaryTitle ? " mine-topline" : ""}${tab === "discover" && !secondaryTitle ? " is-discover-topline" : ""}${tab === "discover" && discoverNavCollapsed ? " is-nav-collapsed" : ""}`}>
         {secondaryTitle ? <button type="button" className="topline-back" onClick={handleSecondaryBack} aria-label={`返回，当前页面：${secondaryTitle}`}><ArrowLeft size={19}/><strong>{secondaryTitle}</strong></button> : <><PlatformBrandDropdown current="heika" directSwitch />
-        {tab === "discover" && !secondaryTitle ? <div className="discover-channel-tabs topline-channel-tabs" role="tablist" aria-label="发现频道">
+        {tab === "discover" && !secondaryTitle ? <div className="discover-channel-tabs topline-channel-tabs" data-tour="discover-tabs" role="tablist" aria-label="发现频道">
             <button type="button" role="tab" aria-selected={discoverChannel === "community"} className={discoverChannel === "community" ? "selected" : ""} onClick={() => switchDiscoverChannel("community")}><span>精选</span></button>
             <button type="button" role="tab" aria-selected={discoverChannel === "ai"} className={discoverChannel === "ai" ? "selected ai-channel-active" : ""} onClick={() => switchDiscoverChannel("ai")}><span><Sparkles size={13} aria-hidden="true"/>AI</span></button>
             <button type="button" role="tab" aria-selected={discoverChannel === "series"} className={discoverChannel === "series" ? "selected" : ""} onClick={() => switchDiscoverChannel("series")}><span>合集</span></button>
@@ -6454,14 +6461,14 @@ export default function Community({
           <AdSlot slot="home.banner" surface="web" variant="banner" />
           {state.homeMode === "waterfall" ? (
             <>
-              <div className="candidate-feed waterfall-card-feed">
+              <div className="candidate-feed waterfall-card-feed" data-tour="today-feed">
                 {visibleCandidates.map((candidate, index) => renderCandidate(candidate, index))}
               </div>
               <p className="daily-deck-caption">本周期卡池 · 50 张 · 翻卡次数每 24 小时自动刷新</p>
             </>
           ) : (
             <>
-              <div className="black-facet-card" aria-label="黑卡菱形切面选择区">
+              <div className="black-facet-card" data-tour="today-facet" aria-label="黑卡菱形切面选择区">
                 <span className="black-facet-brand">HEIKA · 黑卡</span>
                 <span className="black-facet-hint">选择一个菱面，翻开一张黑卡</span>
                 <svg className="black-facet-matrix" viewBox="0 0 100 125" preserveAspectRatio="none" role="group" aria-label="选择要翻开的黑卡">
@@ -6617,14 +6624,14 @@ export default function Community({
           </div>
           {feed(list)}
           </div>
-          <div className={`discover-ai-channel discover-channel-panel${discoverChannel === "ai" ? " is-active" : ""}${outgoingDiscoverChannel === "ai" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "ai" && outgoingDiscoverChannel !== "ai"}>
+          <div className={`discover-ai-channel discover-channel-panel${discoverChannel === "ai" ? " is-active" : ""}${outgoingDiscoverChannel === "ai" ? " is-outgoing" : ""}`} data-tour="discover-ai" hidden={discoverChannel !== "ai" && outgoingDiscoverChannel !== "ai"}>
             <AdSlot slot="ai.feed" surface="web" variant="native-card" />
             <AISpace accountId={accountId} onOpen={openAiPost} onLogin={() => setTab("messages")} onNotice={toast}
               onOpenPostById={(cloudId) => void openSearchPost(cloudId, null)}
               onOpenSeries={(seriesId) => openCollection(seriesId)}
               onOpenSeriesChannel={() => switchDiscoverChannel("series")} />
           </div>
-          <div className={`discover-series-channel discover-channel-panel${discoverChannel === "series" ? " is-active" : ""}${outgoingDiscoverChannel === "series" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "series" && outgoingDiscoverChannel !== "series"}>
+          <div className={`discover-series-channel discover-channel-panel${discoverChannel === "series" ? " is-active" : ""}${outgoingDiscoverChannel === "series" ? " is-outgoing" : ""}`} data-tour="discover-series" hidden={discoverChannel !== "series" && outgoingDiscoverChannel !== "series"}>
             <AdSlot slot="collection.feed" surface="web" variant="native-card" />
             <SeriesChannel accountId={accountId} onOpenSeries={(seriesId) => openCollection(seriesId)} onLogin={() => setTab("messages")} />
           </div>
@@ -7148,7 +7155,7 @@ export default function Community({
             )}
           </div>
 
-          <Link href="/benefits" className="explore-welfare-banner" aria-label="进入黑卡福利中心">
+          <Link href="/benefits" className="explore-welfare-banner" data-tour="explore-welfare" aria-label="进入黑卡福利中心">
             <div className="explore-welfare-left">
               <span className="explore-welfare-icon" aria-hidden="true">
                 <Gift size={18} />
@@ -8649,6 +8656,7 @@ export default function Community({
       {showWelcomeTour && (
         <WelcomeOnboarding
           isReplay={replayWelcome}
+          initialStep={welcomeInitialStep}
           homeMode={state.homeMode}
           interests={state.interests}
           topicOptions={topicOptions}
@@ -8661,24 +8669,42 @@ export default function Community({
                 : [...s.interests, tag],
             }))
           }
-          onNavigateStep={(targetTab) => {
-            if (targetTab === "discover") {
-              setTab("discover");
-              if (discoverChannel !== "community") switchDiscoverChannel("community");
+          onNavigateStep={(route) => {
+            if (route.tab === "discover") {
+              if (tab !== "discover") {
+                setTab("discover");
+                queuedDiscoverChannel.current = route.channel;
+              }
+              if (discoverChannel !== route.channel) {
+                switchDiscoverChannel(route.channel);
+              }
             } else {
-              setTab(targetTab);
+              setTab(route.tab);
             }
             if (typeof window !== "undefined") {
               window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
             }
+          }}
+          onGoToAppsTour={() => {
+            update((s) => ({ ...s, onboardingDone: true }));
+            setReplayWelcome(false);
+            window.location.assign("/apps?welcome_tour=apps");
           }}
           onComplete={(destination = "home") => {
             update((s) => ({ ...s, onboardingDone: true }));
             setReplayWelcome(false);
             if (typeof window !== "undefined") {
               const url = new URL(window.location.href);
+              let changed = false;
               if (url.searchParams.has("welcome")) {
                 url.searchParams.delete("welcome");
+                changed = true;
+              }
+              if (url.searchParams.has("welcome_step")) {
+                url.searchParams.delete("welcome_step");
+                changed = true;
+              }
+              if (changed) {
                 window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
               }
             }
@@ -8686,11 +8712,6 @@ export default function Community({
               window.location.href = "/benefits";
             } else if (destination === "apps") {
               window.location.href = "/apps";
-            } else if (destination === "explore") {
-              setTab("exploration-center");
-            } else if (destination === "ai") {
-              setTab("discover");
-              queuedDiscoverChannel.current = "ai";
             } else {
               setTab("today");
             }
