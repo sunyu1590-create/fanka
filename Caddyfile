@@ -53,12 +53,15 @@ heika.cloud {
 	# 安全加固（F-05）：存储出口附加沙箱 CSP，阻止用户上传的 HTML/SVG 在主域同源执行脚本。
 	# 大视频直传：放开读写超时至 360s 并关闭缓冲（flush_interval -1）。
 	handle_path /storage/v1/* {
+		request_body {
+			max_size 210MB
+		}
 		reverse_proxy storage:5000 {
 			flush_interval -1
 			transport http {
-				read_timeout 360s
-				write_timeout 360s
-				response_header_timeout 360s
+				read_timeout 180s
+				write_timeout 180s
+				response_header_timeout 120s
 			}
 			header_down Cache-Control "public, max-age=86400"
 			header_down X-Content-Type-Options "nosniff"
@@ -68,12 +71,15 @@ heika.cloud {
 
 	# 兼容旧版客户端 /api/v1/media 同步上传：放开 360s 超时避免 60s 报 502。
 	handle /api/v1/media {
+		request_body {
+			max_size 210MB
+		}
 		reverse_proxy app:3000 {
 			flush_interval -1
 			transport http {
-				read_timeout 360s
-				write_timeout 360s
-				response_header_timeout 360s
+				read_timeout 180s
+				write_timeout 180s
+				response_header_timeout 120s
 			}
 		}
 	}

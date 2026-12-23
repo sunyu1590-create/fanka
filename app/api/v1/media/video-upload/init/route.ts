@@ -20,6 +20,29 @@ export async function POST(req: NextRequest) {
     const { db, user } = await context(req);
     await requireAbility(user!.id, "upload");
 
+    // 限制单用户并发在途上传与 24 小时直传初始化频次，防止存储与连接耗尽
+    const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const [inflightRes, dailyRes] = await Promise.all([
+      db
+        .from("upload_tasks")
+        .select("task_key", { count: "exact", head: true })
+        .eq("user_id", user!.id)
+        .eq("status", "uploading")
+        .gte("updated_at", thirtyMinAgo),
+      db
+        .from("upload_tasks")
+        .select("task_key", { count: "exact", head: true })
+        .eq("user_id", user!.id)
+        .gte("started_at", oneDayAgo),
+    ]);
+    if ((inflightRes.count || 0) >= 3) {
+      throw new ApiError(429, "当前有过多正在上传的视频任务，请稍后再试");
+    }
+    if ((dailyRes.count || 0) >= 20) {
+      throw new ApiError(429, "今日视频上传次数已达上限，请明天再试");
+    }
+
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const kind = String(body.kind || "post_video");
     if (kind !== "app_video") {

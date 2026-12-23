@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
-    await requirePermission(req, "reports.manage");
+    await requirePermission(req, "welfare.manage");
     const admin = adminClient();
     const weekKey = getBjIsoWeekKey();
     const [config, weekCheckinsRes, newbieRes, referralRes] = await Promise.all([
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   return respond(async () => {
-    const { user } = await requirePermission(req, "reports.manage");
+    const { user } = await requirePermission(req, "welfare.manage");
     const body = await jsonBody(req);
     const nextConfig = normalizeWelfareConfig(body.config ?? body);
     const admin = adminClient();

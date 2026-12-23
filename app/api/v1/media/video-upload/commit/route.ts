@@ -5,6 +5,7 @@ import { requireAbility } from "@/lib/server/account-limits";
 import { adminClient } from "@/lib/server/admin-client";
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
 import { upsertMediaAsset, verifyStoredMedia } from "@/lib/server/media-assets";
+import { MAX_RAW_VIDEO_BYTES } from "@/lib/server/video-compression";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +45,11 @@ export async function POST(req: NextRequest) {
       throw new ApiError(400, "未检测到已上传的视频文件，请重新上传");
     }
 
-    const actualSize = verify.details.get(storagePath)?.size || Number(body.file_size || 0);
+    const verifiedSize = verify.details.get(storagePath)?.size;
+    if (typeof verifiedSize !== "number" || !Number.isFinite(verifiedSize) || verifiedSize <= 0 || verifiedSize > MAX_RAW_VIDEO_BYTES) {
+      throw new ApiError(400, "视频文件大小校验失败或超出 200 MB 上限，请重新上传");
+    }
+    const actualSize = verifiedSize;
     const mimeType = /\.webm$/i.test(storagePath) ? "video/webm" : "video/mp4";
     const clientType = typeof body.client_type === "string" ? body.client_type.slice(0, 32) : null;
     const clientVersion = typeof body.client_version === "string" ? body.client_version.slice(0, 32) : null;

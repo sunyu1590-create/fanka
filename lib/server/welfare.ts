@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { adminClient } from "@/lib/server/admin-client";
-import { dbError } from "@/lib/server/api";
+import { ApiError, dbError } from "@/lib/server/api";
 
 export const WELFARE_SETTINGS_KEY = "welfare_center_config";
 
@@ -108,10 +108,24 @@ export function getRecentBjWeekKeys(count: number, now = new Date()): string[] {
   return keys;
 }
 
-/** 发放 Pro 会员天数：已有未到期 Pro 则顺延，永久 Pro 保持不变，未开通则从此刻起算 */
+/** 发放 Pro 会员天数：优先走数据库原子 RPC，保护永久会员（Pro/Plus）及有效 Plus 不被降级覆盖 */
 export async function grantProDays(userId: string, days: number): Promise<string | null> {
-  if (!Number.isFinite(days) || days <= 0) return null;
+  const safeDays = Math.floor(days);
+  if (!Number.isFinite(safeDays) || safeDays <= 0) return null;
   const admin = adminClient();
+
+  const rpcRes = await admin.rpc("grant_pro_days_safe", {
+    p_user_id: userId,
+    p_days: safeDays,
+  });
+  if (!rpcRes.error) {
+    return typeof rpcRes.data === "string" ? rpcRes.data : null;
+  }
+  // 仅在旧库尚未执行新迁移（42883 undefined_function）时启用兼容路径，其余错误直接抛出
+  if (rpcRes.error.code !== "42883") {
+    dbError(rpcRes.error);
+  }
+
   const [profileRes, membershipRes] = await Promise.all([
     admin.from("profiles").select("membership_tier").eq("id", userId).maybeSingle(),
     admin
@@ -131,18 +145,24 @@ export async function grantProDays(userId: string, days: number): Promise<string
     source?: string | null;
   } | null;
 
-  // 永久 Pro 不降级为限时
-  if (mRow?.tier === "pro" && (mRow.is_permanent || !mRow.expires_at)) {
+  const nowMs = Date.now();
+  const currentExpiresMs = mRow?.expires_at ? Date.parse(mRow.expires_at) : NaN;
+  // 任何档位的永久会员，或仍处于有效期内的 Plus 会员均禁止覆盖降级
+  if (mRow?.is_permanent) {
+    return mRow.expires_at || null;
+  }
+  if (mRow?.tier === "pro" && !mRow.expires_at) {
     return null;
   }
+  if (mRow?.tier === "plus" && (!mRow.expires_at || (Number.isFinite(currentExpiresMs) && currentExpiresMs > nowMs))) {
+    return mRow.expires_at || null;
+  }
 
-  const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const currentExpiresMs = mRow?.expires_at ? Date.parse(mRow.expires_at) : NaN;
   const isActivePro =
     mRow?.tier === "pro" && Number.isFinite(currentExpiresMs) && currentExpiresMs > nowMs;
   const baseMs = isActivePro ? currentExpiresMs : nowMs;
-  const finalUntil = new Date(baseMs + Math.floor(days) * 86400 * 1000).toISOString();
+  const finalUntil = new Date(baseMs + safeDays * 86400 * 1000).toISOString();
 
   const safeSource =
     mRow?.source && ["legacy", "admin", "redeem", "afdian"].includes(mRow.source)
@@ -228,7 +248,18 @@ export async function grantNewbieProOnSignup(userId: string): Promise<{ granted:
   }
 }
 
-/** 确保用户拥有唯一 8 位邀请码（形如 HKXXXXXX） */
+const REFERRAL_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+function generateHighEntropyReferralCode(): string {
+  const bytes = randomBytes(8);
+  let suffix = "";
+  for (let i = 0; i < 8; i += 1) {
+    suffix += REFERRAL_ALPHABET[bytes[i] % REFERRAL_ALPHABET.length];
+  }
+  return `HK${suffix}`;
+}
+
+/** 确保用户拥有高熵唯一 10 位邀请码（形如 HKXXXXXXXX，禁止回退暴露 UUID） */
 export async function ensureReferralCode(userId: string): Promise<string> {
   const admin = adminClient();
   const { data } = await admin
@@ -239,14 +270,22 @@ export async function ensureReferralCode(userId: string): Promise<string> {
   const existing = (data as { referral_code?: string | null } | null)?.referral_code;
   if (existing) return existing;
 
-  for (let i = 0; i < 6; i += 1) {
-    const code = "HK" + randomBytes(4).toString("hex").toUpperCase().slice(0, 6);
+  for (let i = 0; i < 8; i += 1) {
+    const code = generateHighEntropyReferralCode();
     const { error } = await admin
       .from("profiles")
       .update({ referral_code: code })
       .eq("id", userId)
       .is("referral_code", null);
-    if (!error) return code;
+    if (!error) {
+      const { data: verifyRow } = await admin
+        .from("profiles")
+        .select("referral_code")
+        .eq("id", userId)
+        .maybeSingle();
+      const confirmed = (verifyRow as { referral_code?: string | null } | null)?.referral_code;
+      if (confirmed) return confirmed;
+    }
   }
-  return "HK" + userId.replace(/-/g, "").slice(0, 6).toUpperCase();
+  throw new ApiError(503, "邀请码生成繁忙，请稍后重试");
 }

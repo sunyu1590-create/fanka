@@ -367,17 +367,27 @@ export async function POST(req: NextRequest) {
         dbError(insErr);
       }
 
-      await grantGiftCoins({
-        userId: user!.id,
-        coins: rewardCoins,
-        kind: "welfare_weekly_checkin",
-        refType: "welfare_checkin",
-        refId: weekKey,
-        idempotencyKey: `welfare_week:${user!.id}:${weekKey}`,
-        note: cfg.doubleEventEnabled
-          ? `福利中心 · ${weekKey} 签到应用黑卡币（${cfg.doubleEventLabel}双倍）`
-          : `福利中心 · ${weekKey} 每周签到应用黑卡币`,
-      });
+      try {
+        await grantGiftCoins({
+          userId: user!.id,
+          coins: rewardCoins,
+          kind: "welfare_weekly_checkin",
+          refType: "welfare_checkin",
+          refId: weekKey,
+          idempotencyKey: `welfare_week:${user!.id}:${weekKey}`,
+          note: cfg.doubleEventEnabled
+            ? `福利中心 · ${weekKey} 签到应用黑卡币（${cfg.doubleEventLabel}双倍）`
+            : `福利中心 · ${weekKey} 每周签到应用黑卡币`,
+        });
+      } catch (err) {
+        await admin
+          .from("welfare_claims")
+          .delete()
+          .eq("user_id", user!.id)
+          .eq("claim_type", "weekly_checkin")
+          .eq("period_key", weekKey);
+        throw err;
+      }
 
       const snapshot = await buildWelfareSnapshot(user!.id);
       return {
@@ -390,6 +400,27 @@ export async function POST(req: NextRequest) {
     if (action === "claim_newbie_pro") {
       if (!cfg.newbieProEnabled || cfg.newbieProDays <= 0) {
         throw new ApiError(400, "新用户 Pro 福利暂未开启");
+      }
+      const maxNewbieAgeDays = Math.max(
+        1,
+        Math.min(365, Number(process.env.HEIKA_NEWBIE_PRO_MAX_AGE_DAYS || 30)),
+      );
+      const createdAtMs = user?.created_at ? Date.parse(user.created_at) : NaN;
+      if (Number.isFinite(createdAtMs) && Date.now() - createdAtMs > maxNewbieAgeDays * 86400 * 1000) {
+        throw new ApiError(403, `仅限注册 ${maxNewbieAgeDays} 天内的新用户领取该福利`);
+      }
+      const { data: activeMem } = await admin
+        .from("user_memberships")
+        .select("tier,expires_at,is_permanent")
+        .eq("user_id", user!.id)
+        .maybeSingle();
+      const memRow = activeMem as { tier?: string | null; expires_at?: string | null; is_permanent?: boolean | null } | null;
+      if (
+        memRow?.is_permanent ||
+        ((memRow?.tier === "pro" || memRow?.tier === "plus") &&
+          (!memRow.expires_at || Date.parse(memRow.expires_at) > Date.now()))
+      ) {
+        throw new ApiError(409, "你当前已拥有有效会员权益，无需重复领取新手体验");
       }
       const { error: insErr } = await admin.from("welfare_claims").insert({
         user_id: user!.id,
@@ -445,19 +476,29 @@ export async function POST(req: NextRequest) {
         dbError(insErr);
       }
 
-      if (cfg.streakMilestoneCoins > 0) {
-        await grantGiftCoins({
-          userId: user!.id,
-          coins: cfg.streakMilestoneCoins,
-          kind: "welfare_streak_bonus",
-          refType: "welfare_streak",
-          refId: milestoneKey,
-          idempotencyKey: `welfare_streak:${user!.id}:${milestoneKey}`,
-          note: `福利中心 · 连续签到 ${cfg.streakMilestoneWeeks} 周里程碑奖励`,
-        });
-      }
-      if (cfg.streakMilestoneProDays > 0) {
-        await grantProDays(user!.id, cfg.streakMilestoneProDays);
+      try {
+        if (cfg.streakMilestoneCoins > 0) {
+          await grantGiftCoins({
+            userId: user!.id,
+            coins: cfg.streakMilestoneCoins,
+            kind: "welfare_streak_bonus",
+            refType: "welfare_streak",
+            refId: milestoneKey,
+            idempotencyKey: `welfare_streak:${user!.id}:${milestoneKey}`,
+            note: `福利中心 · 连续签到 ${cfg.streakMilestoneWeeks} 周里程碑奖励`,
+          });
+        }
+        if (cfg.streakMilestoneProDays > 0) {
+          await grantProDays(user!.id, cfg.streakMilestoneProDays);
+        }
+      } catch (err) {
+        await admin
+          .from("welfare_claims")
+          .delete()
+          .eq("user_id", user!.id)
+          .eq("claim_type", "streak_milestone")
+          .eq("period_key", milestoneKey);
+        throw err;
       }
 
       const snapshot = await buildWelfareSnapshot(user!.id);
@@ -483,32 +524,28 @@ export async function POST(req: NextRequest) {
       if (!inviter) throw new ApiError(404, "未找到该好友邀请码，请核对后重试");
       if (inviter.id === user!.id) throw new ApiError(400, "不能填写自己的邀请码");
 
-      const { data: alreadyBound } = await admin
-        .from("user_invite_referrals")
-        .select("id")
-        .eq("invitee_id", user!.id)
-        .maybeSingle();
-      if (alreadyBound) throw new ApiError(409, "你已经绑定过好友邀请码，无法重复领取");
-
-      const { count: inviterCount } = await admin
-        .from("user_invite_referrals")
-        .select("id", { count: "exact", head: true })
-        .eq("inviter_id", inviter.id);
-      if ((inviterCount || 0) >= cfg.inviteRewardMaxCount) {
-        throw new ApiError(409, "该好友的邀请奖励名额已满");
+      if (!user?.email_confirmed_at) {
+        throw new ApiError(403, "请先完成邮箱验证后再绑定好友邀请码");
       }
 
-      const nowIso = new Date().toISOString();
-      const { error: refErr } = await admin.from("user_invite_referrals").insert({
-        inviter_id: inviter.id,
-        invitee_id: user!.id,
-        referral_code: rawCode,
-        inviter_rewarded_at: nowIso,
-        invitee_rewarded_at: nowIso,
+      const refRpc = await admin.rpc("bind_welfare_referral", {
+        p_inviter_id: inviter.id,
+        p_invitee_id: user!.id,
+        p_referral_code: rawCode,
+        p_max_count: cfg.inviteRewardMaxCount,
       });
-      if (refErr) {
-        if (refErr.code === "23505") throw new ApiError(409, "你已经绑定过好友邀请码");
-        dbError(refErr);
+      if (refRpc.error) {
+        const msg = String(refRpc.error.message || "");
+        if (msg.includes("REFERRAL_ALREADY_BOUND") || refRpc.error.code === "23505") {
+          throw new ApiError(409, "你已经绑定过好友邀请码，无法重复领取");
+        }
+        if (msg.includes("REFERRAL_MAX_REACHED")) {
+          throw new ApiError(409, "该好友的邀请奖励名额已满");
+        }
+        if (msg.includes("REFERRAL_SELF")) {
+          throw new ApiError(400, "不能填写自己的邀请码");
+        }
+        dbError(refRpc.error);
       }
 
       // 双方同时发奖
