@@ -67,6 +67,7 @@ import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaSharedSourceTracker
+import com.heika.nativeapp.ui.tourTarget
 import com.heika.nativeapp.ui.heikaElasticPress
 import com.heika.nativeapp.ui.HeikaAppPreview
 import com.heika.nativeapp.ui.heikaSharedAppIcon
@@ -302,7 +303,10 @@ fun AppsHomeScreen(
                         if (heroItems.isNotEmpty()) {
                             item {
                                 val heroRowState = rememberLazyListState()
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(
+                                    modifier = Modifier.tourTarget("apps-showcase"),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
                                     Text("本周精选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
                                     LazyRow(
                                         state = heroRowState,

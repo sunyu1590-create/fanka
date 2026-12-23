@@ -66,6 +66,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val dataSaverKey = booleanPreferencesKey("data_saver_enabled")
     private val smartDismissedKey = stringPreferencesKey("smart_prompt_dismissed_keys")
     private val autoPerfCheckedKey = booleanPreferencesKey("auto_perf_checked")
+    private val welcomeTourDoneKey = booleanPreferencesKey("welcome_tour_v1_done")
     private val fontChoiceKey = stringPreferencesKey("font_choice")
     private val bodyTextSizeKey = stringPreferencesKey("body_text_size")
     private val titleTextSizeKey = stringPreferencesKey("title_text_size")
@@ -430,6 +431,13 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
         dataStore.edit { it[skippedUpdateCodeKey] = code }
     }
 
+
+    /** 新人 7 步实景导览是否已完成或跳过。 */
+    val welcomeTourDone: Flow<Boolean> = dataStore.data.map { it[welcomeTourDoneKey] ?: false }
+
+    suspend fun setWelcomeTourDone(done: Boolean) {
+        dataStore.edit { it[welcomeTourDoneKey] = done }
+    }
 
     /** 首页推荐位的最近一次有效配置：网络异常时用它兜底，避免首页出现空洞。 */
     val homeBanners: Flow<String?> = dataStore.data.map { it[homeBannersKey] }

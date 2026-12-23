@@ -1,5 +1,7 @@
 package com.heika.nativeapp.feature.series
 
+import com.heika.nativeapp.ui.tourTarget
+
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -138,7 +140,7 @@ fun SeriesChannelPane(
 
         if (data.featured.isNotEmpty()) {
             item(key = "featured") {
-                Column(Modifier.padding(top = 14.dp)) {
+                Column(Modifier.padding(top = 14.dp).tourTarget("series-featured")) {
                     if (data.categories.size > 1) SeriesSectionDivider()
                     SeriesSectionHead(
                         kicker = if (data.featuredSource == "editorial") "编辑精选" else "值得从头读",

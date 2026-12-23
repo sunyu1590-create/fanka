@@ -75,6 +75,8 @@ class SettingsViewModel @Inject constructor(
     }
     val smartDismissedKeys = preferences.smartDismissedKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val autoPerfChecked = preferences.autoPerfChecked.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val welcomeTourDone = preferences.welcomeTourDone.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    fun setWelcomeTourDone(done: Boolean) = viewModelScope.launch { preferences.setWelcomeTourDone(done) }
     fun setGlobalBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setGlobalBackground(config) }
     fun setHomeBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setHomeBackground(config) }
     fun setDiscoverBackground(config: ReadingBackgroundConfig) = viewModelScope.launch { preferences.setDiscoverBackground(config) }

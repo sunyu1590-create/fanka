@@ -5,6 +5,7 @@ import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.HeikaGlassDialog
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
+import com.heika.nativeapp.ui.tourTarget
 
 import com.heika.nativeapp.ui.HeikaIcons
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -170,6 +171,7 @@ fun ExplorationCenterScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .tourTarget("explore-welfare")
                         .clip(RoundedCornerShape(HeikaRadii.surface))
                         .background(MaterialTheme.colorScheme.surface)
                         .border(1.dp, champagne.copy(alpha = 0.26f), RoundedCornerShape(HeikaRadii.surface))

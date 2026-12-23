@@ -92,6 +92,16 @@ private val NATIVE_SECURITY_PILLARS = listOf(
             "网页端默认采用普通会话（当日有效、次日自动销毁），常用设备可按需选持久会话。",
         ),
     ),
+    SecurityPillar(
+        "guest_guard",
+        "访客防刷",
+        "全端访客限流与反刷风控",
+        "IP + 设备双重限流 + 服务端配额核验",
+        listOf(
+            "未登录访客在应用中心与公开内容流均受服务端独立配额与频率保护，杜绝恶意刷量。",
+            "支持每日 2 款应用免费体验，登录后自动无缝切换为完整账号权益与云端同步。",
+        ),
+    ),
 )
 
 internal fun LazyListScope.securityGuideContent() {

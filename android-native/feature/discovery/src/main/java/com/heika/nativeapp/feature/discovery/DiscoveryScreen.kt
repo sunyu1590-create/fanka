@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import com.heika.nativeapp.ui.LocalTourTargetRegistry
 import com.heika.nativeapp.ui.heikaElasticPress
+import com.heika.nativeapp.ui.tourTarget
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
@@ -163,6 +165,14 @@ fun DiscoveryScreen(
     val communityGrid = rememberLazyStaggeredGridState()
     val aiGrid = rememberLazyStaggeredGridState()
     val filter = state.filter
+    val tourRegistry = LocalTourTargetRegistry.current
+    val tourRequestedChannel = tourRegistry?.requestedDiscoveryChannel?.value
+    LaunchedEffect(tourRequestedChannel) {
+        if (!tourRequestedChannel.isNullOrBlank()) {
+            viewModel.selectChannel(tourRequestedChannel)
+            tourRegistry.requestedDiscoveryChannel.value = null
+        }
+    }
     LaunchedEffect(adViewModel) { adViewModel.refresh() }
     val lifecycleOwner = LocalLifecycleOwner.current
     var discoveryResumedOnce by remember { mutableStateOf(false) }
@@ -227,7 +237,7 @@ fun DiscoveryScreen(
                     adUnavailable = filter.channel == "community" && adState.unavailable,
                     aiEntry = if (filter.channel == "ai") {
                         {
-                            Column {
+                            Column(Modifier.tourTarget("ai-featured")) {
                                 AiHotSections(
                                     onOpenPost = onOpenPostById,
                                     onOpenSeries = onOpenSeries,
@@ -316,7 +326,7 @@ fun DiscoveryScreen(
                     innerPad = 3.dp,
                     fontSize = 10.5.sp,
                     leadingIcons = listOf(null, HeikaIcons.Sparkles, null, null),
-                    modifier = Modifier.padding(start = 8.dp).width(214.dp),
+                    modifier = Modifier.padding(start = 8.dp).width(214.dp).tourTarget("discover-tabs"),
                 )
             },
             showSearch = false,

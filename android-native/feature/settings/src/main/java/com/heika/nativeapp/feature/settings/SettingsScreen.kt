@@ -246,6 +246,7 @@ private val SettingGroups = listOf(
         SettingsEntry("decor-gallery", "创意工坊", HeikaIconRes.StarOutline),
     ),
     "其他" to listOf(
+        SettingsEntry("welcome-tour", "新人实景导览", HeikaIconRes.Magic),
         SettingsEntry("network-access", "网络访问检测", HeikaIconRes.Info),
         SettingsEntry("support", "客服中心", HeikaIconRes.Vip),
         SettingsEntry("about", "关于黑卡", HeikaIconRes.Info),

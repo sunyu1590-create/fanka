@@ -1,5 +1,7 @@
 package com.heika.nativeapp.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContentScope
@@ -144,11 +146,24 @@ fun HeikaNativeApp(
     val glassConfig by rootSettingsVm.liquidGlassConfig.collectAsState()
     val activeGlassPreset = LiquidGlassPreset.fromId(glassConfig.presetId)
     val floatingVideoController = rememberFloatingVideoController()
+    val tourRegistry = remember { TourTargetRegistry() }
+    val welcomeTourDone by rootSettingsVm.welcomeTourDone.collectAsState()
+    val feedLayoutForTour by rootSettingsVm.feedLayout.collectAsState()
+    var welcomeTourVisible by rememberSaveable { mutableStateOf(false) }
+    var welcomeTourAutoChecked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(welcomeTourDone) {
+        if (!welcomeTourDone && !welcomeTourAutoChecked) {
+            welcomeTourAutoChecked = true
+            delay(900)
+            welcomeTourVisible = true
+        }
+    }
     CompositionLocalProvider(
         LocalHeikaImageLoader provides imageLoader,
         LocalHeikaGlassPreset provides activeGlassPreset,
         LocalHeikaGlassConfig provides glassConfig,
         LocalFloatingVideoController provides floatingVideoController,
+        LocalTourTargetRegistry provides tourRegistry,
     ) {
         val context = LocalContext.current
         // Motion 2.0：减少动态效果模式下把连续开关降级为中速叠化，
@@ -1114,6 +1129,10 @@ fun HeikaNativeApp(
                 heikaDepthRoute("settings") {
                     val openSettingsSection: (String, String?) -> Unit = { section, focus ->
                         when (section) {
+                            "welcome-tour" -> {
+                                nav.popBackStack()
+                                welcomeTourVisible = true
+                            }
                             "about" -> nav.navigate("about")
                             "network-access" -> nav.navigate("network-diagnostic")
                             // 管理员中心统一指向网页端：APP 不再维护原生管理界面。
@@ -1769,6 +1788,38 @@ fun HeikaNativeApp(
                     transitionScale = scale
                     transitionBlurDp = blur
                 },
+            )
+            WelcomeTourOverlay(
+                visible = welcomeTourVisible,
+                registry = tourRegistry,
+                feedLayout = feedLayoutForTour,
+                onSetFeedLayout = rootSettingsVm::setFeedLayout,
+                onNavigateRoute = { targetRoute ->
+                    val current = nav.currentBackStackEntry?.destination?.route
+                    if (current != targetRoute) {
+                        when (targetRoute) {
+                            "home", "discovery" -> {
+                                mainTabSwitchActive = true
+                                navigateTopLevel(nav, targetRoute)
+                            }
+                            else -> {
+                                nav.navigate(targetRoute) { launchSingleTop = true }
+                            }
+                        }
+                    }
+                },
+                onOpenWelfare = {
+                    nav.navigate("webpage?path=${Uri.encode("/benefits?app=1")}") { launchSingleTop = true }
+                },
+                onFinish = { goHome ->
+                    welcomeTourVisible = false
+                    rootSettingsVm.setWelcomeTourDone(true)
+                    if (goHome) {
+                        mainTabSwitchActive = true
+                        navigateTopLevel(nav, "home")
+                    }
+                },
+                modifier = Modifier.zIndex(48f),
             )
             networkNotice?.let { notice ->
                 NetworkAccessNoticeBanner(
