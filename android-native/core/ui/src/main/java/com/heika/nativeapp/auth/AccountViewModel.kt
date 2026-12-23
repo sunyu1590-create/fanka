@@ -31,6 +31,7 @@ data class AccountUiState(
     val accounts: List<SecureSessionStore.StoredAccount> = emptyList(),
     val mfaChallenge: MfaChallenge? = null,
     val mfaEmailSent: Boolean = false,
+    val passwordFailCount: Int = 0,
 )
 
 @HiltViewModel
@@ -74,7 +75,7 @@ class AccountViewModel @Inject constructor(
     }
 
     fun setFlow(flow: AccountFlow) = mutableState.update {
-        it.copy(flow = flow, error = null, message = null, verificationId = null, verificationEmail = null)
+        it.copy(flow = flow, error = null, message = null, verificationId = null, verificationEmail = null, passwordFailCount = 0)
     }
 
     fun signIn(email: String, password: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -83,11 +84,19 @@ class AccountViewModel @Inject constructor(
         mutableState.update { it.copy(busy = true, error = null, message = null) }
         try {
             val session = auth.signIn(email, password)
-            mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, mfaChallenge = null, message = "登录成功") }
+            mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, mfaChallenge = null, passwordFailCount = 0, message = "登录成功") }
         } catch (mfa: MfaRequiredException) {
-            mutableState.update { it.copy(busy = false, error = null, mfaChallenge = mfa.challenge, mfaEmailSent = false, message = "已开启二级验证（Beta），请完成第二步验证") }
+            mutableState.update { it.copy(busy = false, error = null, mfaChallenge = mfa.challenge, mfaEmailSent = false, passwordFailCount = 0, message = "已开启二级验证（Beta），请完成第二步验证") }
         } catch (e: Exception) {
-            mutableState.update { it.copy(busy = false, error = e.message ?: "登录失败，请稍后重试") }
+            val msg = e.message ?: "登录失败，请稍后重试"
+            val isCredErr = msg.contains("密码") || msg.contains("凭据") || msg.contains("不正确") || msg.contains("Invalid login", ignoreCase = true)
+            mutableState.update {
+                it.copy(
+                    busy = false,
+                    error = msg,
+                    passwordFailCount = if (isCredErr) it.passwordFailCount + 1 else it.passwordFailCount,
+                )
+            }
         }
     }
 

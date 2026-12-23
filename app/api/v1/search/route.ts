@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { context, dbError, respond, ApiError } from "@/lib/server/api";
 import { libraryFeedFields, presentFeedMany, type LibraryRow } from "@/lib/server/library";
 import { recordSearch, searchAll, type SearchSort, type SearchTab } from "@/lib/server/search";
+import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
+import { guestAccessLimits } from "@/lib/server/guest-flip-quota";
 
 type Cursor = { created_at: string; id: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,6 +29,10 @@ export async function GET(req: NextRequest) {
   const kind = kindParam === "people" ? "people" : kindParam === "collections" ? "collections" : "content";
   const response = await respond(async () => {
     const { db, user } = await context(req, false);
+    if (!user) {
+      enforceGuestTotal(req);
+      enforceGuestRate(req, "search");
+    }
     const query = (params.get("q") || "").trim().replace(/[%,_()."\\*,]/g, "").slice(0, 60);
 
     // 统一搜索：综合 / 精选 / AI / 合集 / 用户 / 话题 + 排序。旧版 kind 参数继续兼容原生端。
@@ -37,14 +43,14 @@ export async function GET(req: NextRequest) {
         query,
         tab,
         sort,
-        page: Math.max(1, Math.min(200, Number(params.get("page")) || 1)),
-        limit: Math.max(4, Math.min(24, Number(params.get("limit")) || 12)),
+        page: user ? Math.max(1, Math.min(200, Number(params.get("page")) || 1)) : 1,
+        limit: user ? Math.max(4, Math.min(24, Number(params.get("limit")) || 12)) : guestAccessLimits.search,
       });
       if (query) await recordSearch(query, user?.id || null, payload.counts.all);
-      return payload;
+      return { ...payload, guestCapped: !user && payload.counts.all > guestAccessLimits.search };
     }
-    const page = Math.max(1, Math.min(10000, Number(params.get("page")) || 1));
-    const limit = Math.max(1, Math.min(24, Number(params.get("limit")) || 12));
+    const page = user ? Math.max(1, Math.min(10000, Number(params.get("page")) || 1)) : 1;
+    const limit = user ? Math.max(1, Math.min(24, Number(params.get("limit")) || 12)) : guestAccessLimits.search;
     if (query.length < 1) return { kind, items: [], total: 0, has_more: false, next_cursor: null, page, limit };
 
     if (kind === "collections") {

@@ -1,13 +1,23 @@
 import { NextRequest } from "next/server";
-import { context, dbError, respondCached } from "@/lib/server/api";
+import { context, dbError, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { getAppPlatformSettings, publicAppDTO } from "@/lib/server/apps";
+import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
+import { guestAccessLimits, guestAppAcquireUsage } from "@/lib/server/guest-flip-quota";
+import { getCachedOrFetch } from "@/lib/server/ttl-cache";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  return respondCached(req, async () => {
-    await context(req, false);
+  return respond(async () => {
+    const { user } = await context(req, false);
+    if (!user) {
+      enforceGuestTotal(req);
+      enforceGuestRate(req, "apps");
+    }
+    const guestUsed = user ? 0 : await guestAppAcquireUsage(req);
+    const cacheKey = `apps:${user ? "auth" : "guest"}:${req.nextUrl.search}`;
+    const payload = await getCachedOrFetch(cacheKey, async () => {
     const settings = await getAppPlatformSettings();
     if (!settings.appsEnabled) {
       return { enabled: false, categories: [], sections: [], items: [], total: 0, page: 1, limit: 20 };
@@ -168,16 +178,36 @@ export async function GET(req: NextRequest) {
 
     const droppedInactive = rows.length - items.length;
     const total = needsFullScan ? items.length : Math.max(items.length, (count || 0) - Math.max(0, droppedInactive));
-    const pagedItems = view === "home" ? items.slice(0, limit) : needsFullScan ? items.slice(offset, offset + limit) : items;
+    const rawPaged = view === "home" ? items.slice(0, limit) : needsFullScan ? items.slice(offset, offset + limit) : items;
+    const guestListCap = guestAccessLimits.appList;
+    const pagedItems = user ? rawPaged : rawPaged.slice(0, guestListCap);
+    const cappedSections = user
+      ? sections
+      : sections.map((sec) => ({ ...sec, items: sec.items.slice(0, Math.min(sec.items.length, 6)) }));
 
     return {
       enabled: true,
       categories,
-      sections,
+      sections: cappedSections,
       items: pagedItems,
       total,
-      page,
-      limit,
+      page: user ? page : 1,
+      limit: user ? limit : Math.min(limit, guestListCap),
+      guestCapped: !user && total > guestListCap,
     };
-  }, { key: `apps:${req.nextUrl.search}`, ttlMs: 20_000, staleMs: 60_000, swr: 60 });
+    }, { ttlMs: 20_000, staleMs: 60_000 });
+
+    return {
+      ...payload,
+      guestQuota: user
+        ? null
+        : {
+            appAcquireUsed: guestUsed,
+            appAcquireLimit: guestAccessLimits.appAcquires,
+            appAcquireRemaining: Math.max(0, guestAccessLimits.appAcquires - guestUsed),
+            listLimit: guestAccessLimits.appList,
+            listCapped: Boolean(payload.guestCapped),
+          },
+    };
+  });
 }

@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.7",
+    date: "2026.12.23",
+    notes: [
+      { category: "安全优化", text: "全站未登录访客限制双端统一：应用中心新增每日 2 次免费获取限额与顶部登录引导条（网页端与安卓端共用服务端记账），并同步补齐视频流试看（5 条）、个人主页预览（6 篇）、评论区（3 条）及搜索结果（5 条）的访客限流与截断" },
+      { category: "体验优化", text: "重构网页端与安卓端登录页：将「密码登录 ｜ 邮箱验证码登录」提升为同级显眼切换栏，忘记密码收拢至密码框旁，并在密码输错时弹出智能提醒卡片支持保留邮箱一键切换验证码登录" },
+      { category: "体验优化", text: "优化网页端「黑卡安全保障」页面边距与卡片密度，收紧上下左右留白与模块标签排版" },
+    ],
+  },
+  {
     version: "2.90.6",
     date: "2026.12.23",
     notes: [

@@ -4,6 +4,8 @@ import { adminClient } from "@/lib/server/admin-client";
 import { publicAppDTO, resolveUserStoreEntitlementsForApp, validateSafeExternalUrl } from "@/lib/server/apps";
 import { checkAppTransferEligibility, notifyTransferEvent } from "@/lib/server/app-transfers";
 import { REVIEW_SELECT, loadReviewStats, normalizeAppReview, parseSubScores } from "@/lib/app-reviews";
+import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
+import { enforceGuestAppAcquireQuota, guestAccessLimits, guestAppAcquireUsage } from "@/lib/server/guest-flip-quota";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +34,10 @@ async function resolveAppBySlugOrId(slugOrId: string) {
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   return respond(async () => {
     const { user } = await context(req, false);
+    if (!user) {
+      enforceGuestTotal(req);
+      enforceGuestRate(req, "detail");
+    }
     const slug = decodeURIComponent((await params).slug || "").trim();
     if (!slug) throw new ApiError(400, "应用标识无效");
 
@@ -169,10 +175,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       }
     }
 
+    const guestUsed = user ? 0 : await guestAppAcquireUsage(req);
+    const visibleReviews = user ? reviewsList : reviewsList.slice(0, guestAccessLimits.comments);
+
     return {
       app: dto,
       redirectedFrom,
-      reviews: reviewsList,
+      reviews: visibleReviews,
+      reviewsTotal: reviewsList.length,
+      reviewsGuestCapped: !user && reviewsList.length > guestAccessLimits.comments,
       ratingBreakdown,
       subscoreAverages: stats.subscoreAverages,
       ratingCount: stats.ratingCount,
@@ -184,6 +195,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       favorited: Boolean(favRes.data),
       isTeam,
       myClaim,
+      guestQuota: user
+        ? null
+        : {
+            appAcquireUsed: guestUsed,
+            appAcquireLimit: guestAccessLimits.appAcquires,
+            appAcquireRemaining: Math.max(0, guestAccessLimits.appAcquires - guestUsed),
+          },
     };
   });
 }
@@ -382,6 +400,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
       // 服务端实时核验商城权益：若渠道需要权益或应用为 paid，必须存在 active store_entitlements。
       const needsEntitlement = Boolean(channel.requires_entitlement_key) || app.pricing_type === "paid";
       if (needsEntitlement && !user) throw new ApiError(401, "付费应用或权益渠道请先登录后获取");
+      let guestQuota: { used: number; remaining: number; limit: number } | null = null;
+      if (!user) {
+        enforceGuestTotal(req);
+        guestQuota = await enforceGuestAppAcquireQuota(req);
+      }
       const storeEnts = needsEntitlement ? await resolveUserStoreEntitlementsForApp(user!.id, app.id) : [];
       if (needsEntitlement) {
         const matched = storeEnts.find((e) =>
@@ -423,6 +446,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
           fileName: file.file_name,
           sizeBytes: file.size_bytes,
           sha256: file.sha256,
+          guestQuota,
         };
       }
 
@@ -439,7 +463,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
         });
       }
       await admin.from("apps").update({ acquisition_count: Number(app.acquisition_count || 0) + 1 }).eq("id", app.id);
-      return { mode: "external", url: safeUrl, channelType: channel.channel_type };
+      return { mode: "external", url: safeUrl, channelType: channel.channel_type, guestQuota };
     }
 
     throw new ApiError(400, "不支持的应用操作");

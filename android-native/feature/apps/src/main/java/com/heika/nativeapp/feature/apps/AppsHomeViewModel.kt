@@ -6,6 +6,7 @@ import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.data.AppCategory
 import com.heika.nativeapp.data.AppCollectionItem
 import com.heika.nativeapp.data.AppSection
+import com.heika.nativeapp.data.AppsGuestQuota
 import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.HeikaAppItem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +31,7 @@ data class AppsHomeState(
     val collectionsOpen: Boolean = false,
     val collections: List<AppCollectionItem> = emptyList(),
     val collectionsBusy: Boolean = false,
+    val guestQuota: AppsGuestQuota? = null,
     val error: String? = null,
 )
 
@@ -95,6 +97,7 @@ class AppsHomeViewModel @Inject constructor(
                             enabled = res.enabled,
                             categories = res.categories,
                             sections = res.sections,
+                            guestQuota = res.guestQuota,
                             heroIndex = 0,
                         )
                     }

@@ -11,7 +11,7 @@ import { clientIp } from "./client-ip";
  * 里的多台设备（指纹不同）。
  */
 
-export type GuestBucket = "detail" | "feed" | "search" | "flip" | "total";
+export type GuestBucket = "detail" | "feed" | "search" | "flip" | "apps" | "total";
 
 type Rule = { limit: number; windowMs: number; message: string };
 
@@ -25,6 +25,8 @@ export const GUEST_RULES: Record<GuestBucket, Rule> = {
   search: { limit: 6, windowMs: 60 * 60_000, message: "搜索太频繁，稍后再试" },
   /** 翻卡揭示 */
   flip: { limit: 20, windowMs: 60 * 60_000, message: "翻卡次数有点多，稍后再试" },
+  /** 应用中心列表与详情 */
+  apps: { limit: 30, windowMs: 60 * 60_000, message: "应用中心浏览有点频繁，登录后可畅享全部应用" },
   /** 游客总请求量 */
   total: { limit: 200, windowMs: 60 * 60_000, message: "操作太频繁，请稍后再试" },
 };

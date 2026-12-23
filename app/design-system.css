@@ -12514,37 +12514,43 @@ html.heika-in-app .auth-exit {
 .security-guide-entry-copy small { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .security-guide-entry > span:last-child { flex: none; font-size: 12px; font-weight: 600; color: #C5A665; }
 
-.security-guide-page { display: grid; gap: 14px; padding-bottom: 32px; }
-.security-guide-hero {
-  padding: 18px 16px;
-  border-radius: 16px;
-  border: 0.5px solid var(--line);
-  background: var(--surface);
+.security-guide-page {
   display: grid;
-  gap: 8px;
+  gap: 10px;
+  max-width: 680px;
+  margin-inline: auto;
+  padding: 10px 12px 28px !important;
 }
-.security-guide-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: fit-content;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #C5A665;
-  background: rgba(197, 166, 101, 0.14);
-}
-.security-guide-hero h1 { margin: 0; font-size: 20px; font-weight: 650; color: var(--ink); }
-.security-guide-hero p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
-.security-guide-grid { display: grid; gap: 12px; }
-.security-guide-card {
-  padding: 15px 16px;
+.security-guide-hero {
+  padding: 14px 14px;
   border-radius: 14px;
   border: 0.5px solid var(--line);
   background: var(--surface);
   display: grid;
-  gap: 10px;
+  gap: 6px;
+}
+.security-guide-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #C5A665;
+  background: rgba(197, 166, 101, 0.14);
+}
+.security-guide-hero h1 { margin: 0; font-size: 18px; font-weight: 650; color: var(--ink); line-height: 1.25; }
+.security-guide-hero p { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.security-guide-grid { display: grid; gap: 9px; }
+.security-guide-card {
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 0.5px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
 }
 .security-guide-card-head { display: flex; align-items: center; gap: 10px; }
 .security-guide-icon {
@@ -12867,19 +12873,19 @@ html.heika-in-app .auth-exit {
 .security-guide-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 6px;
+  margin-top: 4px;
 }
 .security-guide-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 11px;
+  gap: 4px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: 0.5px solid var(--line);
   background: color-mix(in srgb, var(--ink) 4%, transparent);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -12897,8 +12903,8 @@ html.heika-in-app .auth-exit {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 15px 16px;
+  gap: 10px;
+  padding: 12px 13px;
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -12907,17 +12913,17 @@ html.heika-in-app .auth-exit {
 }
 .security-guide-card-title {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
 .security-guide-card-title h2 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 .security-guide-card-title small {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 .security-guide-chevron {
@@ -12930,7 +12936,7 @@ html.heika-in-app .auth-exit {
 }
 .security-guide-points {
   margin: 0;
-  padding: 0 16px 16px;
+  padding: 0 13px 13px;
   list-style: none;
   display: grid;
   gap: 10px;

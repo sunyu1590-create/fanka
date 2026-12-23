@@ -224,6 +224,43 @@ fun AppsHomeScreen(
             }
         }
 
+        // 未登录访客每日限额提醒条
+        val guestQuota = state.guestQuota
+        var guestBannerDismissed by remember { mutableStateOf(false) }
+        if (guestQuota != null && !guestBannerDismissed) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(p.gold.copy(alpha = 0.12f))
+                    .border(0.8.dp, p.gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "游客每日可免费获取 ${guestQuota.limit} 款应用（剩余 ${guestQuota.remaining}/${guestQuota.limit} 次）",
+                        color = p.gold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "登录后解锁全部应用、完整分类与无限获取",
+                        color = p.ink2,
+                        fontSize = 11.sp,
+                    )
+                }
+                Text(
+                    "知道了",
+                    color = p.ink2,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.clickable { guestBannerDismissed = true }.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            }
+        }
+
         // 仅下方内容区域随滑动滚动
         Box(
             modifier = Modifier

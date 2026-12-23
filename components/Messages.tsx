@@ -215,6 +215,7 @@ export default function Messages({
     [phoneOpen, setPhoneOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [passwordFailCount, setPasswordFailCount] = useState(0);
   const [guard, setGuard] = useState<{
     text: string;
     redacted: string;
@@ -847,6 +848,7 @@ export default function Messages({
           };
         };
         if (!response.ok) throw new Error(result.error || "账号或密码不正确");
+        setPasswordFailCount(0);
         const session = result.data;
         if (session?.mfaRequired && session.mfaTicket && session.methods) {
           const defaultMethod = session.methods.totp ? "totp" : session.methods.email ? "email" : "security_questions";
@@ -875,7 +877,11 @@ export default function Messages({
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "操作失败，请稍后重试。";
-      setError(message.includes("Invalid login credentials") ? "邮箱或密码不正确。" : message.includes("User already registered") ? "这个邮箱已注册，请直接登录或找回密码。" : message.includes("Password should be") ? "密码至少需要 8 位。" : message);
+      const normalized = message.includes("Invalid login credentials") ? "邮箱或密码不正确。" : message.includes("User already registered") ? "这个邮箱已注册，请直接登录或找回密码。" : message.includes("Password should be") ? "密码至少需要 8 位。" : message;
+      setError(normalized);
+      if (authView === "login" && /密码|凭据|不正确|Invalid login/i.test(message)) {
+        setPasswordFailCount((c) => c + 1);
+      }
     } finally { setBusy(false); }
   };
   const sendMfaEmailCode = async () => {
@@ -1591,8 +1597,30 @@ export default function Messages({
           )}
           {isTabView && !signupOnly && (
             <div className="auth-tabs" role="tablist" aria-label="登录或注册">
-              <button type="button" role="tab" aria-selected={tab === "login"} className={tab === "login" ? "is-active" : ""} onClick={() => switchAuthView(authView === "otp-login" ? "otp-login" : "login")}>登录</button>
-              <button type="button" role="tab" aria-selected={tab === "signup"} className={tab === "signup" ? "is-active" : ""} onClick={() => switchAuthView("signup")}>注册</button>
+              <button type="button" role="tab" aria-selected={tab === "login"} className={tab === "login" ? "is-active" : ""} onClick={() => { setPasswordFailCount(0); switchAuthView(authView === "otp-login" ? "otp-login" : "login"); }}>登录</button>
+              <button type="button" role="tab" aria-selected={tab === "signup"} className={tab === "signup" ? "is-active" : ""} onClick={() => { setPasswordFailCount(0); switchAuthView("signup"); }}>注册</button>
+            </div>
+          )}
+          {(authView === "login" || authView === "otp-login") && !signupOnly && (
+            <div className="auth-method-switch" role="tablist" aria-label="登录方式切换">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authView === "login"}
+                className={`auth-method-pill${authView === "login" ? " is-active" : ""}`}
+                onClick={() => switchAuthView("login")}
+              >
+                密码登录
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authView === "otp-login"}
+                className={`auth-method-pill${authView === "otp-login" ? " is-active" : ""}`}
+                onClick={() => { setPasswordFailCount(0); switchAuthView("otp-login"); }}
+              >
+                邮箱验证码登录
+              </button>
             </div>
           )}
           <div className="auth-heading">
@@ -1662,13 +1690,58 @@ export default function Messages({
               </label>
             )}
             {(authView === "login" || (authView === "signup" && signupStep === "profile") || authView === "reset" || authView === "recover-code") && (
-              <label className="auth-field">
-                <span className="auth-field-label">{authView === "reset" || authView === "recover-code" ? "新密码" : "密码"}</span>
+              <div className="auth-field">
+                <div className="auth-field-head">
+                  <span className="auth-field-label">{authView === "reset" || authView === "recover-code" ? "新密码" : "密码"}</span>
+                  {authView === "login" && (
+                    <button
+                      type="button"
+                      className="auth-forgot-inline"
+                      onClick={() => { setPasswordFailCount(0); setAuthPurpose("recovery"); switchAuthView("forgot"); }}
+                    >
+                      忘记密码？
+                    </button>
+                  )}
+                </div>
                 <span className="auth-input-row">
                   <input className="auth-input" type={showPassword ? "text" : "password"} autoComplete={authView === "login" ? "current-password" : "new-password"} minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少 8 位" />
                   <button type="button" className="auth-eye" aria-label={showPassword ? "隐藏密码" : "显示密码"} onClick={(e) => { e.preventDefault(); setShowPassword((value) => !value); }}>{showPassword ? "隐藏" : "显示"}</button>
                 </span>
-              </label>
+              </div>
+            )}
+            {authView === "login" && passwordFailCount > 0 && (
+              <div className="auth-smart-otp" role="status">
+                <div className="auth-smart-otp-copy">
+                  <strong>密码不太对？可改用邮箱验证码登录</strong>
+                  <small>免记密码，保留当前邮箱一键获取 6 位验证码登录</small>
+                </div>
+                <div className="auth-smart-otp-actions">
+                  <button
+                    type="button"
+                    className="auth-smart-otp-btn"
+                    onClick={() => {
+                      setPasswordFailCount(0);
+                      setError("");
+                      switchAuthView("otp-login");
+                    }}
+                  >
+                    立即改用验证码
+                  </button>
+                  {passwordFailCount >= 2 && (
+                    <button
+                      type="button"
+                      className="auth-smart-otp-ghost"
+                      onClick={() => {
+                        setPasswordFailCount(0);
+                        setAuthPurpose("recovery");
+                        switchAuthView("forgot");
+                      }}
+                    >
+                      找回密码
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
             {((authView === "signup" && signupStep === "profile") || authView === "reset" || authView === "recover-code") && (
               <label className="auth-field">
@@ -1785,24 +1858,20 @@ export default function Messages({
                 {busy ? "请稍候" : submitLabel}
               </button>
             )}
-            {authView === "login" && (
-              <>
-                <div className="auth-links is-inline">
-                  <button type="button" className="auth-link" onClick={() => switchAuthView("otp-login")}>验证码登录</button>
-                  <button type="button" className="auth-link" onClick={() => { setAuthPurpose("recovery"); switchAuthView("forgot"); }}>忘记密码</button>
-                  <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>创建新账号</button>
-                </div>
-              </>
+            {authView === "login" && !signupOnly && (
+              <div className="auth-links is-center">
+                <span className="auth-links-text">还没有黑卡账号？</span>
+                <button type="button" className="auth-link" onClick={() => { setPasswordFailCount(0); switchAuthView("signup"); }}>立即注册</button>
+              </div>
             )}
             {authView === "otp-login" && (
               <>
                 {otpSent && (
                   <p className="auth-hint">验证码已发送，5 分钟内有效。新邮箱验证后会自动创建账号。</p>
                 )}
-                <button type="button" className="auth-mode-link" onClick={() => switchAuthView("login")}>改用密码登录</button>
                 <div className="auth-links is-center">
                   <span className="auth-links-text">想填写昵称或邀请码？</span>
-                  <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>注册</button>
+                  <button type="button" className="auth-link" onClick={() => switchAuthView("signup")}>前往注册</button>
                 </div>
               </>
             )}

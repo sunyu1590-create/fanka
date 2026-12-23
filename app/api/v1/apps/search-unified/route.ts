@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
-import { respond } from "@/lib/server/api";
+import { context, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { getCachedOrFetch } from "@/lib/server/ttl-cache";
+import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
 
 export const dynamic = "force-dynamic";
 
@@ -10,14 +11,19 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   return respond(async () => {
+    const { user } = await context(req, false);
+    if (!user) {
+      enforceGuestTotal(req);
+      enforceGuestRate(req, "search");
+    }
     const q = (req.nextUrl.searchParams.get("q") || "").trim();
     if (!q) {
-      return { apps: [], developers: [], posts: [], products: [] };
+      return { apps: [], developers: [], posts: [], products: [], guestCapped: false };
     }
     const safeQ = q.slice(0, 48).replace(/[%_,()]/g, "");
     const cacheKey = `unified_search:${safeQ.toLowerCase()}`;
 
-    return getCachedOrFetch(
+    const full = await getCachedOrFetch(
       cacheKey,
       async () => {
         const admin = adminClient();
@@ -84,5 +90,13 @@ export async function GET(req: NextRequest) {
       },
       { ttlMs: 15_000, staleMs: 45_000 },
     );
+    if (user) return { ...full, guestCapped: false };
+    return {
+      apps: full.apps.slice(0, 4),
+      developers: full.developers.slice(0, 2),
+      posts: full.posts.slice(0, 3),
+      products: full.products.slice(0, 2),
+      guestCapped: true,
+    };
   });
 }

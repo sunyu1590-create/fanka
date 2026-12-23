@@ -84,6 +84,13 @@ export default function AppsHomeClient() {
   const [acquiredMap, setAcquiredMap] = useState<Record<string, { acquiredAt?: string }>>({});
   const [searchFocused, setSearchFocused] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [guestQuota, setGuestQuota] = useState<{
+    appAcquireUsed: number;
+    appAcquireLimit: number;
+    appAcquireRemaining: number;
+    listCapped?: boolean;
+  } | null>(null);
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
 
   const load = useCallback(async (cat: string) => {
     setLoading(true);
@@ -97,6 +104,7 @@ export default function AppsHomeClient() {
       setEnabled(json.data?.enabled !== false);
       setCategories(json.data?.categories || []);
       setSections(json.data?.sections || []);
+      setGuestQuota(json.data?.guestQuota || null);
       setHeroIdx(0);
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
@@ -247,6 +255,27 @@ export default function AppsHomeClient() {
             <IpFilter size={17} />
           </Link>
         </div>
+
+        {/* 未登录访客每日限额与登录提醒条 */}
+        {guestQuota && !guestBannerDismissed && (
+          <section className="apps-guest-banner" aria-label="访客访问提醒">
+            <div className="apps-guest-banner-copy">
+              <strong>游客每日可免费获取 {guestQuota.appAcquireLimit} 款应用（今日剩余 {guestQuota.appAcquireRemaining}/{guestQuota.appAcquireLimit} 次）</strong>
+              <span>登录后解锁全部应用、完整分类筛选与每周豁免黑卡币</span>
+            </div>
+            <div className="apps-guest-banner-actions">
+              <Link href="/?tab=messages" className="apps-guest-login-btn">立即登录</Link>
+              <button
+                type="button"
+                className="apps-guest-dismiss"
+                aria-label="暂时关闭提示"
+                onClick={() => setGuestBannerDismissed(true)}
+              >
+                <IpClose size={13} />
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* 首次进入应用中心时展示探索横幅，后续访问不再显示 */}
         {showExploreBanner && (
@@ -636,6 +665,15 @@ export default function AppsHomeClient() {
                 </section>
               );
             })}
+            {guestQuota?.listCapped && (
+              <div className="apps-guest-unlock-card">
+                <div className="apps-guest-unlock-copy">
+                  <strong>登录后解锁全部应用与无限获取</strong>
+                  <span>当前为访客预览（仅展示精选部分，每日限免费获取 {guestQuota.appAcquireLimit} 次）</span>
+                </div>
+                <Link href="/?tab=messages" className="apps-guest-login-btn">立即登录</Link>
+              </div>
+            )}
           </>
         )}
       </div>

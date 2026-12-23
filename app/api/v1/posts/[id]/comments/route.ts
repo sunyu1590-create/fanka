@@ -2,16 +2,23 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
+import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
+import { guestAccessLimits } from "@/lib/server/guest-flip-quota";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, { params }: Params) {
   return respond(async () => {
     const { db, user } = await context(req, false);
+    if (!user) {
+      enforceGuestTotal(req);
+      enforceGuestRate(req, "detail");
+    }
     const postId = uuid((await params).id);
     const sort = req.nextUrl.searchParams.get("sort") === "hot" ? "hot" : "new";
-    const page = Math.max(1, Math.min(1000, Number(req.nextUrl.searchParams.get("page")) || 1));
-    const limit = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get("limit")) || 30));
+    const page = user ? Math.max(1, Math.min(1000, Number(req.nextUrl.searchParams.get("page")) || 1)) : 1;
+    const requestedLimit = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get("limit")) || 30));
+    const limit = user ? requestedLimit : Math.min(requestedLimit, guestAccessLimits.comments);
     const start = (page - 1) * limit;
     const hotWindow = 100;
     let query = db.from("comments").select("id,author_id,parent_id,body,created_at,pinned,pinned_at", { count: "exact" })
@@ -50,8 +57,18 @@ export async function GET(req: NextRequest, { params }: Params) {
       result = result.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.likeCount - a.likeCount || b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)).slice(start, start + limit);
     }
     const total = count || 0;
-    const hasMore = sort === "hot" ? start + result.length < Math.min(total, hotWindow) : start + comments.length < total;
-    return { items: result, total, has_more: hasMore, hot_window_limited: sort === "hot" && total > hotWindow, page, limit };
+    const hasMore = user
+      ? (sort === "hot" ? start + result.length < Math.min(total, hotWindow) : start + comments.length < total)
+      : false;
+    return {
+      items: result,
+      total,
+      has_more: hasMore,
+      guest_capped: !user && total > guestAccessLimits.comments,
+      hot_window_limited: sort === "hot" && total > hotWindow,
+      page,
+      limit,
+    };
   });
 }
 

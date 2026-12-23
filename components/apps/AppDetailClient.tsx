@@ -253,6 +253,12 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [updateSubscribed, setUpdateSubscribed] = useState(false);
+  const [guestQuota, setGuestQuota] = useState<{
+    appAcquireUsed: number;
+    appAcquireLimit: number;
+    appAcquireRemaining: number;
+  } | null>(null);
+  const [loginPromptMsg, setLoginPromptMsg] = useState<string | null>(null);
   const [expandedVersions, setExpandedVersions] = useState<Record<string, boolean>>({});
   const [securityReportOpen, setSecurityReportOpen] = useState(false);
   const [subScores, setSubScores] = useState({ smoothness: 5, design: 5, value: 5 });
@@ -334,6 +340,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setFavorited(Boolean(data.favorited));
       setIsTeam(Boolean(data.isTeam));
       setMyClaim(data.myClaim || null);
+      setGuestQuota(
+        (data as { guestQuota?: { appAcquireUsed: number; appAcquireLimit: number; appAcquireRemaining: number } | null }).guestQuota || null,
+      );
       const localMap = readAcquiredMap();
       setAcquiredRecord(localMap[data.app.slug] || null);
       if (data.app.channels.length) {
@@ -439,8 +448,21 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         action: "acquire",
         channelId: ch.id,
         platform: typeof navigator !== "undefined" ? navigator.platform : "web",
-      }) as { mode: string; url: string; fileName?: string; sha256?: string } | null;
+      }) as {
+        mode: string;
+        url: string;
+        fileName?: string;
+        sha256?: string;
+        guestQuota?: { used: number; remaining: number; limit: number } | null;
+      } | null;
       if (!res?.url) throw new Error("获取地址暂不可用");
+      if (res.guestQuota) {
+        setGuestQuota({
+          appAcquireUsed: res.guestQuota.used,
+          appAcquireLimit: res.guestQuota.limit,
+          appAcquireRemaining: res.guestQuota.remaining,
+        });
+      }
 
       const rec: LocalAcquireRecord = {
         acquiredAt: new Date().toISOString(),
@@ -463,7 +485,12 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         window.location.assign(res.url);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "获取失败，请先登录或购买对应权益");
+      const msg = e instanceof Error ? e.message : "获取失败，请先登录或购买对应权益";
+      if (/游客今日免费获取|请先登录|登录后可无限获取/.test(msg)) {
+        setLoginPromptMsg(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
       setBusy(false);
     }
@@ -1853,6 +1880,18 @@ export default function AppDetailClient({ slug }: { slug: string }) {
               <button type="button" className="apps-btn-primary" disabled={busy || !claimProofUrl.trim() || claimReason.trim().length < 5} onClick={() => void submitClaim()}>
                 提交认领申请
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {loginPromptMsg && (
+        <div className="apps-guest-login-backdrop" role="dialog" aria-modal="true" aria-label="登录提醒" onClick={() => setLoginPromptMsg(null)}>
+          <div className="apps-guest-login-modal" onClick={(e) => e.stopPropagation()}>
+            <strong>登录后继续获取应用</strong>
+            <p>{loginPromptMsg}</p>
+            <div className="apps-guest-login-modal-actions">
+              <button type="button" className="apps-btn-ghost" onClick={() => setLoginPromptMsg(null)}>暂不登录</button>
+              <Link href="/?tab=messages" className="apps-guest-login-btn">立即登录</Link>
             </div>
           </div>
         </div>

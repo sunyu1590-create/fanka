@@ -95,12 +95,20 @@ data class HeikaAppItem(
 
 data class AppSection(val key: String, val title: String, val subtitle: String, val items: List<HeikaAppItem>)
 
+data class AppsGuestQuota(
+    val used: Int = 0,
+    val limit: Int = 2,
+    val remaining: Int = 2,
+    val listCapped: Boolean = false,
+)
+
 data class AppsHome(
     val enabled: Boolean = true,
     val categories: List<AppCategory>,
     val sections: List<AppSection>,
     val items: List<HeikaAppItem>,
     val total: Int,
+    val guestQuota: AppsGuestQuota? = null,
 )
 
 data class AppReview(
@@ -353,6 +361,7 @@ class AppsRepository @Inject constructor(
             if (channels.isNotEmpty()) append("&channel=").append(encode(channels.joinToString(",")))
         }
         val data = request(path) ?: JSONObject()
+        val gq = data.optJSONObject("guestQuota")
         AppsHome(
             enabled = data.optBoolean("enabled", true),
             categories = data.optJSONArray("categories").jsonObjects().map(::category),
@@ -366,6 +375,14 @@ class AppsRepository @Inject constructor(
             },
             items = data.optJSONArray("items").jsonObjects().map(::app),
             total = data.optInt("total"),
+            guestQuota = gq?.let {
+                AppsGuestQuota(
+                    used = it.optInt("appAcquireUsed", 0),
+                    limit = it.optInt("appAcquireLimit", 2),
+                    remaining = it.optInt("appAcquireRemaining", 2),
+                    listCapped = it.optBoolean("listCapped", false),
+                )
+            },
         )
     }
 

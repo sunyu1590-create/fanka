@@ -3,6 +3,8 @@ import { context, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { signPostMedia } from "@/lib/server/media";
 import { buildHlsUrl } from "@/lib/server/hls-token";
+import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
+import { guestAccessLimits } from "@/lib/server/guest-flip-quota";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +61,12 @@ type PostRow = {
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { user } = await context(req, false);
-    const limit = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get("limit")) || 15));
+    if (!user) {
+      enforceGuestTotal(req);
+      enforceGuestRate(req, "feed");
+    }
+    const requestedLimit = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get("limit")) || 15));
+    const limit = user ? requestedLimit : Math.min(requestedLimit, guestAccessLimits.videoFeed);
     const startId = (req.nextUrl.searchParams.get("startId") || "").trim();
     const admin = adminClient();
 
@@ -268,6 +275,11 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    return { items, viewerId: user?.id || null };
+    return {
+      items: items.slice(0, limit),
+      viewerId: user?.id || null,
+      guestCapped: !user,
+      guestLimit: user ? null : guestAccessLimits.videoFeed,
+    };
   });
 }

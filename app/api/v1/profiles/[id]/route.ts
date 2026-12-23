@@ -1,13 +1,19 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, respond } from "@/lib/server/api";
 import { attachAuthorBadges, libraryFields, presentMany, type LibraryRow } from "@/lib/server/library";
+import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
+import { guestAccessLimits } from "@/lib/server/guest-flip-quota";
 
 type Params = { params: Promise<{ id: string }> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(req: NextRequest, { params }: Params) {
   return respond(async () => {
-    const { db } = await context(req, false);
+    const { db, user } = await context(req, false);
+    if (!user) {
+      enforceGuestTotal(req);
+      enforceGuestRate(req, "detail");
+    }
     const id = (await params).id;
     if (!UUID.test(id)) throw new ApiError(400, "用户编号无效");
     const { data: profile, error: profileError } = await db
@@ -87,14 +93,17 @@ export async function GET(req: NextRequest, { params }: Params) {
     const orderedLikes = likeIds.flatMap((postId) => likedById.has(postId)
       ? [{ ...likedById.get(postId)!, likedAt: likedAt.get(postId) || null }]
       : []);
+    const guestPostCap = guestAccessLimits.profilePosts;
     return {
       profile,
       pinnedPostIds,
       badges: (badges.data || []).map((row) => ({ ...row.profile_badge_types, awardedAt: row.granted_at })),
       details: details.data || [],
-      posts: publishedItems,
-      bookmarks: profile.show_bookmarks ? orderedBookmarks : [],
-      likes: profile.show_bookmarks ? orderedLikes : [],
+      posts: user ? publishedItems : publishedItems.slice(0, guestPostCap),
+      postsTotal: publishedItems.length,
+      guestCapped: !user && publishedItems.length > guestPostCap,
+      bookmarks: user && profile.show_bookmarks ? orderedBookmarks : [],
+      likes: user && profile.show_bookmarks ? orderedLikes : [],
     };
   });
 }
