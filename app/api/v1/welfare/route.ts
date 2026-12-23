@@ -10,6 +10,7 @@ import {
   grantProDays,
 } from "@/lib/server/welfare";
 import { normalizeCampaignConfig } from "@/lib/apps-monthly-campaign";
+import { resolveMemberBenefits } from "@/lib/server/member-benefits";
 
 export const dynamic = "force-dynamic";
 
@@ -122,7 +123,7 @@ async function buildWelfareSnapshot(userId: string | null) {
     admin.from("student_verifications").select("status,pro_days,membership_until").eq("user_id", userId).maybeSingle(),
     admin.from("student_quiz_attempts").select("id").eq("user_id", userId),
     admin.from("member_flip_boosts").select("id").eq("user_id", userId).eq("used_date", today).maybeSingle(),
-    admin.from("member_ai_usage").select("used").eq("user_id", userId).eq("period", period).maybeSingle(),
+    resolveMemberBenefits(admin, userId),
     admin
       .from("user_invite_referrals")
       .select("id,invitee_id,referral_code,inviter_rewarded_at,created_at")
@@ -235,8 +236,8 @@ async function buildWelfareSnapshot(userId: string | null) {
   const studentAttempts = (studentAttemptsRes.data || []).length;
   const flipBoostUsedToday = Boolean(boostRes.data?.id);
   const flipBoostAvailable = activeTier === "pro" && !flipBoostUsedToday;
-  const aiQuota = activeTier === "pro" ? 20 : activeTier === "plus" ? 8 : 2;
-  const aiUsed = Number((aiUsageRes.data as { used?: number } | null)?.used || 0);
+  const aiQuota = aiUsageRes.aiCredits.total;
+  const aiUsed = aiUsageRes.aiCredits.used;
 
   // 应用中心月度任务整合
   const campaign = normalizeCampaignConfig(campaignRes.data?.value, now);

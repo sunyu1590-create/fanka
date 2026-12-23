@@ -598,7 +598,8 @@
 .membership-extras-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 9px; }
 .membership-extras-form-row label, .membership-extras-form label { display: grid; gap: 4px; }
 .membership-extras-form-row span, .membership-extras-form label span { color: var(--muted); font-size: 11px; }
-.membership-extras-form-row input, .membership-extras-form input {
+.membership-extras-form-row input:not([type="checkbox"]):not([type="radio"]),
+.membership-extras-form input:not([type="checkbox"]):not([type="radio"]) {
   min-height: 36px;
   padding: 8px 10px;
   border: 1px solid var(--line);

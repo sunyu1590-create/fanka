@@ -115,7 +115,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "pins.save") {
-      const limit = benefits.benefits.find((item) => item.key === "pinned_works")?.limit ?? 0;
+      const pinBenefit = benefits.benefits.find((item) => item.key === "pinned_works");
+      const limit = pinBenefit?.unlocked ? (pinBenefit.limit ?? 3) : 0;
       if (limit <= 0) throw new ApiError(403, "主页作品固定是 Pro 会员权益");
       const ids = Array.isArray(body.postIds) ? body.postIds.map((item: unknown) => String(item)).filter(Boolean) : [];
       if (ids.length > limit) throw new ApiError(400, `最多固定 ${limit} 篇作品`);

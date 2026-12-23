@@ -262,6 +262,22 @@ export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void;
         <button type="button" className="about-link" onClick={onFeedback}><span>意见反馈</span><ArrowUpRight size={17} /></button>
         <div className="about-legal-status"><strong>用户协议与隐私政策</strong><span>正式文本正在准备，完成审核后开放查看。</span></div>
       </section>
+      <section className="about-section about-open-source">
+        <h2>开源致谢</h2>
+        <p>黑卡的构建离不开以下优秀开源项目与设计规范的支持：</p>
+        <ul style={{ margin: "10px 0 0", paddingLeft: 18, display: "grid", gap: 6, fontSize: 13, lineHeight: 1.65 }}>
+          <li>
+            <strong>Konsta UI</strong>（MIT License）—{" "}
+            <a href="https://github.com/konstaui/konsta" target="_blank" rel="noreferrer" style={{ color: "var(--action, #D4B475)" }}>
+              github.com/konstaui/konsta
+            </a>{" "}
+            · 网页端与管理后台标准 iOS HIG 开关与按钮交互规范参考
+          </li>
+          <li><strong>Next.js &amp; React</strong>（MIT License）— 现代 Web 应用框架与服务端渲染引擎</li>
+          <li><strong>Supabase</strong>（Apache-2.0 / MIT）— 实时数据存储与身份认证基础设施</li>
+          <li><strong>Lucide Icons</strong>（ISC License）— 全站矢量线框图标系统</li>
+        </ul>
+      </section>
       <section className="about-thanks">
         <p>感谢你愿意来到这里。</p>
         <p>希望黑卡能为你的日常生活带来一点新的发现，也希望你能在这里留下自己的故事。</p>

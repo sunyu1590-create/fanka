@@ -77,6 +77,15 @@ function bjMonthString() {
   return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 7);
 }
 
+function nextBjMonthStartIso() {
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const y = bj.getUTCFullYear();
+  const m = bj.getUTCMonth();
+  const nextY = m === 11 ? y + 1 : y;
+  const nextM = (m + 1) % 12;
+  return new Date(Date.UTC(nextY, nextM, 1, -8, 0, 0, 0)).toISOString();
+}
+
 function bjDayString() {
   return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 }
@@ -91,16 +100,26 @@ export async function resolveMemberBenefits(
 ): Promise<MemberBenefits> {
   const admin = adminClient();
 
-  const [tierRes, benefitsRes, flagsRes] = await Promise.all([
+  const [tierRes, membershipRes, benefitsRes, flagsRes] = await Promise.all([
     userId
       ? admin.from("profiles").select("membership_tier,role").eq("id", userId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    userId
+      ? admin.from("user_memberships").select("tier,expires_at,is_permanent").eq("user_id", userId).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     admin.from("member_benefits").select("*").eq("active", true).order("sort_order"),
     admin.from("feature_flags").select("key,title,description,tier,enabled").eq("enabled", true).order("sort_order"),
   ]);
 
-  const rawTier = String((tierRes.data as { membership_tier?: string } | null)?.membership_tier || "free");
-  const tier = rawTier === "pro" || rawTier === "plus" ? rawTier : "free";
+  const mRow = membershipRes.data as { tier?: string | null; expires_at?: string | null; is_permanent?: boolean | null } | null;
+  const mTier = String(mRow?.tier || "");
+  const mActive = (mTier === "pro" || mTier === "plus") && (Boolean(mRow?.is_permanent) || !mRow?.expires_at || Date.parse(mRow.expires_at) > Date.now());
+  const rawProfileTier = String((tierRes.data as { membership_tier?: string } | null)?.membership_tier || "free");
+  const tier: "free" | "plus" | "pro" = mActive
+    ? (mTier as "plus" | "pro")
+    : rawProfileTier === "pro" || rawProfileTier === "plus"
+      ? rawProfileTier
+      : "free";
   const isAdmin = (tierRes.data as { role?: string } | null)?.role === "admin";
 
   const definitions: BenefitDefinition[] = (benefitsRes.data || []).map((row) => ({
@@ -131,17 +150,63 @@ export async function resolveMemberBenefits(
     earlyAccess = Boolean((profile as { early_access?: boolean } | null)?.early_access);
   }
 
-  // AI 额度余量
+  // AI 创作额度：单源真相（会员月度基础额度自动发放并与后台 member_benefits 实时同步 + 额外加油包叠加）
   const period = bjMonthString();
+  const proBaseLimit = definitions.find((d) => d.key === "ai_credits")?.limit_value ?? 0;
+  const plusBaseLimit = definitions.find((d) => d.key === "ai_credits_plus")?.limit_value ?? 0;
+  const tierBaseLimit = tier === "pro" ? Math.max(0, proBaseLimit) : tier === "plus" ? Math.max(0, plusBaseLimit) : 0;
+
   let aiTotal = 0;
   let aiUsed = 0;
   if (userId) {
-    const { data: grants } = await admin
+    const { data: grantsRaw } = await admin
       .from("member_ai_credit_grants")
-      .select("amount,used,expires_at")
+      .select("id,period,amount,used,source,expires_at")
       .eq("user_id", userId);
-    for (const grant of grants || []) {
-      if (grant.expires_at && new Date(grant.expires_at).getTime() <= Date.now()) continue;
+    const grants = (grantsRaw || []) as Array<{
+      id: string;
+      period: string;
+      amount: number;
+      used: number;
+      source: string;
+      expires_at: string | null;
+    }>;
+
+    // 当期会员基础额度自动下发 / 与后台配置保持同步
+    if (tierBaseLimit > 0) {
+      const existingBase = grants.find((g) => g.period === period && g.source === "membership");
+      if (!existingBase) {
+        const expiresAt = nextBjMonthStartIso();
+        const { data: inserted } = await admin
+          .from("member_ai_credit_grants")
+          .insert({
+            user_id: userId,
+            period,
+            amount: tierBaseLimit,
+            source: "membership",
+            used: 0,
+            expires_at: expiresAt,
+          })
+          .select("id,period,amount,used,source,expires_at")
+          .maybeSingle();
+        if (inserted) {
+          grants.push(inserted as (typeof grants)[number]);
+        }
+      } else {
+        const syncedAmount = Math.max(Number(existingBase.used || 0), tierBaseLimit);
+        if (Number(existingBase.amount || 0) !== syncedAmount) {
+          await admin
+            .from("member_ai_credit_grants")
+            .update({ amount: syncedAmount })
+            .eq("id", existingBase.id);
+          existingBase.amount = syncedAmount;
+        }
+      }
+    }
+
+    const nowMs = Date.now();
+    for (const grant of grants) {
+      if (grant.expires_at && new Date(grant.expires_at).getTime() <= nowMs) continue;
       aiTotal += Number(grant.amount || 0);
       aiUsed += Number(grant.used || 0);
     }
@@ -169,9 +234,9 @@ export async function resolveMemberBenefits(
     let limit = definition.limit_value;
 
     if (definition.key === "ai_credits" || definition.key === "ai_credits_plus") {
-      // AI 额度不随等级直接生效，取决于账号上是否有已发放的额度包
-      unlocked = aiTotal - aiUsed > 0;
-      limit = definition.limit_value;
+      // 会员等级包含或账号有有效额度包即解锁，展示实时余量/总额度
+      unlocked = included || isAdmin || aiTotal - aiUsed > 0;
+      limit = aiTotal > 0 ? aiTotal : definition.limit_value;
       remaining = Math.max(0, aiTotal - aiUsed);
     } else if (definition.key === "flip_boost") {
       unlocked = included && !flipBoostUsed;
@@ -228,4 +293,74 @@ export async function resolveMemberBenefits(
 /** 权益 key 列表（供服务端内部判断用）。 */
 export function hasBenefit(benefits: MemberBenefits, key: BenefitKey | string) {
   return benefits.unlockedKeys.has(key);
+}
+
+/**
+ * 原子扣减 AI 创作额度（调用真实 AI 模型前执行）。
+ * 先通过 resolveMemberBenefits 同步当期会员基础额度，再逐次调用 consume_member_ai_credit RPC 扣减。
+ */
+export async function consumeMemberAiCredits(
+  db: SupabaseClient,
+  userId: string,
+  amount = 1,
+): Promise<{ ok: boolean; aiCredits: MemberBenefits["aiCredits"] }> {
+  const cost = Math.max(1, Math.floor(amount));
+  const benefits = await resolveMemberBenefits(db, userId);
+  if (benefits.aiCredits.remaining < cost) {
+    return { ok: false, aiCredits: benefits.aiCredits };
+  }
+
+  let consumed = 0;
+  for (let i = 0; i < cost; i += 1) {
+    const { data: ok, error } = await db.rpc("consume_member_ai_credit", {
+      p_user_id: userId,
+      p_amount: 1,
+    });
+    if (error || !ok) {
+      if (consumed > 0) {
+        await refundMemberAiCredits(userId, consumed);
+      }
+      const latest = await resolveMemberBenefits(db, userId);
+      return { ok: false, aiCredits: latest.aiCredits };
+    }
+    consumed += 1;
+  }
+
+  return {
+    ok: true,
+    aiCredits: {
+      ...benefits.aiCredits,
+      used: benefits.aiCredits.used + cost,
+      remaining: Math.max(0, benefits.aiCredits.remaining - cost),
+    },
+  };
+}
+
+/**
+ * 上游 AI 模型调用失败时退回已扣减的额度。
+ */
+export async function refundMemberAiCredits(userId: string, amount = 1): Promise<void> {
+  let left = Math.max(0, Math.floor(amount));
+  if (!left) return;
+  const admin = adminClient();
+  const { data: grants } = await admin
+    .from("member_ai_credit_grants")
+    .select("id,used,expires_at")
+    .eq("user_id", userId)
+    .gt("used", 0)
+    .order("created_at", { ascending: false });
+
+  const nowMs = Date.now();
+  for (const g of grants || []) {
+    if (left <= 0) break;
+    if (g.expires_at && new Date(g.expires_at).getTime() <= nowMs) continue;
+    const used = Number(g.used || 0);
+    if (used <= 0) continue;
+    const dec = Math.min(used, left);
+    await admin
+      .from("member_ai_credit_grants")
+      .update({ used: used - dec })
+      .eq("id", g.id);
+    left -= dec;
+  }
 }

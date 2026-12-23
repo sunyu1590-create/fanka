@@ -1035,8 +1035,8 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                   <span>启用当期活动展示</span>
                 </label>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
-                <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+              <div className="admin-campaign-meta-grid">
+                <label style={{ display: "grid", gap: 4, fontSize: 12, minWidth: 0 }}>
                   <span>活动期号（变更后用户重新首次展开）</span>
                   <input
                     className="apps-input"
@@ -1045,7 +1045,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                     placeholder="如 2026-12"
                   />
                 </label>
-                <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: 12, minWidth: 0 }}>
                   <span>月份标签</span>
                   <input
                     className="apps-input"
@@ -1054,7 +1054,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                     placeholder="如 2026 年 12 月"
                   />
                 </label>
-                <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: 12, minWidth: 0 }}>
                   <span>活动标题</span>
                   <input
                     className="apps-input"
@@ -1063,7 +1063,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                     placeholder="2026 年 12 月 · 黑卡生态足迹与激励"
                   />
                 </label>
-                <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: 12, minWidth: 0 }}>
                   <span>活动副标题</span>
                   <input
                     className="apps-input"
@@ -1105,9 +1105,9 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                   </button>
                 </div>
                 {campaignForm.tasks.map((task, idx) => (
-                  <div key={task.id} style={{ display: "grid", gridTemplateColumns: "minmax(140px, 2fr) 110px 72px 86px auto", gap: 6, alignItems: "center" }}>
+                  <div key={task.id} className="admin-campaign-task-row">
                     <input
-                      className="apps-input"
+                      className="apps-input admin-campaign-task-title"
                       value={task.title}
                       onChange={(e) =>
                         setCampaignForm((prev) =>
@@ -1201,9 +1201,9 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
           <section className="admin-user-detail-section">
             <h3>开发者认证管理（{data.developers?.length || 0}）</h3>
             {data.developers && data.developers.length > 0 ? data.developers.map((d) => (
-              <div key={d.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 6 }}>
-                <span><strong>{d.display_name}</strong> · {d.verified ? "已认证" : "未认证"}</span>
-                <div style={{ display: "flex", gap: 6 }}>
+              <div key={d.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}><strong>{d.display_name}</strong> · {d.verified ? "已认证" : "未认证"}</span>
+                <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
                   <button
                     type="button"
                     className="soft-button"
@@ -1228,7 +1228,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
           <section className="admin-user-detail-section">
             <h3>最近审计日志（{data.audits?.length || 0}）</h3>
             {data.audits && data.audits.length > 0 ? data.audits.slice(0, 15).map((ev) => (
-              <div key={ev.id} style={{ fontSize: 12, color: "var(--muted)", borderTop: "1px solid var(--line)", paddingTop: 5 }}>
+              <div key={ev.id} style={{ fontSize: 12, color: "var(--muted)", borderTop: "1px solid var(--line)", paddingTop: 6, lineHeight: 1.55, overflowWrap: "anywhere", wordBreak: "break-word" }}>
                 <strong>{ev.action}</strong> · {ev.target_type} ({ev.target_id.slice(0, 8)}…) {ev.reason ? `· ${ev.reason}` : ""} · {new Date(ev.created_at).toLocaleString("zh-CN")}
               </div>
             )) : <small style={{ color: "var(--muted)" }}>暂无审计日志</small>}

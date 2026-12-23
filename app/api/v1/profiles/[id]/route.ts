@@ -12,11 +12,14 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (!UUID.test(id)) throw new ApiError(400, "用户编号无效");
     const { data: profile, error: profileError } = await db
       .from("profiles")
-      .select("id,nickname,bio,avatar_url,cover_url,cover_meta,show_bookmarks")
+      .select("id,nickname,bio,avatar_url,cover_url,cover_meta,show_bookmarks,pinned_post_ids")
       .eq("id", id)
       .maybeSingle();
     dbError(profileError);
     if (!profile) throw new ApiError(404, "用户不存在");
+    const pinnedPostIds: string[] = Array.isArray((profile as { pinned_post_ids?: unknown }).pinned_post_ids)
+      ? ((profile as { pinned_post_ids: unknown[] }).pinned_post_ids.map((v) => String(v)).filter(Boolean))
+      : [];
 
     const [details, posts, bookmarks, likes, badges] = await Promise.all([
       db.from("profile_attributes").select("attribute,value,is_public").eq("user_id", id).eq("is_public", true),
@@ -44,13 +47,39 @@ export async function GET(req: NextRequest, { params }: Params) {
     ]);
     dbError(savedPosts.error); dbError(likedPosts.error);
     const published = (posts.data || []) as unknown as LibraryRow[];
+    // 补全未落入最新 30 篇的已固定作品，确保置顶始终生效
+    const publishedIdSet = new Set(published.map((row) => String(row.id)));
+    const missingPinnedIds = pinnedPostIds.filter((pid) => !publishedIdSet.has(pid));
+    if (missingPinnedIds.length) {
+      const { data: extraPinned } = await db
+        .from("posts")
+        .select(libraryFields)
+        .eq("author_id", id)
+        .eq("status", "published")
+        .in("id", missingPinnedIds);
+      if (extraPinned?.length) {
+        published.push(...(extraPinned as unknown as LibraryRow[]));
+      }
+    }
     const saved = (savedPosts.data || []) as unknown as LibraryRow[];
     const liked = (likedPosts.data || []) as unknown as LibraryRow[];
-    const [publishedItems, savedItems, likedItems] = await Promise.all([
+    const [publishedItemsRaw, savedItems, likedItems] = await Promise.all([
       attachAuthorBadges(db, await presentMany(db, published)),
       attachAuthorBadges(db, await presentMany(db, saved)),
       attachAuthorBadges(db, await presentMany(db, liked)),
     ]);
+    // 将固定作品按 pinned_post_ids 顺序置顶，并附加 pinned 标记
+    const pinnedRank = new Map(pinnedPostIds.map((pid, idx) => [pid, idx]));
+    const publishedItems = [...publishedItemsRaw]
+      .map((item) => ({ ...item, pinned: pinnedRank.has(String(item.cloudId || item.id)) }))
+      .sort((a, b) => {
+        const ra = pinnedRank.get(String(a.cloudId || a.id));
+        const rb = pinnedRank.get(String(b.cloudId || b.id));
+        if (ra !== undefined && rb !== undefined) return ra - rb;
+        if (ra !== undefined) return -1;
+        if (rb !== undefined) return 1;
+        return 0;
+      });
     const byId = new Map(savedItems.map((item) => [item.cloudId, item]));
     const orderedBookmarks = bookmarkIds.flatMap((postId) => byId.has(postId) ? [byId.get(postId)!] : []);
     const likedById = new Map(likedItems.map((item) => [item.cloudId, item]));
@@ -60,6 +89,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       : []);
     return {
       profile,
+      pinnedPostIds,
       badges: (badges.data || []).map((row) => ({ ...row.profile_badge_types, awardedAt: row.granted_at })),
       details: details.data || [],
       posts: publishedItems,

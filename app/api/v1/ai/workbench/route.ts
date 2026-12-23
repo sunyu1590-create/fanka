@@ -5,7 +5,7 @@ import { markdownPreservationIssues } from "@/lib/markdown-preservation.mjs";
 import { completeAiChat } from "@/lib/server/ai-provider";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
-import { resolveMemberBenefits } from "@/lib/server/member-benefits";
+import { consumeMemberAiCredits, refundMemberAiCredits, resolveMemberBenefits } from "@/lib/server/member-benefits";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -105,6 +105,20 @@ export async function POST(req: NextRequest) {
     if (quotaError) throw new ApiError(503, "AI 调用额度校验失败，请稍后重试");
     if (!allowed) throw new ApiError(429, "AI 请求太频繁了，请稍后再试；每分钟最多 4 次，每日最多 60 次");
 
+    // 真实扣减账号 AI 创作额度（单模型扣 1 次，多模型对比按模型数扣减；上游失败自动退回）
+    const creditCost = requestedModels.length > 1 ? requestedModels.length : 1;
+    const creditCheck = await consumeMemberAiCredits(db, user!.id, creditCost);
+    if (!creditCheck.ok) {
+      const rem = creditCheck.aiCredits.remaining;
+      throw new ApiError(
+        403,
+        rem <= 0
+          ? "本月 AI 创作额度已用完，请升级会员或联系管理员补充额度包"
+          : `当前剩余 AI 创作额度不足（剩余 ${rem} 次，本次需要 ${creditCost} 次）`,
+      );
+    }
+    let finalAiCredits = creditCheck.aiCredits;
+
     const purpose = mode === "markdown" ? "markdown" : mode === "title" ? "title" : "polish";
     // 推理模型会先消耗一轮推理 token；给足额度，避免正文被截成空字符串。
     const maxTokens = mode === "markdown" ? 4000 : mode === "polish" ? 3000 : mode === "continue" ? 2000 : 1000;
@@ -116,26 +130,39 @@ export async function POST(req: NextRequest) {
     ];
 
     if (requestedModels.length > 1) {
-      const settled = await Promise.allSettled(
-        requestedModels.map(async (modelId) => {
-          const res = await completeAiChat({
-            purpose,
-            model: modelId,
-            maxTokens,
-            temperature: 0.7,
-            messages: chatMessages,
-          });
-          const preservationIssues = mode === "markdown" && content ? markdownPreservationIssues(content, res.output) : [];
-          return {
-            model: res.model,
-            label: modelLabelMap[modelId] || res.model,
-            output: res.output,
-            warning: preservationIssues.length ? `检测到${preservationIssues.join("、")}，替换前请核对。` : undefined,
-            requestId: res.requestId,
-            usage: { inputTokens: res.inputTokens, outputTokens: res.outputTokens, elapsedMs: res.elapsedMs },
-          };
-        }),
-      );
+      let settled: PromiseSettledResult<{
+        model: string;
+        label: string;
+        output: string;
+        warning: string | undefined;
+        requestId: string;
+        usage: { inputTokens: number; outputTokens: number; elapsedMs: number };
+      }>[];
+      try {
+        settled = await Promise.allSettled(
+          requestedModels.map(async (modelId) => {
+            const res = await completeAiChat({
+              purpose,
+              model: modelId,
+              maxTokens,
+              temperature: 0.7,
+              messages: chatMessages,
+            });
+            const preservationIssues = mode === "markdown" && content ? markdownPreservationIssues(content, res.output) : [];
+            return {
+              model: res.model,
+              label: modelLabelMap[modelId] || res.model,
+              output: res.output,
+              warning: preservationIssues.length ? `检测到${preservationIssues.join("、")}，替换前请核对。` : undefined,
+              requestId: res.requestId,
+              usage: { inputTokens: res.inputTokens, outputTokens: res.outputTokens, elapsedMs: res.elapsedMs },
+            };
+          }),
+        );
+      } catch (err) {
+        await refundMemberAiCredits(user!.id, creditCost);
+        throw err;
+      }
 
       const results = settled.map((item, idx) => {
         const modelId = requestedModels[idx];
@@ -150,6 +177,16 @@ export async function POST(req: NextRequest) {
           error: item.reason instanceof Error ? item.reason.message : "该模型暂时响应失败",
         };
       });
+      const succeededCount = results.filter((r) => r.output.trim()).length;
+      if (succeededCount < creditCost) {
+        const refundCount = creditCost - succeededCount;
+        await refundMemberAiCredits(user!.id, refundCount);
+        finalAiCredits = {
+          ...finalAiCredits,
+          used: Math.max(0, finalAiCredits.used - refundCount),
+          remaining: finalAiCredits.remaining + refundCount,
+        };
+      }
       const primary = results.find((r) => r.output.trim());
       if (!primary) throw new ApiError(502, results[0]?.error || "多模型均未返回可用结果，请重试");
 
@@ -162,16 +199,23 @@ export async function POST(req: NextRequest) {
         requestId: primary.requestId,
         model: primary.model,
         usage: primary.usage,
+        aiCredits: finalAiCredits,
       };
     }
 
-    const result = await completeAiChat({
-      purpose,
-      model: requestedModels[0],
-      maxTokens,
-      temperature: 0.7,
-      messages: chatMessages,
-    });
+    let result;
+    try {
+      result = await completeAiChat({
+        purpose,
+        model: requestedModels[0],
+        maxTokens,
+        temperature: 0.7,
+        messages: chatMessages,
+      });
+    } catch (err) {
+      await refundMemberAiCredits(user!.id, creditCost);
+      throw err;
+    }
     const output = result.output;
     const preservationIssues = mode === "markdown" && content ? markdownPreservationIssues(content, output) : [];
     return {
@@ -183,6 +227,7 @@ export async function POST(req: NextRequest) {
       requestId: result.requestId,
       model: result.model,
       usage: { inputTokens: result.inputTokens, outputTokens: result.outputTokens, elapsedMs: result.elapsedMs },
+      aiCredits: finalAiCredits,
     };
   });
 }

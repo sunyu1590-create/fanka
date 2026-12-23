@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.4",
+    date: "2026.12.23",
+    notes: [
+      { category: "问题修复", text: "统一 AI 创作额度单源真相：自动按后台配置向 Pro/Plus 会员同步月度基础额度并叠加加油包，前台会员中心与福利中心实时展示余量，并在 AI 工作台接口实现原子扣减与失败自动退回" },
+      { category: "问题修复", text: "修复「主页作品固定」点击「管理固定」无反应且置顶不生效的问题：补齐交互式固定作品选择弹窗，个人主页作品列表实时按固定顺序置顶并展示「置顶」徽标" },
+      { category: "体验优化", text: "网页端与管理后台全量切换为标准 iOS HIG 开关（51×31px 轨道、27×27px 纯白拇指与按压微拉伸）与按钮按压反馈（参考开源项目 Konsta UI / MIT，已收录至开源致谢），并彻底修复管理后台「审核应用」移动端右侧裁切" },
+      { category: "问题修复", text: "优化网页端视频流连点点赞防误触逻辑，快速连续点击不再误触发暂停/播放" },
+    ],
+  },
+  {
     version: "2.90.3",
     date: "2026.12.23",
     notes: [

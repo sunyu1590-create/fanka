@@ -263,17 +263,23 @@ export default function PublicProfile({
     : section === "bookmarks" ? "还没有公开收藏。"
     : section === "likes" ? "还没有公开点赞。" : "还没有创建合集。";
 
-  const renderProfilePost = (post: ApiPost) => <button type="button" className={`public-profile-post${gridMedia(post) || post.video ? " has-image" : " is-text-only"}`} key={`${section}-${post.id}`} onClick={() => onSelectPost(post.id)}>
-    {(gridMedia(post) || post.video) && <ProfileMedia post={post} layout={layout} />}
-    <span className="public-profile-post-copy">
-      <span className="public-profile-post-title">{post.title || "未命名内容"}</span>
-      <small>
-        {section === "bookmarks" ? "收藏于 " : section === "likes" ? "点赞于 " : "发布于 "}
-        {shortDate(section === "likes" ? post.likedAt : post.date)}
-      </small>
-    </span>
-    {section === "likes" && <Heart size={12} aria-hidden="true" />}
-  </button>;
+  const renderProfilePost = (post: ApiPost) => {
+    const isPinned = section === "posts" && Boolean((post as ApiPost & { pinned?: boolean }).pinned);
+    return <button type="button" className={`public-profile-post${gridMedia(post) || post.video ? " has-image" : " is-text-only"}`} key={`${section}-${post.id}`} onClick={() => onSelectPost(post.id)}>
+      {(gridMedia(post) || post.video) && <ProfileMedia post={post} layout={layout} />}
+      <span className="public-profile-post-copy">
+        <span className="public-profile-post-title">
+          {isPinned ? <span style={{ display: "inline-flex", alignItems: "center", padding: "1px 6px", marginRight: 6, borderRadius: 999, fontSize: 10.5, fontWeight: 600, background: "rgba(212, 180, 117, 0.18)", color: "#D4B475", border: "1px solid rgba(212, 180, 117, 0.38)", verticalAlign: "1px" }}>置顶</span> : null}
+          {post.title || "未命名内容"}
+        </span>
+        <small>
+          {section === "bookmarks" ? "收藏于 " : section === "likes" ? "点赞于 " : "发布于 "}
+          {shortDate(section === "likes" ? post.likedAt : post.date)}
+        </small>
+      </span>
+      {section === "likes" && <Heart size={12} aria-hidden="true" />}
+    </button>;
+  };
 
   const facts = attributes.filter((item) => item.value).length ? (
     <div className="profile-hero-facts" aria-label="公开资料">

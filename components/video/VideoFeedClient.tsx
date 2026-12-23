@@ -1584,12 +1584,12 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     }
                     const now = Date.now();
                     const prevTap = lastTapRef.current;
-                    if (prevTap && prevTap.id === item.id && now - prevTap.time < 260) {
+                    if (prevTap && prevTap.id === item.id && now - prevTap.time < 340) {
                       if (singleTapTimerRef.current !== null) {
                         window.clearTimeout(singleTapTimerRef.current);
                         singleTapTimerRef.current = null;
                       }
-                      lastTapRef.current = null;
+                      lastTapRef.current = { id: item.id, time: now };
                       setHeartPulseKey({ id: item.id, seq: now });
                       if (!likedMap[item.id]) void handleToggleLike(item);
                       return;

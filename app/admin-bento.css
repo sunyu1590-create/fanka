@@ -2398,9 +2398,9 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   .admin-shell .community-badge-create > div > label {
     width: 100% !important;
   }
-  .admin-shell .membership-extras-form-row input,
-  .admin-shell .community-badge-editor input:not([type="color"]),
-  .admin-shell .community-badge-create input:not([type="color"]) {
+  .admin-shell .membership-extras-form-row input:not([type="checkbox"]):not([type="radio"]),
+  .admin-shell .community-badge-editor input:not([type="color"]):not([type="checkbox"]):not([type="radio"]),
+  .admin-shell .community-badge-create input:not([type="color"]):not([type="checkbox"]):not([type="radio"]) {
     width: 100% !important;
   }
   .admin-shell .sc-locate {
@@ -2510,55 +2510,66 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
    4) 骨架屏、统一空状态、等宽数字、悬浮批量条、一键复制编号
    ========================================================================== */
 
-/* 1. iOS 胶囊开关（全局覆盖配置/启用类 checkbox，排除批量多选 .ab-batch-check） */
+/* 1. Konsta UI (MIT) 标准 iOS HIG 开关（51×31px 轨道 / 27×27px 拇指 / 按压微拉伸，排除批量多选 .ab-batch-check） */
 .admin-shell input[type="checkbox"]:not(.ab-batch-check) {
   -webkit-appearance: none !important;
   appearance: none !important;
   position: relative !important;
   display: inline-flex !important;
   align-items: center !important;
+  flex: none !important;
   flex-shrink: 0 !important;
-  width: 44px !important;
-  min-width: 44px !important;
-  max-width: 44px !important;
-  height: 26px !important;
+  box-sizing: border-box !important;
+  width: 51px !important;
+  min-width: 51px !important;
+  max-width: 51px !important;
+  height: 31px !important;
+  min-height: 31px !important;
+  max-height: 31px !important;
   padding: 0 !important;
   margin: 0 !important;
   border-radius: 999px !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  background: rgba(255, 255, 255, 0.10) !important;
+  border: 0 !important;
+  background: rgba(120, 120, 128, 0.36) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
   cursor: pointer !important;
   vertical-align: middle !important;
-  transition: background-color 0.24s cubic-bezier(0.32, 0.72, 0, 1),
-              border-color 0.24s cubic-bezier(0.32, 0.72, 0, 1),
-              box-shadow 0.24s ease !important;
+  -webkit-tap-highlight-color: transparent !important;
+  transition: background-color 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+              box-shadow 0.28s cubic-bezier(0.32, 0.72, 0, 1) !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check)::after {
   content: "" !important;
   position: absolute !important;
   top: 2px !important;
   left: 2px !important;
-  width: 20px !important;
-  height: 20px !important;
+  width: 27px !important;
+  height: 27px !important;
   border-radius: 999px !important;
-  background: #F5F6FA !important;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42), 0 0 1px rgba(0, 0, 0, 0.24) !important;
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  background: #FFFFFF !important;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22), 0 3px 1px rgba(0, 0, 0, 0.08) !important;
+  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+              width 0.18s cubic-bezier(0.32, 0.72, 0, 1) !important;
+}
+.admin-shell input[type="checkbox"]:not(.ab-batch-check):active:not(:disabled)::after {
+  width: 31px !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):checked {
-  background: #3FD19C !important;
-  border-color: rgba(63, 209, 156, 0.85) !important;
-  box-shadow: 0 0 12px rgba(63, 209, 156, 0.28) !important;
+  background: #34C759 !important;
+  box-shadow: inset 0 0 0 1px rgba(52, 199, 89, 0.5) !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):checked::after {
-  transform: translateX(18px) !important;
+  transform: translateX(20px) !important;
+}
+.admin-shell input[type="checkbox"]:not(.ab-batch-check):checked:active:not(:disabled)::after {
+  transform: translateX(16px) !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):disabled {
   opacity: 0.45 !important;
   cursor: not-allowed !important;
 }
 .admin-shell input[type="checkbox"]:not(.ab-batch-check):focus-visible {
-  outline: 2px solid rgba(63, 209, 156, 0.65) !important;
+  outline: 2px solid rgba(52, 199, 89, 0.65) !important;
   outline-offset: 2px !important;
 }
 
@@ -2567,8 +2578,7 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
 .admin-shell .membership-extras-panel input[type="checkbox"]:not(.ab-batch-check):checked,
 .admin-shell .membership-order-verify input[type="checkbox"]:not(.ab-batch-check):checked {
   background: #D4B475 !important;
-  border-color: rgba(212, 180, 117, 0.90) !important;
-  box-shadow: 0 0 12px rgba(212, 180, 117, 0.30) !important;
+  box-shadow: inset 0 0 0 1px rgba(212, 180, 117, 0.55) !important;
 }
 
 /* 批量多选复选框（保持精致 OLED 圆角方框，与配置开关明确区分） */
@@ -2915,6 +2925,55 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
     padding: 9px 10px !important;
     border-radius: 13px !important;
   }
+  .admin-shell .admin-user-detail-section {
+    max-width: 100% !important;
+    overflow: hidden !important;
+  }
+  .admin-shell .admin-campaign-meta-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .admin-shell .admin-campaign-task-row {
+    grid-template-columns: minmax(0, 1fr) 74px 80px auto !important;
+    padding: 10px !important;
+    border-radius: 13px !important;
+    background: rgba(255, 255, 255, 0.03) !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+  }
+  .admin-shell .admin-campaign-task-title {
+    grid-column: 1 / -1 !important;
+  }
+}
+
+/* 审核应用 · 生态足迹活动配置响应式网格（桌面端多列，移动端防裁切） */
+.admin-shell .admin-campaign-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.admin-shell .admin-campaign-meta-grid > label {
+  min-width: 0;
+}
+.admin-shell .admin-campaign-meta-grid input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.admin-shell .admin-campaign-task-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 2fr) 118px 72px 86px auto;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.admin-shell .admin-campaign-task-row > * {
+  min-width: 0;
+}
+/* Konsta UI (MIT) iOS 按钮按压微反馈 */
+.admin-shell button:not(:disabled):active {
+  transform: scale(0.97);
+}
+.admin-shell button {
+  transition: transform 0.14s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
 }
 
 @media (min-width: 1024px) {

@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -289,6 +291,8 @@ fun VideoFeedScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var fsControlsVisible by remember { mutableStateOf(true) }
     var cleanMode by remember { mutableStateOf(false) }
+    var pendingSingleTapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var comboLikeUntilMs by remember { mutableLongStateOf(0L) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var zoomOffset by remember { mutableStateOf(Offset.Zero) }
     var scrubbing by remember { mutableStateOf(false) }
@@ -754,20 +758,44 @@ fun VideoFeedScreen(
                                             val tapPos = down.position
                                             val distFromLast = (tapPos - lastTapPos).getDistance()
                                             if (isFullscreen) {
+                                                pendingSingleTapJob?.cancel()
+                                                pendingSingleTapJob = null
                                                 fsControlsVisible = !fsControlsVisible
-                                            } else if (now - lastTapMs < 280L && distFromLast < 220f) {
+                                            } else if (now <= comboLikeUntilMs) {
+                                                // 连点点赞锁定窗（450ms）：连续快速点击直接刷爱心，绝不误触暂停/播放
+                                                pendingSingleTapJob?.cancel()
+                                                pendingSingleTapJob = null
                                                 lastTapMs = now
                                                 lastTapPos = tapPos
+                                                comboLikeUntilMs = now + 450L
+                                                spawnHeartBurst(tapPos)
+                                                performConfirmHaptic()
+                                                if (entry.id !in likedIds) onLike(entry)
+                                            } else if (now - lastTapMs < 280L && distFromLast < 260f) {
+                                                // 第二击到达：取消待执行的单击播停，触发跟手彩色爱心并进入连点锁定期
+                                                pendingSingleTapJob?.cancel()
+                                                pendingSingleTapJob = null
+                                                lastTapMs = now
+                                                lastTapPos = tapPos
+                                                comboLikeUntilMs = now + 450L
                                                 spawnHeartBurst(tapPos)
                                                 performConfirmHaptic()
                                                 if (entry.id !in likedIds) onLike(entry)
                                             } else {
+                                                // 第一击：延迟 240ms 再执行播停，给双击/连点留出判定期
                                                 lastTapMs = now
                                                 lastTapPos = tapPos
-                                                performTickHaptic()
-                                                controller.togglePlayPause()
+                                                pendingSingleTapJob?.cancel()
+                                                pendingSingleTapJob = scope.launch {
+                                                    delay(240L)
+                                                    pendingSingleTapJob = null
+                                                    performTickHaptic()
+                                                    controller.togglePlayPause()
+                                                }
                                             }
                                         } else if (!movedTooFar && !isMultiTouch && zoomScale <= 1.02f) {
+                                            pendingSingleTapJob?.cancel()
+                                            pendingSingleTapJob = null
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             isHolding2x = true
                                             try {
@@ -854,6 +882,12 @@ fun VideoFeedScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 17.dp),
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                // 拦截右侧操作栏按钮间隙的误触点击，防止穿透到底层播放器触发暂停/播放
+                            },
                         ) {
                             val avatarSz = if (isCompactHeight) 42.dp else 52.dp
                             Box(
@@ -2488,6 +2522,8 @@ private fun VideoRailCleanButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 3.dp),
         modifier = Modifier
+            .widthIn(min = 44.dp)
+            .heightIn(min = 44.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

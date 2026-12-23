@@ -44,6 +44,10 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(220, "2026.12.23", listOf(
+        "修复视频流快速连续点赞时偶发误触暂停/播放控件的问题：引入 240ms 单击防抖、450ms 连点爱心锁定窗、右侧操作栏间隙防穿透拦截与 44dp 触控热区",
+        "同步服务端 AI 创作额度单源校验与真实扣减、主页作品固定置顶弹窗与主页置顶排序，并在「第三方许可与开源声明」补充 Konsta UI（MIT）致谢",
+    )),
     NativeRelease(219, "2026.12.23", listOf(
         "视频流交互全面升级至抖音级体验：双击屏幕跟手位置弹出彩色漂浮爱心与 8 向微粒爆发（每次随机不重复配色、支持连点并发）、补齐分级触觉震动反馈、右侧点赞/收藏弹性回弹与滚动计数",
         "修复视频流底部评论输入框高度高于发送键的问题（精确对齐 40dp，支持多行平滑增高），并改用 settledPage 切流彻底消除下滑时上一条封面短暂回闪",
@@ -722,6 +726,10 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
 
 • Dagger Hilt / Room / Paging 3 / Retrofit / OkHttp / Kotlin Coroutines — Apache License 2.0
   依赖注入、本地数据库缓存、分页与网络通信基础组件。
+
+• Konsta UI — MIT License
+  https://github.com/konstaui/konsta
+  网页端与管理后台标准 iOS HIG 开关及按钮交互规范参考。
         """.trimIndent()
         val bundled = listOf(
             "OPPO Sans 4.0 字体许可" to R.raw.oppo_sans_4_0_license,
