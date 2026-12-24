@@ -97,10 +97,13 @@ async function probeVideo(filePath: string): Promise<VideoProbe> {
 
 export const MAX_COMPRESSED_VIDEO_BYTES = 40 * 1024 * 1024;
 export const MAX_RAW_VIDEO_BYTES = 200 * 1024 * 1024;
+export const MAX_APP_MOTION_MP4_BYTES = 10 * 1024 * 1024;
+
+export type SupportedVideoInputExt = "mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v" | "3gp" | "ogv" | "gif";
 
 export function computeTargetVideoBitrateKbps(durationSec: number | null | undefined, maxBytes = MAX_COMPRESSED_VIDEO_BYTES, audioKbps = 64): number {
   if (!durationSec || !Number.isFinite(durationSec) || durationSec <= 0) return 1100;
-  // 留 12% 容器与码率波动余量，确保长时间视频也严格压入 ≤ 40 MB
+  // 留 12% 容器与码率波动余量，确保长时间视频也严格压入目标上限
   const totalKbps = Math.floor((maxBytes * 8 * 0.88) / (durationSec * 1000));
   return Math.max(200, Math.min(1400, totalKbps - audioKbps));
 }
@@ -118,6 +121,109 @@ export type VideoCompressionResult = {
 };
 
 /**
+ * 应用中心展示槽位动图/短视频压制管线（支持 GIF / MP4 / MOV / WebM / MKV / AVI 等全格式）：
+ * 统一转码为 H.264 + yuv420p + 无音轨 + faststart 的轻量循环 MP4（限宽 1080px、≤24fps、最长 30s、目标 ≤10 MB）。
+ */
+export async function compressAppMotionToMp4(
+  source: Buffer,
+  inputExt: SupportedVideoInputExt,
+): Promise<VideoCompressionResult> {
+  const originalBytes = source.byteLength;
+  if (!(await isFfmpegAvailable())) {
+    throw new Error("服务端暂未启用转码组件，无法处理该动图/视频格式");
+  }
+  const token = crypto.randomUUID();
+  const safeExt = inputExt.replace(/[^a-z0-9]/gi, "") || "mp4";
+  const inPath = path.join(os.tmpdir(), `heika-amin-${token}.${safeExt}`);
+  const outPath = path.join(os.tmpdir(), `heika-amout-${token}.mp4`);
+  const posterPath = path.join(os.tmpdir(), `heika-amposter-${token}.webp`);
+
+  try {
+    await writeFile(inPath, source);
+    const meta = await probeVideo(inPath);
+    const args = [
+      "-y",
+      "-threads", FFMPEG_THREADS,
+      "-i", inPath,
+      "-t", "30",
+      "-an",
+      "-vf", "scale='min(1080,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+      "-r", "24",
+      "-g", "48",
+      "-keyint_min", "48",
+      "-sc_threshold", "0",
+      "-c:v", "libx264",
+      "-preset", "superfast",
+      "-crf", "26",
+      "-maxrate", "1200k",
+      "-bufsize", "2400k",
+      "-pix_fmt", "yuv420p",
+      "-map_metadata", "-1",
+      "-movflags", "+faststart",
+      outPath,
+    ];
+    await withFfmpegSlot(() => execFileAsync("ffmpeg", args, { timeout: 180_000, maxBuffer: 4 * 1024 * 1024 }));
+    let outBuffer = await readFile(outPath);
+
+    if (outBuffer.byteLength > MAX_APP_MOTION_MP4_BYTES) {
+      const pass2 = [
+        "-y",
+        "-threads", FFMPEG_THREADS,
+        "-i", inPath,
+        "-t", "30",
+        "-an",
+        "-vf", "scale='min(720,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+        "-r", "20",
+        "-g", "40",
+        "-c:v", "libx264",
+        "-preset", "superfast",
+        "-crf", "31",
+        "-maxrate", "700k",
+        "-bufsize", "1400k",
+        "-pix_fmt", "yuv420p",
+        "-map_metadata", "-1",
+        "-movflags", "+faststart",
+        outPath,
+      ];
+      await withFfmpegSlot(() => execFileAsync("ffmpeg", pass2, { timeout: 180_000, maxBuffer: 4 * 1024 * 1024 }));
+      outBuffer = await readFile(outPath);
+    }
+
+    const finalMeta = await probeVideo(outPath);
+    let posterBuffer: Buffer | null = null;
+    try {
+      await execFileAsync(
+        "ffmpeg",
+        ["-y", "-ss", "0", "-i", outPath, "-vframes", "1", "-vf", "scale='min(960,iw)':-2", "-c:v", "libwebp", "-quality", "80", posterPath],
+        { timeout: 15_000, maxBuffer: 2 * 1024 * 1024 },
+      );
+      const buf = await readFile(posterPath);
+      if (buf.byteLength > 0) posterBuffer = buf;
+    } catch {
+      posterBuffer = null;
+    }
+
+    return {
+      buffer: outBuffer,
+      ext: "mp4",
+      mimeType: "video/mp4",
+      originalBytes,
+      finalBytes: outBuffer.byteLength,
+      compressed: outBuffer.byteLength < originalBytes || inputExt !== "mp4",
+      width: finalMeta.width ?? meta.width,
+      height: finalMeta.height ?? meta.height,
+      posterBuffer,
+    };
+  } finally {
+    await Promise.all([
+      unlink(inPath).catch(() => undefined),
+      unlink(outPath).catch(() => undefined),
+      unlink(posterPath).catch(() => undefined),
+    ]);
+  }
+}
+
+/**
  * 高效服务端视频压制管线（支持最大 200 MB 原片、时长不限，目标压入 ≤ 40 MB）：
  * 1. 若视频已是 H.264/AAC、≤1280px、≤40 MB 且码率低于 900kbps，仅做 faststart 封装避免二次损耗；
  * 2. 否则按时长动态计算目标码率上限，使用 libx264 medium + CRF 28 + yuv420p + 30fps + AAC 64k + faststart；
@@ -126,15 +232,16 @@ export type VideoCompressionResult = {
  */
 export async function compressUploadedVideo(
   source: Buffer,
-  inputExt: "mp4" | "webm",
+  inputExt: SupportedVideoInputExt,
 ): Promise<VideoCompressionResult> {
   const originalBytes = source.byteLength;
+  const fallbackExt: "mp4" | "webm" = inputExt === "webm" ? "webm" : "mp4";
   const fallbackMime: "video/mp4" | "video/webm" = inputExt === "webm" ? "video/webm" : "video/mp4";
 
   if (!(await isFfmpegAvailable())) {
     return {
       buffer: source,
-      ext: inputExt,
+      ext: fallbackExt,
       mimeType: fallbackMime,
       originalBytes,
       finalBytes: originalBytes,
@@ -247,7 +354,7 @@ export async function compressUploadedVideo(
       outBuffer = await readFile(outPath);
     }
 
-    const useOutput = outBuffer.byteLength > 0 && (outBuffer.byteLength < originalBytes || alreadyCompact);
+    const useOutput = outBuffer.byteLength > 0 && (outBuffer.byteLength < originalBytes || alreadyCompact || (inputExt !== "mp4" && inputExt !== "webm"));
     if (!useOutput) {
       let fallbackBuffer = source;
       if (inputExt === "mp4") {
@@ -272,7 +379,7 @@ export async function compressUploadedVideo(
       const posterBuffer = await extractPoster(inPath, meta.durationSec);
       return {
         buffer: fallbackBuffer,
-        ext: inputExt,
+        ext: fallbackExt,
         mimeType: fallbackMime,
         originalBytes,
         finalBytes: fallbackBuffer.byteLength,
@@ -291,7 +398,7 @@ export async function compressUploadedVideo(
       mimeType: "video/mp4",
       originalBytes,
       finalBytes: outBuffer.byteLength,
-      compressed: outBuffer.byteLength < originalBytes,
+      compressed: outBuffer.byteLength < originalBytes || inputExt !== "mp4",
       width: finalMeta.width ?? meta.width,
       height: finalMeta.height ?? meta.height,
       posterBuffer,
@@ -299,7 +406,7 @@ export async function compressUploadedVideo(
   } catch {
     return {
       buffer: source,
-      ext: inputExt,
+      ext: fallbackExt,
       mimeType: fallbackMime,
       originalBytes,
       finalBytes: originalBytes,

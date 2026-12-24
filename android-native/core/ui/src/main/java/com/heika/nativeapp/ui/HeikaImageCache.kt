@@ -4,6 +4,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import coil3.ImageLoader
+import coil3.asImage
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -144,9 +145,10 @@ fun heikaThumbnailRequest(
     maxWidth: Int = 480,
     maxHeight: Int = 720,
     crossfadeMs: Int = 0,
+    thumbHash: String? = null,
 ): ImageRequest {
     val key = imageCacheKey(postId, uri, variant)
-    return ImageRequest.Builder(context)
+    val builder = ImageRequest.Builder(context)
         .data(uri)
         .size(maxWidth, maxHeight)
         .scale(Scale.FIT)
@@ -156,7 +158,10 @@ fun heikaThumbnailRequest(
         .memoryCachePolicy(CachePolicy.ENABLED)
         .diskCachePolicy(CachePolicy.ENABLED)
         .crossfade(crossfadeMs)
-        .build()
+    ThumbHashDecoder.decodeToBitmap(thumbHash)?.let { placeholderBitmap ->
+        builder.placeholder(placeholderBitmap.asImage())
+    }
+    return builder.build()
 }
 
 /** 小尺寸封面图请求（排行项、搜索行、相关推荐、合集卡片等）。 */

@@ -66,7 +66,14 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(6, 7, 9, .16), transparent 42%, rgba(6, 7, 9, .34));
+  background: linear-gradient(
+    180deg,
+    rgba(6, 7, 9, .18) 0%,
+    transparent 34%,
+    color-mix(in srgb, var(--bg, #0b0c0f) 38%, transparent) 72%,
+    color-mix(in srgb, var(--bg, #0b0c0f) 92%, transparent) 92%,
+    var(--bg, #0b0c0f) 100%
+  );
 }
 
 .profile-hero-cover.has-cover { cursor: grab; }

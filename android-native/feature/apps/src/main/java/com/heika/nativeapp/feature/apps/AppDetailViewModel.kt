@@ -53,17 +53,27 @@ class AppDetailViewModel @Inject constructor(
 
     fun load(slug: String) {
         if (slug.isBlank()) return
+        val cacheKey = "detail_$slug"
         viewModelScope.launch(HeikaCoroutineGuard) {
+            val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                local.readCachedJson(cacheKey)?.let(repo::parseAppDetailJson)
+            }
+            val sameLoaded = _state.value.detail?.app?.slug == slug
+            val hasImmediate = sameLoaded || cached != null
             _state.update {
-                val sameLoaded = it.detail?.app?.slug == slug
+                val activeDetail = if (sameLoaded) it.detail else cached
+                val my = activeDetail?.myReview
                 it.copy(
-                    loading = !sameLoaded,
+                    loading = !hasImmediate,
                     slug = slug,
+                    detail = activeDetail ?: it.detail,
+                    reviewRating = my?.rating ?: it.reviewRating,
+                    reviewBody = my?.body ?: it.reviewBody,
                     installLater = slug in local.installLaterSlugs(),
                     error = null,
                 )
             }
-            runCatching { repo.detail(slug) }
+            runCatching { repo.detail(slug, onRawJson = { raw -> local.writeCachedJson(cacheKey, raw) }) }
                 .onSuccess { res ->
                     local.recordViewed(
                         slug = res.app.slug,
@@ -83,6 +93,7 @@ class AppDetailViewModel @Inject constructor(
                             reviewDesign = my?.design ?: 5,
                             reviewValue = my?.value ?: 5,
                             editingReview = false,
+                            error = null,
                         )
                     }
                     runCatching { repo.subscriptions() }.onSuccess { (slugs, _) ->
@@ -90,7 +101,9 @@ class AppDetailViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(loading = false, error = err.message ?: "应用详情加载失败") }
+                    if (!hasImmediate) {
+                        _state.update { it.copy(loading = false, error = err.message ?: "应用详情加载失败") }
+                    }
                 }
         }
     }

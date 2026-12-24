@@ -9,6 +9,7 @@ import AppsShell from "./AppsShell";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
 import { WelcomeAppsTourOverlay } from "@/components/WelcomeOnboarding";
 import { AppImage } from "./AppImage";
+import { isDirectVideoUrl } from "./AppGallery";
 import {
   IpArrowRight,
   IpCertified,
@@ -96,7 +97,23 @@ export default function AppsHomeClient() {
   const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
 
   const load = useCallback(async (cat: string) => {
-    setLoading(true);
+    const cacheKey = `heika-apps-home-swr-v1:${cat}`;
+    let hasCached = false;
+    try {
+      const raw = typeof window !== "undefined" ? window.localStorage.getItem(cacheKey) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as { enabled?: boolean; categories?: Category[]; sections?: HomeSection[] };
+        if (Array.isArray(parsed.sections) && parsed.sections.length > 0) {
+          hasCached = true;
+          setEnabled(parsed.enabled !== false);
+          if (Array.isArray(parsed.categories) && parsed.categories.length) setCategories(parsed.categories);
+          setSections(parsed.sections);
+          setLoading(false);
+        }
+      }
+    } catch { /* ignore storage parse error */ }
+
+    if (!hasCached) setLoading(true);
     setError("");
     try {
       const qs = new URLSearchParams({ view: "home" });
@@ -104,13 +121,21 @@ export default function AppsHomeClient() {
       const res = await cloudFetch(`/api/v1/apps?${qs.toString()}`, { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "应用中心加载失败");
-      setEnabled(json.data?.enabled !== false);
-      setCategories(json.data?.categories || []);
-      setSections(json.data?.sections || []);
+      const nextEnabled = json.data?.enabled !== false;
+      const nextCategories = json.data?.categories || [];
+      const nextSections = json.data?.sections || [];
+      setEnabled(nextEnabled);
+      setCategories(nextCategories);
+      setSections(nextSections);
       setGuestQuota(json.data?.guestQuota || null);
-      setHeroIdx(0);
+      if (!hasCached) setHeroIdx(0);
+      try {
+        if (typeof window !== "undefined" && nextSections.length > 0) {
+          window.localStorage.setItem(cacheKey, JSON.stringify({ enabled: nextEnabled, categories: nextCategories, sections: nextSections, cachedAt: Date.now() }));
+        }
+      } catch { /* ignore quota error */ }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "加载失败");
+      if (!hasCached) setError(e instanceof Error ? e.message : "加载失败");
     } finally {
       setLoading(false);
     }
@@ -464,16 +489,27 @@ export default function AppsHomeClient() {
 
             <section className="apc-scene-strip" aria-label="场景精选">
               {([
-                { label: "AI 效率", sub: "智能体与工作流", href: `/apps/discover?sort=featured${suffix ? "&app=1" : ""}` },
-                { label: "开源必备", sub: "透明可审计", href: `/apps/discover?openSource=1${suffix ? "&app=1" : ""}` },
-                { label: "即开即用", sub: "免装网页应用", href: `/apps/discover?channel=web_app${suffix ? "&app=1" : ""}` },
-                { label: "人气热榜", sub: "口碑精选排行", href: `/apps/discover?sort=popular${suffix ? "&app=1" : ""}` },
-              ] as const).map((sc) => (
-                <Link key={sc.label} href={sc.href} className="apc-scene-pill">
-                  <strong>{sc.label}</strong>
-                  <span>{sc.sub}</span>
-                </Link>
-              ))}
+                { label: "AI 效率", sub: "智能体与工作流", tone: "gold", Icon: IpSparkles, href: `/apps/discover?sort=featured${suffix ? "&app=1" : ""}` },
+                { label: "开源必备", sub: "透明可审计", tone: "emerald", Icon: IpCode, href: `/apps/discover?openSource=1${suffix ? "&app=1" : ""}` },
+                { label: "即开即用", sub: "免装网页应用", tone: "sky", Icon: IpEarth, href: `/apps/discover?channel=web_app${suffix ? "&app=1" : ""}` },
+                { label: "人气热榜", sub: "口碑精选排行", tone: "amber", Icon: IpStar, href: `/apps/discover?sort=popular${suffix ? "&app=1" : ""}` },
+              ] as const).map((sc) => {
+                const IconComp = sc.Icon;
+                return (
+                  <Link key={sc.label} href={sc.href} className={`apc-scene-pill is-${sc.tone}`}>
+                    <span className="apc-scene-wm" aria-hidden="true">
+                      <IconComp size={46} />
+                    </span>
+                    <div className="apc-scene-head">
+                      <span className="apc-scene-badge" aria-hidden="true">
+                        <IconComp size={13} />
+                      </span>
+                      <strong>{sc.label}</strong>
+                    </div>
+                    <span>{sc.sub}</span>
+                  </Link>
+                );
+              })}
             </section>
 
             {iconGridItems.length > 0 && (
@@ -588,7 +624,7 @@ export default function AppsHomeClient() {
                   ) : (
                     <div className="apps-rec-track">
                       {sec.items.map((item) => {
-                        const coverSrc = item.coverUrl || item.screenshots?.[0] || null;
+                        const coverSrc = [item.coverUrl, ...(item.screenshots || [])].find((u) => Boolean(u && !isDirectVideoUrl(u))) || null;
                         return (
                           <Link
                             key={item.id}

@@ -22,7 +22,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -49,7 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -156,64 +162,23 @@ fun AppsHomeScreen(
         out
     }
 
-    Column(
+    val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val statusBarTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val homeScrolled by remember(homeListState) {
+        androidx.compose.runtime.derivedStateOf {
+            homeListState.firstVisibleItemIndex > 0 || homeListState.firstVisibleItemScrollOffset > 28
+        }
+    }
+
+    Box(
         modifier = Modifier
-            .fillMaxSize().statusBarsPadding()
+            .fillMaxSize()
             .background(p.bg),
     ) {
-        // 顶部固定液态玻璃壳（不随内容滚动）
-        AppsShellHeader(
-            hazeState = hazeState,
-            showSearchButton = true,
-            onSearch = onOpenSearch,
-            onPublish = onOpenPublish,
-            onOpenCollections = { viewModel.openCollections() },
-            onBackToMain = onBackToMain,
-            onOpenMall = onOpenMall,
-        )
-
-        // 未登录访客每日限额提醒条
-        val guestQuota = state.guestQuota
-        var guestBannerDismissed by remember { mutableStateOf(false) }
-        if (guestQuota != null && !guestBannerDismissed) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(p.gold.copy(alpha = 0.12f))
-                    .border(0.8.dp, p.gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "游客每日可免费获取 ${guestQuota.limit} 款应用（剩余 ${guestQuota.remaining}/${guestQuota.limit} 次）",
-                        color = p.gold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "登录后解锁全部应用、完整分类与无限获取",
-                        color = p.ink2,
-                        fontSize = 11.sp,
-                    )
-                }
-                Text(
-                    "知道了",
-                    color = p.ink2,
-                    fontSize = 11.5.sp,
-                    modifier = Modifier.clickable { guestBannerDismissed = true }.padding(horizontal = 4.dp, vertical = 4.dp),
-                )
-            }
-        }
-
-        // 仅下方内容区域随滑动滚动（分类 Tab 随信息流一起上滑划走，顶部品牌栏保留固定）
+        // 底层沉浸式内容区：文字与卡片上滑可自然延伸至顶栏后方并被渐进模糊柔化
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .hazeSource(hazeState),
         ) {
             PullToRefreshBox(
@@ -222,13 +187,54 @@ fun AppsHomeScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
             LazyColumn(
+                state = homeListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = 0.dp,
+                    top = statusBarTop + 56.dp,
                     bottom = rememberAppsBottomContentPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // 未登录访客每日限额提醒条
+                val guestQuota = state.guestQuota
+                if (guestQuota != null) {
+                    item(key = "home-guest-quota") {
+                        var guestBannerDismissed by remember { mutableStateOf(false) }
+                        if (!guestBannerDismissed) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(p.gold.copy(alpha = 0.12f))
+                                    .border(0.8.dp, p.gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "游客每日可免费获取 ${guestQuota.limit} 款应用（剩余 ${guestQuota.remaining}/${guestQuota.limit} 次）",
+                                        color = p.gold,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        "登录后解锁全部应用、完整分类与无限获取",
+                                        color = p.ink2,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                Text(
+                                    "知道了",
+                                    color = p.ink2,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.clickable { guestBannerDismissed = true }.padding(horizontal = 4.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
                 // 分类 Tab + 筛选入口：放在信息流顶部，向上滑动时随信息流划走
                 item(key = "home-category-bar") {
                     Row(
@@ -394,13 +400,20 @@ fun AppsHomeScreen(
                             }
                         }
 
-                        // 5.0 场景精选快捷入口（移至常用应用之上，首屏直达）
+                        // 5.0 场景精选快捷入口（带专属图标徽章 + 右下角微光装饰水印）
                         item {
+                            data class SceneEntry(
+                                val title: String,
+                                val sub: String,
+                                val icon: androidx.compose.ui.graphics.vector.ImageVector,
+                                val accent: Color,
+                                val action: () -> Unit,
+                            )
                             val scenes = listOf(
-                                Triple("AI 效率", "智能体与工作流") { onOpenDiscover("", "", "featured", false, "") },
-                                Triple("开源必备", "透明可审计") { onOpenDiscover("", "", "latest", true, "") },
-                                Triple("即开即用", "免装网页应用") { onOpenDiscover("", "", "latest", false, "web_app") },
-                                Triple("人气热榜", "口碑精选排行") { onOpenDiscover("", "", "popular", false, "") },
+                                SceneEntry("AI 效率", "智能体与工作流", HeikaIcons.Sparkles, Color(0xFFD4AF37)) { onOpenDiscover("", "", "featured", false, "") },
+                                SceneEntry("开源必备", "透明可审计", HeikaIcons.List, Color(0xFF34D399)) { onOpenDiscover("", "", "latest", true, "") },
+                                SceneEntry("即开即用", "免装网页应用", HeikaIcons.Discovery, Color(0xFF38BDF8)) { onOpenDiscover("", "", "latest", false, "web_app") },
+                                SceneEntry("人气热榜", "口碑精选排行", HeikaIcons.StarFilled, Color(0xFFFB923C)) { onOpenDiscover("", "", "popular", false, "") },
                             )
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -411,19 +424,56 @@ fun AppsHomeScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        pair.forEach { (title, sub, action) ->
+                                        pair.forEach { sc ->
+                                            val sceneGlow = Brush.linearGradient(
+                                                listOf(
+                                                    p.surface,
+                                                    if (p.dark) sc.accent.copy(alpha = 0.10f) else sc.accent.copy(alpha = 0.08f),
+                                                ),
+                                            )
                                             Surface(
-                                                modifier = Modifier.weight(1f).clickable(onClick = action),
-                                                shape = RoundedCornerShape(13.dp),
+                                                modifier = Modifier.weight(1f).clickable(onClick = sc.action),
+                                                shape = RoundedCornerShape(14.dp),
                                                 color = p.surface,
-                                                border = BorderStroke(0.5.dp, p.line),
+                                                border = BorderStroke(0.6.dp, p.line),
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(sceneGlow),
                                                 ) {
-                                                    Text(title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                    Text(sub, color = p.ink3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Icon(
+                                                        imageVector = sc.icon,
+                                                        contentDescription = null,
+                                                        tint = sc.accent.copy(alpha = if (p.dark) 0.13f else 0.12f),
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .size(46.dp)
+                                                            .padding(end = 2.dp)
+                                                            .rotate(-12f),
+                                                    )
+                                                    Column(
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(22.dp)
+                                                                    .clip(RoundedCornerShape(7.dp))
+                                                                    .background(sc.accent.copy(alpha = if (p.dark) 0.16f else 0.14f))
+                                                                    .border(0.6.dp, sc.accent.copy(alpha = 0.28f), RoundedCornerShape(7.dp)),
+                                                                contentAlignment = Alignment.Center,
+                                                            ) {
+                                                                Icon(sc.icon, contentDescription = null, tint = sc.accent, modifier = Modifier.size(12.dp))
+                                                            }
+                                                            Text(sc.title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                        }
+                                                        Text(sc.sub, color = p.ink3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
                                                 }
                                             }
                                         }
@@ -588,6 +638,24 @@ fun AppsHomeScreen(
             }
         }
 
+        com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop(
+            hazeState = hazeState,
+            visible = homeScrolled,
+            baseColor = p.bg,
+            height = statusBarTop + 76.dp,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1f),
+        )
+        AppsShellHeader(
+            hazeState = hazeState,
+            showSearchButton = true,
+            onSearch = onOpenSearch,
+            onPublish = onOpenPublish,
+            onOpenCollections = { viewModel.openCollections() },
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().zIndex(2f),
+        )
+
         if (state.collectionsOpen) {
             AppsCollectionsDialog(
                 hazeState = hazeState,
@@ -628,26 +696,40 @@ private fun FeatureEditorialCard(
     val titleInk = if (p.dark) Color.White else p.ink
     val subInk = if (p.dark) Color(0xB3FFFFFF) else p.ink2
     val mutedInk = if (p.dark) Color(0x85FFFFFF) else p.ink3
-    Column(
+    Box(
         modifier = Modifier
             .width(width)
             .height(252.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(cardBg)
             .border(0.8.dp, cardBorder, RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpen)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .clickable(onClick = onOpen),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.clip(RoundedCornerShape(999.dp)).background(badgeBg).padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(HeikaIcons.Discovery, null, Modifier.size(11.dp), tint = badgeInk)
-                Text("编辑精选", color = badgeInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-            }
+        // 复刻并升级网页端大 Logo 水印置入：右上角微倾大图标 + 柔和氛围，填补视觉重心不遮挡左侧文字
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 12.dp)
+                .rotate(-10f)
+                .alpha(if (p.dark) 0.28f else 0.22f),
+        ) {
+            AppSquircleIcon(app.iconUrl, app.name, size = 112.dp, cornerRadius = 26.dp)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(999.dp)).background(badgeBg).padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(HeikaIcons.Discovery, null, Modifier.size(11.dp), tint = badgeInk)
+                    Text("编辑精选", color = badgeInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                }
             Text("01", color = mutedInk, fontSize = 11.sp)
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -717,6 +799,7 @@ private fun FeatureEditorialCard(
             ) {
                 Text(if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取", color = p.primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
+        }
         }
     }
 }
@@ -888,7 +971,8 @@ private fun HeroFeaturedCard(
                 if (hasWeb) AppTier3Badge("Web 即用")
             }
 
-            val heroCover = app.coverUrl?.takeIf { it.isNotBlank() } ?: app.screenshots.firstOrNull()
+            val heroCover = app.coverUrl?.takeIf { it.isNotBlank() && !isAppVideoUrl(it) }
+                ?: app.screenshots.firstOrNull { it.isNotBlank() && !isAppVideoUrl(it) }
             if (!heroCover.isNullOrBlank()) {
                 coil3.compose.AsyncImage(
                     model = heroCover,

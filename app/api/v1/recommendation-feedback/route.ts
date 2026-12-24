@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/server/api";
+import { invalidateInterestProfileCache } from "@/lib/server/recommend";
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest) {
       if (authorId === user!.id) throw new ApiError(400, "不能屏蔽自己的内容");
       const { error } = await db.from("user_recommendation_filters").insert({ user_id: user!.id, filter_type: "author", target_author_id: authorId, target_topic_id: null });
       if (error?.code !== "23505") dbError(error);
+      invalidateInterestProfileCache(user!.id);
       return { saved: true, filter: "author" };
     }
     if (body.action === "mute_topic") {
@@ -29,6 +31,7 @@ export async function POST(req: NextRequest) {
       if (!topic.data) throw new ApiError(404, "话题不存在");
       const { error } = await db.from("user_recommendation_filters").insert({ user_id: user!.id, filter_type: "topic", target_author_id: null, target_topic_id: topic.data.id });
       if (error?.code !== "23505") dbError(error);
+      invalidateInterestProfileCache(user!.id);
       return { saved: true, filter: "topic" };
     }
     throw new ApiError(400, "推荐反馈无效");
@@ -41,6 +44,7 @@ export async function DELETE(req: NextRequest) {
     const id = uuid(req.nextUrl.searchParams.get("id"), "推荐设置");
     const { data, error } = await db.from("user_recommendation_filters").delete().eq("id", id).eq("user_id", user!.id).select("id").maybeSingle();
     dbError(error);
+    invalidateInterestProfileCache(user!.id);
     return { deleted: Boolean(data) };
   });
 }

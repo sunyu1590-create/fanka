@@ -1,6 +1,10 @@
 package com.heika.nativeapp.feature.home
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.zIndex
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.heikaElasticPress
@@ -189,8 +193,9 @@ fun HomeScreen(
     }
     BackHandler(enabled = preview != null) { closeRequest += 1 }
 
+    val homeStatusBarTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     BoxWithConstraints(
-        Modifier.fillMaxSize().statusBarsPadding()
+        Modifier.fillMaxSize()
             .onGloballyPositioned { containerOrigin = it.positionInRoot() },
     ) {
         Box(
@@ -209,7 +214,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(
                     start = 19.dp,
                     end = 19.dp,
-                    top = com.heika.nativeapp.ui.HeikaSpacing.headerHeight + 10.dp,
+                    top = homeStatusBarTop + com.heika.nativeapp.ui.HeikaSpacing.headerHeight + 10.dp,
                     bottom = 126.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
@@ -333,13 +338,23 @@ fun HomeScreen(
                 }
             }
             }
+            val homeScrolled by remember(gridState) {
+                androidx.compose.runtime.derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 32 }
+            }
+            com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop(
+                hazeState = previewHaze,
+                visible = homeScrolled,
+                height = homeStatusBarTop + com.heika.nativeapp.ui.HeikaSpacing.headerHeight + 28.dp,
+                blurRadius = 20.dp,
+                modifier = Modifier.align(Alignment.TopCenter).zIndex(1f),
+            )
             BrandHeader(
                 onSearch = onSearch,
                 onNotifications = onNotifications,
                 onOpenApps = onOpenApps,
                 showAppsButton = true,
                 hazeState = previewHaze,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().zIndex(2f),
             )
         }
         preview?.let { selected ->

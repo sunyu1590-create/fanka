@@ -2293,41 +2293,53 @@ class HeikaRepository @Inject constructor(
         requestId: String? = null,
     ): Any? {
         require(path.startsWith('/') && !path.startsWith("//")) { "请求地址无效" }
-        val url = BuildConfig.API_BASE_URL + path
-        var token = if (includeSession) auth.currentToken() else null
-        if (authenticated && token == null) throw IOException("请先登录后继续")
-        var response = send(url, method, body, token, requestId)
-        if (response.code() == 401 && token != null) {
-            response.body()?.close()
-            response.errorBody()?.close()
-            val refreshed = auth.retryAfterUnauthorized()
-            if (refreshed != null) {
-                token = refreshed
-                response = send(url, method, body, token, requestId)
-            } else if (authenticated) {
-                throw IOException("登录状态已失效，请重新登录")
-            } else {
-                response = send(url, method, body, null, requestId)
+        val upperMethod = method.uppercase()
+        suspend fun execute(): Any? {
+            val url = BuildConfig.API_BASE_URL + path
+            var token = if (includeSession) auth.currentToken() else null
+            if (authenticated && token == null) throw IOException("请先登录后继续")
+            var response = send(url, upperMethod, body, token, requestId)
+            if (response.code() == 401 && token != null) {
+                response.body()?.close()
+                response.errorBody()?.close()
+                val refreshed = auth.retryAfterUnauthorized()
+                if (refreshed != null) {
+                    token = refreshed
+                    response = send(url, upperMethod, body, token, requestId)
+                } else if (authenticated) {
+                    throw IOException("登录状态已失效，请重新登录")
+                } else {
+                    response = send(url, upperMethod, body, null, requestId)
+                }
             }
-        }
-        val result = response
-        val content = (if (result.isSuccessful) result.body() else result.errorBody())?.use { it.string() }.orEmpty()
-        val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() }.getOrElse { JSONObject() }
-        if (!result.isSuccessful) {
-            val errorBody = root as? JSONObject ?: JSONObject()
-            val message = sequenceOf("error", "message", "details")
-                .map { errorBody.optString(it) }
-                .firstOrNull { it.isNotBlank() }
-            val endpoint = path.substringBefore('?')
-            val diagnostic = buildString {
-                append("HEIKA API ").append(method).append(' ').append(endpoint)
-                append(" 返回 HTTP ").append(result.code())
-                message?.let { append("：").append(it) }
+            val result = response
+            val content = (if (result.isSuccessful) result.body() else result.errorBody())?.use { it.string() }.orEmpty()
+            val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() }.getOrElse { JSONObject() }
+            if (!result.isSuccessful) {
+                val errorBody = root as? JSONObject ?: JSONObject()
+                val message = sequenceOf("error", "message", "details")
+                    .map { errorBody.optString(it) }
+                    .firstOrNull { it.isNotBlank() }
+                val endpoint = path.substringBefore('?')
+                val diagnostic = buildString {
+                    append("HEIKA API ").append(upperMethod).append(' ').append(endpoint)
+                    append(" 返回 HTTP ").append(result.code())
+                    message?.let { append("：").append(it) }
+                }
+                throw IOException(diagnostic)
             }
-            throw IOException(diagnostic)
+            if (root is JSONObject && root.has("error") && !root.isNull("error")) throw IOException(root.optString("error"))
+            if (upperMethod != "GET") {
+                val prefix = path.substringBefore('?').split('/').take(4).joinToString("/")
+                NativeSwrCache.invalidatePrefix(prefix.ifBlank { path })
+            }
+            return if (root is JSONObject && root.has("data")) root.opt("data") else root
         }
-        if (root is JSONObject && root.has("error") && !root.isNull("error")) throw IOException(root.optString("error"))
-        return if (root is JSONObject && root.has("data")) root.opt("data") else root
+        if (upperMethod == "GET" && requestId == null) {
+            val userScope = if (includeSession) (auth.current()?.userId ?: "anon") else "public"
+            return NativeSwrCache.dedupeInflight("heika:GET:$userScope:$path") { execute() }
+        }
+        return execute()
     }
 
     private val aiResourceTypes = setOf("knowledge_article", "agent", "skill", "prompt", "ai_tool", "tutorial")

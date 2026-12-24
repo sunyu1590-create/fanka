@@ -828,7 +828,8 @@ export async function POST(req: NextRequest) {
       const repoUrl = String(body.repoUrl || "").trim();
       const useAi = body.useAi !== false;
       const mirrorImages = body.mirrorImages !== false;
-      return await runRepostPipeline(admin, user!.id, repoUrl, { useAi, mirrorImages });
+      const fetchImages = body.fetchImages !== false;
+      return await runRepostPipeline(admin, user!.id, repoUrl, { useAi, mirrorImages, fetchImages });
     }
 
     if (action === "batch_repost_github") {
@@ -839,12 +840,13 @@ export async function POST(req: NextRequest) {
       if (!uniqueUrls.length) throw new ApiError(400, "请至少提供 1 个 GitHub 仓库链接");
       const useAi = body.useAi !== false;
       const mirrorImages = body.mirrorImages !== false;
+      const fetchImages = body.fetchImages !== false;
       const createDrafts = body.createDrafts !== false;
       const results: { repoUrl: string; status: "created" | "duplicate" | "failed"; name?: string; appId?: string; message?: string }[] = [];
 
       for (const repoUrl of uniqueUrls) {
         try {
-          const item = await runRepostPipeline(admin, user!.id, repoUrl, { useAi, mirrorImages });
+          const item = await runRepostPipeline(admin, user!.id, repoUrl, { useAi, mirrorImages, fetchImages });
           if (item.duplicate) {
             results.push({ repoUrl, status: "duplicate", name: item.name, appId: item.duplicate.appId, message: `已存在（${item.duplicate.slug}）` });
             continue;
@@ -1048,7 +1050,7 @@ export async function POST(req: NextRequest) {
           license: spdx,
           isOpenSource: Boolean(spdx || true),
           tags: Array.isArray(meta.topics) ? meta.topics.slice(0, 8) : [],
-          iconUrl: meta.owner?.avatar_url || "",
+          iconUrl: "",
           coverUrl: `https://opengraph.githubassets.com/1/${owner}/${repo}`,
           screenshots: extractedShots,
           features,
@@ -1076,9 +1078,11 @@ export async function POST(req: NextRequest) {
       const description = String(body.description || "").trim().slice(0, 800);
       const category = String(body.category || "").trim().slice(0, 40);
       const features = Array.isArray(body.features) ? body.features.map(String).slice(0, 6) : [];
+      const versionName = String(body.versionName || "").trim().slice(0, 24);
+      const changelog = String(body.changelog || "").trim().slice(0, 400);
       const styleTone = body.styleTone === "light" ? "light" : "dark";
       const quota = await checkAndConsumeAiQuota(admin, user!.id, "ai_visual_prompts");
-      const result = await generateVisualPrompts({ name, tagline, description, category, features, styleTone });
+      const result = await generateVisualPrompts({ name, tagline, description, category, features, versionName, changelog, styleTone });
       return { ...result, quota };
     }
 

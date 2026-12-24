@@ -1,7 +1,10 @@
 package com.heika.nativeapp.data
 
+import android.content.Context
+import android.net.Uri
 import com.heika.nativeapp.core.data.BuildConfig
 import com.heika.nativeapp.auth.AuthRepository
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
@@ -11,6 +14,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import okio.Buffer
@@ -391,6 +395,7 @@ class AppsRepository @Inject constructor(
         channels: List<String> = emptyList(),
         sort: String = "latest",
         page: Int = 1,
+        onRawJson: ((String) -> Unit)? = null,
     ): AppsHome = withContext(Dispatchers.IO) {
         val path = buildString {
             append("/api/v1/apps?view=").append(view).append("&page=").append(page).append("&limit=24")
@@ -403,6 +408,18 @@ class AppsRepository @Inject constructor(
             if (channels.isNotEmpty()) append("&channel=").append(encode(channels.joinToString(",")))
         }
         val data = request(path) ?: JSONObject()
+        if (onRawJson != null && (data.optJSONArray("sections")?.length() ?: 0) + (data.optJSONArray("items")?.length() ?: 0) > 0) {
+            runCatching { onRawJson(data.toString()) }
+        }
+        parseAppsHome(data)
+    }
+
+    fun parseAppsHomeJson(rawJson: String): AppsHome? = runCatching {
+        if (rawJson.isBlank()) return null
+        parseAppsHome(JSONObject(rawJson))
+    }.getOrNull()
+
+    private fun parseAppsHome(data: JSONObject): AppsHome {
         val gq = data.optJSONObject("guestQuota")
         val facetsJson = data.optJSONObject("facets")
         val parsedFacets = AppSearchFacets(
@@ -413,7 +430,7 @@ class AppsRepository @Inject constructor(
             openSource = facetsJson?.optInt("openSource", 0) ?: 0,
         )
         val totalCount = data.optInt("total")
-        AppsHome(
+        return AppsHome(
             enabled = data.optBoolean("enabled", true),
             categories = data.optJSONArray("categories").jsonObjects().map(::category),
             sections = data.optJSONArray("sections").jsonObjects().map { row ->
@@ -458,7 +475,7 @@ class AppsRepository @Inject constructor(
                     slug = it.optString("slug"),
                     name = it.optString("name"),
                     tagline = it.optString("tagline"),
-                    iconUrl = it.optString("iconUrl").takeIf { s -> s.isNotBlank() && s != "null" },
+                    iconUrl = resolveAppMediaUrl(it.optString("iconUrl")),
                     categoryName = it.optString("categoryName").takeIf { s -> s.isNotBlank() && s != "null" },
                     openSource = it.optBoolean("isOpenSource"),
                     priceCoins = it.optInt("priceCoins", 0),
@@ -468,12 +485,25 @@ class AppsRepository @Inject constructor(
         )
     }
 
-    suspend fun detail(slug: String): AppDetail = withContext(Dispatchers.IO) {
+    suspend fun detail(slug: String, onRawJson: ((String) -> Unit)? = null): AppDetail = withContext(Dispatchers.IO) {
         val data = request("/api/v1/apps/${encode(slug)}") ?: JSONObject()
+        val parsed = parseAppDetail(data)
+        if (onRawJson != null) {
+            runCatching { onRawJson(data.toString()) }
+        }
+        parsed
+    }
+
+    fun parseAppDetailJson(rawJson: String): AppDetail? = runCatching {
+        if (rawJson.isBlank()) return null
+        parseAppDetail(JSONObject(rawJson))
+    }.getOrNull()
+
+    private fun parseAppDetail(data: JSONObject): AppDetail {
         val app = data.optJSONObject("app")?.let(::app) ?: throw IOException("应用不存在")
         val breakdown = data.optJSONObject("ratingBreakdown")
         val subscoreJson = data.optJSONObject("subscoreAverages")
-        AppDetail(
+        return AppDetail(
             app = app,
             reviews = data.optJSONArray("reviews").jsonObjects().map(::review),
             ratingBreakdown = (1..5).associateWith { breakdown?.optInt(it.toString()) ?: 0 },
@@ -571,9 +601,15 @@ class AppsRepository @Inject constructor(
     }
 
     suspend fun searchUnified(query: String): UnifiedAppSearchData = withContext(Dispatchers.IO) {
-        val data = request("/api/v1/apps/search-unified?q=${encode(query)}") ?: JSONObject()
+        val data = runCatching { request("/api/v1/apps/search-unified?q=${encode(query)}") }.getOrNull() ?: JSONObject()
+        val parsedApps = data.optJSONArray("apps").jsonObjects().map(::app)
+        val apps = if (parsedApps.isNotEmpty() || query.isBlank()) {
+            parsedApps
+        } else {
+            runCatching { list(view = "discover", query = query, page = 1).items }.getOrDefault(emptyList())
+        }
         UnifiedAppSearchData(
-            apps = data.optJSONArray("apps").jsonObjects().map(::app),
+            apps = apps,
             developers = data.optJSONArray("developers").jsonObjects().map {
                 AppDeveloper(
                     id = it.optString("id"),
@@ -951,6 +987,88 @@ class AppsRepository @Inject constructor(
                 else -> throw IOException("未返回图片地址")
             }
         }
+
+    /** 上传应用中心动图/短视频素材（GIF 或任意视频）：视频先尝试 Media3 硬件预压，再交给服务端 ffmpeg 统一转为静音循环 faststart MP4。 */
+    suspend fun uploadAppMotionMedia(
+        context: Context,
+        uri: Uri,
+        fileName: String,
+        mimeType: String,
+        onProgress: (Int) -> Unit = {},
+    ): Pair<String, String> = withContext(Dispatchers.IO) {
+        val isGif = mimeType.equals("image/gif", ignoreCase = true) || fileName.endsWith(".gif", ignoreCase = true)
+        val ext = when {
+            isGif -> "gif"
+            fileName.contains('.') -> fileName.substringAfterLast('.').lowercase().take(8)
+            mimeType.contains("webm", ignoreCase = true) -> "webm"
+            mimeType.contains("quicktime", ignoreCase = true) -> "mov"
+            else -> "mp4"
+        }
+        val rawFile = File(context.cacheDir, "heika_app_motion_${System.currentTimeMillis()}.$ext")
+        var precompressed: VideoPrecompressor.Output? = null
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                rawFile.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IOException("无法读取所选媒体文件")
+            val rawSize = rawFile.length()
+            val maxRaw = if (isGif) 20L * 1024 * 1024 else 50L * 1024 * 1024
+            require(rawSize in 1..maxRaw) {
+                if (isGif) "GIF 动图原始文件不能超过 20 MB" else "展示短视频原始文件不能超过 50 MB"
+            }
+
+            val uploadFile: File
+            val uploadMime: String
+            val uploadName: String
+            if (!isGif && rawSize > 6L * 1024 * 1024) {
+                precompressed = runCatching {
+                    VideoPrecompressor.precompressIfNeeded(context, rawFile) { p -> onProgress((p * 0.45f).toInt()) }
+                }.getOrNull()
+                if (precompressed != null && precompressed.file.exists() && precompressed.file.length() > 0L) {
+                    uploadFile = precompressed.file
+                    uploadMime = "video/mp4"
+                    uploadName = "app_motion_${System.currentTimeMillis()}.mp4"
+                } else {
+                    uploadFile = rawFile
+                    uploadMime = mimeType.ifBlank { "video/mp4" }
+                    uploadName = fileName.ifBlank { "app_motion_${System.currentTimeMillis()}.$ext" }
+                }
+            } else {
+                uploadFile = rawFile
+                uploadMime = if (isGif) "image/gif" else mimeType.ifBlank { "video/mp4" }
+                uploadName = fileName.ifBlank { "app_motion_${System.currentTimeMillis()}.$ext" }
+            }
+
+            val uploadId = UUID.randomUUID().toString()
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("file", uploadName, uploadFile.asRequestBody(uploadMime.toMediaType()))
+                .addFormDataPart("upload_id", uploadId)
+                .addFormDataPart("sort_order", "0")
+                .addFormDataPart("staging", "1")
+                .addFormDataPart("kind", "app_motion")
+                .addFormDataPart("client_type", "android")
+                .addFormDataPart("client_version", BuildConfig.VERSION_NAME)
+                .build()
+            val data = uploadMultipart("/api/v1/media", body) { p ->
+                onProgress(if (!isGif && rawSize > 6L * 1024 * 1024) 45 + (p * 0.55f).toInt() else p)
+            }
+            val direct = data.optString("url").ifBlank { data.optString("publicUrl") }
+            val objectPath = data.optString("path")
+            val resolvedUrl = when {
+                direct.isNotBlank() -> direct
+                objectPath.isNotBlank() -> "/api/v1/media?path=" +
+                    java.net.URLEncoder.encode(objectPath, "UTF-8") + "&redirect=1"
+                else -> throw IOException("未返回转码后动图地址")
+            }
+            val finalBytes = data.optLong("byte_size", uploadFile.length())
+            val note = "${"%.1f".format(rawSize / (1024f * 1024f))}MB → 动图 MP4 ${"%.2f".format(finalBytes / (1024f * 1024f))}MB"
+            resolvedUrl to note
+        } finally {
+            runCatching { rawFile.delete() }
+            if (precompressed?.shouldDeleteAfterUpload == true) {
+                runCatching { precompressed.file.delete() }
+            }
+        }
+    }
 
     suspend fun uploadAppPackage(appId: String, versionId: String?, fileName: String, mimeType: String, bytes: ByteArray, onProgress: (Int) -> Unit = {}): JSONObject =
         withContext(Dispatchers.IO) {

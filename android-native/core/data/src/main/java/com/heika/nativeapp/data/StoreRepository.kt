@@ -320,26 +320,37 @@ class StoreRepository @Inject constructor(
     // ---------- 请求 ----------
 
     private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject? {
-        val url = BuildConfig.API_BASE_URL + path
-        var token = auth.currentToken()
-        var response = send(url, method, body, token)
-        if (response.code() == 401 && token != null) {
-            response.body()?.close(); response.errorBody()?.close()
-            val refreshed = auth.retryAfterUnauthorized()
-            if (refreshed != null) {
-                token = refreshed
-                response = send(url, method, body, token)
+        val upperMethod = method.uppercase()
+        suspend fun execute(): JSONObject? {
+            val url = BuildConfig.API_BASE_URL + path
+            var token = auth.currentToken()
+            var response = send(url, upperMethod, body, token)
+            if (response.code() == 401 && token != null) {
+                response.body()?.close(); response.errorBody()?.close()
+                val refreshed = auth.retryAfterUnauthorized()
+                if (refreshed != null) {
+                    token = refreshed
+                    response = send(url, upperMethod, body, token)
+                }
             }
+            val result = response
+            val content = (if (result.isSuccessful) result.body() else result.errorBody())?.use { it.string() }.orEmpty()
+            val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
+            if (!result.isSuccessful) {
+                val message = sequenceOf("error", "message", "details").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
+                throw IOException(message ?: "商城服务暂时不可用（HTTP ${result.code()}）")
+            }
+            if (upperMethod != "GET") {
+                NativeSwrCache.invalidatePrefix("/api/v1/store")
+            }
+            val data = if (root.has("data") && !root.isNull("data")) root.opt("data") else root
+            return data as? JSONObject
         }
-        val result = response
-        val content = (if (result.isSuccessful) result.body() else result.errorBody())?.use { it.string() }.orEmpty()
-        val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
-        if (!result.isSuccessful) {
-            val message = sequenceOf("error", "message", "details").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
-            throw IOException(message ?: "商城服务暂时不可用（HTTP ${result.code()}）")
+        if (upperMethod == "GET") {
+            val userScope = auth.current()?.userId ?: "anon"
+            return NativeSwrCache.dedupeInflight("store:GET:$userScope:$path") { execute() }
         }
-        val data = if (root.has("data") && !root.isNull("data")) root.opt("data") else root
-        return data as? JSONObject
+        return execute()
     }
 
     private suspend fun send(url: String, method: String, body: JSONObject?, token: String?): Response<ResponseBody> {

@@ -1,6 +1,10 @@
 package com.heika.nativeapp.feature.apps
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -90,34 +95,58 @@ fun AppsDeveloperScreen(
 
     LaunchedEffect(Unit) { viewModel.load() }
 
+    val devListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val statusBarTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val devScrolled by remember(devListState) {
+        androidx.compose.runtime.derivedStateOf {
+            devListState.firstVisibleItemIndex > 0 || devListState.firstVisibleItemScrollOffset > 28
+        }
+    }
+
     Box(
         modifier = Modifier
-            .fillMaxSize().statusBarsPadding()
+            .fillMaxSize()
             .background(p.bg),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-        // 顶部固定液态玻璃壳（不随内容滚动）
-        AppsShellHeader(
-            hazeState = hazeState,
-            showSearchButton = true,
-            onSearch = onOpenDiscover,
-            onPublish = { onOpenPublish(null) },
-            onOpenCollections = { viewModel.openCollections() },
-            onBackToMain = onBackToMain,
-            onOpenMall = onOpenMall,
-        )
-        val devListState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val devCtx = LocalContext.current
+        var appsListOpen by remember { mutableStateOf(false) }
+        var appSearchQuery by remember { mutableStateOf("") }
+        var statusFilter by remember { mutableStateOf("all") }
+        var expandedMoreAppId by remember { mutableStateOf<String?>(null) }
+        var expandedReviewAppId by remember { mutableStateOf<String?>(null) }
+        var visibleAppsLimit by remember(statusFilter, appSearchQuery, appsListOpen) { mutableStateOf(12) }
+        val wsApps = state.workspace?.apps.orEmpty()
+        val filteredApps = remember(wsApps, statusFilter, appSearchQuery) {
+            val q = appSearchQuery.trim().lowercase()
+            wsApps.filter { app ->
+                val statusOk = when (statusFilter) {
+                    "published" -> app.status == "published"
+                    "pending_review" -> app.status == "pending_review"
+                    "draft" -> app.status != "published" && app.status != "pending_review"
+                    else -> true
+                }
+                val nameStr = (app.latestRevision?.name ?: app.slug).lowercase()
+                val queryOk = q.isEmpty() || nameStr.contains(q) || app.slug.lowercase().contains(q)
+                statusOk && queryOk
+            }
+        }
+        val shownApps = remember(filteredApps, visibleAppsLimit) {
+            filteredApps.take(visibleAppsLimit)
+        }
+        val remainingAppsCount = (filteredApps.size - shownApps.size).coerceAtLeast(0)
+        val hasExternalChannels = remember(wsApps) {
+            wsApps.any { a -> a.channels.any { it.type != "heika_hosted" && !it.url.isNullOrBlank() } }
+        }
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .hazeSource(hazeState),
         ) {
             LazyColumn(
                 state = devListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = 8.dp,
+                    top = statusBarTop + 60.dp,
                     bottom = rememberAppsBottomContentPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -571,35 +600,8 @@ fun AppsDeveloperScreen(
                             }
                         }
 
-                        // 5. 我的应用管理（默认折叠，展开后完整对齐网页端：搜索筛选 / 独立子卡 / 小绿点审核状态 / 4键操作 / 完整更多菜单 / 渠道状态）
-                        item {
-                            val ctx = LocalContext.current
-                            var appsListOpen by remember { mutableStateOf(false) }
-                            var appSearchQuery by remember { mutableStateOf("") }
-                            var statusFilter by remember { mutableStateOf("all") }
-                            var expandedMoreAppId by remember { mutableStateOf<String?>(null) }
-                            var expandedReviewAppId by remember { mutableStateOf<String?>(null) }
-                            var visibleAppsLimit by remember(statusFilter, appSearchQuery) { mutableStateOf(10) }
-
-                            val filteredApps = remember(ws.apps, statusFilter, appSearchQuery) {
-                                val q = appSearchQuery.trim().lowercase()
-                                ws.apps.filter { app ->
-                                    val statusOk = when (statusFilter) {
-                                        "published" -> app.status == "published"
-                                        "pending_review" -> app.status == "pending_review"
-                                        "draft" -> app.status != "published" && app.status != "pending_review"
-                                        else -> true
-                                    }
-                                    val nameStr = (app.latestRevision?.name ?: app.slug).lowercase()
-                                    val queryOk = q.isEmpty() || nameStr.contains(q) || app.slug.lowercase().contains(q)
-                                    statusOk && queryOk
-                                }
-                            }
-
-                            val hasExternalChannels = remember(ws.apps) {
-                                ws.apps.any { a -> a.channels.any { it.type != "heika_hosted" && !it.url.isNullOrBlank() } }
-                            }
-
+                        // 5. 我的应用管理（默认折叠；展开后使用 LazyColumn 原生 items 虚拟化复用 + 触底哨兵懒加载，避免 400+ 应用一次全量渲染卡顿）
+                        item(key = "my_apps_header") {
                             Surface(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                 shape = RoundedCornerShape(16.dp),
@@ -629,113 +631,116 @@ fun AppsDeveloperScreen(
                                     }
 
                                     if (appsListOpen) {
-                                    if (hasExternalChannels) {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                            SmallActionChip(if (state.busy) "巡检中…" else "巡检外链", color = p.ink2) {
-                                                if (!state.busy) viewModel.checkChannelsHealth(null)
+                                        if (hasExternalChannels) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                SmallActionChip(if (state.busy) "巡检中…" else "巡检外链", color = p.ink2) {
+                                                    if (!state.busy) viewModel.checkChannelsHealth(null)
+                                                }
                                             }
                                         }
-                                    }
 
-                                    // 应用名搜索框
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = p.surface2.copy(alpha = 0.8f),
-                                        border = BorderStroke(0.5.dp, p.line),
-                                    ) {
+                                        // 应用名搜索框
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = p.surface2.copy(alpha = 0.8f),
+                                            border = BorderStroke(0.5.dp, p.line),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(13.dp))
+                                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                                    if (appSearchQuery.isEmpty()) {
+                                                        Text("筛选应用名", color = p.ink3, fontSize = 12.sp)
+                                                    }
+                                                    BasicTextField(
+                                                        value = appSearchQuery,
+                                                        onValueChange = { appSearchQuery = it },
+                                                        singleLine = true,
+                                                        textStyle = TextStyle(color = p.ink, fontSize = 12.sp),
+                                                        cursorBrush = SolidColor(p.gold),
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                                if (appSearchQuery.isNotEmpty()) {
+                                                    Text(
+                                                        "清除",
+                                                        color = p.ink3,
+                                                        fontSize = 11.sp,
+                                                        modifier = Modifier.clickable { appSearchQuery = "" },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // 状态筛选条（对齐网页端：全部 / 已上架 / 待审核 / 草稿）
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(13.dp))
-                                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                                if (appSearchQuery.isEmpty()) {
-                                                    Text("筛选应用名", color = p.ink3, fontSize = 12.sp)
-                                                }
-                                                BasicTextField(
-                                                    value = appSearchQuery,
-                                                    onValueChange = { appSearchQuery = it },
-                                                    singleLine = true,
-                                                    textStyle = TextStyle(color = p.ink, fontSize = 12.sp),
-                                                    cursorBrush = SolidColor(p.gold),
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                )
-                                            }
-                                            if (appSearchQuery.isNotEmpty()) {
-                                                Text(
-                                                    "清除",
-                                                    color = p.ink3,
-                                                    fontSize = 11.sp,
-                                                    modifier = Modifier.clickable { appSearchQuery = "" },
+                                            listOf(
+                                                "all" to "全部",
+                                                "published" to "已上架",
+                                                "pending_review" to "待审核",
+                                                "draft" to "草稿",
+                                            ).forEach { (key, label) ->
+                                                AppFilterPill(
+                                                    label = label,
+                                                    selected = statusFilter == key,
+                                                    onClick = { statusFilter = key },
                                                 )
                                             }
                                         }
-                                    }
 
-                                    // 状态筛选条（对齐网页端：全部 / 已上架 / 待审核 / 草稿）
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        listOf(
-                                            "all" to "全部",
-                                            "published" to "已上架",
-                                            "pending_review" to "待审核",
-                                            "draft" to "草稿",
-                                        ).forEach { (key, label) ->
-                                            AppFilterPill(
-                                                label = label,
-                                                selected = statusFilter == key,
-                                                onClick = { statusFilter = key },
+                                        if (filteredApps.isEmpty()) {
+                                            Text(
+                                                if (ws.apps.isEmpty()) "暂无应用，点击右上角「+ 发布」提交你的第一个作品。" else "当前筛选下暂无应用。",
+                                                color = p.ink2,
+                                                fontSize = 12.sp,
+                                                modifier = Modifier.padding(vertical = 8.dp),
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
 
-                                    if (filteredApps.isEmpty()) {
-                                        Text(
-                                            if (ws.apps.isEmpty()) "暂无应用，点击右上角「+ 发布」提交你的第一个作品。" else "当前筛选下暂无应用。",
-                                            color = p.ink2,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.padding(vertical = 8.dp),
-                                        )
-                                    } else {
-                                        val shownApps = remember(filteredApps, visibleAppsLimit) {
-                                            filteredApps.take(visibleAppsLimit)
-                                        }
-                                        val remainingAppsCount = (filteredApps.size - shownApps.size).coerceAtLeast(0)
-                                        shownApps.forEach { item ->
-                                            val rev = item.latestRevision
-                                            val appTitle = rev?.name ?: item.slug
-                                            val latestVer = item.versions.firstOrNull { it.latest }?.name ?: item.versions.firstOrNull()?.name
-                                            val revStatusLabel = when (rev?.status) {
-                                                "approved" -> "已通过"
-                                                "pending_review" -> "审核中"
-                                                "rejected" -> "未通过"
-                                                "changes_requested" -> "需修改"
-                                                else -> "草稿"
-                                            }
-                                            val metaParts = buildList {
-                                                add("修订 #${rev?.revisionNumber ?: 1} · $revStatusLabel")
-                                                add("${item.acquisitionCount} 次获取")
-                                                if (!latestVer.isNullOrBlank()) add("v$latestVer")
-                                            }.joinToString(" · ")
-                                            val moreOpen = expandedMoreAppId == item.id
-                                            val reviewNote = rev?.reviewNote?.takeIf { it.isNotBlank() }
-                                            val isRejected = rev?.status == "rejected" || rev?.status == "changes_requested"
-                                            val isApproved = rev?.status == "approved"
-                                            val reviewExpanded = expandedReviewAppId == item.id
-                                            val githubUrl = item.originalUrl?.takeIf { it.contains("github.com/") }
-                                                ?: item.channels.firstOrNull { it.url?.contains("github.com/") == true }?.url
+                        if (appsListOpen && filteredApps.isNotEmpty()) {
+                            items(shownApps, key = { it.id }) { item ->
+                                val ctx = devCtx
+                                val rev = item.latestRevision
+                                val appTitle = rev?.name ?: item.slug
+                                val latestVer = item.versions.firstOrNull { it.latest }?.name ?: item.versions.firstOrNull()?.name
+                                val revStatusLabel = when (rev?.status) {
+                                    "approved" -> "已通过"
+                                    "pending_review" -> "审核中"
+                                    "rejected" -> "未通过"
+                                    "changes_requested" -> "需修改"
+                                    else -> "草稿"
+                                }
+                                val metaParts = buildList {
+                                    add("修订 #${rev?.revisionNumber ?: 1} · $revStatusLabel")
+                                    add("${item.acquisitionCount} 次获取")
+                                    if (!latestVer.isNullOrBlank()) add("v$latestVer")
+                                }.joinToString(" · ")
+                                val moreOpen = expandedMoreAppId == item.id
+                                val reviewNote = rev?.reviewNote?.takeIf { it.isNotBlank() }
+                                val isRejected = rev?.status == "rejected" || rev?.status == "changes_requested"
+                                val isApproved = rev?.status == "approved"
+                                val reviewExpanded = expandedReviewAppId == item.id
+                                val githubUrl = item.originalUrl?.takeIf { it.contains("github.com/") }
+                                    ?: item.channels.firstOrNull { it.url?.contains("github.com/") == true }?.url
 
-                                            // 每款应用独立子卡片（1:1 对齐网页端 dev-app-subcard）
-                                            Surface(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(14.dp),
-                                                color = p.surface2.copy(alpha = 0.65f),
-                                                border = BorderStroke(0.5.dp, p.line),
-                                            ) {
+                                // 每款应用独立虚拟化子卡片（1:1 对齐网页端 dev-app-subcard）
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = p.surface,
+                                    border = BorderStroke(0.5.dp, p.line),
+                                ) {
                                                 Column(
                                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                                                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -982,36 +987,25 @@ fun AppsDeveloperScreen(
                                                     }
                                                 }
                                             }
-                                        }
-                                        if (remainingAppsCount > 0) {
-                                            LaunchedEffect(devListState, appsListOpen, remainingAppsCount, visibleAppsLimit) {
-                                                if (!appsListOpen) return@LaunchedEffect
-                                                androidx.compose.runtime.snapshotFlow {
-                                                    val info = devListState.layoutInfo
-                                                    val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                                                    val atEnd = !devListState.canScrollForward || (info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 2)
-                                                    atEnd to devListState.firstVisibleItemScrollOffset
-                                                }.collect { (atEnd, _) ->
-                                                    if (atEnd && visibleAppsLimit < filteredApps.size) {
-                                                        visibleAppsLimit = (visibleAppsLimit + 12).coerceAtMost(filteredApps.size)
-                                                    }
-                                                }
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clickable { visibleAppsLimit = (visibleAppsLimit + 12).coerceAtMost(filteredApps.size) }
-                                                    .padding(vertical = 8.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    "继续下滑自动加载（剩余 $remainingAppsCount 款）",
-                                                    color = p.ink3,
-                                                    fontSize = 11.5.sp,
-                                                )
-                                            }
-                                        }
+                            }
+                            if (remainingAppsCount > 0) {
+                                item(key = "my_apps_load_more") {
+                                    // 仅当用户真正滑动到底部哨兵 item 进入视口时才自动增量加载 15 条，彻底杜绝首屏连环全量渲染
+                                    LaunchedEffect(visibleAppsLimit, filteredApps.size) {
+                                        visibleAppsLimit = (visibleAppsLimit + 15).coerceAtMost(filteredApps.size)
                                     }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { visibleAppsLimit = (visibleAppsLimit + 15).coerceAtMost(filteredApps.size) }
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "继续下滑自动加载（剩余 $remainingAppsCount 款）",
+                                            color = p.ink3,
+                                            fontSize = 11.5.sp,
+                                        )
                                     }
                                 }
                             }
@@ -1060,7 +1054,23 @@ fun AppsDeveloperScreen(
             }
         }
 
-        }
+        com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop(
+            hazeState = hazeState,
+            visible = devScrolled,
+            baseColor = p.bg,
+            height = statusBarTop + 76.dp,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1f),
+        )
+        AppsShellHeader(
+            hazeState = hazeState,
+            showSearchButton = true,
+            onSearch = onOpenDiscover,
+            onPublish = { onOpenPublish(null) },
+            onOpenCollections = { viewModel.openCollections() },
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().zIndex(2f),
+        )
 
         // 编辑开发者资料弹窗
         if (state.editProfileOpen && state.workspace?.developer != null) {

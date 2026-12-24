@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { cloudRequest } from "@/lib/cloud";
-import { IpCheck, IpChevronDown, IpChevronUp, IpCopy, IpShield, IpSparkles } from "./IconParkIcons";
+import { IpCheck, IpChevronDown, IpChevronUp, IpShield, IpSparkles } from "./IconParkIcons";
 
 type MonthlyData = {
   enabled?: boolean;
@@ -112,12 +112,6 @@ export default function MonthlyReportAndTasks({
     }
   };
 
-  const copySummary = () => {
-    const text = `【黑卡 ${report.monthLabel} 应用足迹】本月获取 ${report.monthlyAcquisitions} 款应用，撰写 ${report.monthlyReviews} 篇评测，已入账 ${claimedCoins}/${report.totalRewardCoins} 黑卡币激励。`;
-    void navigator.clipboard?.writeText(text);
-    onNotice?.("已复制本月数据卡片摘要");
-  };
-
   if (!showCampaign && report.activeRecalls.length === 0) return null;
 
   return (
@@ -206,9 +200,6 @@ export default function MonthlyReportAndTasks({
                   <Link href="/benefits" className="apps-btn-ghost" style={{ fontSize: 12, padding: "5px 10px", textDecoration: "none" }}>
                     前往福利中心
                   </Link>
-                  <button type="button" className="apps-btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} onClick={copySummary}>
-                    <IpCopy size={12} /> 复制数据卡片
-                  </button>
                 </div>
               </div>
 

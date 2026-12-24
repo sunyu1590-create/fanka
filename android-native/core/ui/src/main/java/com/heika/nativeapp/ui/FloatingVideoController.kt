@@ -147,6 +147,8 @@ class FloatingVideoController(context: Context) {
         private set
     var hasRenderedFirstFrame by mutableStateOf(false)
         private set
+    var renderedVideoUrl by mutableStateOf<String?>(null)
+        private set
     private var triedFallbackForUrl: String? = null
     var isMuted by mutableStateOf(prefs.getBoolean("is_muted", false))
         private set
@@ -193,7 +195,13 @@ class FloatingVideoController(context: Context) {
         }
 
         override fun onRenderedFirstFrame() {
-            hasRenderedFirstFrame = true
+            val currentMediaId = exoPlayer?.currentMediaItem?.mediaId
+            val expected = activeItem?.url
+            val fallback = activeItem?.fallbackUrl
+            if (currentMediaId == null || currentMediaId == expected || currentMediaId == fallback) {
+                hasRenderedFirstFrame = true
+                renderedVideoUrl = currentMediaId ?: expected
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -217,7 +225,7 @@ class FloatingVideoController(context: Context) {
     }
 
     private fun buildMediaItem(url: String): MediaItem {
-        val builder = MediaItem.Builder().setUri(url)
+        val builder = MediaItem.Builder().setMediaId(url).setUri(url)
         if (url.contains(".m3u8", ignoreCase = true)) {
             builder.setMimeType(MimeTypes.APPLICATION_M3U8)
         }
@@ -286,12 +294,16 @@ class FloatingVideoController(context: Context) {
         }
         triedFallbackForUrl = null
         hasRenderedFirstFrame = false
+        renderedVideoUrl = null
         currentPositionMs = 0L
         durationMs = 0L
         bufferedFraction = 0f
         videoWidth = 0
         videoHeight = 0
         isBuffering = true
+        p.stop()
+        p.clearMediaItems()
+        p.clearVideoSurface()
         p.setMediaItem(buildMediaItem(item.url))
         p.prepare()
         p.playWhenReady = autoPlay
@@ -363,8 +375,11 @@ class FloatingVideoController(context: Context) {
         val p = player()
         triedFallbackForUrl = null
         hasRenderedFirstFrame = false
+        renderedVideoUrl = null
         errorMessage = null
         isBuffering = true
+        p.stop()
+        p.clearMediaItems()
         p.setMediaItem(buildMediaItem(item.url))
         p.prepare()
         p.playWhenReady = true
@@ -390,6 +405,7 @@ class FloatingVideoController(context: Context) {
         isPlaying = false
         isBuffering = false
         hasRenderedFirstFrame = false
+        renderedVideoUrl = null
         triedFallbackForUrl = null
         currentPositionMs = 0L
         durationMs = 0L

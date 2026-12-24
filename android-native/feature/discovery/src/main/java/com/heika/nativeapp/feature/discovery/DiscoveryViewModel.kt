@@ -70,16 +70,15 @@ class DiscoveryViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val posts = filter.flatMapLatest { current ->
         flow {
-            // Restore the last useful page first; the live Paging source replaces it as
-            // soon as the backend responds. This keeps the native screen useful offline.
-            repository.cachedFeed(current).takeIf { it.isNotEmpty() }?.let { emit(PagingData.from(it)) }
             val recommendation = if (current.channel == "community" && current.sort == "推荐") {
                 runCatching { repository.recommendationContext() }
                     .getOrDefault(com.heika.nativeapp.data.RecommendationContext())
             } else com.heika.nativeapp.data.RecommendationContext()
             mutableFeedTotal.value = null
+            // 仅使用单一连续 Paging 流，不再先 emit 缓存快照再整包替换，
+            // 避免 LazyVerticalStaggeredGrid 在网络返回瞬间全表重排造成滚动反弹。
             emitAll(Pager(
-                config = PagingConfig(pageSize = 24, initialLoadSize = 24, prefetchDistance = 6, enablePlaceholders = false),
+                config = PagingConfig(pageSize = 20, initialLoadSize = 20, prefetchDistance = 8, enablePlaceholders = false),
                 pagingSourceFactory = { NativeDiscoveryPagingSource(repository, current, recommendation) { total -> mutableFeedTotal.value = total } },
             ).flow)
         }

@@ -78,7 +78,7 @@ fun HeikaAlertDialog(
         DisposableEffect(dialogWindow) {
             dialogWindow?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
             dialogWindow?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            dialogWindow?.setDimAmount(HeikaGlassTokens.backdropDimAmount)
+            dialogWindow?.setDimAmount(maxOf(HeikaGlassTokens.backdropDimAmount, 0.56f))
             onDispose { }
         }
         var panelScreenRect by remember { mutableStateOf<Rect?>(null) }
@@ -150,9 +150,9 @@ fun HeikaAlertDialog(
                 Box(
                     Modifier.matchParentSize().background(
                         background.copy(
-                            alpha = if (capturedBitmap == null) { if (dark) .92f else .94f }
-                            else if (dark) HeikaGlassTokens.darkDialogTintAlpha
-                            else HeikaGlassTokens.lightDialogTintAlpha,
+                            alpha = if (capturedBitmap == null) { if (dark) .94f else .96f }
+                            else if (dark) maxOf(HeikaGlassTokens.darkDialogTintAlpha, 0.86f)
+                            else maxOf(HeikaGlassTokens.lightDialogTintAlpha, 0.90f),
                         ),
                     ),
                 )

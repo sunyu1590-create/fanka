@@ -551,15 +551,23 @@ fun ProfileScreen(
                     Text(when (selected) { "works" -> "还没有公开作品。"; "bookmarks" -> "还没有可见收藏。"; "liked" -> "还没有点赞内容。"; else -> "" }, Modifier.fillMaxWidth().padding(vertical = 28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 items(posts, key = { it.cloudId.ifBlank { it.id.toString() } }, contentType = { "feed-card" }) { post ->
-                    val isDraft = post.rawJson.let { runCatching { org.json.JSONObject(it).optString("status") == "draft" }.getOrDefault(false) }
+                    val isDraft = post.status == "draft"
+                    val isGridScrolling by remember(gridState) { androidx.compose.runtime.derivedStateOf { gridState.isScrollInProgress } }
                     Box(Modifier.fillMaxWidth()) {
-                        FeedCard(post, onClick = {
-                            if (isDraft) {
-                                onDraft(post)
-                            } else {
-                                onPost(post)
-                            }
-                        }, sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled && !isDraft)
+                        FeedCard(
+                            post,
+                            onClick = {
+                                if (isDraft) {
+                                    onDraft(post)
+                                } else {
+                                    onPost(post)
+                                }
+                            },
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            sharedElementsEnabled = sharedElementsEnabled && !isDraft,
+                            isScrolling = isGridScrolling,
+                        )
                         if (state.own && selected == "works") {
                             Box(
                                 modifier = Modifier
@@ -589,7 +597,7 @@ fun ProfileScreen(
         // 吸顶标签栏挂在内容层之外：内容层整体上移了一个顶栏高度，
         // 放在里面会跟着一起被推到屏幕外。滚动过两行后它接管顶栏，
         // 此时品牌栏收起，两者不会叠在一起。
-        val stuckTabs = gridState.firstVisibleItemIndex >= 2
+        val stuckTabs by remember(gridState) { androidx.compose.runtime.derivedStateOf { gridState.firstVisibleItemIndex >= 2 } }
         if (stuckTabs) {
             Box(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth()
@@ -613,7 +621,8 @@ fun ProfileScreen(
         HeikaProgressiveTopBackdrop(
             hazeState = profileHaze,
             visible = profileScrolled,
-            height = statusBarTop + 98.dp,
+            height = statusBarTop + 88.dp,
+            blurRadius = 18.dp,
             modifier = Modifier.align(Alignment.TopCenter).zIndex(1.5f),
         )
         val headerModifier = Modifier.zIndex(2f)

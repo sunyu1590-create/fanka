@@ -245,7 +245,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [linkedPosts, setLinkedPosts] = useState<{ id: string; client_id: number | null; title: string; status?: string }[]>([]);
   const [linkedPostFilter, setLinkedPostFilter] = useState<"all" | "review" | "tutorial">("all");
   const [guideOpen, setGuideOpen] = useState(false);
-  const [descExpanded, setDescExpanded] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(true);
   const [linkedProducts, setLinkedProducts] = useState<LinkedProduct[]>([]);
   const [favorited, setFavorited] = useState(false);
   const [selectedChannelId, setSelectedChannelId] = useState("");
@@ -680,189 +680,192 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     return () => io.disconnect();
   }, []);
 
-  return (
-    <AppsShell showBottomNav={false}>
-      <div className="apc-detail-root" style={{ display: "grid", gap: 14, paddingBottom: 88 }}>
-        <div ref={topSentinelRef} aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 1, height: 150, pointerEvents: "none" }} />
-        <div className={`apps-detail-topbar apc-detail-topbar${scrolledHeader ? " is-scrolled" : ""}`}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+  const handleDetailBack = () => {
+    triggerNativeHaptic("light");
+    if (suffix && isAtAppEmbedEntry() && closeNativeWebView()) return;
+    goBack(router, `/apps${suffix}`);
+  };
+
+  const detailMoreMenuNode = app ? (
+    <div className="apc-header-more-wrap" style={{ position: "relative" }}>
+      <button
+        type="button"
+        className="apc-icon-btn apc-header-more-btn"
+        aria-label="更多操作"
+        title="更多操作"
+        aria-expanded={moreMenuOpen}
+        onClick={() => setMoreMenuOpen((v) => !v)}
+      >
+        <IpMore size={18} />
+      </button>
+      {moreMenuOpen && (
+        <>
+          <div
+            style={{ position: "fixed", inset: 0, zIndex: 88 }}
+            onClick={() => setMoreMenuOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="dev-more-menu apc-header-more-menu" role="menu" style={{ zIndex: 92, minWidth: 176 }}>
             <button
               type="button"
-              className="apps-btn-ghost apc-glass-round"
-              style={{ padding: "6px 10px", fontSize: 12.5, flexShrink: 0 }}
-              aria-label="返回"
+              role="menuitem"
+              className="dev-more-item"
               onClick={() => {
-                triggerNativeHaptic("light");
-                if (suffix && isAtAppEmbedEntry() && closeNativeWebView()) return;
-                goBack(router, `/apps${suffix}`);
+                setMoreMenuOpen(false);
+                void toggleFavorite();
               }}
             >
-              <IpArrowLeft size={18} /><span className="apc-back-label">{fromArticle ? "返回原文章" : "返回"}</span>
+              <IpBookmark size={14} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} />{" "}
+              {favorited ? "取消收藏" : "收藏应用"}
             </button>
-            {app && (
+            <button
+              type="button"
+              role="menuitem"
+              className="dev-more-item"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setShareOpen(true);
+              }}
+            >
+              <IpShare size={14} /> 分享应用
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="dev-more-item"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setCollectionsOpen(true);
+              }}
+            >
+              <IpPlus size={14} /> 加入装机清单
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="dev-more-item"
+              onClick={async () => {
+                setMoreMenuOpen(false);
+                triggerNativeHaptic("light");
+                setUpdateSubscribed((v) => !v);
+                try {
+                  const res = (await cloudRequest("/api/v1/apps/subscriptions", { slug: app.slug })) as { subscribed?: boolean } | null;
+                  if (typeof res?.subscribed === "boolean") setUpdateSubscribed(res.subscribed);
+                  setNotice(res?.subscribed ? "已订阅新版本更新提醒" : "已取消更新提醒");
+                } catch {
+                  setNotice("已本地记录更新订阅偏好");
+                }
+              }}
+            >
+              <IpHistory size={13} /> {updateSubscribed ? "已订阅更新" : "订阅更新"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="dev-more-item"
+              onClick={async () => {
+                setMoreMenuOpen(false);
+                const code = await promptInApp("输入开发者发放的内测邀请码（如 HK-XXXX-XXXX）", "", { title: "内测码解锁" });
+                if (!code || !code.trim()) return;
+                try {
+                  await cloudRequest("/api/v1/apps/beta", { action: "redeem", appId: app.id, code: code.trim() });
+                  setNotice("内测资格已解锁，现可获取灰度版本");
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : "内测码校验失败");
+                }
+              }}
+            >
+              <IpShield size={13} /> 内测码解锁
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="dev-more-item"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                const u = typeof window !== "undefined" ? `${window.location.origin}/apps/${encodeURIComponent(app.slug)}` : `/apps/${app.slug}`;
+                void navigator.clipboard?.writeText(u);
+                setNotice("已复制应用链接");
+              }}
+            >
+              <IpCopy size={13} /> 复制应用链接
+            </button>
+            {primaryChannel?.url && (
               <button
                 type="button"
-                className="apps-btn-ghost apc-glass-round apc-fav-round"
-                aria-label={favorited ? "已收藏" : "收藏"}
-                aria-pressed={favorited}
-                onClick={() => void toggleFavorite()}
+                role="menuitem"
+                className="dev-more-item"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  void navigator.clipboard?.writeText(primaryChannel.url!);
+                  setNotice("已复制当前渠道链接");
+                }}
               >
-                <IpBookmark size={16} fill={favorited ? "currentColor" : "none"} color={favorited ? "var(--apps-gold)" : "currentColor"} />
+                <IpExternal size={13} /> 复制当前渠道
               </button>
             )}
-            {app && (
-              <nav aria-label="面包屑" className="apps-detail-breadcrumb" style={{ fontSize: 12, color: "var(--apps-ink-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                <Link href={`/apps${suffix}`} style={{ color: "inherit", textDecoration: "none" }}>应用中心</Link>
-                {app.category && <> / <Link href={`/apps/discover?category=${encodeURIComponent(app.category.slug)}${suffix ? "&app=1" : ""}`} style={{ color: "inherit", textDecoration: "none" }}>{app.category.name}</Link></>}
-              </nav>
+            <button
+              type="button"
+              role="menuitem"
+              className="dev-more-item"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                const md = `[${app.name}](/apps/${app.slug})`;
+                void navigator.clipboard?.writeText(md);
+                setNotice(`已复制文章引用：${md}`);
+              }}
+            >
+              <IpLink size={13} /> 复制文章引用
+            </button>
+            {!isTeam && (
+              <button
+                type="button"
+                role="menuitem"
+                className="dev-more-item"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  setClaimModalOpen(true);
+                }}
+              >
+                <IpCertified size={13} /> 我是原作者 · 申请认领
+              </button>
             )}
+            <button
+              type="button"
+              role="menuitem"
+              className="dev-more-item danger"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                void reportApp();
+              }}
+            >
+              <IpFlag size={13} /> 举报应用
+            </button>
           </div>
-          {app && (
-            <div className="apc-topbar-center">
-              <AppImage src={app.iconUrl} alt="" squircle fallbackSize={11} style={{ width: 26, height: 26, borderRadius: 7, objectFit: "cover", flexShrink: 0 }} />
-              <strong>{app.name}</strong>
-            </div>
-          )}
-          {app && (
-            <div className="apc-topbar-actions" style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, position: "relative" }}>
-              <button
-                type="button"
-                className="apps-btn-ghost apps-detail-desktop-only"
-                style={{ padding: "6px 10px", fontSize: 12 }}
-                aria-pressed={collectionsOpen}
-                onClick={() => setCollectionsOpen(true)}
-              >
-                <IpPlus size={13} /> 加入清单
-              </button>
-              <button type="button" className="apps-btn-ghost apc-glass-round" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => setShareOpen(true)} aria-label="分享">
-                <IpShare size={15} /> <span className="apc-glass-label">分享</span>
-              </button>
-              <div style={{ position: "relative" }}>
-                <button
-                  type="button"
-                  className="apps-icon-btn apc-glass-round"
-                  aria-label="更多操作"
-                  aria-expanded={moreMenuOpen}
-                  onClick={() => setMoreMenuOpen((v) => !v)}
-                >
-                  <IpMore size={16} />
-                </button>
-                {moreMenuOpen && (
-                  <>
-                    <div
-                      style={{ position: "fixed", inset: 0, zIndex: 48 }}
-                      onClick={() => setMoreMenuOpen(false)}
-                      aria-hidden="true"
-                    />
-                    <div className="dev-more-menu" role="menu" style={{ zIndex: 50, minWidth: 164 }}>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="dev-more-item"
-                        onClick={async () => {
-                          setMoreMenuOpen(false);
-                          triggerNativeHaptic("light");
-                          setUpdateSubscribed((v) => !v);
-                          try {
-                            const res = (await cloudRequest("/api/v1/apps/subscriptions", { slug: app.slug })) as { subscribed?: boolean } | null;
-                            if (typeof res?.subscribed === "boolean") setUpdateSubscribed(res.subscribed);
-                            setNotice(res?.subscribed ? "已订阅新版本更新提醒" : "已取消更新提醒");
-                          } catch {
-                            setNotice("已本地记录更新订阅偏好");
-                          }
-                        }}
-                      >
-                        <IpHistory size={13} /> {updateSubscribed ? "已订阅更新" : "订阅更新"}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="dev-more-item"
-                        onClick={async () => {
-                          setMoreMenuOpen(false);
-                          const code = await promptInApp("输入开发者发放的内测邀请码（如 HK-XXXX-XXXX）", "", { title: "内测码解锁" });
-                          if (!code || !code.trim()) return;
-                          try {
-                            await cloudRequest("/api/v1/apps/beta", { action: "redeem", appId: app.id, code: code.trim() });
-                            setNotice("内测资格已解锁，现可获取灰度版本");
-                          } catch (e) {
-                            setError(e instanceof Error ? e.message : "内测码校验失败");
-                          }
-                        }}
-                      >
-                        <IpShield size={13} /> 内测码解锁
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="dev-more-item"
-                        onClick={() => {
-                          setMoreMenuOpen(false);
-                          const u = typeof window !== "undefined" ? `${window.location.origin}/apps/${encodeURIComponent(app.slug)}` : `/apps/${app.slug}`;
-                          void navigator.clipboard?.writeText(u);
-                          setNotice("已复制应用链接");
-                        }}
-                      >
-                        <IpCopy size={13} /> 复制应用链接
-                      </button>
-                      {primaryChannel?.url && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="dev-more-item"
-                          onClick={() => {
-                            setMoreMenuOpen(false);
-                            void navigator.clipboard?.writeText(primaryChannel.url!);
-                            setNotice("已复制当前渠道链接");
-                          }}
-                        >
-                          <IpExternal size={13} /> 复制当前渠道
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="dev-more-item"
-                        onClick={() => {
-                          setMoreMenuOpen(false);
-                          const md = `[${app.name}](/apps/${app.slug})`;
-                          void navigator.clipboard?.writeText(md);
-                          setNotice(`已复制文章引用：${md}`);
-                        }}
-                      >
-                        <IpLink size={13} /> 复制文章引用
-                      </button>
-                      {!isTeam && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="dev-more-item"
-                          onClick={() => {
-                            setMoreMenuOpen(false);
-                            setClaimModalOpen(true);
-                          }}
-                        >
-                          <IpCertified size={13} /> 我是原作者 · 申请认领
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="dev-more-item danger"
-                        onClick={() => {
-                          setMoreMenuOpen(false);
-                          void reportApp();
-                        }}
-                      >
-                        <IpFlag size={13} /> 举报应用
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        </>
+      )}
+    </div>
+  ) : (
+    <button
+      type="button"
+      className="apc-icon-btn apc-header-more-btn"
+      aria-label="更多操作"
+      disabled
+      style={{ opacity: 0.45 }}
+    >
+      <IpMore size={18} />
+    </button>
+  );
+
+  return (
+    <AppsShell
+      showBottomNav={false}
+      detailBack={{ onBack: handleDetailBack, label: fromArticle ? "返回原文章" : "返回" }}
+      detailTitle={app ? { name: app.name, iconUrl: app.iconUrl, visible: scrolledHeader } : undefined}
+      detailMoreMenu={detailMoreMenuNode}
+    >
+      <div className="apc-detail-root" style={{ display: "grid", gap: 14, paddingBottom: 96 }}>
+        <div ref={topSentinelRef} aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 1, height: 110, pointerEvents: "none" }} />
 
         {error && (
           <div className="apps-notice-bar error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1761,7 +1764,9 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       </div>
 
       {app && (
-        <div className="apps-detail-sticky-bar">
+        <>
+          <div className="apps-detail-sticky-scrim" aria-hidden="true" />
+          <div className="apps-detail-sticky-bar">
           <div className="apps-detail-sticky-inner">
             <div className="apps-detail-sticky-tools">
               <button
@@ -1804,6 +1809,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {app && collectionsOpen && (

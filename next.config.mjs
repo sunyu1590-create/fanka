@@ -1,7 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
+  compress: true,
+  poweredByHeader: false,
   images: { unoptimized: true },
+  experimental: {
+    optimizePackageImports: ["lucide-react"],
+  },
 
   // 构建期的 ESLint 与类型检查在 2.78.22 的日志里单独占用了 183 秒
   // （"Linting and checking validity of types"，45.5s → 228.5s），
@@ -14,6 +19,10 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: process.env.NEXT_BUILD_STRICT !== "1" },
   async headers() {
     return [
+      {
+        source: "/_next/static/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
       {
         source: "/data/releases/:path*",
         headers: [{ key: "Cache-Control", value: "public, max-age=300, stale-while-revalidate=86400" }],

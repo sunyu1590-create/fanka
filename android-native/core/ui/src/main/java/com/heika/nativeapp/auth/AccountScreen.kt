@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import com.heika.nativeapp.ui.HeikaLiquidGlassButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +43,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -189,7 +191,11 @@ fun AccountScreen(
                 ) {
                     Text("账号已登录", color = MaterialTheme.colorScheme.onBackground, fontSize = 23.sp)
                     Text(state.session?.email ?: state.session?.userId.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    Button(onClick = { viewModel.signOut(onBack) }, modifier = Modifier.fillMaxWidth()) { Text("退出登录") }
+                    HeikaLiquidGlassButton(
+                        onClick = { viewModel.signOut(onBack) },
+                        accent = true,
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                    ) { Text("退出登录", color = androidx.compose.ui.graphics.Color(0xFF14120C), fontWeight = FontWeight.SemiBold) }
 
                     Spacer(Modifier.height(6.dp))
                     Text("本机账号", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -231,11 +237,11 @@ fun AccountScreen(
                             }
                         }
                     }
-                    androidx.compose.material3.OutlinedButton(
+                    HeikaLiquidGlassButton(
                         enabled = !state.busy,
                         onClick = { addingAccount = true; email = ""; passwordField = TextFieldValue("") },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("登录其他账号") }
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                    ) { Text("登录其他账号", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Medium) }
                     state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                 }
@@ -325,17 +331,65 @@ fun AccountScreen(
                         )
                     }
                     if (flow == AccountFlow.EMAIL_CODE) {
-                        if (code.isEmpty() && state.message == null) {
-                            // 未发送验证码前先不展示验证码框
+                        var resendSeconds by remember { mutableIntStateOf(0) }
+                        LaunchedEffect(resendSeconds) {
+                            if (resendSeconds > 0) {
+                                kotlinx.coroutines.delay(1000L)
+                                resendSeconds -= 1
+                            }
                         }
-                        OutlinedTextField(value = code, onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) }, label = { Text("邮箱验证码") }, placeholder = { Text("6 位数字") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
-                        Text(
-                            if (state.busy) "发送中…" else "获取验证码",
-                            Modifier.clickable(enabled = !state.busy && email.isNotBlank()) { viewModel.requestLoginCode(email) }.padding(vertical = 4.dp),
-                            color = if (!state.busy && email.isNotBlank()) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        val canSendCode = !state.busy && email.isNotBlank() && resendSeconds == 0
+                        val btnShape = RoundedCornerShape(12.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = code,
+                                onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) },
+                                label = { Text("邮箱验证码") },
+                                placeholder = { Text("6 位数字") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .height(54.dp)
+                                    .clip(btnShape)
+                                    .background(
+                                        if (canSendCode) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (canSendCode) MaterialTheme.colorScheme.primary.copy(alpha = 0.58f)
+                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                        shape = btnShape,
+                                    )
+                                    .clickable(enabled = canSendCode) {
+                                        resendSeconds = 60
+                                        viewModel.requestLoginCode(email)
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = when {
+                                        state.busy && resendSeconds == 60 -> "发送中…"
+                                        resendSeconds > 0 -> "${resendSeconds}s 后重发"
+                                        else -> "获取验证码"
+                                    },
+                                    color = if (canSendCode) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                     if (flow == AccountFlow.RECOVERY_CODE) {
                         OutlinedTextField(value = code, onValueChange = { code = it.take(64) }, label = { Text("账号恢复码") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
@@ -484,29 +538,31 @@ fun AccountScreen(
                         Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                     }
                     state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, lineHeight = 18.sp) }
-                    Button(
-                        enabled = !state.busy && when (flow) {
-                            AccountFlow.LOGIN -> email.isNotBlank() && password.isNotEmpty()
-                            AccountFlow.SIGN_UP -> false
-                            AccountFlow.RECOVERY_CODE -> email.isNotBlank() && code.isNotBlank() && password.length >= 8 && confirmation.isNotEmpty()
-                            AccountFlow.EMAIL_CODE -> email.isNotBlank() && code.length == 6
-                        },
+                    val canSubmit = !state.busy && when (flow) {
+                        AccountFlow.LOGIN -> email.isNotBlank() && password.isNotEmpty()
+                        AccountFlow.SIGN_UP -> false
+                        AccountFlow.RECOVERY_CODE -> email.isNotBlank() && code.isNotBlank() && password.length >= 8 && confirmation.isNotEmpty()
+                        AccountFlow.EMAIL_CODE -> email.isNotBlank() && code.length == 6
+                    }
+                    HeikaLiquidGlassButton(
+                        enabled = canSubmit,
+                        accent = canSubmit,
                         onClick = {
                             if (!state.busy) {
                                 focusManager.clearFocus(force = true)
                                 pendingSubmit = true
                             }
                         },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(50.dp),
                     ) {
-                        if (state.busy) CircularProgressIndicator(Modifier.height(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                        if (state.busy) CircularProgressIndicator(Modifier.height(18.dp), color = if (canSubmit) androidx.compose.ui.graphics.Color(0xFF14120C) else MaterialTheme.colorScheme.onSurfaceVariant, strokeWidth = 2.dp)
                         else Text(when (flow) {
                             AccountFlow.LOGIN -> "登录"
                             AccountFlow.SIGN_UP -> "创建账号"
                             AccountFlow.RECOVERY_CODE -> "验证恢复码并重置"
                             AccountFlow.EMAIL_CODE -> "验证并登录"
-                        })
+                        }, color = if (canSubmit) androidx.compose.ui.graphics.Color(0xFF14120C) else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                     }
                     when (flow) {
                         AccountFlow.LOGIN, AccountFlow.EMAIL_CODE -> {
@@ -746,11 +802,12 @@ private fun NewAccountRecoveryPage(codes: List<String>, onConfirm: () -> Unit) {
             Checkbox(checked = saved, onCheckedChange = { saved = it })
             Text("我已妥善保存，知道丢失后无法找回", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
         }
-        Button(
+        HeikaLiquidGlassButton(
             enabled = saved,
+            accent = saved,
             onClick = onConfirm,
             modifier = Modifier.fillMaxWidth().height(48.dp),
-        ) { Text("进入黑卡") }
+        ) { Text("进入黑卡", color = if (saved) androidx.compose.ui.graphics.Color(0xFF14120C) else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold) }
         Spacer(Modifier.height(24.dp))
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +95,8 @@ import com.heika.nativeapp.ui.HeikaAppleGlass
 import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaJellyExpandMenu
+import androidx.compose.runtime.mutableStateMapOf
+import com.heika.nativeapp.ui.HeikaLiquidGlassButton
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaNoticeBus
@@ -351,10 +355,11 @@ fun AppDetailScreen(
                                 Modifier.height(40.dp).clip(RoundedCornerShape(999.dp)).background(p.gold).clickable(onClick = onBack).padding(horizontal = 18.dp),
                                 contentAlignment = Alignment.Center,
                             ) { Text("返回应用中心", color = p.primaryInk, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                            Box(
-                                Modifier.height(40.dp).clip(RoundedCornerShape(999.dp)).background(p.surface2).clickable { viewModel.load(slug) }.padding(horizontal = 18.dp),
-                                contentAlignment = Alignment.Center,
-                            ) { Text("重试", color = p.ink, fontSize = 13.sp) }
+                            HeikaLiquidGlassButton(
+                                onClick = { viewModel.load(slug) },
+                                hazeState = hazeState,
+                                modifier = Modifier.height(40.dp),
+                            ) { Text("重试", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                         }
                     }
                 }
@@ -530,10 +535,26 @@ fun AppDetailScreen(
                                         Text(if (videoUrlClean != null) "预览与截图" else "应用截图", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                         Text("$currentShot / $shotCount · 左右滑动", color = p.ink3, fontSize = 10.5.sp)
                                     }
+                                    val shotRatios = remember(app.slug) { mutableStateMapOf<String, Float>() }
+                                    val activeGalleryRowIdx by remember(shotState) {
+                                        derivedStateOf {
+                                            val visible = shotState.layoutInfo.visibleItemsInfo
+                                            if (visible.isEmpty()) {
+                                                shotState.firstVisibleItemIndex
+                                            } else {
+                                                val center = (shotState.layoutInfo.viewportStartOffset + shotState.layoutInfo.viewportEndOffset) / 2
+                                                visible.minByOrNull { item ->
+                                                    kotlin.math.abs((item.offset + item.size / 2) - center)
+                                                }?.index ?: shotState.firstVisibleItemIndex
+                                            }
+                                        }
+                                    }
+                                    val videoOffset = if (videoUrlClean != null) 1 else 0
                                     LazyRow(
                                         state = shotState,
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         if (videoUrlClean != null) {
                                             item(key = "video_0") {
@@ -606,29 +627,74 @@ fun AppDetailScreen(
                                             items = galleryMedia,
                                             key = { index, imgUrl -> "${index}_$imgUrl" },
                                         ) { index, imgUrl ->
-                                            val shotReq = remember(imgUrl, context) {
-                                                ImageRequest.Builder(context)
-                                                    .data(imgUrl)
-                                                    .size(960, 960)
-                                                    .precision(Precision.INEXACT)
-                                                    .build()
+                                            val isAnimShot = remember(imgUrl) { isAppVideoUrl(imgUrl) }
+                                            val rowIndex = index + videoOffset
+                                            val isAnimActive = isAnimShot && activeGalleryRowIdx == rowIndex && state.previewImageUrl == null
+                                            // 自适应截图比例（同步网页端 2.90.14）：按真实解码宽高比动态呈现竖屏 / 方形 / 横屏，不再写死横屏
+                                            val ratioKey = imgUrl ?: ""
+                                            val ratio = shotRatios[ratioKey]
+                                            val (boxW, boxH) = when {
+                                                ratio == null -> 252.dp to 220.dp
+                                                ratio < 0.85f -> (256f * ratio).coerceIn(136f, 218f).dp to 256.dp
+                                                ratio <= 1.18f -> 228.dp to 228.dp
+                                                else -> 316.dp to (316f / ratio).coerceIn(176f, 240f).dp
                                             }
                                             Box(
                                                 modifier = Modifier
-                                                    .size(width = 316.dp, height = 198.dp)
+                                                    .size(width = boxW, height = boxH)
                                                     .clip(RoundedCornerShape(12.dp))
                                                     .background(Color(0xEB0E1015))
                                                     .clickable { viewModel.setPreviewImageUrl(imgUrl) },
                                             ) {
-                                                AsyncImage(
-                                                    model = shotReq,
-                                                    imageLoader = LocalHeikaImageLoader.current,
-                                                    contentDescription = "应用截图 ${index + 1}",
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
+                                                if (isAnimShot && !imgUrl.isNullOrBlank()) {
+                                                    AnimatedScreenshotPlayer(
+                                                        url = imgUrl,
+                                                        isActive = isAnimActive,
+                                                        onAspectRatio = { r -> shotRatios[ratioKey] = r },
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopStart)
+                                                            .padding(8.dp)
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(Color(0xA6000000))
+                                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(5.dp)
+                                                                .clip(CircleShape)
+                                                                .background(p.gold),
+                                                        )
+                                                        Text("动图", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                                    }
+                                                } else {
+                                                    val shotReq = remember(imgUrl, context) {
+                                                        ImageRequest.Builder(context)
+                                                            .data(imgUrl)
+                                                            .size(960, 960)
+                                                            .precision(Precision.INEXACT)
+                                                            .build()
+                                                    }
+                                                    AsyncImage(
+                                                        model = shotReq,
+                                                        imageLoader = LocalHeikaImageLoader.current,
+                                                        contentDescription = "应用截图 ${index + 1}",
+                                                        contentScale = ContentScale.Fit,
+                                                        onSuccess = { res ->
+                                                            val s = res.painter.intrinsicSize
+                                                            if (s.width.isFinite() && s.height.isFinite() && s.width > 0f && s.height > 0f) {
+                                                                shotRatios[ratioKey] = (s.width / s.height).coerceIn(0.45f, 2.2f)
+                                                            }
+                                                        },
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                }
                                                 Text(
-                                                    "${index + 1 + if (videoUrlClean != null) 1 else 0}/$shotCount",
+                                                    "${index + 1 + videoOffset}/$shotCount",
                                                     color = Color.White,
                                                     fontSize = 10.sp,
                                                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
@@ -642,9 +708,9 @@ fun AppDetailScreen(
                             }
                         }
 
-                        // 3. 应用介绍整合卡（Apple App Store 风格：默认折叠 4 行 + 更多/收起 + 单色亮点 + 细线元数据）
+                        // 3. 应用介绍整合卡（同步网页端 2.90.14：默认完整展开，支持手动收起）
                         item {
-                            var introExpanded by remember(app.slug) { mutableStateOf(false) }
+                            var introExpanded by remember(app.slug) { mutableStateOf(true) }
                             val descText = app.description.ifBlank { app.tagline }
                             val canExpandIntro = descText.length > 110 || app.features.isNotEmpty()
                             Surface(
@@ -655,24 +721,29 @@ fun AppDetailScreen(
                             ) {
                                 Column(modifier = Modifier.animateContentSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("应用介绍", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                    Box(modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = descText,
-                                            color = p.ink2,
-                                            fontSize = 13.sp,
-                                            lineHeight = 20.sp,
-                                            maxLines = if (introExpanded) Int.MAX_VALUE else 4,
-                                            overflow = TextOverflow.Ellipsis,
+                                    Box(
+                                        modifier = if (!introExpanded && canExpandIntro) {
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 112.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                        } else {
+                                            Modifier.fillMaxWidth()
+                                        },
+                                    ) {
+                                        HeikaMarkdown(
+                                            source = descText,
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                         if (!introExpanded && canExpandIntro) {
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomCenter)
                                                     .fillMaxWidth()
-                                                    .height(18.dp)
+                                                    .height(32.dp)
                                                     .background(
                                                         Brush.verticalGradient(
-                                                            colors = listOf(Color.Transparent, p.surface.copy(alpha = 0.88f)),
+                                                            colors = listOf(Color.Transparent, p.surface.copy(alpha = 0.94f)),
                                                         ),
                                                     ),
                                             )
@@ -1057,14 +1128,15 @@ fun AppDetailScreen(
             hazeState = hazeState,
             visible = headerScrolled,
             baseColor = p.bg,
-            height = 152.dp,
-            modifier = Modifier.align(Alignment.TopCenter),
+            height = 160.dp,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1f),
         )
 
-        // 顶部悬浮液态玻璃操作栏（统一组件库，随液态玻璃设置联动）
+        // 顶部悬浮液态玻璃操作栏（统一组件库，随液态玻璃设置联动，最高层级置顶）
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .zIndex(2f)
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(top = 6.dp),
@@ -1360,15 +1432,22 @@ fun AppDetailScreen(
                 }
                 val cover = currentApp?.coverUrl
                 if (!cover.isNullOrBlank()) {
-                    add(HeikaMediaItem(url = cover, isVideo = false, title = currentApp.name))
+                    add(HeikaMediaItem(url = cover, isVideo = isAppVideoUrl(cover), title = currentApp.name))
                 }
                 currentApp?.screenshots.orEmpty().forEachIndexed { idx, s ->
                     if (s.isNotBlank() && none { it.url == s }) {
-                        add(HeikaMediaItem(url = s, isVideo = false, title = "${currentApp?.name.orEmpty()} · 截图 ${idx + 1}"))
+                        val isAnim = isAppVideoUrl(s)
+                        add(
+                            HeikaMediaItem(
+                                url = s,
+                                isVideo = isAnim,
+                                title = if (isAnim) "${currentApp?.name.orEmpty()} · 动图 ${idx + 1}" else "${currentApp?.name.orEmpty()} · 截图 ${idx + 1}",
+                            ),
+                        )
                     }
                 }
             }
-            val previewList = if (unifiedItems.any { it.url == targetUrl }) unifiedItems else listOf(HeikaMediaItem(url = targetUrl, isVideo = false))
+            val previewList = if (unifiedItems.any { it.url == targetUrl }) unifiedItems else listOf(HeikaMediaItem(url = targetUrl, isVideo = isAppVideoUrl(targetUrl)))
             val initIndex = previewList.indexOfFirst { it.url == targetUrl }.coerceAtLeast(0)
             MediaPreviewOverlay(
                 items = previewList,

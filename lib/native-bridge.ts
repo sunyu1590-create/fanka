@@ -427,11 +427,19 @@ function normalizeNotificationPermission(value: unknown): NativePermissionResult
 }
 
 
-/** 检测当前是否运行在原生 APP 内嵌 WebView（?app=1 或原生桥接已注入）。 */
+const APP_EMBED_MODE_KEY = "__heika_app_embed_mode";
+
+/** 检测当前是否运行在原生 APP 内嵌 WebView（?app=1、?from=app、同会话持久化或原生桥接已注入）。 */
 export function isAppEmbedRuntime(): boolean {
   if (typeof window === "undefined") return false;
   if (document.documentElement.dataset.appEmbed === "1") return true;
-  if (new URLSearchParams(window.location.search).get("app") === "1") return true;
+  const qs = new URLSearchParams(window.location.search);
+  if (qs.get("app") === "1" || qs.get("from") === "app") return true;
+  try {
+    if (window.sessionStorage.getItem(APP_EMBED_MODE_KEY) === "1") return true;
+  } catch {
+    /* ignore storage errors */
+  }
   return Boolean(window.HeikaNative?.close || window.HeikaNative?.post);
 }
 
@@ -483,10 +491,12 @@ export function triggerNativeHaptic(style: "light" | "medium" = "light"): void {
 
 const ENTRY_PATH_KEY = "__heika_app_embed_entry_path";
 
-/** 记录 APP 内嵌打开 WebView 时的首个入口路径，用于防止返回卡死在设置页。 */
+/** 记录 APP 内嵌打开 WebView 时的首个入口路径，用于防止返回卡死在设置页，并持久标记 APP 专属模式。 */
 export function rememberAppEmbedEntry(): string {
   if (typeof window === "undefined") return "/";
   try {
+    document.documentElement.dataset.appEmbed = "1";
+    window.sessionStorage.setItem(APP_EMBED_MODE_KEY, "1");
     const existing = window.sessionStorage.getItem(ENTRY_PATH_KEY);
     if (existing) return existing;
     const current = `${window.location.pathname}${window.location.search}`;

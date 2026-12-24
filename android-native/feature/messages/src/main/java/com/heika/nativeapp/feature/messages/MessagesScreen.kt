@@ -1,5 +1,8 @@
 package com.heika.nativeapp.feature.messages
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Context
 import android.content.Intent
@@ -242,7 +245,7 @@ fun MessagesScreen(
             .filterNot { it in hiddenChatImages }
             .distinct()
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         chatImagePreview?.let { previewUrl ->
             val previewUrls = if (chatImageUrls.isEmpty()) listOf(previewUrl) else chatImageUrls
             val previewIndex = previewUrls.indexOf(previewUrl).coerceAtLeast(0)
@@ -296,6 +299,7 @@ fun MessagesScreen(
             },
             label = "chat_depth_pane",
         ) { paneKey ->
+        Box(Modifier.fillMaxSize().then(if (paneKey == "inbox") Modifier else Modifier.statusBarsPadding())) {
         if (paneKey.startsWith("overlay:")) {
             val activeOverlay = runCatching { ChatOverlay.valueOf(paneKey.removePrefix("overlay:")) }.getOrNull() ?: overlay
             when (activeOverlay) {
@@ -328,7 +332,8 @@ fun MessagesScreen(
         } else if (paneKey == "inbox") {
             val inboxHazeState = rememberHazeState()
             val showInboxChrome = state.error?.contains("登录") != true
-            val floatingHeaderHeight = if (showInboxChrome) 166.dp else 64.dp
+            val inboxStatusBarTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val floatingHeaderHeight = (if (showInboxChrome) 166.dp else 64.dp) + inboxStatusBarTop
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 // 底层可滚动内容区：挂载 hazeSource，使会话列表滚入顶部「消息」胶囊与搜索栏后方时产生实时液态玻璃折射。
                 Box(Modifier.fillMaxSize().hazeSource(inboxHazeState)) {
@@ -436,12 +441,14 @@ fun MessagesScreen(
                     hazeState = inboxHazeState,
                     visible = inboxScrolled,
                     height = floatingHeaderHeight + 40.dp,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier.align(Alignment.TopCenter).zIndex(1f),
                 )
                 Column(
                     Modifier
                         .align(Alignment.TopCenter)
+                        .zIndex(2f)
                         .fillMaxWidth()
+                        .statusBarsPadding()
                         .padding(bottom = 6.dp),
                 ) {
                     Row(
@@ -679,7 +686,7 @@ fun MessagesScreen(
             var sessionRiskOpen by remember(state.activeId, sessionRisk?.key) { mutableStateOf(false) }
             var sessionRiskDismissed by remember(state.activeId, sessionRisk?.key) { mutableStateOf(false) }
             // 私信对话根容器：背景与消息列表从顶到底全屏贯通，顶栏与底栏悬浮采样（消除硬切色块断层）
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().hazeSource(chatHaze)) {
             if (customChatBgActive) {
                 ReadingBackgroundLayer(config = chatBackground, modifier = Modifier.matchParentSize())
@@ -1320,6 +1327,7 @@ fun MessagesScreen(
                     },
                 )
             }
+        }
         }
         } // end AnimatedContent(chat_depth_pane)
     }

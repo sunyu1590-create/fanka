@@ -462,10 +462,35 @@ export async function POST(req: NextRequest) {
       const restrictionId = uuid(body.restrictionId, "处置记录");
       const reason = typeof body.reason === "string" ? body.reason.trim() : "";
       if (reason.length < 2) throw new ApiError(400, "请填写恢复理由");
+      const { data: restrictionRow } = await db
+        .from("content_restrictions")
+        .select("target_type,target_id,kind")
+        .eq("id", restrictionId)
+        .maybeSingle();
       const { data, error } = await db.rpc("moderation_revoke", {
         p_restriction_id: restrictionId, p_admin: user.id, p_reason: reason,
       });
       if (error) throw new ApiError(400, error.message || "恢复失败");
+      if (restrictionRow?.target_type === "post" && restrictionRow?.target_id) {
+        try {
+          const { data: postRow } = await db
+            .from("posts")
+            .select("author_id,title,client_id")
+            .eq("id", restrictionRow.target_id)
+            .maybeSingle();
+          if (postRow?.author_id) {
+            const { dispatchUserInboxNotice } = await import("@/lib/server/inbox-notices");
+            await dispatchUserInboxNotice(db, {
+              userId: String(postRow.author_id),
+              actorId: user.id,
+              title: `内容恢复通知：${String(postRow.title || "你的作品").slice(0, 40)}`,
+              body: `你的作品已解除限制并恢复正常状态。\n\n恢复说明：${reason}`,
+              actionLabel: "查看作品",
+              actionUrl: `/p/${postRow.client_id ?? restrictionRow.target_id}`,
+            });
+          }
+        } catch { /* ignore */ }
+      }
       try {
         const { revalidateTag } = await import("next/cache");
         revalidateTag("public-content");

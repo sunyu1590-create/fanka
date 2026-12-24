@@ -7690,13 +7690,14 @@ export default function Community({
                       </div>}
                       </div>
                     )}
-                    {detailImages.length === 0 && detailVideo && (
+                    {detailVideo && (
                       <div className="detail-video">
                         <video
                           src={detailVideo}
+                          poster={detailImages[0] || undefined}
                           playsInline
                           preload="metadata"
-                          controls={false}
+                          controls
                           data-heika-viewer
                           data-heika-viewer-type="video"
                           data-heika-viewer-group={`post-detail-${post.id}`}
@@ -7712,7 +7713,7 @@ export default function Community({
                             group: `post-detail-${post.id}`,
                           })}
                         >
-                          播放视频
+                          全屏播放
                         </button>
                       </div>
                     )}
@@ -7804,12 +7805,6 @@ export default function Community({
                     <section className="reader-end" aria-label="文章结尾">
                       <p className="reader-end-mark">全文完</p>
                       {post.topics?.length ? <div className="reader-topics" aria-label="内容话题">{post.topics.map((topic) => <button key={topic} type="button" className="reader-topic" onClick={() => void openTopic(topic)}>#{topic}</button>)}</div> : null}
-                      {post.seriesId && post.seriesTitle ? (
-                        <button type="button" className="reader-collection" onClick={() => openCollectionFromDetail(post.seriesId!)}>
-                          <span className="reader-collection-cover" aria-hidden="true"><ListTree size={17} /></span>
-                          <span className="reader-collection-copy"><small>所属合集</small><strong>{post.seriesTitle}</strong><span>查看合集目录</span></span>
-                        </button>
-                      ) : null}
                       <button type="button" className="reader-discuss" onClick={() => { setCommentPanelFocus(0); setCommentPanelOpen(true); }}>
                         <MessageSquare size={18} />
                         <span><strong>参与讨论{commentTotal > 0 ? ` · ${commentTotal} 条` : ""}</strong><span>在评论面板里查看与回复</span></span>

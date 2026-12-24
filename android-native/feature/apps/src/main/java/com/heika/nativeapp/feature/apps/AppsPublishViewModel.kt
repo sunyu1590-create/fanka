@@ -495,6 +495,33 @@ class AppsPublishViewModel @Inject constructor(
         }
     }
 
+    fun uploadMotionShot(
+        context: Context,
+        uri: android.net.Uri,
+        fileName: String,
+        mimeType: String,
+    ) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(uploadingImage = true, lastImageCompressInfo = "正在转码压缩为轻量动图 MP4…") }
+            HeikaNoticeBus.show("正在压缩并转码为轻量循环 MP4…")
+            runCatching { repo.uploadAppMotionMedia(context, uri, fileName, mimeType) }
+                .onSuccess { (url, note) ->
+                    _state.update { s ->
+                        s.copy(
+                            uploadingImage = false,
+                            screenshots = (s.screenshots + url).distinct().take(8),
+                            lastImageCompressInfo = note,
+                        )
+                    }
+                    HeikaNoticeBus.show("动图展示已添加（$note）")
+                }
+                .onFailure { err ->
+                    _state.update { it.copy(uploadingImage = false) }
+                    HeikaNoticeBus.show(err.message ?: "动图/视频上传失败")
+                }
+        }
+    }
+
     fun selectIconCandidate(url: String) {
         if (url.isBlank()) return
         _state.update { it.copy(iconUrl = url) }

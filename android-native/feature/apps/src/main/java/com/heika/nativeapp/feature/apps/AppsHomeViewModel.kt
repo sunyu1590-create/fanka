@@ -87,9 +87,38 @@ class AppsHomeViewModel @Inject constructor(
     }
 
     fun load(category: String = _state.value.activeCategory) {
+        val cacheKey = "home_${category.ifBlank { "all" }}"
         viewModelScope.launch(HeikaCoroutineGuard) {
-            _state.update { it.copy(loading = true, activeCategory = category, error = null) }
-            runCatching { repo.list(view = "home", category = if (category == "all") "" else category) }
+            // 1. 先命中本地持久化缓存（0ms 秒开，避免弱网干等转圈）
+            val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                local.readCachedJson(cacheKey)?.let(repo::parseAppsHomeJson)
+            }
+            val hasCachedContent = cached != null && (cached.sections.isNotEmpty() || cached.items.isNotEmpty())
+            if (hasCachedContent && cached != null) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        activeCategory = category,
+                        enabled = cached.enabled,
+                        categories = if (cached.categories.isNotEmpty()) cached.categories else it.categories,
+                        sections = cached.sections,
+                        guestQuota = cached.guestQuota ?: it.guestQuota,
+                        heroIndex = 0,
+                        error = null,
+                    )
+                }
+            } else {
+                _state.update { it.copy(loading = true, activeCategory = category, error = null) }
+            }
+
+            // 2. 后台静默拉取最新数据并在返回瞬间无感刷新 + 落盘
+            runCatching {
+                repo.list(
+                    view = "home",
+                    category = if (category == "all") "" else category,
+                    onRawJson = { raw -> local.writeCachedJson(cacheKey, raw) },
+                )
+            }
                 .onSuccess { res ->
                     _state.update {
                         it.copy(
@@ -98,12 +127,16 @@ class AppsHomeViewModel @Inject constructor(
                             categories = res.categories,
                             sections = res.sections,
                             guestQuota = res.guestQuota,
-                            heroIndex = 0,
+                            heroIndex = if (it.sections.isEmpty()) 0 else it.heroIndex,
+                            error = null,
                         )
                     }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(loading = false, error = err.message ?: "应用中心加载失败") }
+                    // 已有缓存内容时不盖掉屏幕，仅在无缓存时展示错误态
+                    if (!hasCachedContent) {
+                        _state.update { it.copy(loading = false, error = err.message ?: "应用中心加载失败") }
+                    }
                 }
         }
     }

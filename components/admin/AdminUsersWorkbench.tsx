@@ -144,9 +144,10 @@ export default function AdminUsersWorkbench() {
   const [grantUntil, setGrantUntil] = useState("");
   const [grantReason, setGrantReason] = useState("");
 
-  // Restriction state
-  const [restrictDuration, setRestrictDuration] = useState("24h");
+  // Restriction & 4D Punishment state
+  const [restrictDuration, setRestrictDuration] = useState("7d");
   const [restrictReason, setRestrictReason] = useState("");
+  const [hideWorksOnBan, setHideWorksOnBan] = useState(false);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -283,6 +284,54 @@ export default function AdminUsersWorkbench() {
       await Promise.all([openDetail(detail.profile.id), loadList()]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "会员授权失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const applyPunishment = async (type: "mute" | "ban_publish" | "ban_account" | "ban_works" | "unban_all") => {
+    if (!detail || busy) return;
+    if (type !== "unban_all" && restrictReason.trim().length < 3) {
+      setError("请填写至少 3 个字的处罚原因");
+      return;
+    }
+    const labelMap: Record<typeof type, string> = {
+      mute: "禁言（禁止评论与私信）",
+      ban_publish: "禁止发布与上传",
+      ban_works: "封禁全部作品并禁止发布",
+      ban_account: "封禁账号",
+      unban_all: "解除全部处罚",
+    };
+    const isDanger = type === "ban_account" || type === "ban_works";
+    const ok = await confirmInApp(
+      type === "unban_all"
+        ? `确定解除「${detail.profile.nickname}」的所有禁言、发布限制与账号封禁吗？`
+        : `确定对「${detail.profile.nickname}」执行「${labelMap[type]}」？（时长：${restrictDuration === "permanent" ? "永久" : restrictDuration}${hideWorksOnBan || type === "ban_works" ? "，并同步下架全部公开作品" : ""}）\n\n原因：${restrictReason.trim()}`,
+      {
+        title: `确认${labelMap[type]}`,
+        confirmLabel: `确认${labelMap[type]}`,
+        cancelLabel: "取消",
+        danger: isDanger,
+      },
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError("");
+    try {
+      await cloudRequest(`/api/v1/admin/users/${detail.profile.id}`, {
+        punishment: {
+          type,
+          duration: restrictDuration,
+          reason: restrictReason.trim() || "管理员解除全部处罚",
+          hideExistingWorks: hideWorksOnBan,
+        },
+      }, "PATCH");
+      setRestrictReason("");
+      setHideWorksOnBan(false);
+      setNotice(`已对「${detail.profile.nickname}」执行「${labelMap[type]}」，并已投递系统通知。`);
+      await Promise.all([openDetail(detail.profile.id), loadList()]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "处罚操作失败");
     } finally {
       setBusy(false);
     }
@@ -763,14 +812,29 @@ export default function AdminUsersWorkbench() {
                     <>
                       {detail.profile.role !== "admin" ? (
                         <section className="admin-user-detail-section">
-                          <h3>受控管理操作</h3>
+                          <h3>分层处罚与受控管理（对标抖音后台）</h3>
+                          {(detail.community_restriction?.active || detail.ability_restrictions.length > 0) && (
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                              {detail.community_restriction?.active && (
+                                <span className="admin-restriction-badge active">
+                                  社区禁言中{detail.community_restriction.restricted_until ? ` · 至 ${new Date(detail.community_restriction.restricted_until).toLocaleDateString("zh-CN")}` : " · 永久"}
+                                </span>
+                              )}
+                              {detail.ability_restrictions.map((ab) => (
+                                <span key={ab.id} className="admin-restriction-badge active">
+                                  限制能力：{ab.ability}{ab.until ? ` · 至 ${new Date(ab.until).toLocaleDateString("zh-CN")}` : " · 永久"}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           <ChoiceSelect
-                            label="发言限制时长"
+                            label="处罚时长"
                             value={restrictDuration}
                             onChange={setRestrictDuration}
                             options={[
                               { value: "1h", label: "1 小时" },
-                              { value: "24h", label: "24 小时" },
+                              { value: "24h", label: "24 小时（1 天）" },
+                              { value: "3d", label: "3 天" },
                               { value: "7d", label: "7 天" },
                               { value: "30d", label: "30 天" },
                               { value: "permanent", label: "永久" },
@@ -779,19 +843,32 @@ export default function AdminUsersWorkbench() {
                           <input
                             value={restrictReason}
                             onChange={(e) => setRestrictReason(e.target.value)}
-                            placeholder="限制原因（至少 3 个字）"
+                            placeholder="处罚原因（至少 3 个字，将写入审计并通知用户私聊系统通知）"
                           />
+                          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)", cursor: "pointer" }}>
+                            <input type="checkbox" checked={hideWorksOnBan} onChange={(e) => setHideWorksOnBan(e.target.checked)} />
+                            执行禁言/封号时，同步下架隐藏该用户全部公开作品
+                          </label>
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            <button type="button" className="soft-button" disabled={busy || restrictReason.trim().length < 3} onClick={() => void applyRestriction(true)}>
-                              限制发言
+                            <button type="button" className="soft-button" disabled={busy || restrictReason.trim().length < 3} onClick={() => void applyPunishment("mute")}>
+                              禁言（禁评+禁私信）
                             </button>
-                            {detail.community_restriction?.active && (
-                              <button type="button" className="soft-button" disabled={busy} onClick={() => void applyRestriction(false)}>
-                                解除限制
+                            <button type="button" className="soft-button" disabled={busy || restrictReason.trim().length < 3} onClick={() => void applyPunishment("ban_publish")}>
+                              禁止发布内容
+                            </button>
+                            <button type="button" className="admin-user-delete" disabled={busy || restrictReason.trim().length < 3} onClick={() => void applyPunishment("ban_works")}>
+                              封禁全部作品+禁发
+                            </button>
+                            <button type="button" className="admin-user-delete" disabled={busy || restrictReason.trim().length < 3} onClick={() => void applyPunishment("ban_account")}>
+                              封禁账号
+                            </button>
+                            {(detail.community_restriction?.active || detail.ability_restrictions.length > 0) && (
+                              <button type="button" className="primary-button" disabled={busy} onClick={() => void applyPunishment("unban_all")}>
+                                一键解除全部处罚
                               </button>
                             )}
                             <button type="button" className="admin-user-delete" disabled={busy} onClick={() => void deleteUser()}>
-                              删除账号
+                              永久删除账号
                             </button>
                           </div>
                         </section>

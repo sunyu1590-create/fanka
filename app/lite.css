@@ -34,8 +34,8 @@ html[data-lite-mode="ultra-light"] * {
 }
 
 html[data-lite] .bottom-nav-shell {
-  /* 阴影改为单层低开销投影，去掉内阴影与多层叠加。 */
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--bg) 22%, transparent);
+  /* 移动端去掉外层长条框，仅保留内部胶囊与独立发布按钮自身投影。 */
+  box-shadow: none;
 }
 
 html[data-lite-mode="ultra-light"] .home-banner-carousel,

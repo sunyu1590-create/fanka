@@ -1,40 +1,35 @@
 package com.heika.nativeapp.feature.settings
 
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,49 +38,47 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.heika.nativeapp.ui.BackHeader
-import com.heika.nativeapp.ui.HeikaGlassHeaderAction
 import com.heika.nativeapp.ui.HeikaAppleGlass
+import com.heika.nativeapp.ui.HeikaGlassHeaderAction
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
-import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LiquidGlassConfig
 import com.heika.nativeapp.ui.LiquidGlassPreset
-import com.heika.nativeapp.ui.LiquidGlassPressPreset
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaGlassConfig
 import com.heika.nativeapp.ui.LocalHeikaGlassPreset
-import com.heika.nativeapp.ui.heikaElasticPress
-import com.heika.nativeapp.ui.kyantLiquidSpecularRim
 import com.heika.nativeapp.ui.LocalHeikaMotion
+import com.heika.nativeapp.ui.heikaElasticPress
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
+/**
+ * 液态玻璃与动效设置页（置顶实时预览 + 独立滚动调节区）：
+ * 1. 顶部实时预览区固定置顶且与下方滚动区严格裁剪隔离，彻底杜绝文字穿透。
+ * 2. 液态玻璃总开关：关闭时自动保留轻量高斯模糊兜底，不退化为死板实色块。
+ * 3. 保留 4 套官方光学预设 + 自定义通透度/模糊/折射/色散滑块。
+ * 4. 恢复按钮「Q 弹」开关与自定义形变/光晕滑块，并支持在顶部预览栏直接点击试玩。
+ */
 @Composable
 fun LiquidGlassSettingsScreen(
     config: LiquidGlassConfig,
@@ -96,692 +89,704 @@ fun LiquidGlassSettingsScreen(
 ) {
     val darkSystem = LocalHeikaDark.current
     var previewDark by remember(darkSystem) { mutableStateOf(darkSystem) }
-    val dark = previewDark
     val previewHaze = rememberHazeState()
-    val accentBlue = if (dark) HeikaAppleGlass.DarkBlue else HeikaAppleGlass.LightBlue
+    val accent = MaterialTheme.colorScheme.primary
     val activePreset = LiquidGlassPreset.fromId(config.presetId)
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val lowPerformanceDevice = remember { com.heika.nativeapp.ui.HeikaSmartAdvisor.isLowPerformanceDevice(context) }
-
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val haptics = LocalHapticFeedback.current
     val motion = LocalHeikaMotion.current
-    var previewTab by remember { mutableIntStateOf(1) }
-    val previewLensPos = remember { Animatable(1f) }
-    var samplePressed by remember { mutableStateOf(false) }
-    var draggingSample by remember { mutableStateOf(false) }
-    var dragVelocity by remember { mutableFloatStateOf(0f) }
-    var lastHapticTab by remember { mutableIntStateOf(1) }
+    val haptics = LocalHapticFeedback.current
+    var previewTab by remember { mutableIntStateOf(0) }
 
-    val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
-    val bloom = config.pressBloomStrength.coerceIn(0f, 1.8f)
-    val pressDamping = (0.74f - 0.16f * jelly).coerceIn(0.46f, 0.84f)
-    val barPressScale by animateFloatAsState(
-        targetValue = if ((samplePressed || draggingSample) && bloom > 0.01f) {
-            (1f + 0.032f * (0.35f + 0.65f * bloom)).coerceIn(1f, 1.048f)
-        } else 1f,
-        animationSpec = spring(dampingRatio = (0.78f - 0.12f * jelly).coerceIn(0.54f, 0.88f), stiffness = 430f),
-        label = "preview-bar-scale",
-    )
-    val pressScale by animateFloatAsState(
-        targetValue = if ((samplePressed || draggingSample) && bloom > 0.01f) {
-            (1f + 0.28f * (0.32f + 0.68f * bloom) * (0.65f + 0.35f * jelly)).coerceIn(1f, 1.38f)
-        } else 1f,
-        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
-        label = "preview-pill-scale",
-    )
-    val previewLensElevation by animateDpAsState(
-        targetValue = if ((samplePressed || draggingSample) && bloom > 0.01f) 10.dp else 1.5.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-        label = "preview-lens-elev",
-    )
-    val previewIconBoost by animateFloatAsState(
-        targetValue = if ((samplePressed || draggingSample) && bloom > 0.01f) {
-            (0.08f * (0.35f + 0.65f * bloom)).coerceIn(0f, 0.13f)
-        } else 0f,
-        animationSpec = spring(dampingRatio = pressDamping, stiffness = 410f),
-        label = "preview-icon-boost",
-    )
-    val velocityStretch = (abs(dragVelocity) * 0.020f * jelly).coerceIn(0f, 0.16f)
-    val stretchX = (if (draggingSample) 1f + velocityStretch else 1f) * pressScale
-    val squishY = (if (draggingSample) 1f - velocityStretch * 0.65f else 1f) * pressScale
+    val glassEnabled = config.shadersEnabled && !motion.turboPerformance
+    val qBounceEnabled = config.jellyStrength > 0.01f || config.pressBloomStrength > 0.01f
+    var savedJelly by remember { mutableFloatStateOf(if (config.jellyStrength > 0.01f) config.jellyStrength else 1.0f) }
+    var savedBloom by remember { mutableFloatStateOf(if (config.pressBloomStrength > 0.01f) config.pressBloomStrength else 1.0f) }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding(),
+    ) {
         BackHeader(
-            "液态玻璃效果",
-            onBack,
+            title = "液态玻璃效果",
+            onBack = onBack,
             trailing = {
                 HeikaGlassHeaderAction(
                     text = "恢复默认",
-                    onClick = { onSelectPreset(LiquidGlassPreset.Vision.id) },
-                    color = accentBlue,
+                    onClick = {
+                        onToggleTurbo(false)
+                        onSelectPreset(LiquidGlassPreset.Clear.id)
+                        onUpdate(LiquidGlassPreset.Clear.defaultConfig)
+                    },
+                    color = accent,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                 )
             },
         )
-        Column(
-            Modifier
-                .weight(1f)
+
+        // ========== 1. 置顶实时预览区（固定不随下方滚动，严格隔离不穿字） ==========
+        Box(
+            modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .background(MaterialTheme.colorScheme.background)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Beta 版本标识与说明
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.group))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    "Beta 2.3 Vision",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "液态玻璃 2.3 Vision 为公测版本，效果仍在持续打磨；出现发烫或掉帧可在下方切到「轻量关闭」随时回退。",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            // 总开关：与极速性能模式联动，关闭光学折射时仍保留单层轻量模糊。
-            val motion = com.heika.nativeapp.ui.LocalHeikaMotion.current
-            val glassMasterEnabled = !motion.turboPerformance && config.shadersEnabled && config.presetId != LiquidGlassPreset.Lite.id
-            val switchShape = RoundedCornerShape(HeikaRadii.group)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(switchShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), switchShape)
-                    .clickable {
-                        if (glassMasterEnabled) {
-                            onToggleTurbo(true)
-                        } else {
-                            onToggleTurbo(false)
-                            onSelectPreset(LiquidGlassPreset.Vision.id)
-                        }
-                    }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("开启液态玻璃效果", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (glassMasterEnabled) "已开启实时折射与透明悬浮顶栏" else "已关闭（极速性能模式 · 仅保留单层轻量模糊）",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.5.sp,
-                    )
-                }
-                com.heika.nativeapp.ui.HeikaLiquidSwitch(
-                    checked = glassMasterEnabled,
-                    onCheckedChange = { enabled ->
-                        if (enabled) {
-                            onToggleTurbo(false)
-                            onSelectPreset(LiquidGlassPreset.Vision.id)
-                        } else {
-                            onToggleTurbo(true)
-                        }
-                    },
-                )
-            }
-
-            if (lowPerformanceDevice && !motion.turboPerformance) {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.group))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                        .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), RoundedCornerShape(HeikaRadii.group))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("当前设备配置偏轻", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text("建议切换到「轻量」质感以获得更稳的滚动帧率，仍可随时回来调整。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, lineHeight = 15.sp)
-                    }
-                    androidx.compose.material3.TextButton(onClick = { onSelectPreset(LiquidGlassPreset.Lite.id) }) { Text("用轻量", fontSize = 11.sp) }
-                }
-            }
-
-            // 干净高对比实时光学测试舞台：左纯白海报区 + 右深色画布区，悬浮可按压/拖动的真实底栏样本与单按钮。
-            val previewShape = RoundedCornerShape(HeikaRadii.group)
-            BoxWithConstraints(
-                Modifier
+            val previewShape = RoundedCornerShape(22.dp)
+            Box(
+                modifier = Modifier
                     .fillMaxWidth()
                     .height(178.dp)
                     .clip(previewShape)
-                    .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), previewShape),
+                    .border(
+                        0.8.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+                        previewShape,
+                    ),
             ) {
-                val sampleBarH = 54.dp
-                val sampleInnerPad = 4.dp
-                val sampleLensShape = RoundedCornerShape(sampleBarH / 2 - sampleInnerPad)
+                // 背景画布 + 高对比度色带与模拟文字（作为 hazeSource 真实展示折射与通透度）
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazeSource(previewHaze),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val bgTop = if (previewDark) Color(0xFF0A0F1C) else Color(0xFFF1F5FB)
+                        val bgBottom = if (previewDark) Color(0xFF151224) else Color(0xFFE2E8F5)
+                        drawRect(Brush.verticalGradient(listOf(bgTop, bgBottom)))
 
-                Row(Modifier.fillMaxSize().hazeSource(previewHaze)) {
-                    // 左半：纯白海报高对比几何色块与大字
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFFFFFFF))) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            drawRoundRect(
-                                color = Color(0xFF007AFF),
-                                topLeft = Offset(size.width * 0.10f, size.height * 0.16f),
-                                size = Size(size.width * 0.38f, 16.dp.toPx()),
-                                cornerRadius = CornerRadius(8.dp.toPx()),
-                            )
-                            drawCircle(
-                                color = Color(0xFFFF3B30),
-                                radius = 26.dp.toPx(),
-                                center = Offset(size.width * 0.80f, size.height * 0.34f),
-                            )
-                            drawRoundRect(
-                                color = Color(0xFF34C759),
-                                topLeft = Offset(size.width * 0.12f, size.height * 0.66f),
-                                size = Size(size.width * 0.66f, 20.dp.toPx()),
-                                cornerRadius = CornerRadius(10.dp.toPx()),
-                            )
-                        }
-                        Text(
-                            "Aa 01",
-                            color = Color(0xFF1C1C1E),
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp),
+                        // 多彩色带与光斑，让边缘光学折射和通透感肉眼可见
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFE2BE78).copy(alpha = if (previewDark) 0.62f else 0.56f),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width * 0.22f, size.height * 0.42f),
+                                radius = size.width * 0.40f,
+                            ),
+                            radius = size.width * 0.40f,
+                            center = Offset(size.width * 0.22f, size.height * 0.42f),
                         )
-                    }
-                    // 右半：深色画布高对比亮色元素
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF0A0B0E))) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            drawCircle(
-                                color = Color(0xFF0A84FF),
-                                radius = 28.dp.toPx(),
-                                center = Offset(size.width * 0.24f, size.height * 0.32f),
-                            )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF38BDF8).copy(alpha = if (previewDark) 0.58f else 0.52f),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width * 0.78f, size.height * 0.58f),
+                                radius = size.width * 0.42f,
+                            ),
+                            radius = size.width * 0.42f,
+                            center = Offset(size.width * 0.78f, size.height * 0.58f),
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFA78BFA).copy(alpha = if (previewDark) 0.45f else 0.36f),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width * 0.50f, size.height * 0.85f),
+                                radius = size.width * 0.35f,
+                            ),
+                            radius = size.width * 0.35f,
+                            center = Offset(size.width * 0.50f, size.height * 0.85f),
+                        )
+
+                        // 玻璃底栏后方的清晰参考条纹，方便观察折射弯曲与模糊程度
+                        val barY = size.height * 0.66f
+                        val stripeColors = listOf(
+                            Color(0xFFD6B77A),
+                            Color(0xFF38BDF8),
+                            Color(0xFFF472B6),
+                            Color(0xFF34D399),
+                        )
+                        stripeColors.forEachIndexed { idx, color ->
+                            val x = size.width * (0.12f + idx * 0.22f)
                             drawRoundRect(
-                                color = Color(0xFFFF9F0A),
-                                topLeft = Offset(size.width * 0.26f, size.height * 0.68f),
-                                size = Size(size.width * 0.62f, 18.dp.toPx()),
-                                cornerRadius = CornerRadius(9.dp.toPx()),
-                            )
-                            drawRoundRect(
-                                color = Color(0xFFBF5AF2),
-                                topLeft = Offset(size.width * 0.56f, size.height * 0.16f),
-                                size = Size(size.width * 0.34f, 16.dp.toPx()),
-                                cornerRadius = CornerRadius(8.dp.toPx()),
+                                color = color.copy(alpha = if (previewDark) 0.72f else 0.65f),
+                                topLeft = Offset(x, barY),
+                                size = Size(size.width * 0.14f, 16.dp.toPx()),
+                                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
                             )
                         }
+                    }
+
+                    // 模拟卡片背景文字（验证通透度与不发灰）
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 18.dp, end = 18.dp, bottom = 36.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
-                            "Glass",
-                            color = Color(0xFFFFFFFF),
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp),
+                            text = "HEIKA · 光学折射实时预览",
+                            color = if (previewDark) Color.White.copy(alpha = 0.88f) else Color(0xFF151923),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "轻触下方玻璃胶囊，即可实时感受通透度与 Q 弹手感",
+                            color = if (previewDark) Color.White.copy(alpha = 0.62f) else Color(0xFF334155),
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
 
-                // 真实复刻主底栏按压/拖动体验：水滴膨大冲破外胶囊边界 + 外框微增 + 右侧独立单按钮膨大测试
+                // 左上角当前渲染状态徽标
+                val statusLabel = when {
+                    motion.turboPerformance -> "极速模式"
+                    config.shadersEnabled -> "液态折射中 · ${activePreset.label}"
+                    else -> "高斯模糊兜底"
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = if (previewDark) 0.42f else 0.12f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = statusLabel,
+                        color = if (previewDark) Color.White.copy(alpha = 0.92f) else Color(0xFF1A1D24),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                // 右上角深浅预览切换
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = if (previewDark) 0.42f else 0.12f))
+                        .clickable { previewDark = !previewDark }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = if (previewDark) "深色背景" else "浅色背景",
+                        color = if (previewDark) Color.White.copy(alpha = 0.92f) else Color(0xFF1A1D24),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                // 实时绑定用户当前自定义 config（含开关、滑块与 Q 弹）的悬浮玻璃预览条
                 CompositionLocalProvider(
                     LocalHeikaDark provides previewDark,
                     LocalHeikaGlassPreset provides activePreset,
                     LocalHeikaGlassConfig provides config,
                 ) {
-                    val sampleIcons = listOf(HeikaIcons.Home, HeikaIcons.Discovery, HeikaIcons.Messages, HeikaIcons.Profile)
-                    val orbInteraction = remember { MutableInteractionSource() }
-                    val orbPressed by orbInteraction.collectIsPressedAsState()
-                    val modeInteraction = remember { MutableInteractionSource() }
-                    val modePressed by modeInteraction.collectIsPressedAsState()
-
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        HeikaLiquidGlassBox(
-                            hazeState = previewHaze,
-                            modifier = Modifier
-                                .width(224.dp)
-                                .height(sampleBarH)
-                                .zIndex(if (samplePressed || draggingSample) 1f else 0f)
-                                .graphicsLayer {
-                                    scaleX = barPressScale
-                                    scaleY = barPressScale
-                                },
-                            tier = LiquidGlassTier.Navigation,
-                            shape = RoundedCornerShape(sampleBarH / 2),
-                            contentPadding = PaddingValues(sampleInnerPad),
-                            refractionHeight = 11.dp,
-                            refractionAmount = 15.dp,
-                            dispersionAmount = 3.0.dp,
-                            shadowElevation = 8.dp,
-                            clipContent = false,
-                        ) {
-                            BoxWithConstraints(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .pointerInput(sampleIcons.size) {
-                                        val count = sampleIcons.size
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(requireUnconsumed = false)
-                                            val slotW = size.width.toFloat() / count.coerceAtLeast(1)
-                                            if (slotW <= 1f) return@awaitEachGesture
-                                            samplePressed = true
-                                            val startIdx = (down.position.x / slotW).toInt().coerceIn(0, count - 1)
-                                            lastHapticTab = startIdx
-                                            var lastX = down.position.x
-                                            var lastTime = down.uptimeMillis
-                                            var dragged = false
-                                            val touchSlop = viewConfiguration.touchSlop
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                                if (!change.pressed) {
-                                                    val targetIdx = if (dragged) previewLensPos.value.roundToInt().coerceIn(0, count - 1) else startIdx
-                                                    samplePressed = false
-                                                    draggingSample = false
-                                                    dragVelocity = 0f
-                                                    previewTab = targetIdx
-                                                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    scope.launch {
-                                                        previewLensPos.animateTo(
-                                                            targetIdx.toFloat(),
-                                                            spring(dampingRatio = 0.62f, stiffness = 420f),
-                                                        )
-                                                    }
-                                                    break
-                                                }
-                                                val dx = change.position.x - down.position.x
-                                                if (!dragged && abs(dx) > touchSlop * 0.55f) {
-                                                    dragged = true
-                                                    draggingSample = true
-                                                }
-                                                if (dragged) {
-                                                    change.consume()
-                                                    val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L).toFloat()
-                                                    val vx = (change.position.x - lastX) / dt
-                                                    dragVelocity = (vx * 2.2f).coerceIn(-6f, 6f)
-                                                    lastX = change.position.x
-                                                    lastTime = change.uptimeMillis
-                                                    val clamped = ((change.position.x / slotW) - 0.5f).coerceIn(0f, (count - 1).toFloat())
-                                                    scope.launch { previewLensPos.snapTo(clamped) }
-                                                    val hoverIdx = clamped.roundToInt().coerceIn(0, count - 1)
-                                                    if (hoverIdx != lastHapticTab) {
-                                                        lastHapticTab = hoverIdx
-                                                        if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                            ) {
-                                val slotW = maxWidth / sampleIcons.size
-                                val slotPx = with(density) { slotW.toPx() }
-                                val lensX = (previewLensPos.value * slotPx).roundToInt()
-                                val lensFill = if (previewDark) {
-                                    Color(0xFFEBEBF0).copy(alpha = if (samplePressed || draggingSample) 0.92f else 0.82f)
-                                } else {
-                                    Color.White.copy(alpha = if (samplePressed || draggingSample) 0.96f else 0.88f)
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .offset { IntOffset(lensX, 0) }
-                                        .width(slotW)
-                                        .height(sampleBarH - sampleInnerPad * 2)
-                                        .graphicsLayer {
-                                            scaleX = stretchX
-                                            scaleY = squishY
-                                        }
-                                        .shadow(
-                                            elevation = previewLensElevation,
-                                            shape = sampleLensShape,
-                                            clip = false,
-                                            ambientColor = Color.Black.copy(alpha = if (previewDark) 0.34f else 0.14f),
-                                            spotColor = Color.Black.copy(alpha = if (previewDark) 0.42f else 0.18f),
-                                        )
-                                        .clip(sampleLensShape)
-                                        .background(lensFill, sampleLensShape)
-                                        .kyantLiquidSpecularRim(
-                                            shape = sampleLensShape,
-                                            dark = false,
-                                            rimWidth = 0.75.dp,
-                                            rimIntensity = if (samplePressed || draggingSample) 1.25f else 0.9f,
-                                            drawMeniscusSheen = true,
-                                            enabled = true,
-                                        ),
-                                )
-                                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                                    sampleIcons.forEachIndexed { idx, icon ->
-                                        val distance = abs(previewLensPos.value - idx)
-                                        val proximity = (1f - distance).coerceIn(0f, 1f)
-                                        val active = idx == previewTab || proximity > 0.55f
-                                        val s = 0.96f + (0.14f + previewIconBoost) * proximity
-                                        Box(
-                                            Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                                .graphicsLayer {
-                                                    scaleX = s
-                                                    scaleY = s
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                icon,
-                                                contentDescription = null,
-                                                tint = if (active) HeikaAppleGlass.LightInk else HeikaAppleGlass.InactiveGray,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 单按钮膨大实时测试圆球
-                        HeikaLiquidGlassBox(
-                            hazeState = previewHaze,
-                            modifier = Modifier
-                                .size(sampleBarH)
-                                .heikaElasticPress(orbPressed, glowShape = CircleShape, inflateAmount = 0.14f)
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = orbInteraction,
-                                    indication = null,
-                                    onClick = {
-                                        if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    },
-                                ),
-                            tier = LiquidGlassTier.Navigation,
-                            shape = CircleShape,
-                            contentAlignment = Alignment.Center,
-                            glassColor = if (previewDark) HeikaAppleGlass.DarkOrbSurface else HeikaAppleGlass.LightOrbSurface,
-                            tintAlpha = if (previewDark) 0.46f else 0.62f,
-                            refractionHeight = 10.dp,
-                            refractionAmount = 13.dp,
-                            dispersionAmount = 2.6.dp,
-                            shadowElevation = 8.dp,
-                        ) {
-                            Icon(
-                                HeikaIcons.Add,
-                                contentDescription = "单按钮膨大测试",
-                                tint = if (previewDark) Color.White else HeikaAppleGlass.LightInk,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-
+                    val sampleTabs = listOf("探索", "应用", "消息", "我的")
                     HeikaLiquidGlassBox(
                         hazeState = previewHaze,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .heikaElasticPress(modePressed, glowShape = CircleShape, inflateAmount = 0.11f)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = modeInteraction,
-                                indication = null,
-                                onClick = { previewDark = !previewDark },
-                            ),
-                        tier = LiquidGlassTier.Navigation,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
-                        refractionHeight = 6.dp,
-                        refractionAmount = 8.dp,
-                        dispersionAmount = 1.4.dp,
-                        shadowElevation = 4.dp,
-                    ) {
-                        Text(
-                            if (previewDark) "深色预览" else "浅色预览",
-                            color = if (dark) Color.White else HeikaAppleGlass.LightInk,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Text(
-                        "按住或拖动水滴 · 点按右侧圆钮体验膨大",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontSize = 10.sp,
-                        modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.34f))
-                            .padding(horizontal = 9.dp, vertical = 2.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        tier = LiquidGlassTier.Navigation,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            sampleTabs.forEachIndexed { idx, label ->
+                                val selected = previewTab == idx
+                                val textColor = if (selected) {
+                                    if (previewDark) Color(0xFFD6B77A) else HeikaAppleGlass.LightBlue
+                                } else {
+                                    if (previewDark) Color.White.copy(alpha = 0.78f) else Color(0xFF1F2430).copy(alpha = 0.78f)
+                                }
+                                val interactionSource = remember { MutableInteractionSource() }
+                                val isPressed by interactionSource.collectIsPressedAsState()
+                                Box(
+                                    modifier = Modifier
+                                        .heikaElasticPress(
+                                            pressed = isPressed,
+                                            glowShape = CircleShape,
+                                        )
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) {
+                                                if (previewDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                                            } else Color.Transparent,
+                                        )
+                                        .clickable(
+                                            interactionSource = interactionSource,
+                                            indication = null,
+                                            onClick = {
+                                                previewTab = idx
+                                                if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            },
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = textColor,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 0.6.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+        )
+
+        // ========== 2. 独立滚动参数区（clipToBounds 确保内容永不穿透到顶部预览区） ==========
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // 2.1 液态玻璃总开关（关闭后自动兜底轻量高斯模糊）
+            GlassToggleCard(
+                title = "液态玻璃光学效果",
+                subtitle = if (glassEnabled) {
+                    "已开启：高通透玻璃 + AGSL 边缘折射与色散"
+                } else if (motion.turboPerformance) {
+                    "当前处于极速性能模式，已暂停模糊与折射"
+                } else {
+                    "已关闭液态折射，自动启用轻量高斯模糊兜底"
+                },
+                checked = glassEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled && motion.turboPerformance) {
+                        onToggleTurbo(false)
+                    }
+                    onUpdate(config.copy(shadersEnabled = enabled))
+                },
+            )
+
+            // 2.2 四套官方精选光学预设
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "官方精选预设",
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
+                    Text(
+                        text = "4 套高通透光学预设",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        fontSize = 11.5.sp,
+                    )
+                }
+
+                val presetRows = LiquidGlassPreset.entries.chunked(2)
+                presetRows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        row.forEach { preset ->
+                            val selected = activePreset == preset && glassEnabled
+                            val swatchColors = when (preset) {
+                                LiquidGlassPreset.Clear -> listOf(Color(0xFF38BDF8), Color(0xFFE0F2FE))
+                                LiquidGlassPreset.Vision -> listOf(Color(0xFF818CF8), Color(0xFF67E8F9))
+                                LiquidGlassPreset.Amber -> listOf(Color(0xFFD6B77A), Color(0xFFFEF08A))
+                                LiquidGlassPreset.Frosted -> listOf(Color(0xFF94A3B8), Color(0xFFE2E8F0))
+                            }
+                            val cardShape = RoundedCornerShape(16.dp)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(cardShape)
+                                    .background(
+                                        if (selected) accent.copy(alpha = 0.12f)
+                                        else MaterialTheme.colorScheme.surface,
+                                    )
+                                    .border(
+                                        width = if (selected) 1.25.dp else 0.75.dp,
+                                        color = if (selected) accent.copy(alpha = 0.75f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+                                        shape = cardShape,
+                                    )
+                                    .clickable {
+                                        if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (motion.turboPerformance) onToggleTurbo(false)
+                                        onSelectPreset(preset.id)
+                                        onUpdate(
+                                            preset.defaultConfig.copy(
+                                                jellyStrength = config.jellyStrength,
+                                                pressBloomStrength = config.pressBloomStrength,
+                                                shadersEnabled = true,
+                                            ),
+                                        )
+                                    }
+                                    .padding(13.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(swatchColors))
+                                            .border(0.8.dp, Color.White.copy(alpha = 0.4f), CircleShape),
+                                    )
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = HeikaIcons.Check,
+                                            contentDescription = "当前选中",
+                                            tint = accent,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = preset.label,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
 
-            // 8 套光学质感快捷预设（2×4 对称网格，附光学色板与说明）
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // 2.3 液态玻璃自定义微调
+            val panelShape = RoundedCornerShape(16.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(panelShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), panelShape)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .alpha(if (glassEnabled) 1f else 0.55f),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("光学预设", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                    Text("${LiquidGlassPreset.entries.size} 套精选", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), fontSize = 11.sp)
+                    Text(
+                        text = "自定义液态玻璃参数",
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = if (glassEnabled) "实时生效" else "开启液态玻璃后可调",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                    )
                 }
-                val rows = LiquidGlassPreset.entries.chunked(2)
-                rows.forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        pair.forEach { preset ->
-                            val selected = preset.id == config.presetId
-                            val interaction = remember(preset.id) { MutableInteractionSource() }
-                            val pressed by interaction.collectIsPressedAsState()
-                            val shape = RoundedCornerShape(16.dp)
-                            val (swatchColors, accent) = when (preset) {
-                                LiquidGlassPreset.Vision -> listOf(Color(0xFF60A5FA), Color(0xFFE0F2FE)) to accentBlue
-                                LiquidGlassPreset.Clear -> listOf(Color(0xFF38BDF8), Color(0xFFBAE6FD)) to Color(0xFF38BDF8)
-                                LiquidGlassPreset.Crystal -> listOf(Color(0xFFE2E8F0), Color(0xFF93C5FD)) to Color(0xFF93C5FD)
-                                LiquidGlassPreset.Amber -> listOf(Color(0xFFD4AF37), Color(0xFFFDE68A)) to Color(0xFFD4AF37)
-                                LiquidGlassPreset.Aurora -> listOf(Color(0xFF34D399), Color(0xFFA78BFA)) to Color(0xFFA78BFA)
-                                LiquidGlassPreset.Obsidian -> listOf(Color(0xFF334155), Color(0xFF0F172A)) to Color(0xFF94A3B8)
-                                LiquidGlassPreset.Frosted -> listOf(Color(0xFFCBD5E1), Color(0xFF64748B)) to Color(0xFFCBD5E1)
-                                LiquidGlassPreset.Lite -> listOf(Color(0xFF52525B), Color(0xFF27272A)) to MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Row(
-                                Modifier
-                                    .weight(1f)
-                                    .heikaElasticPress(pressed, pressedScale = 0.96f, inflateOnPress = false)
-                                    .clip(shape)
-                                    .background(
-                                        if (selected) accent.copy(alpha = 0.14f)
-                                        else MaterialTheme.colorScheme.surface,
-                                    )
-                                    .border(
-                                        width = if (selected) 1.1.dp else 0.7.dp,
-                                        color = if (selected) accent.copy(alpha = 0.78f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.24f),
-                                        shape = shape,
-                                    )
-                                    .clickable(
-                                        interactionSource = interaction,
-                                        indication = null,
-                                        onClick = { onSelectPreset(preset.id) },
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(swatchColors))
-                                        .border(0.8.dp, Color.White.copy(alpha = if (selected) 0.75f else 0.30f), CircleShape),
-                                )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        preset.label,
-                                        color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        preset.subtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                        fontSize = 10.5.sp,
-                                        maxLines = 1,
-                                    )
-                                }
-                                if (selected) {
-                                    Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
-                                }
-                            }
-                        }
-                    }
-                }
+
+                GlassSliderRow(
+                    label = "底色浓度（越低越通透）",
+                    valueText = "${(config.tintAlpha * 100f).roundToInt()}%",
+                    value = config.tintAlpha.coerceIn(0.02f, 0.45f),
+                    valueRange = 0.02f..0.45f,
+                    enabled = glassEnabled,
+                    onValueChange = { onUpdate(config.copy(tintAlpha = it)) },
+                )
+                GlassSliderRow(
+                    label = "背景模糊半径",
+                    valueText = "${config.blurRadiusDp.roundToInt()} dp",
+                    value = config.blurRadiusDp.coerceIn(0f, 32f),
+                    valueRange = 0f..32f,
+                    enabled = glassEnabled,
+                    onValueChange = { onUpdate(config.copy(blurRadiusDp = it)) },
+                )
+                GlassSliderRow(
+                    label = "光学折射强度",
+                    valueText = "${(config.refractionStrength * 100f).roundToInt()}%",
+                    value = config.refractionStrength.coerceIn(0f, 2.4f),
+                    valueRange = 0f..2.4f,
+                    enabled = glassEnabled,
+                    onValueChange = { onUpdate(config.copy(refractionStrength = it)) },
+                )
+                GlassSliderRow(
+                    label = "边缘高光与色散",
+                    valueText = "${(config.rimBrightness * 100f).roundToInt()}%",
+                    value = config.rimBrightness.coerceIn(0f, 1.8f),
+                    valueRange = 0f..1.8f,
+                    enabled = glassEnabled,
+                    onValueChange = { rim ->
+                        onUpdate(
+                            config.copy(
+                                rimBrightness = rim,
+                                dispersionStrength = (rim * 0.72f).coerceIn(0f, 2.2f),
+                            ),
+                        )
+                    },
+                )
             }
 
-            // 按压膨大预设（2×2 整齐网格）
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("按压膨大预设", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                val activePressPreset = LiquidGlassPressPreset.matchingOrNull(config.pressBloomStrength)
-                val pressRows = LiquidGlassPressPreset.entries.chunked(2)
-                pressRows.forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { preset ->
-                            val selected = activePressPreset?.id == preset.id
-                            val interaction = remember(preset.id) { MutableInteractionSource() }
-                            val pressed by interaction.collectIsPressedAsState()
-                            val shape = RoundedCornerShape(12.dp)
-                            Row(
-                                Modifier
-                                    .weight(1f)
-                                    .heikaElasticPress(pressed, pressedScale = 0.96f, inflateOnPress = false)
-                                    .clip(shape)
-                                    .background(if (selected) accentBlue.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
-                                    .border(
-                                        width = if (selected) 1.dp else 0.7.dp,
-                                        color = if (selected) accentBlue.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-                                        shape = shape,
-                                    )
-                                    .clickable(
-                                        interactionSource = interaction,
-                                        indication = null,
-                                        onClick = { onUpdate(config.copy(pressBloomStrength = preset.bloomStrength)) },
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    preset.label,
-                                    color = if (selected) accentBlue else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                )
-                                if (selected) {
-                                    Box(Modifier.size(8.dp).clip(CircleShape).background(accentBlue))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 7 组高自由度实时调节滑块
-            val panelShape = RoundedCornerShape(HeikaRadii.group)
+            // 2.4 按钮「Q 弹」动效开关与自定义
             Column(
-                Modifier
+                modifier = Modifier
                     .fillMaxWidth()
                     .clip(panelShape)
                     .background(MaterialTheme.colorScheme.surface)
-                    .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), panelShape)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), panelShape)
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                GlassParamSlider(
-                    title = "光学折射强度",
-                    valueLabel = "${(config.refractionStrength * 100).roundToInt()}%",
-                    value = config.refractionStrength,
-                    range = 0f..1.8f,
-                    accent = accentBlue,
-                    onChange = { onUpdate(config.copy(presetId = "custom", shadersEnabled = true, refractionStrength = it)) },
-                )
-                GlassParamSlider(
-                    title = "边缘色散光晕",
-                    valueLabel = "${(config.dispersionStrength * 100).roundToInt()}%",
-                    value = config.dispersionStrength,
-                    range = 0f..1.8f,
-                    accent = accentBlue,
-                    onChange = { onUpdate(config.copy(presetId = "custom", shadersEnabled = true, dispersionStrength = it)) },
-                )
-                GlassParamSlider(
-                    title = "背景模糊半径",
-                    valueLabel = "${config.blurRadiusDp.roundToInt()} dp",
-                    value = config.blurRadiusDp,
-                    range = 16f..56f,
-                    accent = accentBlue,
-                    onChange = { onUpdate(config.copy(presetId = "custom", shadersEnabled = true, blurRadiusDp = it)) },
-                )
-                GlassParamSlider(
-                    title = "玻璃底色浓度",
-                    valueLabel = "${(config.tintAlpha * 100).roundToInt()}%",
-                    value = config.tintAlpha,
-                    range = 0.08f..0.88f,
-                    accent = accentBlue,
-                    onChange = { onUpdate(config.copy(presetId = "custom", tintAlpha = it)) },
-                )
-                GlassParamSlider(
-                    title = "镜面高光亮度",
-                    valueLabel = "${(config.rimBrightness * 100).roundToInt()}%",
-                    value = config.rimBrightness,
-                    range = 0f..1.8f,
-                    accent = accentBlue,
-                    onChange = { onUpdate(config.copy(presetId = "custom", rimBrightness = it)) },
-                )
-                GlassParamSlider(
-                    title = "Q 弹形变幅度",
-                    valueLabel = "${(config.jellyStrength * 100).roundToInt()}%",
-                    value = config.jellyStrength,
-                    range = 0f..1.8f,
-                    accent = accentBlue,
-                    onChange = { onUpdate(config.copy(presetId = "custom", jellyStrength = it)) },
-                )
-                GlassParamSlider(
-                    title = "按压膨大强度",
-                    valueLabel = "${(config.pressBloomStrength * 100).roundToInt()}%",
-                    value = config.pressBloomStrength,
-                    range = 0f..1.8f,
-                    accent = accentBlue,
-                    onChange = { onUpdate(config.copy(pressBloomStrength = it)) },
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = "按钮 Q 弹反馈",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (qBounceEnabled) {
+                                "按压按钮时呈现果冻回弹与水滴光晕"
+                            } else {
+                                "已关闭按钮 Q 弹缩放与水滴扩散"
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Switch(
+                        checked = qBounceEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                onUpdate(
+                                    config.copy(
+                                        jellyStrength = savedJelly.coerceAtLeast(0.4f),
+                                        pressBloomStrength = savedBloom.coerceAtLeast(0.4f),
+                                    ),
+                                )
+                            } else {
+                                if (config.jellyStrength > 0.01f) savedJelly = config.jellyStrength
+                                if (config.pressBloomStrength > 0.01f) savedBloom = config.pressBloomStrength
+                                onUpdate(
+                                    config.copy(
+                                        jellyStrength = 0f,
+                                        pressBloomStrength = 0f,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+
+                if (qBounceEnabled) {
+                    // 快捷 Q 弹档位
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val quickTiers = listOf(
+                            Triple("轻盈微弹", 0.55f, 0.50f),
+                            Triple("标准 Q 弹", 1.00f, 1.00f),
+                            Triple("强力果冻", 1.50f, 1.45f),
+                        )
+                        quickTiers.forEach { (label, jelly, bloom) ->
+                            val isActive = kotlin.math.abs(config.jellyStrength - jelly) < 0.08f
+                            val chipShape = RoundedCornerShape(999.dp)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(chipShape)
+                                    .background(
+                                        if (isActive) accent.copy(alpha = 0.16f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    )
+                                    .border(
+                                        width = if (isActive) 1.dp else 0.6.dp,
+                                        color = if (isActive) accent.copy(alpha = 0.7f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                        shape = chipShape,
+                                    )
+                                    .clickable {
+                                        savedJelly = jelly
+                                        savedBloom = bloom
+                                        onUpdate(config.copy(jellyStrength = jelly, pressBloomStrength = bloom))
+                                    }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isActive) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+
+                    GlassSliderRow(
+                        label = "Q 弹回弹力度",
+                        valueText = "${(config.jellyStrength * 100f).roundToInt()}%",
+                        value = config.jellyStrength.coerceIn(0f, 1.8f),
+                        valueRange = 0f..1.8f,
+                        enabled = true,
+                        onValueChange = { v ->
+                            savedJelly = v
+                            onUpdate(config.copy(jellyStrength = v))
+                        },
+                    )
+                    GlassSliderRow(
+                        label = "按压水滴光晕",
+                        valueText = "${(config.pressBloomStrength * 100f).roundToInt()}%",
+                        value = config.pressBloomStrength.coerceIn(0f, 1.8f),
+                        valueRange = 0f..1.8f,
+                        enabled = true,
+                        onValueChange = { v ->
+                            savedBloom = v
+                            onUpdate(config.copy(pressBloomStrength = v))
+                        },
+                    )
+                }
             }
+
+            // 2.5 极速性能模式联动开关
+            GlassToggleCard(
+                title = "极速性能模式",
+                subtitle = "开启后彻底关闭实时模糊与折射，最大限度降低 GPU 占用与发热",
+                checked = motion.turboPerformance,
+                onCheckedChange = { enabled ->
+                    onToggleTurbo(enabled)
+                    if (enabled) {
+                        onUpdate(config.copy(shadersEnabled = false))
+                    }
+                },
+            )
+
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
-private fun GlassParamSlider(
+private fun GlassToggleCard(
     title: String,
-    valueLabel: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    accent: Color,
-    onChange: (Float) -> Unit,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
 ) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                fontSize = 11.5.sp,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}
+
+@Composable
+private fun GlassSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Text(valueLabel, color = accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.9f),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = valueText,
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
         Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            valueRange = range,
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            enabled = enabled,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = accent,
                 activeTrackColor = accent,
                 inactiveTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
             ),
+            modifier = Modifier.height(28.dp),
         )
     }
 }

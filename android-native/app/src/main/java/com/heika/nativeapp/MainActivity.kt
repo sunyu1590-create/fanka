@@ -2,11 +2,26 @@ package com.heika.nativeapp
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.heika.nativeapp.splash.AppSplashOverlay
+import com.heika.nativeapp.splash.AppSplashStore
+import kotlinx.coroutines.delay
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -42,13 +57,45 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        val createStartUptimeMs = SystemClock.uptimeMillis()
+        var splashContentReady = false
         super.onCreate(savedInstanceState)
         // Native 3.0 draws edge-to-edge and applies safe drawing insets once at
         // the Compose root. This keeps page content below status icons/cutouts.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         pendingDeepLink.value = intent?.dataString
+        val initialSplash = if (savedInstanceState == null) {
+            AppSplashStore.readReadySplashSync(applicationContext)
+        } else null
+        val maxKeepMs = if (initialSplash != null) 360L else 320L
+        splashScreen.setKeepOnScreenCondition {
+            !splashContentReady && (SystemClock.uptimeMillis() - createStartUptimeMs) < maxKeepMs
+        }
+        val splashExitDurationMs = if (initialSplash != null) 160L else 220L
+        splashScreen.setOnExitAnimationListener { splashViewProvider ->
+            // 精致小尺寸原生徽标利落渐出，与自定义开屏图/视频形成丝滑无缝衔接
+            val splashView = splashViewProvider.view
+            splashView.animate()
+                .alpha(0f)
+                .setDuration(splashExitDurationMs)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction { runCatching { splashViewProvider.remove() } }
+                .start()
+        }
         setContent {
+            var activeSplash by remember { mutableStateOf(initialSplash) }
+            var splashExiting by remember { mutableStateOf(false) }
+            if (initialSplash == null) {
+                SideEffect {
+                    splashContentReady = true
+                }
+            }
+            LaunchedEffect(Unit) {
+                // 错峰 3 秒后台静默拉取最新开屏配置与预下载素材，绝不抢占首屏核心带宽
+                delay(3000L)
+                AppSplashStore.syncInBackground(applicationContext, BuildConfig.API_BASE_URL)
+            }
             val theme by preferences.theme.collectAsState(initial = "system")
             val pageTransition by preferences.pageTransition.collectAsState(initial = "shared")
             val fontChoice by preferences.fontChoice.collectAsState(initial = "oppo_sans")
@@ -87,7 +134,54 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
                 CompositionLocalProvider(LocalDecor provides decor, LocalHeikaMotion provides motionSettings) {
-                    HeikaNativeApp(imageLoader = loader, pageTransition = pageTransition, initialDeepLink = pendingDeepLink.value, onConsumeDeepLink = { pendingDeepLink.value = null })
+                    val splashCovering = activeSplash != null && !splashExiting
+                    val homeScale by animateFloatAsState(
+                        targetValue = if (splashCovering) 0.972f else 1f,
+                        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                        label = "homeSplashScale",
+                    )
+                    val homeScrimAlpha by animateFloatAsState(
+                        targetValue = if (splashCovering) 0.24f else 0f,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        label = "homeSplashScrim",
+                    )
+                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D0F13))) {
+                        // 底层主页从 T=0ms 即开始并行初始化与加载首屏资源，并在开屏上滑抽离时同步微浮现承接
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = homeScale
+                                    scaleY = homeScale
+                                },
+                        ) {
+                            HeikaNativeApp(imageLoader = loader, pageTransition = pageTransition, initialDeepLink = pendingDeepLink.value, onConsumeDeepLink = { pendingDeepLink.value = null })
+                            if (homeScrimAlpha > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = homeScrimAlpha)),
+                                )
+                            }
+                        }
+                        activeSplash?.let { splash ->
+                            AppSplashOverlay(
+                                splash = splash,
+                                onContentReady = { splashContentReady = true },
+                                onExitStart = { splashExiting = true },
+                                onDismiss = {
+                                    splashExiting = false
+                                    activeSplash = null
+                                },
+                                onNavigateTarget = { rawTarget ->
+                                    val resolved = if (rawTarget.startsWith("/")) {
+                                        "${BuildConfig.API_BASE_URL.trimEnd('/')}$rawTarget"
+                                    } else rawTarget
+                                    pendingDeepLink.value = resolved
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

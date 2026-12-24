@@ -664,11 +664,12 @@ fun VideoFeedScreen(
                     }
 
                     val targetUrl = entry.hlsUrl?.takeIf { it.isNotBlank() } ?: entry.videoUrl
-                    val isThisVideoReady = isActive &&
-                        controller.activeItem?.url == targetUrl &&
-                        controller.hasRenderedFirstFrame
+                    val isPlayerBoundToThisEntry = isActive && controller.activeItem?.url == targetUrl
+                    val isThisVideoReady = isPlayerBoundToThisEntry &&
+                        controller.hasRenderedFirstFrame &&
+                        (controller.renderedVideoUrl == targetUrl || controller.renderedVideoUrl == entry.videoUrl)
 
-                    if (isActive) {
+                    if (isPlayerBoundToThisEntry) {
                         androidx.compose.runtime.key(targetUrl) {
                         AndroidView(
                             factory = { ctx ->
@@ -678,6 +679,7 @@ fun VideoFeedScreen(
                                     false,
                                 ) as PlayerView).apply {
                                     useController = false
+                                    setKeepContentOnPlayerReset(false)
                                     resizeMode = if (fillMode) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                                     player = controller.player()
@@ -689,6 +691,9 @@ fun VideoFeedScreen(
                                 if (view.player !== controller.player()) {
                                     view.player = controller.player()
                                 }
+                            },
+                            onRelease = { view ->
+                                view.player = null
                             },
                             modifier = Modifier
                                 .fillMaxSize()

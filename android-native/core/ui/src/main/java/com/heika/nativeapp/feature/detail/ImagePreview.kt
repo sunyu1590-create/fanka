@@ -19,6 +19,7 @@ import android.util.LruCache
 import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,6 +45,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +76,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -418,55 +427,132 @@ fun MediaPreviewOverlay(
         lastInteractionTick += 1
     }
 
-    editingUrl?.let { url ->
-        ImageEditorOverlay(
-            url = url,
-            onCancel = { editingUrl = null },
-            onDone = { bitmap ->
-                editedBitmaps.removeAll { it.first == url }
-                editedBitmaps.add(url to bitmap)
-                editingUrl = null
-            },
-        )
-        return
-    }
-
-    val currentDim = if (currentItem.isVideo) {
-        val w = if (videoController.videoWidth > 0) videoController.videoWidth else (currentItem.width ?: 0)
-        val h = if (videoController.videoHeight > 0) videoController.videoHeight else (currentItem.height ?: 0)
-        if (w > 0 && h > 0) w to h else null
-    } else {
-        imageDimensions.firstOrNull { it.first == currentUrl }?.second
-            ?: if ((currentItem.width ?: 0) > 0 && (currentItem.height ?: 0) > 0) {
-                (currentItem.width ?: 0) to (currentItem.height ?: 0)
-            } else null
-    }
-
-    val viewerReduced = com.heika.nativeapp.ui.rememberMotionReduced()
-    val viewerMotion = com.heika.nativeapp.ui.LocalHeikaMotion.current
-    val viewerSpeedScale = com.heika.nativeapp.ui.HeikaMotion.speedScale(viewerMotion.speed)
-    val viewerEnter = remember { androidx.compose.animation.core.Animatable(if (viewerReduced) 1f else 0f) }
-    LaunchedEffect(viewerReduced, viewerSpeedScale) {
-        if (viewerReduced) viewerEnter.snapTo(1f)
-        else viewerEnter.animateTo(
-            targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.spring(
-                dampingRatio = com.heika.nativeapp.ui.HeikaMotion.sheetDamping,
-                stiffness = (com.heika.nativeapp.ui.HeikaMotion.bouncyStiffness / viewerSpeedScale).coerceIn(170f, 700f),
-            ),
-        )
-    }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                alpha = viewerEnter.value.coerceIn(0f, 1f)
-                val s = 0.92f + 0.08f * viewerEnter.value
-                scaleX = s
-                scaleY = s
+    val handleBack: () -> Unit = {
+        when {
+            editingUrl != null -> editingUrl = null
+            actionsOpen || videoMenuOpen || infoOpen -> {
+                actionsOpen = false
+                videoMenuOpen = false
+                infoOpen = false
             }
-            .background(Color(0xFA000000)),
+            !currentItem.isVideo && currentScale > 1.01f -> {
+                resetZoomToken += 1
+                currentScale = 1f
+                zoomed = false
+            }
+            else -> onClose()
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { handleBack() },
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.let { w ->
+                w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                w.setBackgroundDrawableResource(android.R.color.transparent)
+                w.setDimAmount(0f)
+                WindowCompat.setDecorFitsSystemWindows(w, false)
+                w.statusBarColor = android.graphics.Color.TRANSPARENT
+                w.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    w.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    w.isStatusBarContrastEnforced = false
+                    w.isNavigationBarContrastEnforced = false
+                }
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = false
+                    isAppearanceLightNavigationBars = false
+                }
+            }
+        }
+        BackHandler(enabled = true) { handleBack() }
+
+        editingUrl?.let { url ->
+            ImageEditorOverlay(
+                url = url,
+                onCancel = { editingUrl = null },
+                onDone = { bitmap ->
+                    editedBitmaps.removeAll { it.first == url }
+                    editedBitmaps.add(url to bitmap)
+                    editingUrl = null
+                },
+            )
+            return@Dialog
+        }
+
+        val currentDim = if (currentItem.isVideo) {
+            val w = if (videoController.videoWidth > 0) videoController.videoWidth else (currentItem.width ?: 0)
+            val h = if (videoController.videoHeight > 0) videoController.videoHeight else (currentItem.height ?: 0)
+            if (w > 0 && h > 0) w to h else null
+        } else {
+            imageDimensions.firstOrNull { it.first == currentUrl }?.second
+                ?: if ((currentItem.width ?: 0) > 0 && (currentItem.height ?: 0) > 0) {
+                    (currentItem.width ?: 0) to (currentItem.height ?: 0)
+                } else null
+        }
+
+        val viewerReduced = com.heika.nativeapp.ui.rememberMotionReduced()
+        val viewerMotion = com.heika.nativeapp.ui.LocalHeikaMotion.current
+        val viewerSpeedScale = com.heika.nativeapp.ui.HeikaMotion.speedScale(viewerMotion.speed)
+        val viewerEnter = remember { androidx.compose.animation.core.Animatable(if (viewerReduced) 1f else 0f) }
+        val dismissDragY = remember { androidx.compose.animation.core.Animatable(0f) }
+        val dismissThresholdPx = with(LocalDensity.current) { 128.dp.toPx() }
+        LaunchedEffect(viewerReduced, viewerSpeedScale) {
+            if (viewerReduced) viewerEnter.snapTo(1f)
+            else viewerEnter.animateTo(
+                targetValue = 1f,
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = com.heika.nativeapp.ui.HeikaMotion.sheetDamping,
+                    stiffness = (com.heika.nativeapp.ui.HeikaMotion.bouncyStiffness / viewerSpeedScale).coerceIn(170f, 700f),
+                ),
+            )
+        }
+        val dragFraction = (dismissDragY.value / (dismissThresholdPx * 3f)).coerceIn(0f, 1f)
+        val backdropAlpha = (viewerEnter.value * (1f - dragFraction * 0.78f)).coerceIn(0f, 1f)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = backdropAlpha * 0.98f))
+                .pointerInput(zoomed, actionsOpen, videoMenuOpen, infoOpen, dismissThresholdPx) {
+                    if (zoomed || actionsOpen || videoMenuOpen || infoOpen) return@pointerInput
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, dragAmount ->
+                            val next = (dismissDragY.value + dragAmount).coerceAtLeast(0f)
+                            scope.launch { dismissDragY.snapTo(next) }
+                        },
+                        onDragEnd = {
+                            if (dismissDragY.value >= dismissThresholdPx) {
+                                onClose()
+                            } else {
+                                scope.launch {
+                                    dismissDragY.animateTo(0f, tween(180))
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch { dismissDragY.animateTo(0f, tween(180)) }
+                        },
+                    )
+                }
+                .graphicsLayer {
+                    alpha = viewerEnter.value.coerceIn(0f, 1f)
+                    val enterScale = 0.92f + 0.08f * viewerEnter.value
+                    val dragScale = 1f - dragFraction * 0.18f
+                    scaleX = enterScale * dragScale
+                    scaleY = enterScale * dragScale
+                    translationY = dismissDragY.value
+                },
+        ) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !zoomed,
@@ -1104,6 +1190,7 @@ fun MediaPreviewOverlay(
                     },
                 )
             }
+        }
         }
     }
 }

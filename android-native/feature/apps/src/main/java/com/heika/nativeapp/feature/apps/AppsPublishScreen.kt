@@ -118,6 +118,42 @@ fun AppsPublishScreen(
         }
     }
 
+    val pickShotMedia = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+            val name = uri.lastPathSegment.orEmpty()
+            val isMotion = mime == "image/gif" || mime.startsWith("video/") ||
+                name.endsWith(".gif", ignoreCase = true) ||
+                name.endsWith(".mp4", ignoreCase = true) ||
+                name.endsWith(".mov", ignoreCase = true) ||
+                name.endsWith(".webm", ignoreCase = true) ||
+                name.endsWith(".mkv", ignoreCase = true) ||
+                name.endsWith(".avi", ignoreCase = true)
+            if (isMotion) {
+                viewModel.uploadMotionShot(
+                    context = context,
+                    uri = uri,
+                    fileName = name.ifBlank { "shot_${System.currentTimeMillis()}.${if (mime == "image/gif") "gif" else "mp4"}" },
+                    mimeType = mime.ifBlank { "video/mp4" },
+                )
+            } else {
+                val prepared = readUploadImageAsWebp(context.contentResolver, uri, maxSide = 1920, maxBytes = 1024 * 1024)
+                if (prepared != null) {
+                    val note = "${formatUploadBytes(prepared.originalBytes)} → ${formatUploadBytes(prepared.bytes.size)}"
+                    viewModel.uploadImage(
+                        target = "shot",
+                        fileName = "shot_${System.currentTimeMillis()}.${prepared.ext}",
+                        mimeType = prepared.mime,
+                        bytes = prepared.bytes,
+                        compressNote = note,
+                    )
+                } else {
+                    HeikaNoticeBus.show("素材读取或压缩失败，请更换其他图片/视频")
+                }
+            }
+        }
+    }
+
     val pickPackage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -756,10 +792,10 @@ fun AppsPublishScreen(
                                         border = BorderStroke(0.7.dp, p.lineStrong),
                                         modifier = Modifier.clickable(enabled = !state.uploadingImage && state.screenshots.size < 8) {
                                             imageUploadTarget = "shot"
-                                            pickImage.launch("image/*")
+                                            pickShotMedia.launch(arrayOf("image/*", "video/*"))
                                         },
                                     ) {
-                                        Text("↑ 本地选图", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                        Text("↑ 选图/动图/视频", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                     }
                                 }
                             }
@@ -772,7 +808,7 @@ fun AppsPublishScreen(
                                         .fillMaxWidth()
                                         .clickable(enabled = !state.uploadingImage) {
                                             imageUploadTarget = "shot"
-                                            pickImage.launch("image/*")
+                                            pickShotMedia.launch(arrayOf("image/*", "video/*"))
                                         },
                                 ) {
                                     Column(
@@ -781,7 +817,7 @@ fun AppsPublishScreen(
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(HeikaIcons.Add, contentDescription = null, tint = p.ink3, modifier = Modifier.size(20.dp))
-                                        Text("点击上传截图（最多 8 张）", color = p.ink3, fontSize = 12.sp)
+                                        Text("支持图片、GIF 动图或短视频（最多 8 项，自动压缩转码）", color = p.ink3, fontSize = 12.sp)
                                     }
                                 }
                             } else {
@@ -793,13 +829,31 @@ fun AppsPublishScreen(
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(p.surface2),
                                         ) {
-                                            AsyncImage(
-                                                model = shotUrl,
-                                                imageLoader = LocalHeikaImageLoader.current,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
+                                            if (isAppVideoUrl(shotUrl)) {
+                                                Box(
+                                                    modifier = Modifier.fillMaxSize().background(Color(0xEB0E1015)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        "动图 #${idx + 1}",
+                                                        color = Color.White,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(Color(0x88000000))
+                                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    )
+                                                }
+                                            } else {
+                                                AsyncImage(
+                                                    model = shotUrl,
+                                                    imageLoader = LocalHeikaImageLoader.current,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)

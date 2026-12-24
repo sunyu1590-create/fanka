@@ -11,8 +11,23 @@ import android.util.LruCache
  */
 object HeikaImageRatioCache {
     private val ratios = LruCache<String, Float>(400)
+    /**
+     * 瀑布流单次会话锁定的卡片宽高比：
+     * 同一张卡片在列表内首次排版后即锁定高度，避免图片解码回填真实比例后，
+     * 用户上滑回滚导致卡片高度突变、整列瀑布流重排并产生反弹跳动。
+     */
+    private val lockedFeedRatios = LruCache<String, Float>(600)
 
     fun get(postId: String): Float? = if (postId.isBlank()) null else ratios.get(postId)
+
+    /** 获取或锁定信息流卡片的首帧宽高比（已锁定则永久返回锁定时比例，杜绝回滚反弹）。 */
+    fun getOrLockFeedRatio(postId: String, serverRatio: Float?, fallback: Float = 0.82f): Float {
+        if (postId.isBlank()) return (serverRatio ?: fallback).coerceIn(0.56f, 1.85f)
+        lockedFeedRatios.get(postId)?.let { return it }
+        val resolved = (ratios.get(postId) ?: serverRatio ?: fallback).coerceIn(0.56f, 1.85f)
+        lockedFeedRatios.put(postId, resolved)
+        return resolved
+    }
 
     fun remember(postId: String, width: Float, height: Float) {
         if (postId.isBlank() || width <= 0f || height <= 0f) return

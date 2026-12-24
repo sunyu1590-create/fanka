@@ -204,6 +204,8 @@ export default function AppsDeveloperClient() {
   const [busy, setBusy] = useState(false);
   const [statusTab, setStatusTab] = useState<"all" | "draft" | "pending" | "published">("all");
   const [appQuery, setAppQuery] = useState("");
+  const [visibleAppsCount, setVisibleAppsCount] = useState(12);
+  const appsLoadMoreRef = useRef<HTMLDivElement | null>(null);
   const [expandedReviewMap, setExpandedReviewMap] = useState<Record<string, boolean>>({});
   const [seenApprovedReviews, setSeenApprovedReviews] = useState<Record<string, boolean>>(() => {
     if (typeof window === "undefined") return {};
@@ -766,6 +768,27 @@ export default function AppsDeveloperClient() {
     });
   }, [data?.apps, statusTab, appQuery]);
 
+  useEffect(() => {
+    setVisibleAppsCount(12);
+  }, [statusTab, appQuery, appsListOpen]);
+
+  useEffect(() => {
+    if (!appsListOpen) return;
+    const el = appsLoadMoreRef.current;
+    if (!el || visibleAppsCount >= filteredApps.length) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleAppsCount((c) => Math.min(filteredApps.length, c + 15));
+        }
+      },
+      { rootMargin: "240px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [appsListOpen, visibleAppsCount, filteredApps.length]);
+
   const usedBytes = data?.stats.storageUsedBytes || 0;
   const quotaBytes = data?.stats.storageQuotaBytes || 2 * 1024 * 1024 * 1024;
   const quotaPct = Math.min(100, Math.round((usedBytes / Math.max(1, quotaBytes)) * 100));
@@ -1326,7 +1349,7 @@ export default function AppsDeveloperClient() {
                 </div>
               ) : (
                 <div className="dev-app-list">
-                  {filteredApps.map((a) => {
+                  {filteredApps.slice(0, visibleAppsCount).map((a) => {
                     const latestRev = a.revisions[0];
                     const appTitle = latestRev?.name || a.slug;
                     const appStatusLabel = APP_STATUS_TEXT[a.status] || "处理中";
@@ -1649,6 +1672,25 @@ export default function AppsDeveloperClient() {
                       </article>
                     );
                   })}
+                  {visibleAppsCount < filteredApps.length && (
+                    <div
+                      ref={appsLoadMoreRef}
+                      style={{
+                        display: "flex",
+                        justifyContent: "center",
+                        padding: "12px 0 4px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="apps-btn-ghost"
+                        style={{ fontSize: 12, padding: "6px 14px", color: "var(--apps-ink-3)" }}
+                        onClick={() => setVisibleAppsCount((c) => Math.min(filteredApps.length, c + 15))}
+                      >
+                        继续下滑自动加载（剩余 {filteredApps.length - visibleAppsCount} 款）
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
                 </>

@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/server/require-admin";
 import { adminClient } from "@/lib/server/admin-client";
 import { resolveUserEntitlements } from "@/lib/server/entitlements";
 import { shanghaiDayStartIso } from "@/lib/server/email-stats";
+import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
 
 type AdminAuthProfile = {
   email?: string | null;
@@ -141,7 +142,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       throw new ApiError(400, "会员等级无效");
     }
     const hasRestriction = body.community_restriction !== undefined;
-    if (!Object.keys(values).length && body.membership_tier === undefined && !hasRestriction) throw new ApiError(400, "没有可更新的账号设置");
+    const hasPunishment = body.punishment !== undefined;
+    if (!Object.keys(values).length && body.membership_tier === undefined && !hasRestriction && !hasPunishment) throw new ApiError(400, "没有可更新的账号设置");
 
     let resultProfile: Record<string, unknown> | null = null;
     if (Object.keys(values).length) {
@@ -185,12 +187,144 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         dbError(error);
         restriction = data;
         await recordModerationAudit(db, { actorId: user.id, action: "community_restriction_set", targetType: "user", targetId: id, reason, details: { restrictedUntil, permanent: restrictedUntil === null } });
+        await dispatchUserInboxNotice(adminClient(), {
+          userId: id,
+          actorId: user.id,
+          title: "账号禁言/发言受限通知",
+          body: `你的账号已被管理员限制社区发言（${restrictedUntil ? `至 ${new Date(restrictedUntil).toLocaleString("zh-CN")}` : "永久生效"}）。\n\n原因：${reason}\n\n如有异议，可在「设置 · 帮助与反馈」中提交申诉。`,
+          actionLabel: "去申诉",
+          actionUrl: "/?settings=feedback",
+        });
       } else {
         const { data, error } = await db.from("community_restrictions").delete().eq("user_id", id).select("user_id").maybeSingle();
         dbError(error);
         await recordModerationAudit(db, { actorId: user.id, action: "community_restriction_removed", targetType: "user", targetId: id, reason: "解除社区发言限制" });
+        await dispatchUserInboxNotice(adminClient(), {
+          userId: id,
+          actorId: user.id,
+          title: "账号发言限制已解除",
+          body: "你的社区发言限制已由管理员解除，现已恢复正常使用。",
+        });
         restriction = null;
         void data;
+      }
+    }
+
+    let punishmentResult: Record<string, unknown> | null = null;
+    if (hasPunishment) {
+      const p = body.punishment as Record<string, unknown> | null;
+      const pType = String(p?.type || "");
+      const allowedTypes = new Set(["mute", "ban_publish", "ban_account", "ban_works", "unban_all"]);
+      if (!p || !allowedTypes.has(pType)) throw new ApiError(400, "处罚类型无效");
+
+      const admin = adminClient();
+      const target = await admin.from("profiles").select("role,nickname").eq("id", id).maybeSingle();
+      if (!target.data) throw new ApiError(404, "用户不存在");
+      if (target.data.role === "admin") throw new ApiError(400, "超级管理员账号受保护，不可执行处罚");
+
+      const reason = pType === "unban_all"
+        ? (typeof p.reason === "string" && p.reason.trim() ? p.reason.trim().slice(0, 300) : "管理员解除全部处罚")
+        : textField(p.reason, "处罚原因", 3, 500);
+
+      const durationHours: Record<string, number | null> = {
+        "1h": 1,
+        "24h": 24,
+        "3d": 72,
+        "7d": 168,
+        "30d": 720,
+        permanent: null,
+      };
+      const durKey = String(p.duration || "7d");
+      const hours = durKey in durationHours ? durationHours[durKey] : 168;
+      const untilIso = hours ? new Date(Date.now() + hours * 3600_000).toISOString() : null;
+      const durationText = untilIso ? `至 ${new Date(untilIso).toLocaleString("zh-CN")}` : "永久生效";
+      const hideWorks = p.hideExistingWorks === true || pType === "ban_works";
+      let hiddenWorksCount = 0;
+
+      if (pType === "unban_all") {
+        await Promise.all([
+          admin.from("community_restrictions").delete().eq("user_id", id),
+          admin.from("account_ability_restrictions").update({ active: false }).eq("user_id", id).eq("active", true),
+        ]);
+        await recordModerationAudit(admin, {
+          actorId: user.id,
+          action: "user_punishment_cleared",
+          targetType: "user",
+          targetId: id,
+          reason,
+        });
+        await dispatchUserInboxNotice(admin, {
+          userId: id,
+          actorId: user.id,
+          title: "账号处罚已全部解除",
+          body: `管理员已解除你账号的禁言、发布限制与封禁状态。\n\n说明：${reason}`,
+        });
+        punishmentResult = { type: pType, cleared: true };
+      } else {
+        const abilityMap: Record<string, string[]> = {
+          mute: ["comment", "dm"],
+          ban_publish: ["publish", "upload"],
+          ban_works: ["publish", "upload"],
+          ban_account: ["login", "browse", "publish", "comment", "dm", "upload"],
+        };
+        const abilities = abilityMap[pType] || [];
+        if (abilities.length) {
+          const rows = abilities.map((ability) => ({
+            user_id: id,
+            ability,
+            until: untilIso,
+            reason,
+            created_by: user.id,
+            active: true,
+          }));
+          const { error: abErr } = await admin.from("account_ability_restrictions").upsert(rows, { onConflict: "user_id,ability" });
+          dbError(abErr);
+        }
+        if (pType === "mute" || pType === "ban_account") {
+          const { error: crErr } = await admin.from("community_restrictions").upsert({
+            user_id: id,
+            active: true,
+            restricted_until: untilIso,
+            reason,
+            set_by: user.id,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: "user_id" });
+          dbError(crErr);
+        }
+        if (hideWorks) {
+          const { data: hiddenRows, error: hideErr } = await admin
+            .from("posts")
+            .update({ status: "hidden", updated_at: new Date().toISOString() })
+            .eq("author_id", id)
+            .in("status", ["published", "pending_review"])
+            .select("id");
+          dbError(hideErr);
+          hiddenWorksCount = (hiddenRows || []).length;
+        }
+
+        const labelMap: Record<string, string> = {
+          mute: "禁言（禁止评论与私信）",
+          ban_publish: "禁止发布内容与上传",
+          ban_works: "封禁全部作品并禁止发布",
+          ban_account: "封禁账号",
+        };
+        await recordModerationAudit(admin, {
+          actorId: user.id,
+          action: `user_punishment_${pType}`,
+          targetType: "user",
+          targetId: id,
+          reason,
+          details: { duration: durKey, until: untilIso, abilities, hiddenWorksCount },
+        });
+        await dispatchUserInboxNotice(admin, {
+          userId: id,
+          actorId: user.id,
+          title: `账号处罚通知：${labelMap[pType]}`,
+          body: `你的账号已被管理员执行「${labelMap[pType]}」处罚（${durationText}）。${hiddenWorksCount > 0 ? `\n同步下架历史作品：${hiddenWorksCount} 篇。` : ""}\n\n处罚原因：${reason}\n\n如有异议，可在「设置 · 帮助与反馈」中提交申诉。`,
+          actionLabel: "去申诉",
+          actionUrl: "/?settings=feedback",
+        });
+        punishmentResult = { type: pType, until: untilIso, abilities, hiddenWorksCount };
       }
     }
 
@@ -199,7 +333,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       dbError(profile.error);
       resultProfile = profile.data;
     }
-    return { ...resultProfile, ...(hasRestriction ? { community_restriction: restriction } : {}) };
+    return {
+      ...resultProfile,
+      ...(hasRestriction ? { community_restriction: restriction } : {}),
+      ...(hasPunishment ? { punishment: punishmentResult } : {}),
+    };
   });
 }
 

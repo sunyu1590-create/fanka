@@ -427,23 +427,39 @@ export default function SupportCenter() {
               />
             </label>
             <div className="support-hub-grid">
-              <button type="button" className="support-hub-card" onClick={() => setActiveSection("support-guide")}>
-                <span className="support-hub-icon"><Search size={18} /></span>
+              <button type="button" className="support-hub-card is-guide" onClick={() => setActiveSection("support-guide")}>
+                <span className="support-hub-watermark" aria-hidden="true"><Search size={78} strokeWidth={1.35} /></span>
+                <div className="support-hub-card-top">
+                  <span className="support-hub-icon gold"><Search size={17} /></span>
+                  <span className="support-hub-tag">{faqs.length || 69} 题</span>
+                </div>
                 <strong>自助答疑</strong>
                 <small>{faqs.length || 69} 个常见问题</small>
               </button>
-              <button type="button" className="support-hub-card" onClick={() => setActiveSection("support-chat")}>
-                <span className="support-hub-icon"><MessageCircle size={18} /></span>
+              <button type="button" className="support-hub-card is-ai" onClick={() => setActiveSection("support-chat")}>
+                <span className="support-hub-watermark" aria-hidden="true"><MessageCircle size={78} strokeWidth={1.35} /></span>
+                <div className="support-hub-card-top">
+                  <span className="support-hub-icon emerald"><MessageCircle size={17} /></span>
+                  <span className="support-hub-tag">实时</span>
+                </div>
                 <strong>AI 客服</strong>
                 <small>即时解答与转人工</small>
               </button>
-              <button type="button" className="support-hub-card" onClick={() => setActiveSection("support-self-service")}>
-                <span className="support-hub-icon"><Download size={18} /></span>
+              <button type="button" className="support-hub-card is-tools" onClick={() => setActiveSection("support-self-service")}>
+                <span className="support-hub-watermark" aria-hidden="true"><Download size={78} strokeWidth={1.35} /></span>
+                <div className="support-hub-card-top">
+                  <span className="support-hub-icon blue"><Download size={17} /></span>
+                  <span className="support-hub-tag">自助</span>
+                </div>
                 <strong>快捷自助</strong>
                 <small>数据导出与隐私</small>
               </button>
-              <button type="button" className="support-hub-card" onClick={() => setActiveSection("support-timeline")}>
-                <span className="support-hub-icon"><Clock3 size={18} /></span>
+              <button type="button" className="support-hub-card is-timeline" onClick={() => setActiveSection("support-timeline")}>
+                <span className="support-hub-watermark" aria-hidden="true"><Clock3 size={78} strokeWidth={1.35} /></span>
+                <div className="support-hub-card-top">
+                  <span className="support-hub-icon violet"><Clock3 size={17} /></span>
+                  <span className="support-hub-tag">日志</span>
+                </div>
                 <strong>黑卡动态</strong>
                 <small>更新日志与公告</small>
               </button>

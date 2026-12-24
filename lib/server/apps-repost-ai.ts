@@ -1,7 +1,10 @@
+import sharp from "sharp";
 import { ApiError } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { completeAiChat } from "@/lib/server/ai-provider";
 import { POST_IMAGE_BUCKET } from "@/lib/media-path";
+import { renderAndUploadAppInfoCard } from "@/lib/server/apps-card-composer";
+import { upsertMediaAsset, sha256Hex } from "@/lib/server/media-assets";
 
 export type GithubChannelDraft = {
   channelType: string;
@@ -32,6 +35,8 @@ export type GithubRepoImportData = {
   originalAuthor: string;
   originalUrl: string;
   stars: number;
+  forks?: number;
+  language?: string;
   pushedAt: string | null;
   categoryId?: string;
   privacySummary?: string;
@@ -105,6 +110,8 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
       license?: { spdx_id?: string | null } | null;
       owner?: { login?: string; avatar_url?: string } | null;
       stargazers_count?: number;
+      forks_count?: number;
+      language?: string | null;
     };
 
     const branch = meta.default_branch || "main";
@@ -125,6 +132,22 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
         url: String(a.browser_download_url || ""),
         sizeBytes: Number(a.size || 0),
       }));
+    } else {
+      // 无正式 Release 时依次回退至最新 Tag 或最近推送日期（rolling-YYYY.MM.DD）
+      const tagRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/tags?per_page=1`, {
+        headers,
+        signal: ctrl.signal,
+      }).catch(() => null);
+      let resolvedTag = "";
+      if (tagRes && tagRes.ok) {
+        const tags = (await tagRes.json()) as { name?: string }[];
+        resolvedTag = String(tags?.[0]?.name || "").trim().replace(/^v/i, "");
+      }
+      if (resolvedTag) {
+        versionName = resolvedTag;
+      } else if (meta.pushed_at) {
+        versionName = `rolling-${String(meta.pushed_at).slice(0, 10).replace(/-/g, ".")}`;
+      }
     }
 
     let readmeMd = "";
@@ -138,6 +161,11 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
     const toRawUrl = (raw: string): string => {
       const u = raw.trim().replace(/^<|>$/g, "");
       if (!u) return "";
+      if (/^data:/i.test(u)) return "";
+      const blobMatch = u.match(/^https?:\/\/(?:www\.)?github\.com\/([^/\s]+)\/([^/\s]+)\/blob\/([^/\s]+)\/([^?#]+)(?:\?.*)?$/i);
+      if (blobMatch) {
+        return `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`;
+      }
       if (/^https?:\/\//i.test(u)) return u;
       if (u.startsWith("//")) return `https:${u}`;
       const cleaned = u.replace(/^\.\//, "").replace(/^\//, "");
@@ -146,12 +174,13 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
 
     if (readmeMd) {
       readmeMd = readmeMd.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, alt, url) => {
-        return `![${alt}](${toRawUrl(url)})`;
+        const nextUrl = toRawUrl(url);
+        return nextUrl ? `![${alt}](${nextUrl})` : alt || "";
       });
     }
 
     const isBadgeUrl = (u: string) =>
-      /(shields\.io|badgen\.net|badge\.svg|travis-ci|codecov|github\.com\/.*\/workflows\/|actions\/workflows|star-history|komarev|visitor-badge|img\.shields)/i.test(u);
+      /(shields\.io|badgen\.net|badge\.svg|travis-ci|codecov|github\.com\/.*\/workflows\/|actions\/workflows|star-history|komarev|visitor-badge|img\.shields|opencollective|buymeacoffee|ko-fi|patreon\.com|paypal\.com|contributors-img|contrib\.rocks|avatars\.githubusercontent\.com|hitcount|hits\.seeyoufarm|vercel\.com\/button|deploy-to-vercel)/i.test(u);
 
     const extractedShots: string[] = [];
     for (const m of readmeMd.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gi)) {
@@ -208,8 +237,8 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
       isOpenSource: Boolean(spdx),
       tags: Array.isArray(meta.topics) ? meta.topics.slice(0, 8) : [],
       iconUrl: "",
-      coverUrl: "",
-      screenshots: [],
+      coverUrl: extractedShots[0] || `https://opengraph.githubassets.com/1/${owner}/${repo}`,
+      screenshots: extractedShots,
       features,
       channels: channels.slice(0, 6),
       versionName,
@@ -220,6 +249,8 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
       originalAuthor: meta.owner?.login || owner,
       originalUrl: htmlUrl,
       stars: Number(meta.stargazers_count || 0),
+      forks: Number(meta.forks_count || 0),
+      language: meta.language ? String(meta.language) : "",
       pushedAt: meta.pushed_at || null,
     };
     g.__heikaGhRepoCache.set(cacheKey, { exp: Date.now() + 10 * 60 * 1000, data: result });
@@ -259,6 +290,19 @@ export async function checkDuplicateApp(
   return null;
 }
 
+function sniffImageMime(buf: Buffer): { mime: string; ext: string } | null {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { mime: "image/jpeg", ext: "jpg" };
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) {
+    return { mime: "image/png", ext: "png" };
+  }
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") {
+    return { mime: "image/webp", ext: "webp" };
+  }
+  if (buf.subarray(0, 3).toString("ascii") === "GIF") return { mime: "image/gif", ext: "gif" };
+  return null;
+}
+
 export async function mirrorExternalImage(
   admin: AdminDb,
   url: string,
@@ -269,25 +313,87 @@ export async function mirrorExternalImage(
   if (!/^https?:\/\//i.test(url)) return null;
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 7500);
+    const timer = setTimeout(() => ctrl.abort(), 14000);
     const res = await fetch(url, {
-      headers: { "User-Agent": "HEIKA-Apps-Mirror/1.0" },
+      redirect: "follow",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; HEIKA-Apps-Mirror/1.1; +https://heika.cloud)",
+        Accept: "image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8",
+      },
       signal: ctrl.signal,
     }).finally(() => clearTimeout(timer));
     if (!res.ok) return null;
     const rawMime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    const ext = ALLOWED_IMG_MIMES[rawMime];
-    if (!ext) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length || buf.length > 4 * 1024 * 1024) return null;
+    const rawBuf = Buffer.from(await res.arrayBuffer());
+    if (!rawBuf.length || rawBuf.length > 16 * 1024 * 1024) return null;
+
+    let finalBuf: Buffer = rawBuf;
+    let finalMime = rawMime;
+    let ext = ALLOWED_IMG_MIMES[rawMime];
+
+    if (!ext) {
+      const sniffed = sniffImageMime(rawBuf);
+      if (sniffed) {
+        finalMime = sniffed.mime;
+        ext = sniffed.ext;
+      } else if (rawMime === "image/avif" || rawMime === "image/svg+xml" || rawBuf.subarray(0, 200).toString("utf8").includes("<svg")) {
+        finalBuf = await sharp(rawBuf)
+          .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+          .webp({ quality: 86 })
+          .toBuffer();
+        finalMime = "image/webp";
+        ext = "webp";
+      } else {
+        return null;
+      }
+    }
+
+    // 大于 4MB 的 GitHub 原图自动压成轻量 WebP，避免被体积阈值静默丢弃
+    if (finalBuf.length > 4 * 1024 * 1024) {
+      finalBuf = await sharp(finalBuf)
+        .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 84 })
+        .toBuffer();
+      finalMime = "image/webp";
+      ext = "webp";
+      if (!finalBuf.length || finalBuf.length > 4 * 1024 * 1024) return null;
+    }
+
+    let width: number | null = null;
+    let height: number | null = null;
+    try {
+      const meta = await sharp(finalBuf).metadata();
+      width = meta.width ?? null;
+      height = meta.height ?? null;
+    } catch {
+      /* ignore metadata read error */
+    }
+
     // 严格匹配 SAFE_INTERNAL_MEDIA_PATH（<userId>/<uuid>.<ext>），禁止加 repost- 前缀
-    const path = `${userId}/${crypto.randomUUID()}.${ext}`;
-    const { error } = await admin.storage.from(POST_IMAGE_BUCKET).upload(path, buf, {
-      contentType: rawMime,
+    const uploadId = crypto.randomUUID();
+    const path = `${userId}/${uploadId}.${ext}`;
+    const { error } = await admin.storage.from(POST_IMAGE_BUCKET).upload(path, finalBuf, {
+      contentType: finalMime,
       upsert: true,
       cacheControl: "31536000",
     });
     if (error) return null;
+
+    // 必须同步登记 media_assets，否则发布页草稿预览与审核中心读取 /api/v1/media 会 404
+    await upsertMediaAsset(admin, {
+      userId,
+      uploadId,
+      storagePath: path,
+      thumbnailPath: null,
+      retinaPath: null,
+      width,
+      height,
+      byteSize: finalBuf.length,
+      mimeType: finalMime,
+      checksum: sha256Hex(finalBuf),
+      clientType: "apps-mirror",
+    }).catch(() => undefined);
+
     return `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
   } catch {
     return null;
@@ -377,7 +483,7 @@ export async function runRepostPipeline(
   admin: AdminDb,
   userId: string,
   repoUrl: string,
-  options: { useAi?: boolean; mirrorImages?: boolean } = {},
+  options: { useAi?: boolean; mirrorImages?: boolean; fetchImages?: boolean } = {},
 ): Promise<GithubRepoImportData> {
   const parsed = parseGithubRepoUrl(repoUrl);
   if (!parsed) throw new ApiError(400, "请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）");
@@ -399,6 +505,10 @@ export async function runRepostPipeline(
   }
   data.riskHints = baseRisks;
 
+  const shouldFetchImages = options.fetchImages !== false;
+  const grabbedCover = data.coverUrl || `https://opengraph.githubassets.com/1/${parsed.owner}/${parsed.repo}`;
+  const grabbedShots = Array.isArray(data.screenshots) ? [...data.screenshots] : [];
+
   if (options.useAi !== false) {
     try {
       const enriched = await enrichRepoWithDeepSeek(
@@ -412,12 +522,43 @@ export async function runRepostPipeline(
     }
   }
 
-  // 已禁用网页外链图片自动抓取与镜像，图标/封面/截图由开发者手动上传或用 AI 提示词自生成
+  // 头像/图标始终不自动抓取，由开发者自行上传
   data.iconUrl = "";
-  data.coverUrl = "";
-  data.screenshots = [];
   data.mirroredImages = 0;
   data.skippedImages = 0;
+
+  if (shouldFetchImages) {
+    // 优先用服务端 sharp 合成黑卡暗色「杂志级信息卡」作为封面（零 Token 成本、不破图、替代白底 OpenGraph 卡片）
+    const composedCardUrl = await renderAndUploadAppInfoCard(admin, userId, {
+      repo: data.repo,
+      name: data.name,
+      tagline: data.tagline,
+      license: data.license,
+      versionName: data.versionName,
+      stars: data.stars,
+      forks: data.forks,
+      language: data.language,
+      features: data.features,
+    });
+    const fallbackCover = composedCardUrl || grabbedCover;
+    data.coverUrl = fallbackCover;
+    // 若仓库本身无真实截图，则将合成的信息卡也填入多图展示，避免「多图展示 0/8」
+    const finalShots = grabbedShots.length > 0 ? grabbedShots.slice(0, 8) : [fallbackCover];
+    data.screenshots = finalShots;
+
+    const hasMdImage = /!\[[^\]]*\]\(https?:\/\/[^)\s]+\)|!\[[^\]]*\]\(\/api\/v1\/media\?[^)\s]+\)/i.test(data.description || "");
+    if (!hasMdImage && finalShots.length > 0) {
+      const previewUrls = finalShots.slice(0, 4);
+      const mdGallery = previewUrls.map((u, idx) => `![界面预览 ${idx + 1}](${u})`).join("\n\n");
+      data.description = `${(data.description || "").trim()}\n\n## 界面预览\n\n${mdGallery}`.trim().slice(0, 6000);
+    }
+  } else {
+    data.coverUrl = "";
+    data.screenshots = [];
+    if (data.description) {
+      data.description = data.description.replace(/!\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\)/g, "").replace(/\n{3,}/g, "\n\n").trim();
+    }
+  }
 
   return data;
 }
@@ -713,38 +854,43 @@ export async function generateVisualPrompts(input: {
   description?: string;
   category?: string;
   features?: string[];
+  versionName?: string;
+  changelog?: string;
   styleTone?: "dark" | "light";
 }): Promise<{ prompts: VisualPromptRow[]; styleTone: "dark" | "light"; source: "ai" | "template" }> {
   const styleTone = input.styleTone === "light" ? "light" : "dark";
   const features = Array.isArray(input.features) ? input.features.filter(Boolean).slice(0, 6) : [];
   const description = String(input.description || "").trim().slice(0, 800);
   const category = String(input.category || "").trim().slice(0, 40);
-  const fallback = buildFallbackVisualPrompts(input.name, input.tagline, description, category, features, styleTone);
+  const versionName = String(input.versionName || "").trim().slice(0, 24);
+  const changelog = String(input.changelog || "").trim().slice(0, 400);
+  const fallbackAll = buildFallbackVisualPrompts(input.name, input.tagline, description, category, features, styleTone);
+  // 精简为 1 套 3 张最核心视觉（图标 + 封面头图 + 核心场景/更新亮点），大幅降低 Token 消耗
+  const coreFallback = fallbackAll.filter((r) => r.id === "icon" || r.id === "cover" || r.id === "scene");
   try {
     const toneDesc =
       styleTone === "light"
-        ? "浅色纯净画廊风（磨砂雾白/浅银灰底、柔和顶部漫反射自然光、拉丝铝与光学玻璃）"
-        : "深色旗舰发布会风（深邃黑曜石/深石墨底、单侧棚拍轮廓柔光、CNC 阳极氧化金属与高透光学玻璃）";
+        ? "浅色纯净画廊风（磨砂雾白/浅银灰底、柔和自然光、拉丝铝与光学玻璃）"
+        : "深色旗舰发布会风（深邃黑曜石底、单侧轮廓柔光、CNC 阳极氧化金属与磨砂玻璃）";
+    const versionBlock = versionName || changelog
+      ? `\n当前版本：${versionName || "未指定"}\n更新亮点：${changelog || "无"}`
+      : "";
     const completion = await completeAiChat({
       purpose: "apps_visual_prompts",
       source: "apps_center",
       messages: [
         {
           role: "system",
-          content: `你是苹果（Apple）与小米旗舰发布会级别的资深品牌视觉总监。
-请根据用户提供的具体软件项目信息，量身定制一整套 5 条可直接复制给豆包（Doubao）生图、出图即成品（无需后期 P 字）的中文视觉提示词，涵盖：
-1. icon（1:1 应用图标）：纯粹高级的图形徽标，不加杂乱小字。
-2. cover（16:9 封面主视觉海报 KV）：必须在画面留白区直接指定清晰排版的主标题（应用名）与副标题（一句话亮点）。
-3. scene（16:9 详情轮播 1 · 核心场景海报）：必须直接指定一句简短有力的中文场景主标题与副标题，融入构图留白。
-4. feature（16:9 详情轮播 2 · 功能亮点海报）：必须直接指定 2–3 个凝练的中文核心卖点标签文字，融入磨砂卡片或留白排版。
-5. ecosystem（16:9 详情轮播 3 · 多端与质感收官海报）：必须直接指定一句简洁的发布会收官标语与副标，出图即可直接上传。
+          content: `你是资深软件品牌视觉总监。请严格依据当前项目的真实领域、核心功能和最新更新内容，生成 1 套精炼的 3 条中文生图提示词（直接复制即可出图，无需后期 P 字）：
+1. icon（1:1 应用图标）：纯粹高级的图形徽标，无杂乱小字。
+2. cover（16:9 封面主视觉海报）：画面留白区直接排版主标题（应用名）与一句精准副标题。
+3. scene（16:9 详情核心海报）：若提供了当前版本/更新亮点，请围绕本次新功能或核心场景提炼一句海报主标题与 2 个短标签。
 
-硬性创作规范：
-- 必须紧扣这个项目的真实领域、核心功能和气质，为不同项目定制专属的物理视觉意象与高级点缀配色（音乐用声波光学玻璃/黑胶韵律，笔记用建筑感纸层/金属笔触，AI/开发用钛金属模块/光学棱镜等），绝不千篇一律！
-- 封面和 3 张详情轮播图**必须自带清晰中文/英文海报文案**（用引号明确写出要豆包渲染的准确文字，字数精炼、苹果/小米发布会无衬线字体风格、字形清晰无错别字），做到生成出来就能直接当成品图上传，无需后期再加字！
-- 基调遵循：${toneDesc}。
-- 绝对禁止在提示词中出现平台名（如 HEIKA、黑卡）或十六进制色号（如 #0B0D11），并要求画面杜绝乱码与多余水印。
-- 每条提示词控制在 100–155 个中文字符，只返回合法 JSON 对象：{"icon":"...","cover":"...","scene":"...","feature":"...","ecosystem":"..."}`,
+约束：
+- 必须紧扣项目真实内容与最新更新，禁止套用空泛模板；不同项目要有不同的视觉隐喻与点缀配色。
+- 封面和详情图需用引号写明要渲染的准确中文短句，字数精炼、无错别字无乱码无水印。
+- 基调：${toneDesc}。禁止出现平台名（HEIKA、黑卡）和十六进制色号。
+- 每条 80–125 字，只返回合法 JSON 对象：{"icon":"...","cover":"...","scene":"..."}`,
         },
         {
           role: "user",
@@ -752,34 +898,34 @@ export async function generateVisualPrompts(input: {
 所属分类：${category || "未指定"}
 一句话定位：${input.tagline || "无"}
 核心功能：${features.join("、") || "无"}
-应用详细介绍：${description || "无"}`,
+应用介绍：${description || "无"}${versionBlock}`,
         },
       ],
-      temperature: 0.55,
-      maxTokens: 1350,
+      temperature: 0.6,
+      maxTokens: 760,
       jsonObject: true,
     });
     const rawOut = String(completion?.output || "");
     const m = rawOut.match(/\{[\s\S]*\}/);
     if (m) {
       const parsed = JSON.parse(m[0]) as Partial<Record<VisualPromptRow["id"], string>>;
-      const keys: VisualPromptRow["id"][] = ["icon", "cover", "scene", "feature", "ecosystem"];
-      const validCount = keys.filter((k) => typeof parsed[k] === "string" && parsed[k]!.trim().length >= 25).length;
-      if (validCount >= 3) {
+      const keys: VisualPromptRow["id"][] = ["icon", "cover", "scene"];
+      const validCount = keys.filter((k) => typeof parsed[k] === "string" && parsed[k]!.trim().length >= 20).length;
+      if (validCount >= 2) {
         return {
           styleTone,
           source: "ai",
-          prompts: fallback.map((row) => {
+          prompts: coreFallback.map((row) => {
             const candidate = typeof parsed[row.id] === "string" ? sanitizeVisualPrompt(parsed[row.id]!) : "";
-            return candidate.length >= 25 ? { ...row, prompt: candidate } : row;
+            return candidate.length >= 20 ? { ...row, prompt: candidate } : row;
           }),
         };
       }
     }
   } catch {
-    // 静默降级为领域定制旗舰带文字海报模板
+    // 静默降级为精简领域定制模板
   }
-  return { prompts: fallback, styleTone, source: "template" };
+  return { prompts: coreFallback, styleTone, source: "template" };
 }
 
 export async function generateColdStartPostDraft(input: {

@@ -3,6 +3,7 @@ import { ApiError, dbError, jsonBody, respond, textField, uuid } from "@/lib/ser
 import { requirePermission } from "@/lib/server/require-permission";
 import { recordModerationAudit } from "@/lib/server/moderation-audit";
 import { adminClient } from "@/lib/server/admin-client";
+import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
@@ -46,12 +47,22 @@ export async function PATCH(req: NextRequest) {
       const appeal = await db.from("moderation_appeals").select("appellant_id,target_title").eq("id", id).maybeSingle();
       if (appeal.data) {
         const isContentPost = data.target_type === "content" && /^[0-9a-f-]{36}$/i.test(data.target_id);
+        const accepted = body.status === "accepted";
+        const targetTitle = String(appeal.data.target_title || "申诉内容").slice(0, 80);
         await adminClient().from("app_notifications").insert({
           recipient_id: appeal.data.appellant_id,
           notification_type: "appeal_result",
           entity_id: data.id,
           post_id: isContentPost ? data.target_id : null,
-          title: `申诉${body.status === "accepted" ? "已通过" : "未通过"}：${String(appeal.data.target_title || "").slice(0, 80)} · ${reviewNote}`.slice(0, 180),
+          title: `申诉${accepted ? "已通过" : "未通过"}：${targetTitle} · ${reviewNote}`.slice(0, 180),
+        });
+        await dispatchUserInboxNotice(adminClient(), {
+          userId: appeal.data.appellant_id,
+          actorId: user.id,
+          title: `申诉结果通知：${accepted ? "申诉已通过" : "申诉未通过"}`,
+          body: `你关于「${targetTitle}」的申诉已完成复核。\n\n处理结果：${accepted ? "已通过并恢复相关状态" : "未通过"}\n审核说明：${reviewNote}`,
+          actionLabel: isContentPost ? "查看作品" : "查看详情",
+          actionUrl: isContentPost ? `/p/${data.target_id}` : "/?settings=feedback",
         });
       }
     } catch (notifyError) {

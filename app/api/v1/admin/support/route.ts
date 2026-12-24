@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, dbError, jsonBody, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { requirePermission } from "@/lib/server/require-permission";
+import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
 
 export const dynamic = "force-dynamic";
 
@@ -183,7 +184,7 @@ export async function POST(req: NextRequest) {
       const ticketId = String(body.ticketId || "");
       const content = String(body.content || "").trim();
       if (!content) throw new ApiError(400, "请填写回复内容");
-      const { data: ticket } = await db.from("support_tickets").select("id,first_response_at,status,assignee_id").eq("id", ticketId).maybeSingle();
+      const { data: ticket } = await db.from("support_tickets").select("id,user_id,subject,first_response_at,status,assignee_id").eq("id", ticketId).maybeSingle();
       if (!ticket) throw new ApiError(404, "工单不存在");
       await db.from("support_ticket_messages").insert({
         ticket_id: ticketId,
@@ -202,8 +203,18 @@ export async function POST(req: NextRequest) {
           updated_at: nowIso,
         })
         .eq("id", ticketId);
-      // 结果通知：站内通知中心 + 邮件 + APP 推送沿用统一通知通道
+      // 结果通知：站内通知中心 + 邮件 + APP 推送 + 私聊系统通知一体化
       await notifyTicketResolved(ticketId, content);
+      if (ticket.user_id) {
+        await dispatchUserInboxNotice(admin, {
+          userId: String(ticket.user_id),
+          actorId: user.id,
+          title: `客服工单已回复：${String(ticket.subject || "你的咨询").slice(0, 40)}`,
+          body: `客服已回复你的工单「${String(ticket.subject || "你的咨询")}」：\n\n${content.slice(0, 500)}`,
+          actionLabel: "查看工单",
+          actionUrl: "/?settings=feedback",
+        });
+      }
       return { ok: true };
     }
 
@@ -250,6 +261,14 @@ export async function POST(req: NextRequest) {
       });
       if (data && (nextStatus === "done" || nextStatus === "rejected")) {
         await notifyExportUpdated(data.user_id, data.id, nextStatus, data.note || "");
+        await dispatchUserInboxNotice(admin, {
+          userId: String(data.user_id),
+          actorId: user.id,
+          title: nextStatus === "done" ? "个人数据导出申请已完成" : "个人数据导出申请未通过",
+          body: `你的数据导出申请状态已更新为「${nextStatus === "done" ? "已完成" : "未通过"}」。${data.note ? `\n\n说明：${data.note}` : ""}`,
+          actionLabel: "前往设置",
+          actionUrl: "/?settings=privacy",
+        });
       }
       return data;
     }

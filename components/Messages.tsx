@@ -762,7 +762,7 @@ export default function Messages({
         setAuthView("login"); setPassword(""); setConfirmPassword(""); setOtp("");
         setAuthMessage("密码已更新，请使用新密码登录。");
       } else if (authView === "otp-login") {
-        if (!otpSent) {
+        if (!otpSent && !otp.trim()) {
           const response = await fetch("/api/v1/auth/otp/request", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1584,7 +1584,7 @@ export default function Messages({
       authView === "verify-otp" ? "下一步" :
       authView === "recover-code" ? "验证恢复码并重置" :
       authView === "reset" ? "更新密码" :
-      authView === "otp-login" ? (otpSent ? "验证并登录" : codeSeconds > 0 ? `${codeSeconds} 秒后可重发` : "发送验证码") : "登录";
+      authView === "otp-login" ? "验证并登录" : "登录";
     return (
       <section className="page auth-page" aria-label="账号">
         <div className="auth-shell">
@@ -1674,12 +1674,19 @@ export default function Messages({
                 </div>
               </div>
             )}
-            {authView === "otp-login" && otpSent && (
+            {authView === "otp-login" && (
               <div className="auth-field">
                 <span className="auth-field-label">邮箱验证码</span>
                 <div className="auth-input-row">
-                  <input className="auth-input" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6 位数字" autoFocus />
-                  <button type="button" className="auth-inline-action" disabled={busy || codeSeconds > 0} onClick={() => void sendEmailCode("login")}>{busy ? "发送中" : codeSeconds > 0 ? `${codeSeconds} 秒` : "重新发送"}</button>
+                  <input className="auth-input" inputMode="numeric" autoComplete="one-time-code" required={otpSent} maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6 位数字" />
+                  <button
+                    type="button"
+                    className="auth-inline-action"
+                    disabled={busy || codeSeconds > 0 || !email.trim()}
+                    onClick={() => void sendEmailCode("login")}
+                  >
+                    {busy ? "发送中…" : codeSeconds > 0 ? `${codeSeconds}s 后重发` : otpSent ? "重新获取" : "获取验证码"}
+                  </button>
                 </div>
               </div>
             )}

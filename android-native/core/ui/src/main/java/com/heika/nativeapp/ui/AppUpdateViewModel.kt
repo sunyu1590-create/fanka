@@ -56,7 +56,11 @@ class AppUpdateViewModel @Inject constructor(
                 return@launch
             }
             val code = payload.optInt("code")
-            if (code <= BuildConfig.VERSION_CODE) {
+            val installedCode = runCatching {
+                val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+            }.getOrDefault(BuildConfig.VERSION_CODE.toLong())
+            if (code.toLong() <= installedCode) {
                 if (force) mutableManualMessage.value = "已是最新版本"
                 return@launch
             }

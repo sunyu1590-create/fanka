@@ -772,23 +772,31 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     if (clamped !== activeIndex) setActiveIndex(clamped);
   }, [activeIndex, items.length]);
 
+  const autoMutedToastShownRef = useRef(false);
+
   useEffect(() => {
     items.forEach((item, idx) => {
       const el = videoRefs.current[item.id];
       if (!el) return;
       if (idx === activeIndex && !pausedMap[item.id]) {
         el.muted = muted;
-        el.volume = volume;
+        el.volume = volume > 0 ? volume : 0.85;
         el.playbackRate = speed2xId === item.id ? 2 : playbackSpeed;
         void el.play().catch(() => {
+          // 浏览器策略阻止有声自动播放时，同步降级 React muted 状态，避免按钮与实际音频状态脱节
           el.muted = true;
+          setMuted(true);
+          if (!autoMutedToastShownRef.current) {
+            autoMutedToastShownRef.current = true;
+            showToast("浏览器限制自动播放声音，点右上角喇叭开启");
+          }
           void el.play().catch(() => {});
         });
       } else {
         el.pause();
       }
     });
-  }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed]);
+  }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed, showToast]);
 
   const scrollToIndex = useCallback((targetIdx: number) => {
     const el = scrollerRef.current;
@@ -1280,20 +1288,46 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     showToast(`倍速 ${next}×`);
   }, [playbackSpeed, chooseSpeed, showToast]);
 
+  const toggleMute = useCallback(() => {
+    const nextMuted = !muted;
+    const targetVol = !nextMuted && volume <= 0.05 ? 0.85 : volume;
+    if (!nextMuted && volume <= 0.05) {
+      setVolume(targetVol);
+      try { window.localStorage.setItem("heika-video-vol", String(targetVol)); } catch { /* ignore */ }
+    }
+    setMuted(nextMuted);
+    try { window.localStorage.setItem("heika-video-muted", nextMuted ? "1" : "0"); } catch { /* ignore */ }
+    // 必须在用户点击手势的同步调用栈内直接取消静音并触发 play()，否则浏览器仍会拦截声音
+    const curItem = items[activeIndex];
+    const el = curItem ? videoRefs.current[curItem.id] : null;
+    if (el) {
+      el.muted = nextMuted;
+      if (!nextMuted) {
+        el.volume = targetVol;
+        void el.play().catch(() => {});
+      }
+    }
+  }, [muted, volume, items, activeIndex]);
+
   const handleVolumeChange = useCallback((nextVol: number) => {
     const clamped = Math.max(0, Math.min(1, nextVol));
     setVolume(clamped);
     try { window.localStorage.setItem("heika-video-vol", String(clamped)); } catch { /* ignore */ }
     if (clamped === 0 && !muted) {
       setMuted(true);
+      try { window.localStorage.setItem("heika-video-muted", "1"); } catch { /* ignore */ }
     } else if (clamped > 0 && muted) {
       setMuted(false);
+      try { window.localStorage.setItem("heika-video-muted", "0"); } catch { /* ignore */ }
     }
     const curItem = items[activeIndex];
     const el = curItem ? videoRefs.current[curItem.id] : null;
     if (el) {
       el.volume = clamped;
       el.muted = clamped === 0;
+      if (clamped > 0 && el.paused) {
+        void el.play().catch(() => {});
+      }
     }
   }, [items, activeIndex, muted]);
 
@@ -1318,11 +1352,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         togglePlay(curItem.id);
       } else if (e.key === "m" || e.key === "M") {
         e.preventDefault();
-        setMuted((v) => {
-          const next = !v;
-          try { window.localStorage.setItem("heika-video-muted", next ? "1" : "0"); } catch { /* ignore */ }
-          return next;
-        });
+        toggleMute();
       } else if (e.key === "f" || e.key === "F") {
         e.preventDefault();
         void toggleFullscreen();
@@ -1344,7 +1374,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [items, activeIndex, scrollToIndex, togglePlay, toggleFullscreen, drawerItem, openDrawer, forwardComment, moreItem, shareItem, cleanMode]);
+  }, [items, activeIndex, scrollToIndex, togglePlay, toggleMute, toggleFullscreen, drawerItem, openDrawer, forwardComment, moreItem, shareItem, cleanMode]);
 
   const activeArticleHref = items[activeIndex]
     ? `/p/${encodeURIComponent(String(items[activeIndex].clientId ?? items[activeIndex].id))}?view=article`
@@ -1421,11 +1451,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             title={muted ? "取消静音 (M)" : "静音 (M)"}
             onClick={(e) => {
               e.stopPropagation();
-              setMuted((v) => {
-                const next = !v;
-                try { window.localStorage.setItem("heika-video-muted", next ? "1" : "0"); } catch { /* ignore */ }
-                return next;
-              });
+              toggleMute();
             }}
           >
             {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}

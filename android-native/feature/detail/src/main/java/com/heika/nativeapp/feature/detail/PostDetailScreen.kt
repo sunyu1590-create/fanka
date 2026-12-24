@@ -335,7 +335,12 @@ fun PostDetailScreen(
         } else if (visiblePost == null) {
             Column(Modifier.fillMaxWidth().padding(top = statusBarTop + 64.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(state.error ?: "内容暂时无法显示", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = viewModel::reload) { Icon(HeikaIcons.Retry, null); Text("重试") }
+                com.heika.nativeapp.ui.HeikaLiquidGlassButton(onClick = viewModel::reload, accent = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(HeikaIcons.Retry, null, tint = Color(0xFF14120C), modifier = Modifier.size(16.dp))
+                        Text("重试", color = Color(0xFF14120C), fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -347,8 +352,9 @@ fun PostDetailScreen(
             val density = LocalDensity.current
             val heroGap = statusBarTop + 58.dp
             val heroGapPx = with(density) { heroGap.toPx() }
-            val heroShift by remember(hasHeroImage, heroGapPx, listState) {
-                derivedStateOf {
+            // 使用 lambda 仅在绘制阶段读取滚动位移，避免每滚动 1px 就触发整页与 HeroImageBackdrop 重组！
+            val heroShiftProvider: () -> Float = remember(hasHeroImage, heroGapPx, listState) {
+                {
                     if (!hasHeroImage) 0f
                     else {
                         val scrolled = if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else Float.MAX_VALUE
@@ -368,6 +374,14 @@ fun PostDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(13.dp),
             ) {
                 item {
+                    // 转场期间暂缓全屏高斯模糊背板与 Haze 实时采样，避免和共享元素缩放叠加掉帧
+                    var heroTransitionSettled by remember(item.cloudId) { mutableStateOf(!sharedElementsEnabled) }
+                    LaunchedEffect(item.cloudId, sharedElementsEnabled) {
+                        if (sharedElementsEnabled) {
+                            delay(240L)
+                            heroTransitionSettled = true
+                        }
+                    }
                     Column(
                         Modifier.onGloballyPositioned { articleHeight = it.size.height.toFloat() },
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -377,18 +391,20 @@ fun PostDetailScreen(
                             val pagerState = rememberPagerState(pageCount = { item.images.size })
                             val pagedRatio = (HeikaImageRatioCache.get(item.cloudId) ?: 0.8f).coerceIn(0.62f, 1.78f)
                             Box(Modifier.fillMaxWidth()) {
-                                HeroImageBackdrop(
-                                    url = item.images.first(),
-                                    thumbUrl = item.thumbnail,
-                                    postId = item.cloudId,
-                                    imageLoader = imageLoader,
-                                    topGap = heroGap,
-                                    heroShift = heroShift,
-                                    modifier = Modifier.align(Alignment.TopCenter),
-                                )
+                                if (heroTransitionSettled) {
+                                    HeroImageBackdrop(
+                                        url = item.images.first(),
+                                        thumbUrl = item.thumbnail,
+                                        postId = item.cloudId,
+                                        imageLoader = imageLoader,
+                                        topGap = heroGap,
+                                        heroShiftProvider = heroShiftProvider,
+                                        modifier = Modifier.align(Alignment.TopCenter),
+                                    )
+                                }
                                 Box(
                                     Modifier.fillMaxWidth().padding(top = heroGap)
-                                        .graphicsLayer { translationY = -heroShift },
+                                        .graphicsLayer { translationY = -heroShiftProvider() },
                                 ) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(pagedRatio).background(MaterialTheme.colorScheme.surfaceVariant)) {
                                     HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
@@ -408,7 +424,7 @@ fun PostDetailScreen(
                                     }
                                     val counterShape = RoundedCornerShape(50)
                                     HeikaGlassSurface(
-                                        hazeState = hazeState,
+                                        hazeState = if (heroTransitionSettled) hazeState else null,
                                         modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
                                             .border(.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), counterShape),
                                         shape = counterShape,
@@ -425,14 +441,14 @@ fun PostDetailScreen(
                                 Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, item.sharedImageKey(), isDetail = true, enabled = true)
                             } else Modifier
                             Box(Modifier.fillMaxWidth()) {
-                                if (index == 0) {
+                                if (index == 0 && heroTransitionSettled) {
                                     HeroImageBackdrop(
                                         url = image,
                                         thumbUrl = item.thumbnail,
                                         postId = item.cloudId,
                                         imageLoader = imageLoader,
                                         topGap = heroGap,
-                                        heroShift = heroShift,
+                                        heroShiftProvider = heroShiftProvider,
                                         modifier = Modifier.align(Alignment.TopCenter),
                                     )
                                 }
@@ -447,29 +463,21 @@ fun PostDetailScreen(
                                     lockRatio = true,
                                     modifier = Modifier.fillMaxWidth()
                                         .padding(top = heroGap)
-                                        .graphicsLayer { translationY = -heroShift }
+                                        .graphicsLayer { translationY = -heroShiftProvider() }
                                         .then(sharedImageModifier)
                                         .clickable { previewIndex = index },
                                 )
                             }
                         }
-                        // 标题参与共享转场，必须待在淡入层之外；其余内容等封面落位后再出现。
+                        // 只保留封面主图作为唯一共享元素，标签/评分/作者统一走轻量淡入，消除多元素 Lookahead 掉帧
                         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // 标签与评分参与共享转场，必须待在淡入层之外，否则飞行途中会被父级 alpha 抹掉。
-                        // 阅读数是详情页独有信息，卡片上没有对应物，仍然走淡入。
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(Modifier.fillMaxWidth().detailContentReveal(sharedElementsEnabled, delayMillis = 20), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             Text(
                                 item.tag,
-                                if (sharedElementsEnabled) with(sharedTransitionScope) {
-                                    Modifier.heikaSharedPostMeta(sharedTransitionScope, animatedVisibilityScope, item.sharedTagKey())
-                                } else Modifier.detailContentReveal(enabled = true, delayMillis = 20),
                                 color = reading.accent,
                                 fontSize = 11.sp,
                             )
                             Row(
-                                if (sharedElementsEnabled) with(sharedTransitionScope) {
-                                    Modifier.heikaSharedPostMeta(sharedTransitionScope, animatedVisibilityScope, item.sharedRatingKey())
-                                } else Modifier.detailContentReveal(enabled = true, delayMillis = 20),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -637,9 +645,7 @@ fun PostDetailScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
                                         item.author,
-                                        (if (sharedElementsEnabled) with(sharedTransitionScope) {
-                                            Modifier.heikaSharedPostMeta(sharedTransitionScope, animatedVisibilityScope, item.sharedAuthorKey())
-                                        } else Modifier).weight(1f, fill = false),
+                                        Modifier.weight(1f, fill = false),
                                         color = reading.title,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -677,6 +683,16 @@ fun PostDetailScreen(
                                     )
                                 }
                             }
+                        }
+                        // 视频流/带视频作品原位内嵌播放器：确保从视频流或发现页进入详情也能直接播放视频
+                        if (item.videos.isNotEmpty()) {
+                            PostDetailInlineVideoPlayer(
+                                videoUrl = item.videos.first(),
+                                posterUrl = item.images.firstOrNull(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                            )
                         }
                         // 正文回到 14sp 起跳（与阅读系统 2.0 之前一致），行高由 HeikaMarkdown 按 1.72 排；
                         // 阅读模式只做整体放大，不改颜色层级。
@@ -912,6 +928,12 @@ fun PostDetailScreen(
                                 }
                             }
                         }
+                            }
+                        }
+                    }
+                }
+                item(key = "related-blocks") {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
                         RelatedBlocks(
                             related = state.related,
                             onOpenPost = onOpenPostById,
@@ -920,8 +942,6 @@ fun PostDetailScreen(
                             currentPostId = item.cloudId,
                             showSeriesNav = false,
                         )
-                            }
-                        }
                     }
                 }
             }
@@ -949,7 +969,7 @@ fun PostDetailScreen(
             hazeState = dockHaze,
         )
     }
-    // 顶栏固定渐进模糊背景：停留在顶部时保持干净底色，上滑阅读时在顶栏下方显现平滑渐进模糊。
+    // 顶栏固定渐进模糊背景（状态栏+胶囊区满强度模糊防穿字，下方平滑衰减）
     val readingTopScrolled by remember(listState) {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
     }
@@ -957,7 +977,8 @@ fun PostDetailScreen(
         hazeState = dockHaze,
         visible = readingTopScrolled,
         baseColor = reading.page,
-        height = 148.dp,
+        height = statusBarTop + 84.dp,
+        blurRadius = 18.dp,
         modifier = Modifier.align(Alignment.TopCenter),
     )
     ReadingTopBar(
@@ -1496,7 +1517,7 @@ private fun HeroImageBackdrop(
     postId: String,
     imageLoader: coil3.ImageLoader,
     topGap: androidx.compose.ui.unit.Dp,
-    heroShift: Float = 0f,
+    heroShiftProvider: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
     // 复刻 iOS 锁屏壁纸自动延展：复用 DetailImage 同一缩略图缓存键，避免首帧黑闪、二次请求或硬切闪现。
@@ -1523,7 +1544,7 @@ private fun HeroImageBackdrop(
             .fillMaxWidth()
             .height(topGap + 20.dp)
             .graphicsLayer {
-                translationY = -heroShift
+                translationY = -heroShiftProvider()
                 alpha = backdropAlpha
                 clip = true
             },
@@ -1547,7 +1568,7 @@ private fun HeroImageBackdrop(
                     scaleY = -1.12f
                     clip = true
                 }
-                .heikaGaussianBlur(30.dp, enabled = true),
+                .heikaGaussianBlur(16.dp, enabled = !reduced && motion.glass),
         )
         Box(
             Modifier.matchParentSize().background(
@@ -1691,6 +1712,106 @@ private fun RatingStar(
     }
 }
 
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun PostDetailInlineVideoPlayer(
+    videoUrl: String,
+    posterUrl: String?,
+    modifier: Modifier = Modifier,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var started by remember(videoUrl) { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF0E1015))
+            .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!started) {
+            if (!posterUrl.isNullOrBlank()) {
+                coil3.compose.AsyncImage(
+                    model = posterUrl,
+                    imageLoader = com.heika.nativeapp.ui.LocalHeikaImageLoader.current,
+                    contentDescription = "视频封面",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .clickable { started = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), androidx.compose.foundation.shape.CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = com.heika.nativeapp.ui.HeikaIcons.Play,
+                        contentDescription = "播放视频",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+        } else {
+            val player = remember(videoUrl) {
+                val attrs = androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build()
+                androidx.media3.exoplayer.ExoPlayer.Builder(context)
+                    .setAudioAttributes(attrs, true)
+                    .build()
+                    .apply {
+                        setMediaItem(androidx.media3.common.MediaItem.fromUri(videoUrl))
+                        playWhenReady = true
+                        prepare()
+                    }
+            }
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner, player) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                        player.pause()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                    player.release()
+                }
+            }
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    androidx.media3.ui.PlayerView(ctx).apply {
+                        this.player = player
+                        useController = true
+                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                    }
+                },
+                update = { pv ->
+                    if (pv.player !== player) pv.player = player
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
 
 /** 图片共享元素进入后，让标签、评分与标题跟着淡入上浮，而不是同帧闪现。 */
 @Composable

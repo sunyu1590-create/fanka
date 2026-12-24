@@ -16,7 +16,7 @@
 }
 
 heika.cloud {
-	encode gzip
+	encode zstd gzip
 	import security_headers
 
 	# 访问日志：媒体流量统计的唯一真实来源（响应字节数、状态码、资源路径）。

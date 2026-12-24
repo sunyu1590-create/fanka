@@ -641,6 +641,7 @@ fun AppSquircleIcon(
     val shape = RoundedCornerShape(cornerRadius)
     val imageLoader = LocalHeikaImageLoader.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    var loadFailed by remember(iconUrl) { mutableStateOf(false) }
     Box(
         modifier = modifier
             .size(size)
@@ -649,7 +650,7 @@ fun AppSquircleIcon(
             .border(0.6.dp, p.lineStrong.copy(alpha = 0.65f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (!iconUrl.isNullOrBlank()) {
+        if (!iconUrl.isNullOrBlank() && !loadFailed) {
             val request = remember(iconUrl, context) {
                 coil3.request.ImageRequest.Builder(context)
                     .data(iconUrl)
@@ -661,6 +662,7 @@ fun AppSquircleIcon(
                 imageLoader = imageLoader,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

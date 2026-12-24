@@ -337,6 +337,9 @@ export default function MasonryFeed<T>({
     scheduleAnchorRestore(container, oldAnchor);
   }, [buildLayout, columnCount, columnGap, commitLayout, containerWidth, scheduleAnchorRestore]);
 
+  const [viewportWindow, setViewportWindow] = useState<{ top: number; bottom: number } | null>(null);
+  const virtualizeEnabled = ready && items.length > 24;
+
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container || !ready) return;
@@ -375,7 +378,52 @@ export default function MasonryFeed<T>({
       observedElements.clear();
       cancelAnimationFrame(frame.current);
     };
-  }, [keySignature, measureCards, ready]);
+  }, [keySignature, measureCards, ready, viewportWindow]);
+
+  // 视口窗口虚拟化（Windowed Virtualization）：超过 24 张卡片时仅挂载可视区 ±1200px 缓冲带内的 DOM 节点，
+  // 大幅降低长信息流内存占用与布局重排开销，同时保留已测高度与滚动锚点恢复。
+  useEffect(() => {
+    if (!virtualizeEnabled) {
+      setViewportWindow(null);
+      return;
+    }
+    const container = containerRef.current;
+    if (!container) return;
+    const host = getScrollHost(container);
+    const OVERSCAN_PX = 1200;
+    let rafId = 0;
+
+    const updateWindow = () => {
+      rafId = 0;
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const viewTop = host instanceof HTMLElement ? host.getBoundingClientRect().top : 0;
+      const viewHeight = host instanceof HTMLElement ? host.clientHeight : window.innerHeight;
+      const nextTop = Math.max(0, viewTop - rect.top - OVERSCAN_PX);
+      const nextBottom = Math.max(nextTop + viewHeight + OVERSCAN_PX * 2, viewTop + viewHeight - rect.top + OVERSCAN_PX);
+      setViewportWindow((prev) => {
+        if (prev && Math.abs(prev.top - nextTop) < 180 && Math.abs(prev.bottom - nextBottom) < 180) {
+          return prev;
+        }
+        return { top: nextTop, bottom: nextBottom };
+      });
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(updateWindow);
+    };
+
+    updateWindow();
+    host.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      host.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+    };
+  }, [virtualizeEnabled, keySignature]);
 
   const fallbackPositions = !ready;
   const containerStyle: CSSProperties = ready ? { height: renderedLayout.height } : {};
@@ -384,12 +432,22 @@ export default function MasonryFeed<T>({
     className={`heika-masonry${ready ? " is-ready" : " is-measuring"} ${className}`.trim()}
     style={containerStyle}
     data-masonry-columns={ready ? renderedLayout.count : columnCount}
+    data-masonry-virtualized={virtualizeEnabled ? "1" : "0"}
     role="list"
     aria-label={ariaLabel}
   >
     {items.map((item, index) => {
       const key = keys[index];
       const position = renderedLayout.positions[key];
+      if (virtualizeEnabled && viewportWindow && position) {
+        const estimatedCardHeight = measuredHeights.current.get(key)
+          ?? (estimateHeight ? estimateHeight(item, position.width) : 340);
+        const cardTop = position.top;
+        const cardBottom = cardTop + Math.max(120, estimatedCardHeight);
+        if (cardBottom < viewportWindow.top || cardTop > viewportWindow.bottom) {
+          return null;
+        }
+      }
       const style: CSSProperties = fallbackPositions || !position
         ? { position: "relative", width: "100%" }
         : { left: 0, top: 0, width: position.width, transform: `translate3d(${position.left}px, ${position.top}px, 0)` };

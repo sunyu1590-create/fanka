@@ -20,7 +20,8 @@ import retrofit2.Retrofit
 object NativeModule {
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    fun provideOkHttpClient(@ApplicationContext context: Context): OkHttpClient = OkHttpClient.Builder()
+        .cache(okhttp3.Cache(java.io.File(context.cacheDir, "heika-http-cache"), 24L * 1024L * 1024L))
         .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
         // 图片单张最大 4 MB，弱网写入要留足时间，否则会在 20 秒被直接掐断。

@@ -29,9 +29,37 @@ data class ContinuityAppRecord(
 
 @Singleton
 class AppsLocalState @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val appContext: Context,
 ) {
-    private val prefs = context.getSharedPreferences("heika_apps_local_v1", Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences("heika_apps_local_v1", Context.MODE_PRIVATE)
+    private val cacheDir: java.io.File by lazy {
+        java.io.File(appContext.filesDir, "heika_apps_cache_v1").apply { mkdirs() }
+    }
+
+    private fun cacheFile(key: String): java.io.File {
+        val safe = key.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80).ifBlank { "default" }
+        return java.io.File(cacheDir, "$safe.json")
+    }
+
+    /** 读取本地持久化 JSON 缓存（Stale-While-Revalidate 秒开）。 */
+    fun readCachedJson(key: String): String? = runCatching {
+        val f = cacheFile(key)
+        if (f.exists() && f.length() in 2L..4_000_000L) f.readText(Charsets.UTF_8) else null
+    }.getOrNull()
+
+    /** 写入本地持久化 JSON 缓存（原子替换避免读到半截文件）。 */
+    fun writeCachedJson(key: String, rawJson: String) {
+        if (rawJson.isBlank()) return
+        runCatching {
+            val target = cacheFile(key)
+            val tmp = java.io.File(cacheDir, "${target.name}.tmp")
+            tmp.writeText(rawJson, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(rawJson, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
 
     fun exploreBannerSeen(): Boolean = prefs.getBoolean("explore_seen", false)
     fun markExploreBannerSeen() = prefs.edit { putBoolean("explore_seen", true) }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties, type SyntheticEvent } from "react";
 import { cloudRequest } from "@/lib/cloud";
 
 const MONOGRAM_GRADIENTS = [
@@ -34,6 +34,8 @@ export function AppImage({
   squircle = false,
   artboardTitle,
   viewerGroup,
+  skipVariant = false,
+  onLoad,
 }: {
   src: string | null | undefined;
   alt: string;
@@ -43,6 +45,8 @@ export function AppImage({
   squircle?: boolean;
   artboardTitle?: string;
   viewerGroup?: string;
+  skipVariant?: boolean;
+  onLoad?: (e: SyntheticEvent<HTMLImageElement>) => void;
 }) {
   const [broken, setBroken] = useState(false);
   const [resolved, setResolved] = useState<string | null>(null);
@@ -87,7 +91,7 @@ export function AppImage({
   const effectiveSrc = resolved || src;
   // 非查看器场景下对站内 /api/v1/media 图片自动请求轻量 WebP 缩略图（跳过动图与已指定 variant）。
   const renderSrc = (() => {
-    if (!effectiveSrc || viewerGroup) return effectiveSrc;
+    if (!effectiveSrc || viewerGroup || skipVariant) return effectiveSrc;
     if (effectiveSrc.startsWith("blob:") || effectiveSrc.startsWith("data:")) return effectiveSrc;
     if (!effectiveSrc.includes("/api/v1/media?") || !effectiveSrc.includes("redirect=1") || effectiveSrc.includes("variant=")) {
       return effectiveSrc;
@@ -133,6 +137,7 @@ export function AppImage({
       loading="lazy"
       decoding="async"
       {...(viewerGroup ? { "data-heika-viewer": "", "data-heika-viewer-group": viewerGroup } : {})}
+      onLoad={onLoad}
       onError={() => {
         // 缩略图失败时先退回原图地址，再走签名重试。
         if (renderSrc && renderSrc !== effectiveSrc && !resolved) {

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ImageIcon, RotateCw } from "lucide-react";
+import { thumbHashBase64ToDataURL } from "@/lib/thumbhash";
 
 /**
  * 详情页图片三级加载：固定占位 → 低清预览 → 高清叠化。
@@ -25,6 +26,8 @@ type Props = {
   displayRatio?: number;
   /** 首屏图用 eager + 高优先级，其余交给浏览器懒加载。 */
   priority?: boolean;
+  /** 可选 Base64 ThumbHash（~28 字节）：零请求同步解码柔和占位与纵横比，彻底消除 CLS。 */
+  thumbHash?: string | null;
   onHighReady?: () => void;
   onHighDimensions?: (width: number, height: number) => void;
   onHighError?: () => void;
@@ -49,6 +52,7 @@ export default function ProgressiveImage({
   fallbackRatio = 4 / 5,
   displayRatio,
   priority = true,
+  thumbHash,
   onHighReady,
   onHighDimensions,
   onHighError,
@@ -65,8 +69,9 @@ export default function ProgressiveImage({
 
   // 没有独立缩略图时不要拿原图冒充低清：那会绕过高清的重试与失败提示，
   // 一旦原图 500，占位会永远停在「正在加载」。此时直接走高清单级路径。
+  const decodedThumb = useMemo(() => thumbHashBase64ToDataURL(thumbHash), [thumbHash]);
   const lowSource = useMemo(() => (lowSrc && lowSrc !== src ? withRetry(lowSrc, 0) : ""), [lowSrc, src]);
-  const explicitRatio = displayRatio || (width && height && width > 0 && height > 0 ? width / height : null);
+  const explicitRatio = displayRatio || (width && height && width > 0 && height > 0 ? width / height : null) || decodedThumb?.aspectRatio || null;
   // 若实际加载图片的纵横比与传入元数据偏差过大（如旧数据宽高写错），以真实图片比例为准，彻底消除大片留白。
   const effectiveRatio = (() => {
     if (displayRatio) return displayRatio;
@@ -145,7 +150,17 @@ export default function ProgressiveImage({
       style={style}
       data-phase={highReady ? "high" : lowReady ? "low" : failed ? "failed" : "placeholder"}
     >
-      {showPlaceholder && (
+      {decodedThumb && !highReady && !failed && (
+        <img
+          className="progressive-image-low is-ready"
+          src={decodedThumb.dataUrl}
+          alt=""
+          aria-hidden="true"
+          decoding="sync"
+        />
+      )}
+
+      {showPlaceholder && !decodedThumb && (
         <div className="progressive-image-placeholder" role="status" aria-live="polite" aria-label="正在加载图片">
           <span className="progressive-image-glyph" aria-hidden="true"><ImageIcon size={22} strokeWidth={1.5} /></span>
           <span className="progressive-image-hint">正在加载…</span>

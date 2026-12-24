@@ -327,8 +327,39 @@ class AppsDiscoverViewModel @Inject constructor(
         val snap = _state.value
         loadJob?.cancel()
         loadMoreJob?.cancel()
+        val cacheKey = if (snap.appliedQuery.isBlank() && snap.platforms.isEmpty() && snap.channels.isEmpty()) {
+            "discover_${snap.category}_${snap.pricing}_${if (snap.openSource) 1 else 0}_${snap.sort}"
+        } else {
+            null
+        }
         loadJob = viewModelScope.launch(HeikaCoroutineGuard) {
-            _state.update { it.copy(loading = true, loadingMore = false, page = 1, error = null) }
+            val cached = if (cacheKey != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    local.readCachedJson(cacheKey)?.let(repo::parseAppsHomeJson)
+                }
+            } else {
+                null
+            }
+            val hasCachedItems = cached != null && cached.items.isNotEmpty()
+            if (hasCachedItems && cached != null) {
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        loadingMore = false,
+                        page = 1,
+                        categories = if (cached.categories.isNotEmpty()) cached.categories else it.categories,
+                        items = cached.items,
+                        total = cached.total,
+                        unfilteredQueryTotal = cached.unfilteredQueryTotal,
+                        facets = cached.facets,
+                        didYouMean = cached.didYouMean,
+                        error = null,
+                    )
+                }
+            } else {
+                _state.update { it.copy(loading = true, loadingMore = false, page = 1, error = null) }
+            }
+
             runCatching {
                 repo.list(
                     view = "discover",
@@ -340,6 +371,7 @@ class AppsDiscoverViewModel @Inject constructor(
                     channels = snap.channels.toList(),
                     sort = snap.sort,
                     page = 1,
+                    onRawJson = if (cacheKey != null) { raw -> local.writeCachedJson(cacheKey, raw) } else null,
                 )
             }.onSuccess { res ->
                 _state.update {
@@ -353,10 +385,13 @@ class AppsDiscoverViewModel @Inject constructor(
                         unfilteredQueryTotal = res.unfilteredQueryTotal,
                         facets = res.facets,
                         didYouMean = res.didYouMean,
+                        error = null,
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(loading = false, loadingMore = false, error = err.message ?: "加载失败") }
+                if (!hasCachedItems) {
+                    _state.update { it.copy(loading = false, loadingMore = false, error = err.message ?: "加载失败") }
+                }
             }
         }
     }

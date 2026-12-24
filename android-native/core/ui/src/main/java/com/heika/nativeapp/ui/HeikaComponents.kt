@@ -388,14 +388,15 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val chipBackground by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (LocalHeikaDark.current) 0.22f else 0.16f)
+        else if (LocalHeikaDark.current) Color(0xFF1A1E26).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.72f),
         tween(HeikaMotion.control),
         label = "filter-chip-background",
     )
     val chipDark = com.heika.nativeapp.ui.LocalHeikaDark.current
     val chipBorder by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-        else MaterialTheme.colorScheme.outline.copy(alpha = if (chipDark) 0.55f else 0.82f),
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+        else if (chipDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f),
         tween(HeikaMotion.control),
         label = "filter-chip-border",
     )
@@ -409,7 +410,15 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
             .heikaElasticPress(pressed, inflateOnPress = true, glowShape = shape, inflateAmount = 0.09f)
             .clip(shape)
             .background(chipBackground)
-            .border(BorderStroke(1.dp, chipBorder), shape)
+            .kyantLiquidSpecularRim(
+                shape = shape,
+                dark = chipDark,
+                rimWidth = 0.75.dp,
+                rimIntensity = if (selected) 1.15f else 0.78f,
+                drawMeniscusSheen = true,
+                baseBorderColor = chipBorder,
+                enabled = true,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,

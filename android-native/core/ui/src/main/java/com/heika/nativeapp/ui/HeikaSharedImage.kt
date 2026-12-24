@@ -130,8 +130,8 @@ internal fun heikaSharedBoundsSpec(
     }
     val baseStiffness = if (isText) 720f else 580f
     val scaledStiffness = (baseStiffness / speedFactor).coerceIn(360f, 1250f)
-    // 图片保留轻微微 Q 弹落位感；文字/作者行阻尼略高，更快锁回原位避免滑动时压住正文。
-    val damping = if (isText) 0.88f else 0.80f
+    // 克制阻尼（近临界阻尼）：平滑滑入落位，避免夸张回弹与视觉晃动。
+    val damping = if (isText) 0.98f else 0.95f
     return spring(
         dampingRatio = damping,
         stiffness = scaledStiffness,

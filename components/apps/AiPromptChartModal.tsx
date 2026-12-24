@@ -27,6 +27,8 @@ export default function AiPromptChartModal({
   description,
   category,
   features,
+  versionName,
+  changelog,
 }: {
   open: boolean;
   onClose: () => void;
@@ -35,6 +37,8 @@ export default function AiPromptChartModal({
   description?: string;
   category?: string;
   features?: string[];
+  versionName?: string;
+  changelog?: string;
 }) {
   const [styleTone, setStyleTone] = useState<"dark" | "light">("dark");
   const [rows, setRows] = useState<VisualPromptRow[]>([]);
@@ -45,7 +49,11 @@ export default function AiPromptChartModal({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lastGeneratedKey, setLastGeneratedKey] = useState("");
 
-  const currentKey = `${appName.trim()}|${tagline.trim()}|${(category || "").trim()}|${styleTone}`;
+  const descKey = (description || "").trim().slice(0, 240);
+  const featKey = (features || []).filter(Boolean).slice(0, 6).join(";");
+  const verKey = (versionName || "").trim();
+  const logKey = (changelog || "").trim().slice(0, 160);
+  const currentKey = `${appName.trim()}|${tagline.trim()}|${(category || "").trim()}|${descKey}|${featKey}|${verKey}|${logKey}|${styleTone}`;
 
   const generate = async (tone: "dark" | "light") => {
     if (!appName.trim()) {
@@ -62,11 +70,13 @@ export default function AiPromptChartModal({
         description: (description || "").trim().slice(0, 800),
         category: (category || "").trim().slice(0, 40),
         features: (features || []).filter(Boolean).slice(0, 6),
+        versionName: verKey.slice(0, 24),
+        changelog: (changelog || "").trim().slice(0, 400),
         styleTone: tone,
       })) as { prompts?: VisualPromptRow[]; source?: "ai" | "template"; quota?: QuotaInfo } | null;
       if (res?.prompts) {
         setRows(res.prompts);
-        setLastGeneratedKey(`${appName.trim()}|${tagline.trim()}|${(category || "").trim()}|${tone}`);
+        setLastGeneratedKey(`${appName.trim()}|${tagline.trim()}|${(category || "").trim()}|${descKey}|${featKey}|${verKey}|${logKey}|${tone}`);
       }
       if (res?.source) setSource(res.source);
       if (res?.quota) setQuota(res.quota);
@@ -184,12 +194,26 @@ export default function AiPromptChartModal({
                       border: "1px solid rgba(212,175,55,0.28)",
                     }}
                   >
-                    旗舰定制
+                    AI 定制
+                  </span>
+                )}
+                {source === "template" && (
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      padding: "1px 7px",
+                      borderRadius: 999,
+                      background: "rgba(255,255,255,0.06)",
+                      color: "var(--apps-ink-3)",
+                      border: "1px solid var(--apps-line)",
+                    }}
+                  >
+                    模板兜底
                   </span>
                 )}
               </div>
               <p style={{ margin: "3px 0 0", fontSize: 12, color: "var(--apps-ink-3)", lineHeight: 1.4 }}>
-                已按「{appName.trim() || "当前应用"}」专属定制全套 5 组提示词，直接复制发给豆包生图
+                已按「{appName.trim() || "当前应用"}」生成 1 套精简提示词（3 条），应用信息或版本更新后自动刷新
               </p>
             </div>
             <button

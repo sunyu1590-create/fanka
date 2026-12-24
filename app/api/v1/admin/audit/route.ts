@@ -1,22 +1,64 @@
 import { NextRequest } from "next/server";
 import { dbError, respond } from "@/lib/server/api";
 import { requireAdmin } from "@/lib/server/require-admin";
+import { adminClient } from "@/lib/server/admin-client";
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
-    const { db } = await requireAdmin(req);
-    const page = Math.max(1, Math.min(10000, Number(req.nextUrl.searchParams.get("page")) || 1));
-    const limit = Math.max(1, Math.min(100, Number(req.nextUrl.searchParams.get("limit")) || 50));
-    const { data, error, count } = await db.from("moderation_audit_logs")
+    await requireAdmin(req);
+    const service = adminClient();
+    const params = req.nextUrl.searchParams;
+    const page = Math.max(1, Math.min(10000, Number(params.get("page")) || 1));
+    const limit = Math.max(1, Math.min(100, Number(params.get("limit")) || 50));
+    const q = (params.get("q") || "").trim().replace(/[%_,]/g, "").slice(0, 80);
+    const actorQ = (params.get("actor") || "").trim().replace(/[%_,]/g, "").slice(0, 80);
+    const targetType = (params.get("targetType") || "all").trim();
+    const actionPrefix = (params.get("action") || "all").trim();
+
+    let actorIds: string[] | null = null;
+    if (actorQ) {
+      if (UUID_RE.test(actorQ)) {
+        actorIds = [actorQ.match(UUID_RE)![0]];
+      } else {
+        const { data: profs, error: profErr } = await service.from("profiles").select("id").ilike("nickname", `%${actorQ}%`).limit(50);
+        dbError(profErr);
+        actorIds = (profs || []).map((p) => String(p.id));
+        if (!actorIds.length) return { items: [], total: 0, page, limit };
+      }
+    }
+
+    let query = service
+      .from("moderation_audit_logs")
       .select("id,actor_id,action,target_type,target_id,reason,details,created_at", { count: "exact" })
-      .order("created_at", { ascending: false })
-      .range((page - 1) * limit, page * limit - 1);
+      .order("created_at", { ascending: false });
+
+    if (actorIds) query = query.in("actor_id", actorIds);
+    if (targetType && targetType !== "all") query = query.eq("target_type", targetType);
+    if (actionPrefix && actionPrefix !== "all") query = query.ilike("action", `${actionPrefix}%`);
+    if (q) {
+      if (UUID_RE.test(q)) {
+        query = query.eq("target_id", q.match(UUID_RE)![0]);
+      } else {
+        query = query.or(`reason.ilike.%${q}%,action.ilike.%${q}%`);
+      }
+    }
+
+    const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
     dbError(error);
     const rows = data || [];
-    const actorIds = [...new Set(rows.map((row) => row.actor_id).filter((id): id is string => Boolean(id)))];
-    const actors = actorIds.length ? await db.from("profiles").select("id,nickname").in("id", actorIds) : { data: [], error: null };
+    const loadedActorIds = [...new Set(rows.map((row) => row.actor_id).filter((id): id is string => Boolean(id)))];
+    const actors = loadedActorIds.length
+      ? await service.from("profiles").select("id,nickname").in("id", loadedActorIds)
+      : { data: [], error: null };
     dbError(actors.error);
     const names = new Map((actors.data || []).map((actor) => [actor.id, actor.nickname || "管理员"]));
-    return { items: rows.map((row) => ({ ...row, actor: row.actor_id ? names.get(row.actor_id) || "管理员" : "系统" })), total: count || 0, page, limit };
+    return {
+      items: rows.map((row) => ({ ...row, actor: row.actor_id ? names.get(row.actor_id) || "管理员" : "系统" })),
+      total: count || 0,
+      page,
+      limit,
+    };
   });
 }

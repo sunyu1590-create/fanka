@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -114,27 +115,27 @@ enum class LiquidGlassTier {
 /** Full user-customizable Liquid Glass parameters (persisted in DataStore). */
 data class LiquidGlassConfig(
     val presetId: String = "vision",
-    /** 0f..1.8f — edge convex lens UV bending amplitude. */
-    val refractionStrength: Float = 1.35f,
-    /** 0f..1.8f — edge RGB chromatic dispersion strength. */
-    val dispersionStrength: Float = 0.65f,
+    /** 0f..2.4f — edge convex lens UV bending amplitude. */
+    val refractionStrength: Float = 1.55f,
+    /** 0f..2.2f — edge RGB chromatic dispersion strength. */
+    val dispersionStrength: Float = 0.56f,
     /** 0f..56f — background Gaussian blur radius in dp (top-priority full-backdrop blur). */
-    val blurRadiusDp: Float = 26f,
-    /** 0.06f..0.88f — glass tint opacity backing (low alpha preserves crystal-clear translucency). */
-    val tintAlpha: Float = 0.18f,
+    val blurRadiusDp: Float = 10f,
+    /** 0.02f..0.88f — glass tint opacity backing (low alpha preserves crystal-clear translucency). */
+    val tintAlpha: Float = 0.06f,
     /** 0f..1.8f — directional Fresnel specular rim brightness. */
-    val rimBrightness: Float = 1.25f,
+    val rimBrightness: Float = 1.30f,
     /** 0f..1.8f — Q-bounce jelly squish & stretch physics intensity. */
-    val jellyStrength: Float = 1.0f,
+    val jellyStrength: Float = 1.05f,
     /** 0f..1.8f — water-droplet press-bloom radial splash intensity. */
-    val pressBloomStrength: Float = 1.0f,
+    val pressBloomStrength: Float = 1.05f,
     val shadersEnabled: Boolean = true,
 ) {
     fun normalized(): LiquidGlassConfig = copy(
-        refractionStrength = refractionStrength.coerceIn(0f, 1.8f),
-        dispersionStrength = dispersionStrength.coerceIn(0f, 1.8f),
+        refractionStrength = refractionStrength.coerceIn(0f, 2.4f),
+        dispersionStrength = dispersionStrength.coerceIn(0f, 2.2f),
         blurRadiusDp = blurRadiusDp.coerceIn(0f, 56f),
-        tintAlpha = tintAlpha.coerceIn(0.06f, 0.88f),
+        tintAlpha = tintAlpha.coerceIn(0.02f, 0.88f),
         rimBrightness = rimBrightness.coerceIn(0f, 1.8f),
         jellyStrength = jellyStrength.coerceIn(0f, 1.8f),
         pressBloomStrength = pressBloomStrength.coerceIn(0f, 1.8f),
@@ -158,7 +159,7 @@ enum class LiquidGlassPressPreset(
     }
 }
 
-/** 8 refined optical presets in Android Settings -> 液态玻璃效果 (2×4 balanced grid). */
+/** 4 official optical Liquid Glass presets (关闭液态玻璃由独立开关控制，不再占用预设名额). */
 enum class LiquidGlassPreset(
     val id: String,
     val label: String,
@@ -170,187 +171,110 @@ enum class LiquidGlassPreset(
     val shadersEnabled: Boolean,
     val defaultConfig: LiquidGlassConfig,
 ) {
-    /** Beta 2.3 Vision：默认推荐方案，最高优先级模糊串联清透边缘折射与晶莹高光。 */
-    Vision(
-        id = "vision",
-        label = "2.3 Vision",
-        subtitle = "默认均衡折射",
-        blurMul = 0.85f,
-        alphaOffset = -0.10f,
-        refractionMul = 1.38f,
-        rimMul = 1.32f,
-        shadersEnabled = true,
-        defaultConfig = LiquidGlassConfig(
-            presetId = "vision",
-            refractionStrength = 1.35f,
-            dispersionStrength = 0.42f,
-            blurRadiusDp = 26f,
-            tintAlpha = 0.18f,
-            rimBrightness = 1.28f,
-            jellyStrength = 1.2f,
-            pressBloomStrength = 1.25f,
-            shadersEnabled = true,
-        ),
-    ),
+    /** 官方默认：高通透水滴玻璃，极低底色浓度 + 轻模糊 + 明显边缘透镜折射。 */
     Clear(
         id = "clear",
         label = "清透液态",
-        subtitle = "通透高可读",
+        subtitle = "高通透强折射 · 默认推荐",
         blurMul = 1.0f,
         alphaOffset = 0.0f,
-        refractionMul = 1.15f,
-        rimMul = 1.18f,
+        refractionMul = 1.35f,
+        rimMul = 1.25f,
         shadersEnabled = true,
         defaultConfig = LiquidGlassConfig(
             presetId = "clear",
-            refractionStrength = 1.12f,
-            dispersionStrength = 0.24f,
-            blurRadiusDp = 28f,
-            tintAlpha = 0.22f,
-            rimBrightness = 1.18f,
-            jellyStrength = 1.0f,
-            pressBloomStrength = 1.0f,
+            refractionStrength = 1.55f,
+            dispersionStrength = 0.52f,
+            blurRadiusDp = 10f,
+            tintAlpha = 0.06f,
+            rimBrightness = 1.30f,
+            jellyStrength = 1.05f,
+            pressBloomStrength = 1.05f,
             shadersEnabled = true,
         ),
     ),
-    Crystal(
-        id = "crystal",
-        label = "冰晶高透",
-        subtitle = "极透冷白高光",
-        blurMul = 0.80f,
-        alphaOffset = -0.14f,
-        refractionMul = 1.42f,
+    /** 晶莹折射：更强边缘透镜弯曲与棱镜色散，极透冷白镜面。 */
+    Vision(
+        id = "vision",
+        label = "晶莹折射",
+        subtitle = "强光学折射 · 极透高光",
+        blurMul = 0.78f,
+        alphaOffset = -0.02f,
+        refractionMul = 1.65f,
         rimMul = 1.38f,
         shadersEnabled = true,
         defaultConfig = LiquidGlassConfig(
-            presetId = "crystal",
-            refractionStrength = 1.38f,
-            dispersionStrength = 0.45f,
-            blurRadiusDp = 24f,
-            tintAlpha = 0.14f,
-            rimBrightness = 1.36f,
-            jellyStrength = 1.15f,
-            pressBloomStrength = 1.25f,
-            shadersEnabled = true,
-        ),
-    ),
-    Amber(
-        id = "amber",
-        label = "黑卡流金",
-        subtitle = "暖金奢感镜面",
-        blurMul = 0.90f,
-        alphaOffset = -0.06f,
-        refractionMul = 1.30f,
-        rimMul = 1.36f,
-        shadersEnabled = true,
-        defaultConfig = LiquidGlassConfig(
-            presetId = "amber",
-            refractionStrength = 1.28f,
-            dispersionStrength = 0.55f,
-            blurRadiusDp = 27f,
-            tintAlpha = 0.20f,
-            rimBrightness = 1.34f,
-            jellyStrength = 1.10f,
+            presetId = "vision",
+            refractionStrength = 1.95f,
+            dispersionStrength = 0.78f,
+            blurRadiusDp = 7f,
+            tintAlpha = 0.04f,
+            rimBrightness = 1.42f,
+            jellyStrength = 1.20f,
             pressBloomStrength = 1.20f,
             shadersEnabled = true,
         ),
     ),
-    Aurora(
-        id = "aurora",
-        label = "极光棱镜",
-        subtitle = "强色散幻彩",
-        blurMul = 0.72f,
-        alphaOffset = -0.18f,
-        refractionMul = 1.72f,
-        rimMul = 1.52f,
+    /** 黑卡流金：暖金通透镜面，保留通透度同时带一丝典雅暖光。 */
+    Amber(
+        id = "amber",
+        label = "黑卡流金",
+        subtitle = "暖金通透 · 奢感镜面",
+        blurMul = 1.0f,
+        alphaOffset = 0.02f,
+        refractionMul = 1.32f,
+        rimMul = 1.30f,
         shadersEnabled = true,
         defaultConfig = LiquidGlassConfig(
-            presetId = "aurora",
-            refractionStrength = 1.65f,
-            dispersionStrength = 1.35f,
-            blurRadiusDp = 22f,
-            tintAlpha = 0.10f,
-            rimBrightness = 1.52f,
-            jellyStrength = 1.35f,
-            pressBloomStrength = 1.50f,
+            presetId = "amber",
+            refractionStrength = 1.50f,
+            dispersionStrength = 0.58f,
+            blurRadiusDp = 11f,
+            tintAlpha = 0.08f,
+            rimBrightness = 1.32f,
+            jellyStrength = 1.08f,
+            pressBloomStrength = 1.12f,
             shadersEnabled = true,
         ),
     ),
-    Obsidian(
-        id = "obsidian",
-        label = "墨曜深邃",
-        subtitle = "OLED 护眼暗透",
-        blurMul = 1.10f,
-        alphaOffset = +0.10f,
-        refractionMul = 1.05f,
-        rimMul = 1.08f,
-        shadersEnabled = true,
-        defaultConfig = LiquidGlassConfig(
-            presetId = "obsidian",
-            refractionStrength = 0.98f,
-            dispersionStrength = 0.18f,
-            blurRadiusDp = 32f,
-            tintAlpha = 0.34f,
-            rimBrightness = 1.05f,
-            jellyStrength = 0.90f,
-            pressBloomStrength = 0.95f,
-            shadersEnabled = true,
-        ),
-    ),
+    /** 冰透柔光：柔和轻磨砂玻璃，适合偏爱更稳可读性的阅读场景。 */
     Frosted(
         id = "frosted",
-        label = "雾面柔光",
-        subtitle = "柔和磨砂质感",
-        blurMul = 1.28f,
-        alphaOffset = +0.06f,
-        refractionMul = 0.85f,
-        rimMul = 0.96f,
+        label = "冰透柔光",
+        subtitle = "柔光微雾 · 均衡可读",
+        blurMul = 1.25f,
+        alphaOffset = 0.06f,
+        refractionMul = 1.0f,
+        rimMul = 1.10f,
         shadersEnabled = true,
         defaultConfig = LiquidGlassConfig(
             presetId = "frosted",
-            refractionStrength = 0.82f,
-            dispersionStrength = 0.12f,
-            blurRadiusDp = 38f,
-            tintAlpha = 0.30f,
-            rimBrightness = 0.94f,
-            jellyStrength = 0.80f,
-            pressBloomStrength = 0.85f,
+            refractionStrength = 1.05f,
+            dispersionStrength = 0.28f,
+            blurRadiusDp = 16f,
+            tintAlpha = 0.14f,
+            rimBrightness = 1.10f,
+            jellyStrength = 0.90f,
+            pressBloomStrength = 0.90f,
             shadersEnabled = true,
-        ),
-    ),
-    Lite(
-        id = "lite",
-        label = "轻量关闭",
-        subtitle = "省电极致流畅",
-        blurMul = 0.75f,
-        alphaOffset = +0.34f,
-        refractionMul = 0f,
-        rimMul = 0.65f,
-        shadersEnabled = false,
-        defaultConfig = LiquidGlassConfig(
-            presetId = "lite",
-            refractionStrength = 0f,
-            dispersionStrength = 0f,
-            blurRadiusDp = 22f,
-            tintAlpha = 0.72f,
-            rimBrightness = 0.65f,
-            jellyStrength = 0f,
-            pressBloomStrength = 0f,
-            shadersEnabled = false,
         ),
     );
 
     companion object {
         fun fromId(id: String?): LiquidGlassPreset = when (id) {
-            "readable" -> Clear
-            "vivid" -> Aurora
-            else -> entries.firstOrNull { it.id == id } ?: Vision
+            "clear", "readable", "lite" -> Clear
+            "vision", "crystal", "aurora", "vivid" -> Vision
+            "amber" -> Amber
+            "frosted", "obsidian", "smoke" -> Frosted
+            else -> Clear
         }
     }
 }
 
-val LocalHeikaGlassPreset = staticCompositionLocalOf { LiquidGlassPreset.Vision }
-val LocalHeikaGlassConfig = staticCompositionLocalOf { LiquidGlassPreset.Vision.defaultConfig }
+val LocalHeikaGlassPreset = staticCompositionLocalOf { LiquidGlassPreset.Clear }
+val LocalHeikaGlassConfig = staticCompositionLocalOf { LiquidGlassPreset.Clear.defaultConfig }
+/** 防嵌套模糊守卫：当父级已处于实时模糊区域（如顶栏渐进模糊）内时，子级玻璃自动降为轻量半透胶囊，杜绝双重模糊与暗色叠加。 */
+val LocalInsideGlassSurface = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
 fun rememberHeikaLiquidGlassEnabled(): Boolean {
@@ -665,6 +589,7 @@ fun Modifier.heikaElasticPress(
     if (motion.turboPerformance || motion.mode == "reduce") return@composed this
     val jelly = config.jellyStrength.coerceIn(0f, 1.8f)
     val bloomStrength = config.pressBloomStrength.coerceIn(0f, 1.8f)
+    if (jelly <= 0.01f && bloomStrength <= 0.01f) return@composed this
     val targetScale = if (inflateOnPress && bloomStrength > 0.01f) {
         (1f + inflateAmount * (0.32f + 0.68f * bloomStrength) * (0.70f + 0.30f * jelly)).coerceIn(1f, 1.26f)
     } else if (inflateOnPress) {
@@ -736,85 +661,73 @@ fun HeikaLiquidGlassBox(
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
     val config = LocalHeikaGlassConfig.current
+    val insideGlass = LocalInsideGlassSurface.current
     val isMenuTier = tier == LiquidGlassTier.Menu
-    val glassOn = motion.glass && !motion.turboPerformance && motion.mode != "reduce" && config.shadersEnabled && config.presetId != "lite"
-    val blurOnlyMode = !glassOn && motion.glass && hazeState != null
-    val shaderActive = rememberLiquidGlassShaderEnabled() && !isMenuTier && hazeState != null && glassOn
+    val glassOn = !insideGlass && motion.glass && !motion.turboPerformance && motion.mode != "reduce" && config.shadersEnabled
+    // 关闭液态玻璃时（非极速性能模式），自动提供一层干净的轻量高斯模糊兜底
+    val fallbackBlurMode = !insideGlass && !glassOn && motion.glass && !motion.turboPerformance && hazeState != null
+    val shaderActive = rememberLiquidGlassShaderEnabled() && !isMenuTier && hazeState != null && glassOn && config.refractionStrength > 0.02f
 
-    // 液态模糊完全尊重用户滑块（拉到 0dp 时彻底关闭模糊，不再叠固定保底模糊层）
-    val userBlur = config.blurRadiusDp.coerceIn(0f, 56f)
+    // 液态玻璃模式：导航层保留通透微模糊（8..34dp）以透出背后色彩与折射畸变，菜单层保持更高模糊保障可读性
+    val userBlur = config.blurRadiusDp.coerceIn(0f, 34f)
     val resolvedBlur = when {
-        userBlur <= 0.5f -> 0.dp
-        glassOn && isMenuTier -> {
-            val base = blurRadius?.value ?: userBlur
-            val scale = if (blurRadius != null) (userBlur / 26f).coerceIn(0f, 1.8f) else 1f
-            (base * scale).coerceIn(0f, 56f).dp
-        }
+        insideGlass -> 0.dp
         glassOn -> {
-            val base = blurRadius?.value ?: userBlur
-            val scale = if (blurRadius != null) (userBlur / 26f).coerceIn(0f, 1.8f) else 1f
-            (base * scale).coerceIn(0f, 56f).dp
+            if (userBlur <= 0.5f) 0.dp
+            else {
+                val floorDp = if (isMenuTier) 16f else 7f
+                val targetDp = blurRadius?.value?.let { (it * 0.42f + userBlur * 0.58f) } ?: userBlur
+                targetDp.coerceIn(floorDp, 34f).dp
+            }
         }
-        blurOnlyMode -> userBlur.coerceIn(0f, 56f).dp
+        fallbackBlurMode -> 20.dp
         else -> 0.dp
     }
     val effectiveBlurEnabled = resolvedBlur > 0.5.dp
 
-    val resolvedRefractionH = if (isMenuTier || !glassOn) 0.dp else {
-        val baseH = refractionHeight?.value ?: 11f
-        (baseH * (0.45f + 0.60f * config.refractionStrength)).coerceIn(0f, 24f).dp
+    val resolvedRefractionH = if (!shaderActive) 0.dp else {
+        val baseH = refractionHeight?.value ?: 12f
+        (baseH * (0.48f + 0.58f * config.refractionStrength)).coerceIn(4f, 28f).dp
     }
-    val resolvedRefractionAmt = if (isMenuTier || !glassOn) 0.dp else {
-        val baseA = refractionAmount?.value ?: 15f
-        (baseA * config.refractionStrength).coerceIn(0f, 38f).dp
+    val resolvedRefractionAmt = if (!shaderActive) 0.dp else {
+        val baseA = refractionAmount?.value ?: 17f
+        (baseA * config.refractionStrength).coerceIn(2f, 48f).dp
     }
-    val resolvedDispersionAmt = if (isMenuTier || !glassOn) 0.dp else {
-        val baseD = dispersionAmount?.value ?: 3.0f
-        (baseD * config.dispersionStrength).coerceIn(0f, 11f).dp
+    val resolvedDispersionAmt = if (!shaderActive) 0.dp else {
+        val baseD = dispersionAmount?.value ?: 3.4f
+        (baseD * config.dispersionStrength).coerceIn(0f, 14f).dp
     }
-    val resolvedZoom = if (isMenuTier || !glassOn) 0f else (0.036f * config.refractionStrength).coerceIn(0f, 0.095f)
-    val resolvedVibrancy = if (dark) (vibrancy * 1.10f).coerceIn(1.16f, 1.36f) else (vibrancy * 1.04f).coerceIn(1.08f, 1.26f)
+    val resolvedZoom = if (!shaderActive) 0f else (0.028f * config.refractionStrength).coerceIn(0f, 0.075f)
+    val resolvedVibrancy = if (dark) (vibrancy * 1.02f).coerceIn(1.04f, 1.18f) else (vibrancy * 1.00f).coerceIn(1.02f, 1.16f)
 
-    // Apple native cool neutral glass tint
     val baseColor = glassColor ?: when {
-        isMenuTier && dark -> Color(0xFF1C1C1E)
+        isMenuTier && dark -> Color(0xFF1A1C22)
         isMenuTier -> Color(0xFFFBFBFD)
-        dark -> HeikaAppleGlass.DarkSurface
-        else -> HeikaAppleGlass.LightSurface
+        config.presetId == "amber" && dark -> Color(0xFF282012)
+        config.presetId == "amber" -> Color(0xFFFBF5E8)
+        dark -> Color(0xFF141820)
+        else -> Color(0xFFFFFFFF)
     }
 
     val rawAlpha = when {
-        !glassOn && blurOnlyMode -> (tintAlpha ?: if (dark) 0.62f else 0.74f)
-        !glassOn -> (tintAlpha ?: if (dark) 0.88f else 0.94f)
-        isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.72f else 0.84f)
-        isMenuTier -> (tintAlpha ?: if (dark) 0.90f else 0.96f)
+        insideGlass -> if (dark) 0.44f else 0.64f
+        fallbackBlurMode -> if (isMenuTier) (if (dark) 0.70f else 0.80f) else (if (dark) 0.44f else 0.58f)
+        !glassOn -> (tintAlpha ?: if (dark) 0.86f else 0.94f)
+        isMenuTier && hazeState != null -> (tintAlpha ?: if (dark) 0.54f else 0.64f)
+        isMenuTier -> (tintAlpha ?: if (dark) 0.84f else 0.92f)
         hazeState != null -> {
-            // 完全尊重用户液态玻璃透明度滑块，取消高下限锁死，确保滑块拉低与 0 模糊时呈现真正通透无雾的玻璃质感
-            if (tintAlpha != null) {
-                (tintAlpha * 0.40f + config.tintAlpha * 0.60f)
-            } else {
-                config.tintAlpha
-            }
+            val baseA = if (tintAlpha != null) (tintAlpha * 0.30f + config.tintAlpha * 0.70f) else config.tintAlpha
+            baseA + if (dark) 0.11f else 0.17f
         }
-        else -> (tintAlpha ?: if (dark) 0.76f else 0.86f)
+        else -> (tintAlpha ?: if (dark) 0.70f else 0.82f)
     }
     val effectiveAlpha = when {
-        isMenuTier -> rawAlpha.coerceIn(0.42f, 0.92f)
-        hazeState == null -> rawAlpha.coerceIn(if (dark) 0.64f else 0.78f, 0.94f)
-        !glassOn && blurOnlyMode -> rawAlpha.coerceIn(0.20f, 0.88f)
-        !glassOn -> rawAlpha.coerceIn(0.38f, 0.96f)
-        else -> rawAlpha.coerceIn(0.02f, if (dark) 0.68f else 0.78f)
-    }
-
-    // 通透系数：模糊为 0 或用户调低底色浓度时，同步衰减白雾与渐变，避免“雾蒙蒙”的灰白底膜
-    val blurFactor = (resolvedBlur.value / 22f).coerceIn(0f, 1f)
-    val clarityScale = ((effectiveAlpha / 0.32f).coerceIn(0f, 1f) * 0.55f + blurFactor * 0.45f).coerceIn(0f, 1f)
-
-    // 轻盈冷白镜面提亮层：随通透度动态缩放，低模糊/低浓度下趋近纯透明
-    val hazeSpecularTint = if (dark) {
-        Color(0xFFEAF3FF).copy(alpha = (if (isMenuTier) 0.045f else 0.065f) * clarityScale)
-    } else {
-        Color.White.copy(alpha = (if (isMenuTier) 0.14f else 0.18f) * clarityScale)
+        insideGlass -> rawAlpha.coerceIn(0.38f, 0.72f)
+        fallbackBlurMode -> rawAlpha.coerceIn(0.40f, 0.84f)
+        isMenuTier -> rawAlpha.coerceIn(0.48f, 0.84f)
+        hazeState == null -> rawAlpha.coerceIn(if (dark) 0.64f else 0.76f, 0.92f)
+        // 一级导航液态玻璃：兼顾水滴折射通透感与顶栏白字遮蔽度（深色 0.34..0.62 / 浅色 0.42..0.68），杜绝底层亮字锐利穿帮
+        else -> rawAlpha.coerceIn(if (dark) 0.34f else 0.42f, if (dark) 0.62f else 0.68f)
     }
 
     val glassSurfaceMod = Modifier
@@ -823,81 +736,84 @@ fun HeikaLiquidGlassBox(
             shape = shape,
             dark = dark,
             rimWidth = rimWidth,
-            rimIntensity = config.rimBrightness * rimIntensity,
-            drawMeniscusSheen = drawMeniscusSheen && glassOn && clarityScale > 0.12f,
-            baseBorderColor = borderColor ?: if (!dark) Color.Black.copy(alpha = 0.22f) else null,
+            rimIntensity = when {
+                insideGlass -> 0.80f
+                fallbackBlurMode -> 0.55f
+                else -> config.rimBrightness * rimIntensity
+            },
+            drawMeniscusSheen = drawMeniscusSheen && glassOn,
+            baseBorderColor = borderColor ?: if (!dark) Color.Black.copy(alpha = 0.14f) else null,
             enabled = true,
         )
 
     Box(
         propagateMinConstraints = true,
-        modifier = if (clipContent) modifier.then(glassSurfaceMod) else modifier,
+        modifier = (if (clipContent) modifier.then(glassSurfaceMod) else modifier)
+            .zIndex(if (isMenuTier) 30f else 20f),
     ) {
-        if (hazeState != null && (glassOn || blurOnlyMode)) {
-            // 仅在开启模糊或菜单层时保留极轻垫色；0 模糊通透模式下不额外叠灰白垫底
-            val guardAlpha = when {
-                isMenuTier -> (effectiveAlpha * 0.62f).coerceAtLeast(if (dark) 0.42f else 0.56f)
-                !effectiveBlurEnabled -> 0f
-                else -> (effectiveAlpha * 0.24f * blurFactor).coerceIn(0f, if (dark) 0.12f else 0.18f)
-            }
+        if (!insideGlass && hazeState != null && (glassOn || fallbackBlurMode)) {
+            // 双层 Blur-FIRST 光学管线：内层 Box 先做高斯模糊打散背后高对比文字，外层 Box 再施加 AGSL 凸透镜折射与色散
+            val singleTint = baseColor.copy(alpha = effectiveAlpha)
             Box(
                 Modifier
                     .matchParentSize()
                     .then(if (clipContent) Modifier else glassSurfaceMod)
-                    .then(if (guardAlpha > 0.002f) Modifier.background(baseColor.copy(alpha = guardAlpha)) else Modifier)
-                    .hazeEffect(
-                        state = hazeState,
-                        style = HazeStyle(
-                            backgroundColor = if (effectiveBlurEnabled) baseColor else Color.Transparent,
-                            tints = buildList {
-                                if (effectiveAlpha > 0.005f) add(HazeTint(baseColor.copy(alpha = effectiveAlpha)))
-                                if (hazeSpecularTint.alpha > 0.004f) add(HazeTint(hazeSpecularTint))
-                            },
-                            blurRadius = resolvedBlur,
-                            noiseFactor = 0f,
-                            fallbackTint = HazeTint(baseColor.copy(alpha = effectiveAlpha.coerceIn(0.06f, 0.72f))),
-                        ),
-                    ) {
-                        blurEnabled = effectiveBlurEnabled
-                    },
-            )
-            // 柔和内高光渐变随通透度衰减，避免低浓度下出现白雾
-            if (drawMeniscusSheen && glassOn && clarityScale > 0.15f) {
+                    .kyantLiquidLensLayer(
+                        shape = shape,
+                        refractionHeight = resolvedRefractionH,
+                        refractionAmount = resolvedRefractionAmt,
+                        dispersionAmount = resolvedDispersionAmt,
+                        lensZoom = resolvedZoom,
+                        vibrancy = resolvedVibrancy,
+                        enabled = shaderActive,
+                    ),
+            ) {
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to (if (dark) Color.White.copy(alpha = 0.065f * clarityScale) else Color.White.copy(alpha = 0.18f * clarityScale)),
-                                0.45f to Color.Transparent,
-                                1.0f to (if (dark) Color.Black.copy(alpha = 0.055f * clarityScale) else Color.Black.copy(alpha = 0.02f * clarityScale)),
+                        .hazeEffect(
+                            state = hazeState,
+                            style = HazeStyle(
+                                backgroundColor = Color.Transparent,
+                                tints = buildList {
+                                    if (effectiveAlpha > 0.008f) add(HazeTint(singleTint))
+                                    if (glassOn && !isMenuTier) {
+                                        val sheenA = if (dark) 0.035f else 0.12f
+                                        add(HazeTint(Color.White.copy(alpha = sheenA)))
+                                    }
+                                },
+                                blurRadius = resolvedBlur,
+                                noiseFactor = 0f,
+                                fallbackTint = HazeTint(baseColor.copy(alpha = (effectiveAlpha + 0.36f).coerceAtMost(0.88f))),
                             ),
-                            shape,
-                        ),
+                        ) {
+                            blurEnabled = effectiveBlurEnabled
+                        },
                 )
             }
         } else {
+            val fallbackFill = if (insideGlass) {
+                if (dark) Color(0xFF141820).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.62f)
+            } else {
+                baseColor.copy(alpha = effectiveAlpha)
+            }
             Box(
                 Modifier
                     .matchParentSize()
                     .then(if (clipContent) Modifier else glassSurfaceMod)
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to baseColor.copy(alpha = (effectiveAlpha + 0.06f).coerceAtMost(0.95f)),
-                            1.0f to baseColor.copy(alpha = effectiveAlpha),
-                        ),
-                        shape,
-                    ),
+                    .background(fallbackFill, shape),
             )
         }
 
         // CRITICAL: propagateMinConstraints = false keeps icons inside circular buttons crisp (~44%)!
-        Box(
-            modifier = Modifier.padding(contentPadding),
-            contentAlignment = contentAlignment,
-            propagateMinConstraints = false,
-            content = content,
-        )
+        androidx.compose.runtime.CompositionLocalProvider(LocalInsideGlassSurface provides true) {
+            Box(
+                modifier = Modifier.padding(contentPadding),
+                contentAlignment = contentAlignment,
+                propagateMinConstraints = false,
+                content = content,
+            )
+        }
     }
 }
 
@@ -920,7 +836,7 @@ fun HeikaLiquidGlassIconButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     HeikaLiquidGlassBox(
-        hazeState = hazeState,
+        hazeState = if (glassEnabled) hazeState else null,
         modifier = modifier
             .size(size)
             .heikaElasticPress(pressed, pressedScale = 0.89f, glowShape = CircleShape, inflateAmount = 0.14f)
@@ -942,6 +858,78 @@ fun HeikaLiquidGlassIconButton(
         dispersionAmount = 2.4.dp,
         rimWidth = 0.85.dp,
         shadowElevation = 5.dp,
+        content = content,
+    )
+}
+
+/**
+ * 通用液态玻璃按钮基元：适配全端主按钮、次按钮、操作胶囊与重试按钮，
+ * 统一接入液态玻璃高光边、实时背景折射/模糊（传入 hazeState 时）与 Q 弹按压反馈。
+ */
+@Composable
+fun HeikaLiquidGlassButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
+    enabled: Boolean = true,
+    accent: Boolean = false,
+    shape: Shape = RoundedCornerShape(999.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+    glassColor: Color? = null,
+    borderColor: Color? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val dark = LocalHeikaDark.current
+    val motion = LocalHeikaMotion.current
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val activePress = pressed && enabled
+    val resolvedColor = glassColor ?: when {
+        accent -> HeikaPalette.Gold
+        dark -> Color(0xFF1D212A)
+        else -> Color(0xFFF6F7FA)
+    }
+    val resolvedAlpha = when {
+        !enabled -> if (dark) 0.28f else 0.42f
+        accent -> if (activePress) 0.96f else 0.90f
+        hazeState != null -> if (dark) 0.24f else 0.46f
+        else -> if (dark) 0.72f else 0.84f
+    }
+    val resolvedBorder = borderColor ?: if (accent) {
+        Color.White.copy(alpha = 0.42f)
+    } else if (dark) {
+        Color.White.copy(alpha = 0.16f)
+    } else {
+        Color.Black.copy(alpha = 0.10f)
+    }
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        modifier = modifier
+            .heikaElasticPress(activePress, inflateOnPress = true, glowShape = shape, inflateAmount = 0.08f)
+            .clip(shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = {
+                    if (motion.haptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
+        tier = LiquidGlassTier.Navigation,
+        shape = shape,
+        contentPadding = contentPadding,
+        contentAlignment = Alignment.Center,
+        glassColor = resolvedColor,
+        tintAlpha = resolvedAlpha,
+        borderColor = resolvedBorder,
+        refractionHeight = 7.dp,
+        refractionAmount = 9.dp,
+        dispersionAmount = 1.6.dp,
+        rimWidth = 0.85.dp,
+        rimIntensity = if (activePress) 1.32f else if (accent) 1.15f else 0.95f,
+        shadowElevation = if (enabled) (if (activePress) 8.dp else 4.dp) else 0.dp,
         content = content,
     )
 }

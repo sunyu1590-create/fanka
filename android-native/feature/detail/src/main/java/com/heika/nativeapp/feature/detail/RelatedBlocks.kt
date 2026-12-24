@@ -235,7 +235,13 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                 .height(94.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
-            val cover = post.cover
+            val cover = post.cover?.takeIf { url ->
+                url.isNotBlank() &&
+                    !url.contains("auto-cover", ignoreCase = true) &&
+                    !url.contains("cover-template", ignoreCase = true) &&
+                    !url.contains("text-cover", ignoreCase = true) &&
+                    !url.endsWith(".svg", ignoreCase = true)
+            }
             if (cover != null) {
                 val context = LocalContext.current
                 val request = androidx.compose.runtime.remember(context, cover, post.id) {
@@ -249,29 +255,49 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                     modifier = Modifier.fillMaxWidth().height(94.dp),
                 )
             } else {
+                // 无图卡片适配：对齐网页端无图封面质感，柔和渐变底 + 精致暗金纹线，避免文字/标签重叠与标题重复
+                val noImgBrush = if (isDark) {
+                    Brush.linearGradient(
+                        0f to Color(0xFF1E2028),
+                        0.55f to Color(0xFF171920),
+                        1f to Color(0xFF231F18),
+                    )
+                } else {
+                    Brush.linearGradient(
+                        0f to Color(0xFFF6F2EA),
+                        0.55f to Color(0xFFEEE8DC),
+                        1f to Color(0xFFE7DFCF),
+                    )
+                }
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(94.dp)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = .18f),
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f),
-                                ),
-                            ),
-                        )
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
+                        .background(noImgBrush)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
-                    Text(
-                        post.title,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(
+                        modifier = Modifier.align(Alignment.BottomStart),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .width(22.dp)
+                                .height(1.5.dp)
+                                .background(
+                                    if (isDark) Color(0x99D6B77A) else Color(0x999C7C38),
+                                    RoundedCornerShape(999.dp),
+                                ),
+                        )
+                        Text(
+                            text = "HEIKA · 文摘",
+                            color = if (isDark) Color(0x99D6B77A) else Color(0xAA7A6230),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.1.sp,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             // 三级内容层角标：半透明深炭实底胶囊，禁止使用液态玻璃

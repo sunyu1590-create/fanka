@@ -106,14 +106,6 @@ export default function ProfileHeader({
         {!coverUrl && <span className="profile-hero-cover-fallback" aria-hidden="true" />}
         {coverUrl && imageFailed && <span className="profile-hero-cover-fallback is-error"><ImageIcon size={20} /><small>封面暂时无法加载</small></span>}
         {coverUrl && <img className="profile-hero-cover-probe" src={coverUrl} alt="" aria-hidden="true" onError={() => setImageFailed(true)} />}
-        <div className="profile-hero-cover-actions">
-          {mode === "self" && onEditCover && (
-            <button type="button" onClick={(event) => { event.stopPropagation(); onEditCover(); }}><Camera size={15} /> 更换封面</button>
-          )}
-          {coverUrl && (
-            <button type="button" onClick={(event) => { event.stopPropagation(); setViewer(true); }} aria-label="查看完整封面"><ImageIcon size={15} /></button>
-          )}
-        </div>
         {coverUrl && (
           <button type="button" className="profile-hero-cover-expand" aria-label="展开或查看完整封面" onClick={(event) => { event.stopPropagation(); setViewer(true); }}>
             <ChevronDown size={16} />

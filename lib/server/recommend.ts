@@ -40,10 +40,114 @@ export type InterestProfile = {
   hasSignal: boolean;
 };
 
+/** 兴趣画像短 TTL 内存 LRU 缓存（60s，最多 500 用户），避免连续推荐请求重复打 6 次 DB 查询。 */
+const PROFILE_CACHE_TTL_MS = 60_000;
+const MAX_PROFILE_CACHE_ENTRIES = 500;
+const profileCache = new Map<string, { profile: InterestProfile; expiresAt: number }>();
+
+export function invalidateInterestProfileCache(userId?: string | null): void {
+  if (!userId) {
+    profileCache.clear();
+    return;
+  }
+  profileCache.delete(userId);
+}
+
+/** 2 小时时间分桶的 FNV-1a 确定性探索分：同会话内稳定，跨时段自然轮换。 */
+function bucketedExploreScore(itemId: string, userId: string | null, nowMs: number): number {
+  const bucket = Math.floor(nowMs / 7_200_000);
+  const seed = `${itemId}:${userId || "anon"}:${bucket}`;
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 1000) / 1000;
+}
+
+/** 对数平滑归一化：防止单个爆款拉高最大值导致其余优质内容分数坍缩。 */
+function logNorm(value: number, maxValue: number): number {
+  if (value <= 0 || maxValue <= 0) return 0;
+  return Math.log1p(value) / Math.max(1e-6, Math.log1p(maxValue));
+}
+
+/** MMR 渐进多样性重排：在遵守同作者/同分类上限的同时，对连续重复做平滑惩罚而非硬截断补位。 */
+function mmrDiversify(
+  weighted: { item: Candidate; total: number }[],
+  limit: number,
+  maxPerAuthor: number,
+  maxPerCategory: number,
+  allowedIds: Set<string> | null,
+): Candidate[] {
+  const pool = weighted.filter((entry) => !allowedIds || allowedIds.has(entry.item.id));
+  const picked: Candidate[] = [];
+  const pickedIds = new Set<string>();
+  const authorCount = new Map<string, number>();
+  const categoryCount = new Map<string, number>();
+  const used = new Uint8Array(pool.length);
+
+  while (picked.length < limit) {
+    let bestIdx = -1;
+    let bestAdjusted = Number.NEGATIVE_INFINITY;
+    const lastPicked = picked[picked.length - 1];
+
+    for (let i = 0; i < pool.length; i += 1) {
+      if (used[i]) continue;
+      const { item, total } = pool[i];
+      if (pickedIds.has(item.id)) {
+        used[i] = 1;
+        continue;
+      }
+      const authorUsed = authorCount.get(item.authorId) || 0;
+      if (authorUsed >= maxPerAuthor) continue;
+      const categoryKey = item.tagId ? String(item.tagId) : "none";
+      const categoryUsed = categoryCount.get(categoryKey) || 0;
+      if (categoryKey !== "none" && categoryUsed >= maxPerCategory) continue;
+
+      const consecutivePenalty =
+        lastPicked && categoryKey !== "none" && String(lastPicked.tagId || "none") === categoryKey ? 0.14 : 0;
+      const adjusted = total - authorUsed * 0.12 - categoryUsed * 0.08 - consecutivePenalty;
+      if (adjusted > bestAdjusted) {
+        bestAdjusted = adjusted;
+        bestIdx = i;
+      }
+    }
+
+    if (bestIdx === -1) break;
+    used[bestIdx] = 1;
+    const chosen = pool[bestIdx].item;
+    picked.push(chosen);
+    pickedIds.add(chosen.id);
+    authorCount.set(chosen.authorId, (authorCount.get(chosen.authorId) || 0) + 1);
+    const catKey = chosen.tagId ? String(chosen.tagId) : "none";
+    categoryCount.set(catKey, (categoryCount.get(catKey) || 0) + 1);
+  }
+
+  // 上限导致不足时，按原序温和回补（仍遵守去重集合 allowedIds），不允许出现空白。
+  if (picked.length < limit) {
+    for (const entry of pool) {
+      if (picked.length >= limit) break;
+      if (pickedIds.has(entry.item.id)) continue;
+      pickedIds.add(entry.item.id);
+      picked.push({ ...entry.item, pool: "explore", reason: "补充推荐" });
+    }
+  }
+  return picked;
+}
+
 export async function buildInterestProfile(db: SupabaseClient, userId: string | null): Promise<InterestProfile> {
   const tags = new Map<number, number>();
   const seriesIds = new Set<string>();
   if (!userId) return { tags, seriesIds, hasSignal: false };
+
+  const cached = profileCache.get(userId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return {
+      tags: new Map(cached.profile.tags),
+      seriesIds: new Set(cached.profile.seriesIds),
+      hasSignal: cached.profile.hasSignal,
+    };
+  }
 
   const [{ data: interests }, { data: bookmarks }, { data: interactions }, { data: follows }, { data: reads }] = await Promise.all([
     db.from("user_interests").select("tag_id").eq("user_id", userId),
@@ -56,21 +160,34 @@ export async function buildInterestProfile(db: SupabaseClient, userId: string | 
   for (const row of (interests || []) as { tag_id: number }[]) tags.set(Number(row.tag_id), (tags.get(Number(row.tag_id)) || 0) + 3);
   for (const row of (follows || []) as { series_id: string }[]) seriesIds.add(row.series_id);
 
+  // 用 Set 替换 O(N×M) 嵌套 .some() 查询，复杂度降至 O(N)
+  const bookmarkSet = new Set(((bookmarks || []) as { post_id: string }[]).map((row) => row.post_id));
+  const likedSet = new Set(((interactions || []) as { post_id: string }[]).map((row) => row.post_id));
   const postIds = [...new Set([
-    ...((bookmarks || []) as { post_id: string }[]).map((row) => row.post_id),
-    ...((interactions || []) as { post_id: string }[]).map((row) => row.post_id),
+    ...bookmarkSet,
+    ...likedSet,
     ...((reads || []) as { entity_id: string }[]).map((row) => row.entity_id),
   ])];
   if (postIds.length) {
     const { data: postRows } = await db.from("posts").select("id,tag_id,series_id").in("id", postIds.slice(0, 800));
     for (const row of (postRows || []) as { id: string; tag_id: number; series_id: string | null }[]) {
-      const weight = ((bookmarks || []) as { post_id: string }[]).some((item) => item.post_id === row.id) ? 4
-        : ((interactions || []) as { post_id: string }[]).some((item) => item.post_id === row.id) ? 2.5 : 1;
+      const weight = bookmarkSet.has(row.id) ? 4 : likedSet.has(row.id) ? 2.5 : 1;
       tags.set(Number(row.tag_id), (tags.get(Number(row.tag_id)) || 0) + weight);
       if (row.series_id) seriesIds.add(row.series_id);
     }
   }
-  return { tags, seriesIds, hasSignal: tags.size > 0 || seriesIds.size > 0 };
+  const profile: InterestProfile = { tags, seriesIds, hasSignal: tags.size > 0 || seriesIds.size > 0 };
+  if (profileCache.has(userId)) profileCache.delete(userId);
+  profileCache.set(userId, { profile, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
+  if (profileCache.size > MAX_PROFILE_CACHE_ENTRIES) {
+    const oldest = profileCache.keys().next().value;
+    if (oldest !== undefined) profileCache.delete(oldest);
+  }
+  return {
+    tags: new Map(profile.tags),
+    seriesIds: new Set(profile.seriesIds),
+    hasSignal: profile.hasSignal,
+  };
 }
 
 /** 推荐分发比例（仅暴露客户端必要的比例信息） */
@@ -150,10 +267,10 @@ export async function recommendSeries(db: SupabaseClient, userId: string | null,
   const weighted = candidates.map((item) => {
     const interestWeight = item.tagId ? (profile.tags.get(item.tagId) || 0) : 0;
     const normalizedInterest = Math.min(1, interestWeight / 6);
-    const hotScore = item.hot / maxHot;
+    const hotScore = logNorm(item.hot, maxHot);
     const freshScore = Math.max(0, 1 - (now - Date.parse(item.createdAt)) / (config.recommend.freshHours * 3600_000));
-    const collectionScore = item.follows / maxFollow;
-    const exploreScore = 0.5 + 0.5 * Math.abs(Math.sin((item.id.charCodeAt(0) + item.id.charCodeAt(1) + (userId ? userId.length : 7)) * 1.618));
+    const collectionScore = logNorm(item.follows, maxFollow);
+    const exploreScore = bucketedExploreScore(item.id, userId, now);
     const scores = {
       interest: normalizedInterest * interest,
       hot: hotScore * hotRatio,
@@ -167,31 +284,8 @@ export async function recommendSeries(db: SupabaseClient, userId: string | null,
     return { item: { ...item, pool, reason }, total: Object.values(scores).reduce((sum, value) => sum + value, 0) };
   }).sort((a, b) => b.total - a.total);
 
-  // 多样性重排：同作者、同分类上限内做贪心挑选。
-  const picked: Candidate[] = [];
-  const authorCount = new Map<string, number>();
-  const categoryCount = new Map<string, number>();
-  for (const entry of weighted) {
-    if (picked.length >= limit) break;
-    const item = entry.item;
-    if (picked.some((existing) => existing.id === item.id)) continue;
-    const authorUsed = authorCount.get(item.authorId) || 0;
-    if (authorUsed >= config.recommend.maxPerAuthor) continue;
-    const categoryKey = item.tagId ? String(item.tagId) : "none";
-    const categoryUsed = categoryCount.get(categoryKey) || 0;
-    if (categoryKey !== "none" && categoryUsed >= config.recommend.maxPerCategory) continue;
-    picked.push(item);
-    authorCount.set(item.authorId, authorUsed + 1);
-    categoryCount.set(categoryKey, categoryUsed + 1);
-  }
-  // 上限导致不足时，按热度回补，不允许出现空白。
-  if (picked.length < limit) {
-    for (const entry of weighted) {
-      if (picked.length >= limit) break;
-      if (picked.some((existing) => existing.id === entry.item.id)) continue;
-      picked.push({ ...entry.item, pool: "explore", reason: "补充推荐" });
-    }
-  }
+  // MMR 渐进多样性重排：平滑抑制连续同作者/同分类，替代旧版硬截断+补位。
+  const picked = mmrDiversify(weighted, limit, config.recommend.maxPerAuthor, config.recommend.maxPerCategory, null);
 
   return {
     items: picked,
@@ -228,10 +322,10 @@ export async function recommendPosts(db: SupabaseClient, userId: string | null, 
     const interestWeight = profile.tags.get(Number(row.tag_id)) || 0;
     const scores = {
       interest: Math.min(1, interestWeight / 6) * interest,
-      hot: ((hot.get(row.id) || 0) / maxHot) * hotRatio,
+      hot: logNorm(hot.get(row.id) || 0, maxHot) * hotRatio,
       fresh: Math.max(0, 1 - (now - Date.parse(row.created_at)) / (config.recommend.freshHours * 3600_000)) * fresh,
-      collection: (likes / maxLikes) * collection,
-      explore: (0.5 + 0.5 * Math.abs(Math.sin(row.id.charCodeAt(0) * 1.618 + (userId ? userId.length : 3)))) * explore,
+      collection: logNorm(likes, maxLikes) * collection,
+      explore: bucketedExploreScore(row.id, userId, now) * explore,
     };
     const best = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
     const pool = best[1] > 0 ? best[0] : "explore";
@@ -254,35 +348,10 @@ export async function recommendPosts(db: SupabaseClient, userId: string | null, 
     return { item: candidate, total: Object.values(scores).reduce((sum, value) => sum + value, 0) };
   }).sort((a, b) => b.total - a.total);
 
-  // 去重：过滤已推荐内容
+  // 去重：过滤已推荐内容 + MMR 渐进多样性重排（替代旧版硬截断循环）
   const dedupEnabled = config.dedup.enabled && sessionKey;
   const seenIds = dedupEnabled ? new Set(filterSeen(sessionKey!, weighted.map((e) => e.item.id))) : null;
-
-  const picked: Candidate[] = [];
-  const authorCount = new Map<string, number>();
-  const categoryCount = new Map<string, number>();
-  for (const entry of weighted) {
-    if (picked.length >= limit) break;
-    const item = entry.item;
-    if (seenIds && !seenIds.has(item.id)) continue;
-    const authorUsed = authorCount.get(item.authorId) || 0;
-    if (authorUsed >= config.recommend.maxPerAuthor) continue;
-    const key = item.tagId ? String(item.tagId) : "none";
-    const used = categoryCount.get(key) || 0;
-    if (key !== "none" && used >= config.recommend.maxPerCategory) continue;
-    if (picked.some((existing) => existing.id === item.id)) continue;
-    picked.push(item);
-    authorCount.set(item.authorId, authorUsed + 1);
-    categoryCount.set(key, used + 1);
-  }
-  if (picked.length < limit) {
-    for (const entry of weighted) {
-      if (picked.length >= limit) break;
-      if (picked.some((existing) => existing.id === entry.item.id)) continue;
-      if (seenIds && !seenIds.has(entry.item.id)) continue;
-      picked.push({ ...entry.item, pool: "explore", reason: "补充推荐" });
-    }
-  }
+  const picked = mmrDiversify(weighted, limit, config.recommend.maxPerAuthor, config.recommend.maxPerCategory, seenIds);
 
   // 记录已推荐
   if (dedupEnabled && picked.length > 0) {

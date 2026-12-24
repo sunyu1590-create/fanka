@@ -18,7 +18,7 @@ import {
 import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
 import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
-import { AppGallery } from "./AppGallery";
+import { AppGallery, isDirectVideoUrl } from "./AppGallery";
 import AiPromptChartModal from "./AiPromptChartModal";
 import { closeNativeWebView } from "@/lib/native-bridge";
 import {
@@ -244,8 +244,31 @@ const CHANNEL_CONFIGS = [
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024;
-const ALLOWED_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
+const ALLOWED_VIDEO_TYPES = new Set([
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "video/x-matroska",
+  "video/x-msvideo",
+  "video/avi",
+  "video/x-m4v",
+  "video/3gpp",
+  "video/ogg",
+]);
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|mkv|avi|m4v|3gp|ogv)$/i;
 const MAX_VIDEO_BYTES = 60 * 1024 * 1024;
+const MAX_MOTION_GIF_BYTES = 20 * 1024 * 1024;
+const MAX_MOTION_VIDEO_BYTES = 50 * 1024 * 1024;
+const APP_SHOT_MEDIA_ACCEPT = "image/*,video/*,.gif,.mp4,.mov,.webm,.mkv,.avi,.m4v,.heic,.heif,.avif";
+const APP_VIDEO_ACCEPT = "video/*,.mp4,.mov,.webm,.mkv,.avi,.m4v,.3gp,.ogv";
+
+function isGifFile(file: File): boolean {
+  return file.type === "image/gif" || /\.gif$/i.test(file.name || "");
+}
+
+function isVideoFile(file: File): boolean {
+  return file.type.startsWith("video/") || ALLOWED_VIDEO_TYPES.has(file.type) || VIDEO_EXT_RE.test(file.name || "");
+}
 
 function computeVersionSuggestions(baseVersion: string): { label: string; value: string }[] {
   const match = String(baseVersion || "").trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
@@ -361,6 +384,7 @@ export default function AppsPublishClient() {
   const [githubSyncUrl, setGithubSyncUrl] = useState("");
   const [githubSyncBusy, setGithubSyncBusy] = useState(false);
   const [ghUseAi, setGhUseAi] = useState(true);
+  const [ghFetchImages, setGhFetchImages] = useState(true);
   const [ghRiskHints, setGhRiskHints] = useState<string[]>([]);
   const [ghDupHint, setGhDupHint] = useState<string>("");
   const [iconCandidates, setIconCandidates] = useState<string[]>([]);
@@ -784,11 +808,67 @@ export default function AppsPublishClient() {
     }
   };
 
+  const uploadMotionShot = useCallback(async (
+    file: File,
+    slot: string,
+    sortOrder: number,
+  ): Promise<{ url: string; summary: string; isMotion: boolean } | null> => {
+    const gif = isGifFile(file);
+    const maxBytes = gif ? MAX_MOTION_GIF_BYTES : MAX_MOTION_VIDEO_BYTES;
+    if (!file.size || file.size > maxBytes) {
+      setErrorMsg(gif ? "GIF 动图原始文件不能超过 20 MB" : "展示短视频原始文件不能超过 50 MB");
+      return null;
+    }
+    setErrorMsg("");
+    setFeedback(gif ? "正在上传 GIF 并自动转为轻量循环 MP4…" : "正在上传短视频并自动压制为轻量循环 MP4…");
+    setUploadingSlot(slot);
+    setUploadPercent(0);
+    const controller = new AbortController();
+    imgAbortRef.current = controller;
+    try {
+      const db = await browserDb();
+      const { data } = await db.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error("请先登录账号后再上传素材");
+      const uploaded = await uploadMediaWithRetry({
+        file,
+        token,
+        uploadId: makeUploadId(),
+        sortOrder: Math.max(0, Math.min(8, sortOrder)),
+        target: { kind: "staging" },
+        kind: "app_motion",
+        onProgress: (p) => {
+          setUploadPercent(p.percent);
+          if (p.phase === "processing") {
+            setFeedback("服务器正在转码压制为 H.264 轻量动图 MP4…");
+          }
+        },
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return null;
+      const orig = uploaded.original_byte_size ?? file.size;
+      const finalSize = uploaded.byte_size ?? file.size;
+      const summary = finalSize < orig
+        ? `原 ${formatFileSize(orig)} → 动图 MP4 ${formatFileSize(finalSize)}`
+        : `动图 MP4 ${formatFileSize(finalSize)}`;
+      const mediaUrl = `/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`;
+      return { url: mediaUrl, summary, isMotion: true };
+    } catch (e) {
+      if (controller.signal.aborted) return null;
+      setErrorMsg(e instanceof Error ? e.message : "动图/视频上传失败，请重试");
+      return null;
+    } finally {
+      if (imgAbortRef.current === controller) imgAbortRef.current = null;
+      setUploadingSlot(null);
+      setUploadPercent(0);
+    }
+  }, []);
+
   const handleVideoFileChange = async (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
-    if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
-      setErrorMsg("仅支持 MP4 或 WebM 格式演示视频");
+    if (!isVideoFile(file)) {
+      setErrorMsg("请选择常见视频格式（MP4 / MOV / WebM / MKV / AVI）");
       return;
     }
     if (!file.size || file.size > MAX_VIDEO_BYTES) {
@@ -800,7 +880,7 @@ export default function AppsPublishClient() {
     setUploadingSlot("video");
     setUploadPercent(0);
     try {
-      const meta = await extractVideoMetaAndPoster(file);
+      const meta = await extractVideoMetaAndPoster(file).catch(() => ({ posterFile: null }));
       const db = await browserDb();
       const { data } = await db.auth.getSession();
       const token = data.session?.access_token;
@@ -811,10 +891,16 @@ export default function AppsPublishClient() {
         uploadId: makeUploadId(),
         sortOrder: 0,
         target: { kind: "staging" },
-        onProgress: (p) => setUploadPercent(p.percent),
+        kind: "app_video",
+        onProgress: (p) => {
+          setUploadPercent(p.percent);
+          if (p.phase === "processing") setFeedback("服务器正在转码压制演示视频…");
+        },
       });
       const videoMediaUrl = `/api/v1/media?path=${encodeURIComponent(uploaded.path)}&redirect=1`;
-      registerLocalPreview(videoMediaUrl, file);
+      if (file.type === "video/mp4" || file.type === "video/webm") {
+        registerLocalPreview(videoMediaUrl, file);
+      }
       setAppVideoUrl(videoMediaUrl);
 
       let posterNote = "";
@@ -852,18 +938,29 @@ export default function AppsPublishClient() {
     if (!files || !files.length) return;
     const remaining = Math.max(0, 8 - screenshots.length);
     if (remaining <= 0) {
-      setErrorMsg("多图展示最多支持 8 张图片");
+      setErrorMsg("多图/动图展示最多支持 8 个槽位");
       return;
     }
     const picked = Array.from(files).slice(0, remaining);
     const uploadedUrls: string[] = [];
+    let motionCount = 0;
     for (let i = 0; i < picked.length; i += 1) {
-      const res = await uploadLocalImage(picked[i], "shots", Math.min(8, screenshots.length + i), "screenshot");
-      if (res) uploadedUrls.push(res.url);
+      const f = picked[i];
+      const sort = Math.min(8, screenshots.length + i);
+      const res = (isGifFile(f) || isVideoFile(f))
+        ? await uploadMotionShot(f, "shots", sort)
+        : await uploadLocalImage(f, "shots", sort, "screenshot");
+      if (res) {
+        uploadedUrls.push(res.url);
+        if ("isMotion" in res && res.isMotion) motionCount += 1;
+      }
     }
     if (uploadedUrls.length) {
       setScreenshots((prev) => [...prev, ...uploadedUrls].slice(0, 8));
-      setFeedback(`已上传 ${uploadedUrls.length} 张展示图（均已压缩至 ≤ 1 MB）`);
+      const detail = motionCount > 0
+        ? `含 ${motionCount} 个自动转码动图 MP4，静态图已压至 ≤ 1 MB`
+        : "均已自动压缩至 ≤ 1 MB WebP";
+      setFeedback(`已上传 ${uploadedUrls.length} 项展示素材（${detail}）`);
     }
   };
 
@@ -872,10 +969,12 @@ export default function AppsPublishClient() {
     const idx = replaceShotIdxRef.current;
     replaceShotIdxRef.current = null;
     if (!file || idx === null) return;
-    const res = await uploadLocalImage(file, `shot-${idx}`, Math.min(8, idx), "screenshot");
+    const res = (isGifFile(file) || isVideoFile(file))
+      ? await uploadMotionShot(file, `shot-${idx}`, Math.min(8, idx))
+      : await uploadLocalImage(file, `shot-${idx}`, Math.min(8, idx), "screenshot");
     if (res) {
       setScreenshots((prev) => prev.map((item, i) => (i === idx ? res.url : item)));
-      setFeedback(`第 ${idx + 1} 张展示图已替换（${res.summary}）`);
+      setFeedback(`第 ${idx + 1} 项展示素材已替换（${res.summary}）`);
     }
   };
 
@@ -1285,7 +1384,7 @@ export default function AppsPublishClient() {
       <input
         ref={shotsInputRef}
         type="file"
-        accept={ANY_IMAGE_ACCEPT}
+        accept={APP_SHOT_MEDIA_ACCEPT}
         multiple
         hidden
         onChange={(e) => {
@@ -1296,7 +1395,7 @@ export default function AppsPublishClient() {
       <input
         ref={videoInputRef}
         type="file"
-        accept="video/mp4,video/webm"
+        accept={APP_VIDEO_ACCEPT}
         style={{ display: "none" }}
         onChange={(e) => {
           void handleVideoFileChange(e.target.files);
@@ -1306,7 +1405,7 @@ export default function AppsPublishClient() {
       <input
         ref={replaceShotInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept={APP_SHOT_MEDIA_ACCEPT}
         hidden
         onChange={(e) => {
           void handleReplaceShotFileChange(e.target.files);
@@ -1673,6 +1772,7 @@ export default function AppsPublishClient() {
                                 repoUrl: rawUrl,
                                 useAi: ghUseAi,
                                 mirrorImages: false,
+                                fetchImages: ghFetchImages,
                               })) as {
                                 name?: string;
                                 tagline?: string;
@@ -1705,9 +1805,8 @@ export default function AppsPublishClient() {
                                 setAppLicense(res.license);
                               }
                               if (Array.isArray(res.tags) && res.tags.length) setAppTags(res.tags.slice(0, 8));
-                              if (res.iconUrl) setAppIconUrl(res.iconUrl);
-                              if (res.coverUrl) setAppCoverUrl(res.coverUrl);
-                              if (Array.isArray(res.screenshots) && res.screenshots.length) setScreenshots(res.screenshots.slice(0, 8));
+                              if (ghFetchImages && res.coverUrl) setAppCoverUrl(res.coverUrl);
+                              if (ghFetchImages && Array.isArray(res.screenshots) && res.screenshots.length) setScreenshots(res.screenshots.slice(0, 8));
                               if (Array.isArray(res.features) && res.features.length) setFeatureItems(res.features.slice(0, 8));
                               if (Array.isArray(res.channels) && res.channels.length) setChannelsList(res.channels);
                               if (res.versionName) setVersionName(res.versionName);
@@ -1715,8 +1814,9 @@ export default function AppsPublishClient() {
                               if (Array.isArray(res.riskHints)) setGhRiskHints(res.riskHints);
                               if (res.duplicate?.slug) setGhDupHint(`检测到疑似已收录应用：${res.duplicate.slug}（${res.duplicate.status || "existing"}）`);
                               const aiTag = res.aiEnriched ? " · DeepSeek 已精编" : "";
+                              const imgTag = ghFetchImages && (res.screenshots?.length || res.coverUrl) ? ` · 已抓 ${res.screenshots?.length || 1} 张详情图` : "";
                               const mirTag = res.mirroredImages ? ` · 已转存 ${res.mirroredImages} 张图` : "";
-                              setFeedback(`已导入 ${res.name || "仓库"} v${res.versionName || "1.0.0"}${aiTag}${mirTag}`);
+                              setFeedback(`已导入 ${res.name || "仓库"} v${res.versionName || "1.0.0"}${aiTag}${imgTag}${mirTag}`);
                             } else {
                               const res = (await cloudRequest("/api/v1/apps/inspect-url", {
                                 url: rawUrl,
@@ -1799,7 +1899,14 @@ export default function AppsPublishClient() {
                       >
                         DeepSeek 中文精编{ghUseAi ? " · 开" : " · 关"}
                       </button>
-
+                      <button
+                        type="button"
+                        className={`apps-choice-chip${ghFetchImages ? " active" : ""}`}
+                        style={{ padding: "3px 10px", fontSize: 11.5 }}
+                        onClick={() => setGhFetchImages((v) => !v)}
+                      >
+                        抓取详情图{ghFetchImages ? " · 开" : " · 关"}
+                      </button>
                     </div>
                     {ghDupHint && <div className="apps-notice-bar error" style={{ padding: "6px 10px", fontSize: 12 }}>{ghDupHint}</div>}
                     {ghRiskHints.length > 0 && (
@@ -1831,6 +1938,7 @@ export default function AppsPublishClient() {
                                   repoUrls: batchText,
                                   useAi: ghUseAi,
                                   mirrorImages: false,
+                                  fetchImages: ghFetchImages,
                                   createDrafts: true,
                                 })) as { results?: { repoUrl: string; status: string; name?: string; message?: string }[] } | null;
                                 setBatchResults(res?.results || []);
@@ -2174,16 +2282,27 @@ export default function AppsPublishClient() {
                         }}
                       >
                         <IpUpload size={18} />
-                        <span>点击或拖拽图片至此处上传，最多 8 张（PNG / JPG / WebP ≤ 4MB）</span>
+                        <span>点击或拖拽图片、GIF 动图或短视频至此，最多 8 项（自动压缩为 WebP / 轻量循环 MP4）</span>
                       </button>
                     ) : (
                       <div className="apps-shot-grid">
                         {screenshots.map((url, idx) => (
                           <div key={`${url}-${idx}`} className="apps-shot-item">
                             <div className="apps-shot-thumb-wrap">
-                              <AppImage src={resolvePreviewUrl(url)} alt={`展示图 ${idx + 1}`} className="apps-shot-thumb" fallbackSize={18} />
+                              {isDirectVideoUrl(url) ? (
+                                <video
+                                  src={resolvePreviewUrl(url) || undefined}
+                                  className="apps-shot-thumb"
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  style={{ objectFit: "cover" }}
+                                />
+                              ) : (
+                                <AppImage src={resolvePreviewUrl(url)} alt={`展示图 ${idx + 1}`} className="apps-shot-thumb" fallbackSize={18} />
+                              )}
                               <span className={idx === 0 ? "apps-badge-gold apps-shot-badge" : "apps-shot-badge"}>
-                                {idx === 0 ? "首图" : `#${idx + 1}`}
+                                {idx === 0 ? (isDirectVideoUrl(url) ? "首图·动图" : "首图") : (isDirectVideoUrl(url) ? `动图 #${idx + 1}` : `#${idx + 1}`)}
                               </span>
                             </div>
                             <div className="apps-shot-tools">
@@ -2862,6 +2981,8 @@ export default function AppsPublishClient() {
         description={appDesc}
         category={categoryName}
         features={cleanFeatures}
+        versionName={versionName}
+        changelog={versionChangelog}
       />
     </div>
   );

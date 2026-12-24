@@ -64,15 +64,17 @@ export function uploadMediaFile(input: {
   uploadId: string;
   sortOrder: number;
   target: MediaUploadTarget;
+  kind?: "app_video" | "app_motion" | "post_video";
   onProgress?: (progress: MediaUploadProgress) => void;
   timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<MediaUploadResult> {
-  const { file, token, uploadId, sortOrder, target, onProgress, timeoutMs = 180_000, signal } = input;
+  const { file, token, uploadId, sortOrder, target, kind, onProgress, timeoutMs = 180_000, signal } = input;
   const form = new FormData();
   form.set("file", file);
   form.set("upload_id", uploadId);
   form.set("sort_order", String(sortOrder));
+  if (kind) form.set("kind", kind);
   if (target.kind === "post") form.set("post_id", target.postId);
   if (target.kind === "revision") form.set("revision_post_id", target.postId);
   if (target.kind === "staging") form.set("staging", "1");

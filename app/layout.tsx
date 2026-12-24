@@ -99,6 +99,17 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           if (meta) meta.setAttribute('content', resolved === 'light' ? '#F6F5F1' : '#101115');
           const font = localStorage.getItem('heika-font');
           if (font === 'oppo' || font === 'system') document.documentElement.dataset.font = font;
+          // APP 专属嵌入模式：URL 带 ?app=1 / ?from=app 或同会话已标记时，首帧即隐藏网页底栏防闪烁。
+          try {
+            const qs = new URLSearchParams(window.location.search);
+            const fromAppParam = qs.get('app') === '1' || qs.get('from') === 'app';
+            if (fromAppParam) {
+              sessionStorage.setItem('__heika_app_embed_mode', '1');
+              document.documentElement.dataset.appEmbed = '1';
+            } else if (sessionStorage.getItem('__heika_app_embed_mode') === '1') {
+              document.documentElement.dataset.appEmbed = '1';
+            }
+          } catch {}
           // Motion 2.0：首屏同步写入动效设置，避免设置晚一帧生效导致闪烁。
           try {
             const raw = localStorage.getItem('heika-motion-v2');

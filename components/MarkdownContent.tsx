@@ -140,7 +140,7 @@ function inline(text: string): ReactNode[] {
     if (token.startsWith("![")) {
       const image = token.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
       const src = image && safeHref(image[2]);
-      nodes.push(src ? <img key={index} src={src} alt={image?.[1] || ""} loading="lazy" decoding="async" data-heika-viewer="true" data-heika-viewer-group="md"/> : image?.[1] || token);
+      nodes.push(src ? <img key={index} src={src} alt={image?.[1] || ""} loading="lazy" decoding="async" data-heika-viewer="true" data-heika-viewer-group="md" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}/> : image?.[1] || token);
     }
     else if (token.startsWith("$$")) {
       const tex = token.slice(2, -2).trim();

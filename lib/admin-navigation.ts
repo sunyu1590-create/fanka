@@ -52,7 +52,7 @@ const SECTIONS_BY_TAB: Record<AdminTab, readonly string[]> = {
   ],
   access: ["access", "ip-rules", "account-limits", "video-beta", "keywords"],
   review: [
-    "review", "apps-center", "ai-review", "content", "decor-review",
+    "review", "apps-center", "videos", "ai-review", "content", "decor-review",
     "review-stats", "review-policy",
     "comm-center", "comm-events", "comm-shares", "comm-accounts",
     "super-center", "super-cases", "super-policy", "super-appeals", "super-audit",
@@ -63,7 +63,7 @@ const SECTIONS_BY_TAB: Record<AdminTab, readonly string[]> = {
     "business-ops", "ads", "ads-billing", "cost", "exploration-ad",
     "membership", "membership-benefits", "membership-sponsor", "membership-students", "membership-notices",
     "support", "distribution",
-    "home-banners", "topic-events", "official-notices",
+    "home-banners", "app-splash", "topic-events", "popup-announcement", "official-notices",
     "store-overview", "store-products", "store-orders", "store-recharges", "store-refunds",
     "store-creators", "store-withdrawals", "store-channels", "store-settings", "store-reconcile", "store-audit",
   ],

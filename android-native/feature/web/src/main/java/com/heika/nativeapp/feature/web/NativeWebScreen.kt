@@ -390,7 +390,13 @@ fun NativeWebScreen(
                 lastLoadedKey = loadKey
                 progress = 0f
                 failed = null
-                val base = BuildConfig.API_BASE_URL.trimEnd('/') + path
+                val normalizedPath = if (path.startsWith("/apps")) {
+                    var p = path
+                    if (!p.contains("app=1")) p += (if (p.contains("?")) "&" else "?") + "app=1"
+                    if (!p.contains("from=app")) p += (if (p.contains("?")) "&" else "?") + "from=app"
+                    p
+                } else path
+                val base = BuildConfig.API_BASE_URL.trimEnd('/') + normalizedPath
                 val target = if (reloadKey == 0 && !bridgeTicket.isNullOrBlank()) {
                     base + (if (base.contains("?")) "&" else "?") + "bridge_ticket=" + Uri.encode(bridgeTicket)
                 } else base

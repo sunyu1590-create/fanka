@@ -27,6 +27,7 @@ import type { AppCardItem } from "./AppsHomeClient";
 
 const RECENT_KEY = "heika-apps-recent-searches";
 const PRESETS_KEY = "heika-apps-filter-presets-v1";
+const DISCOVER_SNAP_KEY = "heika-apps-discover-snap-v1";
 
 type MatchMeta = {
   field: "name" | "tagline" | "developer" | "category" | "description" | "alias" | "fuzzy";
@@ -192,6 +193,110 @@ export default function AppsDiscoverClient() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchWrapRef = useRef<HTMLDivElement | null>(null);
   const lastQueryRef = useRef<string>(appliedQuery);
+  const skipNextLoadRef = useRef(false);
+  const restoredSnapRef = useRef(false);
+
+  const filterSig = useMemo(
+    () =>
+      JSON.stringify({
+        q: appliedQuery,
+        c: category,
+        pl: platforms,
+        pr: pricing,
+        ch: channels,
+        os: openSourceOnly,
+        s: sort,
+      }),
+    [appliedQuery, category, platforms, pricing, channels, openSourceOnly, sort],
+  );
+
+  // 返回发现页时优先从 sessionStorage 恢复同条件下的已加载列表、分页与滚动位置
+  useEffect(() => {
+    if (restoredSnapRef.current || typeof window === "undefined") return;
+    restoredSnapRef.current = true;
+    try {
+      const raw = window.sessionStorage.getItem(DISCOVER_SNAP_KEY);
+      if (!raw) return;
+      const snap = JSON.parse(raw);
+      if (
+        snap &&
+        snap.sig === filterSig &&
+        typeof snap.ts === "number" &&
+        Date.now() - snap.ts < 15 * 60 * 1000 &&
+        Array.isArray(snap.items) &&
+        snap.items.length > 0
+      ) {
+        skipNextLoadRef.current = true;
+        setCategories(Array.isArray(snap.categories) ? snap.categories : []);
+        setItems(snap.items);
+        setTotal(Number(snap.total) || snap.items.length);
+        setUnfilteredQueryTotal(Number(snap.unfilteredQueryTotal) || Number(snap.total) || snap.items.length);
+        setFacets(snap.facets || EMPTY_FACETS);
+        if (snap.viewMode === "list" || snap.viewMode === "card") setViewMode(snap.viewMode);
+        if (Number(snap.page) > 1 && Number(snap.page) !== page) setPage(Number(snap.page));
+        setLoading(false);
+        const targetY = Number(snap.scrollY) || 0;
+        if (targetY > 0) {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              window.scrollTo(0, targetY);
+            });
+          });
+          window.setTimeout(() => {
+            if (Math.abs(window.scrollY - targetY) > 40) {
+              window.scrollTo(0, targetY);
+            }
+          }, 120);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [filterSig, page]);
+
+  // 实时记录列表快照与滚动位置，点击进入应用详情再返回时可无感恢复
+  useEffect(() => {
+    if (typeof window === "undefined" || items.length === 0) return;
+    const writeSnap = () => {
+      try {
+        window.sessionStorage.setItem(
+          DISCOVER_SNAP_KEY,
+          JSON.stringify({
+            sig: filterSig,
+            items,
+            categories,
+            total,
+            unfilteredQueryTotal,
+            facets,
+            page,
+            viewMode,
+            scrollY: window.scrollY,
+            ts: Date.now(),
+          }),
+        );
+      } catch {
+        /* ignore quota */
+      }
+    };
+    writeSnap();
+    let timer: number | null = null;
+    const onScroll = () => {
+      if (timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        writeSnap();
+      }, 160);
+    };
+    const onHide = () => writeSnap();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      writeSnap();
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, [filterSig, items, categories, total, unfilteredQueryTotal, facets, page, viewMode]);
 
   useEffect(() => {
     setAcquiredMap(readAcquiredSlugMap());
@@ -309,10 +414,33 @@ export default function AppsDiscoverClient() {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const isAppend = page > 1;
+    const cacheKey =
+      !isAppend && !appliedQuery && platforms.length === 0 && channels.length === 0
+        ? `heika-apps-discover-swr-v1:${category}:${pricing}:${openSourceOnly ? 1 : 0}:${sort}`
+        : null;
+    let hasCached = false;
+    if (cacheKey && typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(cacheKey);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
+            hasCached = true;
+            setCategories(cached.categories || []);
+            setItems(cached.items);
+            setTotal(cached.total || 0);
+            setUnfilteredQueryTotal(cached.unfilteredQueryTotal ?? cached.total ?? 0);
+            setFacets(cached.facets || EMPTY_FACETS);
+            setDidYouMean(null);
+            setLoading(false);
+          }
+        }
+      } catch {}
+    }
     if (isAppend) {
       setLoadingMore(true);
       loadingMoreRef.current = true;
-    } else {
+    } else if (!hasCached) {
       setLoading(true);
     }
     setError("");
@@ -329,19 +457,37 @@ export default function AppsDiscoverClient() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "搜索失败");
       const nextBatch: DiscoverAppItem[] = json.data?.items || [];
-      setCategories(json.data?.categories || []);
+      const nextCategories = json.data?.categories || [];
+      const nextTotal = json.data?.total || 0;
+      const nextUnfiltered = json.data?.unfilteredQueryTotal ?? json.data?.total ?? 0;
+      const nextFacets = json.data?.facets || EMPTY_FACETS;
+      setCategories(nextCategories);
       setItems((prev) => {
         if (!isAppend) return nextBatch;
         const seen = new Set(prev.map((x) => x.id));
         return [...prev, ...nextBatch.filter((x) => !seen.has(x.id))];
       });
-      setTotal(json.data?.total || 0);
-      setUnfilteredQueryTotal(json.data?.unfilteredQueryTotal ?? json.data?.total ?? 0);
-      setFacets(json.data?.facets || EMPTY_FACETS);
+      setTotal(nextTotal);
+      setUnfilteredQueryTotal(nextUnfiltered);
+      setFacets(nextFacets);
       setDidYouMean(json.data?.didYouMean || null);
+      if (cacheKey && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            cacheKey,
+            JSON.stringify({
+              categories: nextCategories,
+              items: nextBatch,
+              total: nextTotal,
+              unfilteredQueryTotal: nextUnfiltered,
+              facets: nextFacets,
+            })
+          );
+        } catch {}
+      }
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") return;
-      if (!isAppend) setError(e instanceof Error ? e.message : "加载失败");
+      if (!isAppend && !hasCached) setError(e instanceof Error ? e.message : "加载失败");
     } finally {
       if (!ctrl.signal.aborted) {
         setLoading(false);
@@ -400,6 +546,10 @@ export default function AppsDiscoverClient() {
       } else {
         window.history.replaceState(null, "", nextUrl);
       }
+    }
+    if (skipNextLoadRef.current) {
+      skipNextLoadRef.current = false;
+      return;
     }
     void load();
     return () => abortRef.current?.abort();
@@ -1464,9 +1614,9 @@ function WebHoneycombView({
 }) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState({ w: 360, h: 480 });
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
   const [dragging, setDragging] = useState(false);
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [showRecenter, setShowRecenter] = useState(false);
 
   const dragRef = useRef<{
     active: boolean;
@@ -1494,10 +1644,12 @@ function WebHoneycombView({
     vy: 0,
   });
   const inertiaRafRef = useRef<number | null>(null);
-  const panRef = useRef(pan);
-  panRef.current = pan;
-  const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
+  const panRef = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const nodeRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+  const focusedIndexRef = useRef(0);
+  const showRecenterRef = useRef(false);
+  const lastEdgeLoadTsRef = useRef(0);
 
   const stopInertia = useCallback(() => {
     if (inertiaRafRef.current !== null) {
@@ -1549,38 +1701,89 @@ function WebHoneycombView({
     return m + hexSpacing * 0.8;
   }, [worldPositions]);
 
-  // 拖拽接近边缘时自动加载更多
-  useEffect(() => {
-    if (!hasMore || loadingMore) return;
-    const panDist = Math.hypot(pan.x / zoom, pan.y / zoom);
-    if (panDist > maxWorldRadius * 0.55) {
-      onLoadMore();
-    }
-  }, [pan.x, pan.y, zoom, hasMore, loadingMore, maxWorldRadius, onLoadMore]);
-
   const centerX = stageSize.w / 2;
   const centerY = Math.max(stageSize.h * 0.40, (stageSize.h - 108) / 2);
   const halfW = Math.max(120, stageSize.w * 0.5);
   const halfH = Math.max(140, (stageSize.h - 92) * 0.5);
 
-  const focusedIndex = useMemo(() => {
-    if (!items.length) return -1;
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    const cx = -pan.x / zoom;
-    const cy = -pan.y / zoom;
-    for (let i = 0; i < worldPositions.length; i++) {
-      const pos = worldPositions[i];
-      const d = Math.hypot(pos.wx - cx, pos.wy - cy);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
-      }
-    }
-    return bestIdx;
-  }, [items.length, worldPositions, pan.x, pan.y, zoom]);
+  // 零 React 重渲染的 60fps 直接 DOM 合成层更新 + 视口外裁剪
+  const applyCamera = useCallback(
+    (px: number, py: number, z: number) => {
+      panRef.current = { x: px, y: py };
+      zoomRef.current = z;
+      const count = worldPositions.length;
+      const cxWorld = -px / z;
+      const cyWorld = -py / z;
+      let bestIdx = count > 0 ? 0 : -1;
+      let bestDistSq = Infinity;
 
-  const focusedApp = focusedIndex >= 0 ? items[focusedIndex] : null;
+      for (let i = 0; i < count; i++) {
+        const pos = worldPositions[i];
+        const dxW = pos.wx - cxWorld;
+        const dyW = pos.wy - cyWorld;
+        const distSq = dxW * dxW + dyW * dyW;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestIdx = i;
+        }
+        const el = nodeRefs.current[i];
+        if (!el) continue;
+        const rawX = centerX + pos.wx * z + px;
+        const rawY = centerY + pos.wy * z + py;
+        if (rawX < -90 || rawX > stageSize.w + 90 || rawY < -90 || rawY > stageSize.h + 50) {
+          if (el.style.visibility !== "hidden") {
+            el.style.visibility = "hidden";
+          }
+          continue;
+        }
+        const { offsetX, offsetY, scale, alpha } = solveReactBubbleTransform(
+          rawX - centerX,
+          rawY - centerY,
+          halfW,
+          halfH,
+          z,
+        );
+        const sx = rawX + offsetX;
+        const sy = rawY + offsetY;
+        if (el.style.visibility !== "visible") {
+          el.style.visibility = "visible";
+        }
+        el.style.transform = `translate3d(${(sx - bubbleHalf).toFixed(1)}px, ${(sy - bubbleHalf).toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+        el.style.opacity = alpha.toFixed(3);
+      }
+
+      if (bestIdx !== focusedIndexRef.current) {
+        const prevEl = focusedIndexRef.current >= 0 ? nodeRefs.current[focusedIndexRef.current] : null;
+        if (prevEl) prevEl.classList.remove("is-focused");
+        const nextEl = bestIdx >= 0 ? nodeRefs.current[bestIdx] : null;
+        if (nextEl) nextEl.classList.add("is-focused");
+        focusedIndexRef.current = bestIdx;
+        setFocusedIndex(bestIdx);
+      }
+
+      const nextRecenter = Math.hypot(px, py) > 24 || Math.abs(z - 1) > 0.04;
+      if (nextRecenter !== showRecenterRef.current) {
+        showRecenterRef.current = nextRecenter;
+        setShowRecenter(nextRecenter);
+      }
+
+      if (hasMore && !loadingMore) {
+        const panDist = Math.hypot(px / z, py / z);
+        const now = performance.now();
+        if (panDist > maxWorldRadius * 0.55 && now - lastEdgeLoadTsRef.current > 450) {
+          lastEdgeLoadTsRef.current = now;
+          onLoadMore();
+        }
+      }
+    },
+    [worldPositions, centerX, centerY, halfW, halfH, stageSize.w, stageSize.h, bubbleHalf, hasMore, loadingMore, maxWorldRadius, onLoadMore],
+  );
+
+  useEffect(() => {
+    applyCamera(panRef.current.x, panRef.current.y, zoomRef.current);
+  }, [applyCamera, items.length]);
+
+  const focusedApp = focusedIndex >= 0 && focusedIndex < items.length ? items[focusedIndex] : null;
   const focusedAcquired = focusedApp ? Boolean(acquiredMap[focusedApp.slug]) : false;
   const focusedLic = focusedApp
     ? focusedApp.license?.trim()
@@ -1636,8 +1839,7 @@ function WebHoneycombView({
         curX += vx;
         curY += vy;
         curZ += vz;
-        setPan({ x: curX, y: curY });
-        setZoom(curZ);
+        applyCamera(curX, curY, curZ);
         if (
           Math.abs(targetX - curX) > 0.35 ||
           Math.abs(targetY - curY) > 0.35 ||
@@ -1647,14 +1849,13 @@ function WebHoneycombView({
         ) {
           inertiaRafRef.current = requestAnimationFrame(tick);
         } else {
-          setPan({ x: targetX, y: targetY });
-          setZoom(targetZ);
+          applyCamera(targetX, targetY, targetZ);
           inertiaRafRef.current = null;
         }
       };
       inertiaRafRef.current = requestAnimationFrame(tick);
     },
-    [stopInertia],
+    [stopInertia, applyCamera],
   );
 
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -1742,11 +1943,11 @@ function WebHoneycombView({
       const rawY = (pinchRef.current.startPanY - anchorDy) * scaleRatio + anchorDy + (midY - pinchRef.current.startMidY);
       const limit = maxWorldRadius * dampedZ;
       const rubberDim = Math.max(stageSize.w, stageSize.h) * 0.35;
-      setZoom(dampedZ);
-      setPan({
-        x: applyIosBound(rawX, -limit, limit, rubberDim),
-        y: applyIosBound(rawY, -limit, limit, rubberDim),
-      });
+      applyCamera(
+        applyIosBound(rawX, -limit, limit, rubberDim),
+        applyIosBound(rawY, -limit, limit, rubberDim),
+        dampedZ,
+      );
       return;
     }
     if (!dragRef.current.active) return;
@@ -1765,10 +1966,11 @@ function WebHoneycombView({
     if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
     const limit = maxWorldRadius * zoomRef.current;
     const rubberDim = Math.max(stageSize.w, stageSize.h) * 0.35;
-    setPan({
-      x: applyIosBound(dragRef.current.origX + dx, -limit, limit, rubberDim),
-      y: applyIosBound(dragRef.current.origY + dy, -limit, limit, rubberDim),
-    });
+    applyCamera(
+      applyIosBound(dragRef.current.origX + dx, -limit, limit, rubberDim),
+      applyIosBound(dragRef.current.origY + dy, -limit, limit, rubberDim),
+      zoomRef.current,
+    );
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1819,7 +2021,7 @@ function WebHoneycombView({
         const next = clampPan(curX + vx, curY + vy, zoomRef.current);
         curX = next.x;
         curY = next.y;
-        setPan(next);
+        applyCamera(curX, curY, zoomRef.current);
         if (Math.hypot(vx, vy) > 0.35) {
           inertiaRafRef.current = requestAnimationFrame(tick);
         } else {
@@ -1835,15 +2037,11 @@ function WebHoneycombView({
       e.preventDefault();
       stopInertia();
       const factor = e.deltaY > 0 ? 0.93 : 1.07;
-      setZoom((z) => {
-        const nz = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z * factor));
-        setPan((p) => clampPan(p.x, p.y, nz));
-        return nz;
-      });
+      const nz = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current * factor));
+      const clamped = clampPan(panRef.current.x, panRef.current.y, nz);
+      applyCamera(clamped.x, clamped.y, nz);
     }
   };
-
-  const showRecenter = Math.hypot(pan.x, pan.y) > 24 || Math.abs(zoom - 1) > 0.04;
 
   return (
     <div
@@ -1871,40 +2069,28 @@ function WebHoneycombView({
       {items.map((app, idx) => {
         const pos = worldPositions[idx];
         if (!pos) return null;
-        const rawX = centerX + pos.wx * zoom + pan.x;
-        const rawY = centerY + pos.wy * zoom + pan.y;
-        if (rawX < -90 || rawX > stageSize.w + 90 || rawY < -90 || rawY > stageSize.h + 50) {
-          return null;
-        }
-        const { offsetX, offsetY, scale, alpha } = solveReactBubbleTransform(
-          rawX - centerX,
-          rawY - centerY,
-          halfW,
-          halfH,
-          zoom,
-        );
-        const sx = rawX + offsetX;
-        const sy = rawY + offsetY;
-        const isFocused = idx === focusedIndex;
-
         return (
           <Link
             key={app.id}
+            ref={(el) => {
+              nodeRefs.current[idx] = el;
+            }}
             href={`/apps/${encodeURIComponent(app.slug)}${suffix}`}
-            className={`apc-hc-node${isFocused ? " is-focused" : ""}`}
+            className={`apc-hc-node${idx === focusedIndex ? " is-focused" : ""}`}
             style={{
-              transform: `translate3d(${(sx - bubbleHalf).toFixed(2)}px, ${(sy - bubbleHalf).toFixed(2)}px, 0) scale(${scale.toFixed(3)})`,
-              opacity: Number(alpha.toFixed(3)),
+              willChange: "transform, opacity",
+              visibility: "hidden",
             }}
             onClick={(e) => {
               if (dragRef.current.moved) {
                 e.preventDefault();
                 return;
               }
-              if (!isFocused) {
+              if (idx !== focusedIndexRef.current) {
                 e.preventDefault();
-                const target = clampPan(-pos.wx * zoom, -pos.wy * zoom, zoom);
-                springTo(target.x, target.y, zoom);
+                const z = zoomRef.current;
+                const target = clampPan(-pos.wx * z, -pos.wy * z, z);
+                springTo(target.x, target.y, z);
               }
             }}
             title={app.name}

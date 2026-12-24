@@ -1,18 +1,108 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type SyntheticEvent } from "react";
 import { openMediaViewer, type MediaViewerItem } from "@/lib/media-viewer";
 import { AppImage } from "./AppImage";
 import { IpChevronLeft, IpChevronRight, IpLayers, IpPreviewOpen, IpSparkles } from "./IconParkIcons";
+
+export function isDirectVideoUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("blob:")) return true;
+  if (/\.(mp4|webm|m4v|mov)(\?|$)/i.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed, "https://heika.local");
+    const mediaPath = parsed.searchParams.get("path") || parsed.pathname;
+    return /\.(mp4|webm|m4v|mov)$/i.test(decodeURIComponent(mediaPath));
+  } catch {
+    return /\.(mp4|webm|m4v|mov)(?:[?&#]|$)/i.test(trimmed);
+  }
+}
 
 export type GallerySlide = {
   id: string;
   src?: string | null;
   videoUrl?: string | null;
   isDirectVideo?: boolean;
+  isAnimatedShot?: boolean;
   caption: string;
   theme: "overview" | "workflow" | "sync";
 };
+
+function AnimatedShotVideo({
+  src,
+  active,
+  caption,
+  onRatio,
+  onError,
+}: {
+  src: string;
+  active: boolean;
+  caption: string;
+  onRatio: (ratio: number) => void;
+  onError: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [inView, setInView] = useState(true);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setInView(entry.isIntersecting && entry.intersectionRatio >= 0.35);
+      },
+      { threshold: [0, 0.35, 0.7] },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    const syncPlayback = () => {
+      const shouldPlay = active && inView && (typeof document === "undefined" || !document.hidden);
+      if (shouldPlay) {
+        el.muted = true;
+        const p = el.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } else {
+        el.pause();
+      }
+    };
+    syncPlayback();
+    if (typeof document === "undefined") return;
+    document.addEventListener("visibilitychange", syncPlayback);
+    return () => {
+      document.removeEventListener("visibilitychange", syncPlayback);
+      el.pause();
+    };
+  }, [active, inView]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      className="apps-gallery-video apps-gallery-anim-video"
+      muted
+      loop
+      playsInline
+      preload={active ? "auto" : "metadata"}
+      aria-label={caption}
+      onLoadedMetadata={(e) => {
+        const v = e.currentTarget;
+        if (v.videoWidth > 0 && v.videoHeight > 0) {
+          const clamped = Math.max(0.42, Math.min(2.2, Number((v.videoWidth / v.videoHeight).toFixed(4))));
+          onRatio(clamped);
+        }
+      }}
+      onError={onError}
+    />
+  );
+}
 
 function buildDefaultSlides(appName: string, tagline?: string, features?: string[]): GallerySlide[] {
   const f1 = features?.[0] || "本地优先检索与离线可用";
@@ -115,9 +205,17 @@ export function AppGallery({
   videoUrl?: string | null;
 }) {
   const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
-  const [portrait, setPortrait] = useState<Record<string, boolean>>({});
+  const [ratios, setRatios] = useState<Record<string, number>>({});
   const [activeIdx, setActiveIdx] = useState(0);
   const trackRef = useRef<HTMLDivElement | null>(null);
+
+  const handleImgLoad = (slideId: string) => (e: SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const raw = img.naturalWidth / img.naturalHeight;
+    const clamped = Math.max(0.42, Math.min(2.2, Number(raw.toFixed(4))));
+    setRatios((prev) => (prev[slideId] === clamped ? prev : { ...prev, [slideId]: clamped }));
+  };
 
   const cleanVideoUrl = useMemo(() => {
     const raw = videoUrl?.trim();
@@ -126,40 +224,44 @@ export function AppGallery({
     return null;
   }, [videoUrl]);
 
-  const isDirectVideoUrl = (url: string): boolean => {
-    if (url.startsWith("blob:")) return true;
-    if (/\.(mp4|webm|m4v|mov)(\?|$)/i.test(url)) return true;
-    try {
-      const parsed = new URL(url, "https://heika.local");
-      const mediaPath = parsed.searchParams.get("path") || parsed.pathname;
-      return /\.(mp4|webm|m4v|mov)$/i.test(decodeURIComponent(mediaPath));
-    } catch {
-      return /\.(mp4|webm|m4v|mov)(?:[?&#]|$)/i.test(url);
-    }
-  };
-
   const slides = useMemo<GallerySlide[]>(() => {
     const urls = [coverUrl, ...(screenshots || [])]
       .filter((u): u is string => Boolean(u && u.trim()))
       .filter((u, idx, arr) => arr.indexOf(u) === idx);
+    const firstStaticCover = [coverUrl, ...urls].find((u) => Boolean(u && !isDirectVideoUrl(u))) || null;
     const videoSlide: GallerySlide[] = cleanVideoUrl
       ? [{
           id: "video-0",
-          src: coverUrl || urls[0] || null,
+          src: firstStaticCover,
           videoUrl: cleanVideoUrl,
           isDirectVideo: isDirectVideoUrl(cleanVideoUrl),
+          isAnimatedShot: false,
           caption: `${appName} 演示视频`,
           theme: "overview",
         }]
       : [];
     const defaults = buildDefaultSlides(appName, tagline, features);
     const imgSlides = urls.length
-      ? urls.map((src, i) => ({
-          id: `img-${i}`,
-          src,
-          caption: `${appName} 预览 ${i + 1}`,
-          theme: i % 3 === 0 ? "overview" : i % 3 === 1 ? "workflow" : "sync",
-        }) as GallerySlide)
+      ? urls.map((src, i) => {
+          const theme = i % 3 === 0 ? "overview" : i % 3 === 1 ? "workflow" : "sync";
+          if (isDirectVideoUrl(src)) {
+            return {
+              id: `anim-${i}`,
+              src: null,
+              videoUrl: src,
+              isDirectVideo: true,
+              isAnimatedShot: true,
+              caption: `${appName} 动图预览 ${i + 1}`,
+              theme,
+            } as GallerySlide;
+          }
+          return {
+            id: `img-${i}`,
+            src,
+            caption: `${appName} 预览 ${i + 1}`,
+            theme,
+          } as GallerySlide;
+        })
       : (videoSlide.length ? [] : defaults);
     return [...videoSlide, ...imgSlides];
   }, [appName, tagline, coverUrl, screenshots, features, cleanVideoUrl]);
@@ -232,6 +334,57 @@ export function AppGallery({
         }}
       >
         {slides.map((slide, idx) => {
+          const ratio = ratios[slide.id];
+          const orientClass = ratio
+            ? ratio < 0.92
+              ? " is-portrait"
+              : ratio <= 1.15
+                ? " is-square"
+                : " is-landscape"
+            : "";
+          const slideStyle = ratio
+            ? ({ "--slide-ratio": String(ratio) } as CSSProperties)
+            : undefined;
+
+          if (slide.isAnimatedShot && slide.videoUrl) {
+            const isBroken = Boolean(brokenIds[slide.id]);
+            return (
+              <div
+                key={slide.id}
+                className={`apps-gallery-slide is-video is-animated-shot${orientClass}`}
+                style={slideStyle}
+                role="button"
+                tabIndex={0}
+                onClick={() => openSlideInViewer(idx)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openSlideInViewer(idx);
+                  }
+                }}
+                aria-label={`放大查看 ${slide.caption}`}
+              >
+                {!isBroken ? (
+                  <AnimatedShotVideo
+                    src={slide.videoUrl}
+                    active={activeIdx === idx}
+                    caption={slide.caption}
+                    onRatio={(r) => setRatios((prev) => (prev[slide.id] === r ? prev : { ...prev, [slide.id]: r }))}
+                    onError={() => setBrokenIds((prev) => ({ ...prev, [slide.id]: true }))}
+                  />
+                ) : (
+                  <DefaultArtboardSlide slide={slide} appName={appName} />
+                )}
+                <span className="apps-gallery-anim-tag">
+                  <i className="apps-gallery-anim-dot" aria-hidden="true" /> 动图
+                </span>
+                <span className="apps-gallery-zoom-hint">
+                  <IpPreviewOpen size={12} /> {idx + 1} / {slides.length}
+                </span>
+              </div>
+            );
+          }
+
           if (slide.videoUrl) {
             return (
               <div
@@ -285,7 +438,8 @@ export function AppGallery({
           return (
             <div
               key={slide.id}
-              className={`apps-gallery-slide${portrait[slide.id] ? " is-portrait" : ""}`}
+              className={`apps-gallery-slide${orientClass}`}
+              style={slideStyle}
               role="button"
               tabIndex={0}
               onClick={() => openSlideInViewer(idx)}
@@ -304,6 +458,7 @@ export function AppGallery({
                   className="apps-gallery-img"
                   fallbackSize={26}
                   artboardTitle={appName}
+                  onLoad={handleImgLoad(slide.id)}
                 />
               ) : (
                 <DefaultArtboardSlide slide={slide} appName={appName} />
@@ -333,6 +488,8 @@ export function AppGallery({
               >
                 {hasThumbImg ? (
                   <AppImage src={s.src!} alt="" fallbackSize={10} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                ) : s.isAnimatedShot ? (
+                  `动图 ${idx + 1}`
                 ) : (
                   idx + 1
                 )}
@@ -340,7 +497,7 @@ export function AppGallery({
             );
           })}
         </div>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
           <button
             type="button"
             className="apps-icon-btn"
@@ -386,7 +543,7 @@ export function AppHeroMultiPreview({
   const slides = useMemo(() => buildDefaultSlides(appName, tagline), [appName, tagline]);
   const imgs = useMemo(() => {
     const list = [coverUrl, ...(screenshots || [])]
-      .filter((u): u is string => Boolean(u && u.trim()))
+      .filter((u): u is string => Boolean(u && u.trim() && !isDirectVideoUrl(u)))
       .filter((u, idx, arr) => arr.indexOf(u) === idx);
     return [list[0] || null, list[1] || null, list[2] || null];
   }, [coverUrl, screenshots]);

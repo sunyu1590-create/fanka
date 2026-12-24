@@ -1,6 +1,7 @@
 package com.heika.nativeapp.ui
 
 import android.os.Build
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -62,9 +63,9 @@ fun HeikaGlassSurface(
     val surface = glassColor ?: if (dark) Color(0xFF1D1F26) else Color(0xFFFCFAF6)
     val luminous = lerp(surface, if (dark) Color(0xFF282B33) else Color.White, .12f)
     val defaultTint = if (dark) {
-        (0.74f * emphasis).coerceIn(0.68f, 0.86f)
+        (0.54f * emphasis).coerceIn(0.48f, 0.72f)
     } else {
-        (0.82f * emphasis).coerceIn(0.76f, 0.90f)
+        (0.64f * emphasis).coerceIn(0.56f, 0.78f)
     }
     HeikaLiquidGlassBox(
         hazeState = hazeState,
@@ -74,9 +75,9 @@ fun HeikaGlassSurface(
         contentPadding = contentPadding,
         glassColor = luminous,
         tintAlpha = tintAlpha ?: defaultTint,
-        blurRadius = blurRadius ?: 24.dp,
+        blurRadius = blurRadius ?: 16.dp,
         rimWidth = 0.8.dp,
-        rimIntensity = 0.85f,
+        rimIntensity = 0.95f,
         drawMeniscusSheen = drawTopHighlight,
         shadowElevation = 10.dp,
         content = content,
@@ -166,10 +167,12 @@ fun HeikaSolidNavSurface(
         shape = shape,
         contentPadding = contentPadding,
         glassColor = surface,
-        tintAlpha = if (dark) 0.56f else 0.66f,
-        blurRadius = 20.dp,
-        refractionHeight = 6.dp,
-        refractionAmount = 7.dp,
+        tintAlpha = if (dark) 0.24f else 0.36f,
+        blurRadius = 11.dp,
+        refractionHeight = 11.dp,
+        refractionAmount = 16.dp,
+        rimWidth = 0.95.dp,
+        rimIntensity = 1.15f,
         drawMeniscusSheen = drawTopHighlight,
         shadowElevation = 6.dp,
         content = content,
@@ -201,16 +204,23 @@ fun HeikaProgressiveTopBackdrop(
     visible: Boolean,
     modifier: Modifier = Modifier,
     baseColor: Color? = null,
-    height: Dp = 144.dp,
-    blurRadius: Dp = 28.dp,
+    height: Dp = 128.dp,
+    blurRadius: Dp = 24.dp,
 ) {
     val dark = LocalHeikaDark.current
     val motion = LocalHeikaMotion.current
     val glassConfig = LocalHeikaGlassConfig.current
     val reduced = rememberMotionReduced()
     val resolvedBase = baseColor ?: if (dark) Color(0xFF0A0B0F) else Color(0xFFFDFCF9)
-    val userBlur = glassConfig.blurRadiusDp.coerceIn(0f, 56f)
-    val effectiveBlur = if (userBlur <= 0.5f) 0.dp else (blurRadius.value * (userBlur / 26f).coerceIn(0f, 1.8f)).coerceIn(0f, 56f).dp
+    // 顶部渐进模糊：在状态栏与顶栏高度维持充足模糊与柔和暗化，再平滑衰减到透明
+    val effectiveBlur = when {
+        motion.turboPerformance -> 0.dp
+        !glassConfig.shadersEnabled -> 16.dp
+        else -> {
+            val userBlur = glassConfig.blurRadiusDp.coerceIn(0f, 32f)
+            if (userBlur <= 0.5f) 14.dp else minOf(blurRadius.value, userBlur.coerceIn(14f, 24f)).coerceIn(14f, 24f).dp
+        }
+    }
     val targetAlpha = if (visible) 1f else 0f
     val fadeMs = if (reduced) 0 else HeikaMotion.scaled(HeikaMotion.control, motion.mode, motion.speed)
     val alpha by animateFloatAsState(
@@ -226,10 +236,16 @@ fun HeikaProgressiveTopBackdrop(
         effectiveBlur > 0.5.dp &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val scrimBrush = Brush.verticalGradient(
-        0.0f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.78f else 0.84f) else (if (dark) 0.96f else 0.96f)),
-        0.42f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.56f else 0.62f) else (if (dark) 0.82f else 0.84f)),
-        0.74f to resolvedBase.copy(alpha = if (useRealProgressiveBlur) (if (dark) 0.22f else 0.26f) else (if (dark) 0.38f else 0.42f)),
+    val topScrimBrush = Brush.verticalGradient(
+        0.0f to resolvedBase.copy(alpha = if (dark) 0.62f else 0.68f),
+        0.54f to resolvedBase.copy(alpha = if (dark) 0.34f else 0.40f),
+        0.82f to resolvedBase.copy(alpha = if (dark) 0.12f else 0.16f),
+        1.0f to Color.Transparent,
+    )
+
+    val fallbackScrimBrush = Brush.verticalGradient(
+        0.0f to resolvedBase.copy(alpha = if (dark) 0.94f else 0.95f),
+        0.60f to resolvedBase.copy(alpha = if (dark) 0.68f else 0.72f),
         1.0f to Color.Transparent,
     )
 
@@ -240,27 +256,30 @@ fun HeikaProgressiveTopBackdrop(
             .graphicsLayer { this.alpha = alpha }
             .then(
                 if (useRealProgressiveBlur) {
-                    Modifier.hazeEffect(
-                        state = hazeState,
-                        style = HazeStyle(
-                            backgroundColor = resolvedBase,
-                            tint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.44f else 0.52f)),
-                            blurRadius = effectiveBlur,
-                            noiseFactor = 0f,
-                            fallbackTint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.92f else 0.94f)),
-                        ),
-                    ) {
-                        blurEnabled = true
-                        progressive = HazeProgressive.verticalGradient(
-                            easing = FastOutSlowInEasing,
-                            startIntensity = 1f,
-                            endIntensity = 0f,
-                            preferPerformance = true,
-                        )
-                    }
-                } else Modifier,
-            )
-            .background(scrimBrush),
+                    Modifier
+                        .hazeEffect(
+                            state = hazeState,
+                            style = HazeStyle(
+                                backgroundColor = Color.Transparent,
+                                tint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.36f else 0.44f)),
+                                blurRadius = effectiveBlur,
+                                noiseFactor = 0f,
+                                fallbackTint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.90f else 0.92f)),
+                            ),
+                        ) {
+                            blurEnabled = true
+                            progressive = HazeProgressive.verticalGradient(
+                                easing = FastOutSlowInEasing,
+                                startIntensity = 1f,
+                                endIntensity = 0f,
+                                preferPerformance = true,
+                            )
+                        }
+                        .background(topScrimBrush)
+                } else {
+                    Modifier.background(fallbackScrimBrush)
+                },
+            ),
     )
 }
 

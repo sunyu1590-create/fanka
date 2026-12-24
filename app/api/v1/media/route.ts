@@ -7,7 +7,14 @@ import { verifyStoredMedia, upsertMediaAsset, sha256Hex } from "@/lib/server/med
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { adminClient } from "@/lib/server/admin-client";
-import { compressUploadedVideo, MAX_COMPRESSED_VIDEO_BYTES, MAX_RAW_VIDEO_BYTES } from "@/lib/server/video-compression";
+import {
+  compressAppMotionToMp4,
+  compressUploadedVideo,
+  MAX_APP_MOTION_MP4_BYTES,
+  MAX_COMPRESSED_VIDEO_BYTES,
+  MAX_RAW_VIDEO_BYTES,
+  type SupportedVideoInputExt,
+} from "@/lib/server/video-compression";
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
 
 export const runtime = "nodejs";
@@ -23,6 +30,47 @@ const validImage = async (file: File) => {
   const webp = String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
   const gif = String.fromCharCode(...bytes.slice(0, 3)) === "GIF";
   if (!(file.type === "image/jpeg" && jpg || file.type === "image/png" && png || file.type === "image/webp" && webp || file.type === "image/gif" && gif)) throw new ApiError(400, "图片内容与格式不符");
+};
+
+const MAX_APP_MOTION_RAW_BYTES = 50 * 1024 * 1024;
+const MAX_APP_GIF_RAW_BYTES = 20 * 1024 * 1024;
+
+function inferMotionInputExt(file: File): SupportedVideoInputExt | null {
+  const t = (file.type || "").toLowerCase();
+  const name = (file.name || "").toLowerCase();
+  if (t === "image/gif" || name.endsWith(".gif")) return "gif";
+  if (t === "video/mp4" || name.endsWith(".mp4")) return "mp4";
+  if (t === "video/webm" || name.endsWith(".webm")) return "webm";
+  if (t === "video/quicktime" || name.endsWith(".mov")) return "mov";
+  if (t === "video/x-matroska" || name.endsWith(".mkv")) return "mkv";
+  if (t === "video/x-msvideo" || t === "video/avi" || name.endsWith(".avi")) return "avi";
+  if (t === "video/x-m4v" || name.endsWith(".m4v")) return "m4v";
+  if (t === "video/3gpp" || name.endsWith(".3gp")) return "3gp";
+  if (t === "video/ogg" || name.endsWith(".ogv")) return "ogv";
+  if (t.startsWith("video/")) return "mp4";
+  return null;
+}
+
+const validAppMotionOrVideo = async (file: File, isMotionSlot: boolean): Promise<SupportedVideoInputExt> => {
+  const ext = inferMotionInputExt(file);
+  if (!ext) {
+    throw new ApiError(400, isMotionSlot
+      ? "支持上传 GIF 动图或 MP4 / MOV / WebM / MKV / AVI 短视频"
+      : "仅支持常见视频格式（MP4 / MOV / WebM / MKV / AVI）");
+  }
+  const maxBytes = isMotionSlot
+    ? (ext === "gif" ? MAX_APP_GIF_RAW_BYTES : MAX_APP_MOTION_RAW_BYTES)
+    : MAX_VIDEO_BYTES;
+  if (!file.size || file.size > maxBytes) {
+    const maxMb = Math.round(maxBytes / (1024 * 1024));
+    throw new ApiError(400, `文件大小不能超过 ${maxMb} MB`);
+  }
+  const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  if (ext === "gif") {
+    const isGif = bytes.length >= 3 && String.fromCharCode(bytes[0], bytes[1], bytes[2]) === "GIF";
+    if (!isGif) throw new ApiError(400, "GIF 文件头校验失败，请重新选择有效动图");
+  }
+  return ext;
 };
 
 const validVideo = async (file: File) => {
@@ -183,12 +231,17 @@ export async function GET(req: NextRequest) {
       // card 是「卡片原图」：与不传 variant 等价，保留参数只为让缓存地址自解释；
       // 只有 feed 会走缩略图重绘，其他值一律视为非法。
       if (variant && variant !== "feed" && variant !== "card") throw new ApiError(400, "图片尺寸无效");
-      const media = await findMedia(db, path, variant === "feed");
+      let media = await findMedia(db, path, variant === "feed");
+      // 草稿/刚上传或刚抓取镜像的图可能带着 &variant=feed 请求；对已登录本人放行查 media_assets，避免上传/抓图后立即 404
+      if (!media && variant === "feed" && user?.id) {
+        media = await findMedia(db, path, false);
+      }
       // 公开应用素材（含已登录网页端与携带 Authorization 的原生 App 请求）均可通过服务角色签名读取。
       const publicAppMedia = !media && await canReadAppMedia(path, user?.id || null);
       if (!media && !publicAppMedia) throw new ApiError(404, "媒体不存在");
-      // 公开应用素材的签名必须用服务角色，非作者/匿名用户对 storage.objects 没有读权限。
-      const signer = publicAppMedia ? adminClient() : db;
+      // 公开应用素材或服务端镜像写入的 staging 资产必须用服务角色签名，避免 storage.objects.owner 为空导致 403/404。
+      const isStagingMedia = (media as { posts?: { status?: string } } | null)?.posts?.status === "staging";
+      const signer = publicAppMedia || isStagingMedia ? adminClient() : db;
       const { data, error } = await signer.storage.from(mediaBucketForPath(path)).createSignedUrl(path, 604800);
       dbError(error);
       if (!data?.signedUrl) throw new ApiError(404, "媒体不存在");
@@ -224,10 +277,11 @@ export async function GET(req: NextRequest) {
     const media = await findMedia(db, path);
     const publicAppMedia = !media && await canReadAppMedia(path, user?.id || null);
     if (!media && !publicAppMedia) throw new ApiError(404, "媒体不存在");
-    const signer = publicAppMedia ? adminClient() : db;
+    const isStagingMedia = (media as { posts?: { status?: string } } | null)?.posts?.status === "staging";
+    const signer = publicAppMedia || isStagingMedia ? adminClient() : db;
     const { data, error } = await signer.storage.from(mediaBucketForPath(path)).createSignedUrl(path, 604800);
     dbError(error);
-    return { url: data?.signedUrl, expires_in: 604800 };
+    return { url: data?.signedUrl ? publicStorageUrl(data.signedUrl) : null, expires_in: 604800 };
   });
 }
 
@@ -243,22 +297,45 @@ export async function POST(req: NextRequest) {
     const stagingMode = !revisionMode && !form.has("post_id") && form.get("staging") === "1";
     const uploadId = uuid(form.get("upload_id"), "上传编号");
     const mediaKind = String(form.get("kind") || "");
-    const isVideoUpload = ["video/mp4", "video/webm"].includes(file.type) || mediaKind === "app_video" || mediaKind === "post_video";
+    const isAppMotion = mediaKind === "app_motion";
+    const isAppVideo = mediaKind === "app_video";
+    const isVideoUpload = ["video/mp4", "video/webm"].includes(file.type) || isAppVideo || isAppMotion || mediaKind === "post_video";
 
     if (isVideoUpload) {
-      if (mediaKind !== "app_video") {
+      if (!isAppVideo && !isAppMotion) {
         const beta = await getVideoBetaAccess(user!.id);
         if (!beta.allowed) {
           throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
         }
       }
       if (!stagingMode && mediaKind !== "post_video") throw new ApiError(400, "视频仅支持暂存上传或帖子视频模式");
-      await validVideo(file);
-      const inputExt: "mp4" | "webm" = file.type === "video/webm" ? "webm" : "mp4";
-      const rawSource = Buffer.from(await file.arrayBuffer());
-      const optimized = await compressUploadedVideo(rawSource, inputExt);
-      if (optimized.finalBytes > MAX_COMPRESSED_VIDEO_BYTES) {
-        throw new ApiError(413, "压缩后视频仍超过 40 MB，请尝试降低原视频分辨率或码率后重试");
+      let optimized: Awaited<ReturnType<typeof compressUploadedVideo>>;
+      if (isAppMotion) {
+        const motionExt = await validAppMotionOrVideo(file, true);
+        const rawSource = Buffer.from(await file.arrayBuffer());
+        try {
+          optimized = await compressAppMotionToMp4(rawSource, motionExt);
+        } catch (err) {
+          throw new ApiError(400, err instanceof Error ? err.message : "动图/视频转码失败，请换一个文件重试");
+        }
+        if (optimized.finalBytes > MAX_APP_MOTION_MP4_BYTES) {
+          throw new ApiError(413, "动图/短视频压制后仍超过 10 MB，请缩短时长或降低分辨率后重试");
+        }
+      } else if (isAppVideo) {
+        const appVideoExt = await validAppMotionOrVideo(file, false);
+        const rawSource = Buffer.from(await file.arrayBuffer());
+        optimized = await compressUploadedVideo(rawSource, appVideoExt);
+        if (optimized.finalBytes > MAX_COMPRESSED_VIDEO_BYTES) {
+          throw new ApiError(413, "压缩后视频仍超过 40 MB，请尝试降低原视频分辨率或码率后重试");
+        }
+      } else {
+        await validVideo(file);
+        const inputExt: "mp4" | "webm" = file.type === "video/webm" ? "webm" : "mp4";
+        const rawSource = Buffer.from(await file.arrayBuffer());
+        optimized = await compressUploadedVideo(rawSource, inputExt);
+        if (optimized.finalBytes > MAX_COMPRESSED_VIDEO_BYTES) {
+          throw new ApiError(413, "压缩后视频仍超过 40 MB，请尝试降低原视频分辨率或码率后重试");
+        }
       }
       const videoPath = `${user!.id}/${uploadId}.${optimized.ext}`;
       const bucket = mediaBucketForPath(videoPath);

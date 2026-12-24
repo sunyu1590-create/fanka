@@ -249,11 +249,13 @@ class SearchViewModel @Inject constructor(
                         )
                     }
                 } else {
-                    val payload = repository.searchUnified(query, tab, sort, 1, 12)
-                    if (ticket != generation) return@launch
-                    apply(payload, append = false)
-                    runCatching { appsRepository.searchUnified(query) }.onSuccess { appRes ->
-                        if (ticket == generation) {
+                    coroutineScope {
+                        val appsDeferred = async { runCatching { appsRepository.searchUnified(query) }.getOrNull() }
+                        val payload = repository.searchUnified(query, tab, sort, 1, 12)
+                        if (ticket != generation) return@coroutineScope
+                        apply(payload, append = false)
+                        val appRes = appsDeferred.await()
+                        if (appRes != null && ticket == generation) {
                             mutableState.update { st ->
                                 st.copy(
                                     apps = appRes.apps,

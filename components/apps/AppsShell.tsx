@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  IpArrowLeft,
   IpBookmark,
   IpClose,
   IpCompass,
@@ -13,27 +14,37 @@ import {
   IpSearch,
   IpUser,
 } from "./IconParkIcons";
+import { AppImage } from "./AppImage";
 import { PlatformBrandDropdown } from "../PlatformSwitcher";
 import { applyStoredMotionSettings } from "@/lib/motion";
 import { pullPrefsFromCloud } from "@/lib/user-prefs-sync";
 import CommandPalette from "./CommandPalette";
 import LowSpecPerfBanner from "./LowSpecPerfBanner";
 import AppCollectionsPanel from "./AppCollectionsDrawer";
-import { rememberAppEmbedEntry } from "@/lib/native-bridge";
+import { isAppEmbedRuntime, rememberAppEmbedEntry } from "@/lib/native-bridge";
 import "./apps.css";
 
 export default function AppsShell({
   children,
   showBottomNav = true,
+  detailBack,
+  detailTitle,
+  detailMoreMenu,
 }: {
   children: ReactNode;
   showBottomNav?: boolean;
+  detailBack?: { onBack: () => void; label?: string };
+  detailTitle?: { name: string; iconUrl?: string | null; visible?: boolean };
+  detailMoreMenu?: ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname() || "/apps";
   const searchParams = useSearchParams();
-  const isEmbed = searchParams?.get("app") === "1";
-  const suffix = isEmbed ? "?app=1" : "";
+  const queryEmbed = searchParams?.get("app") === "1" || searchParams?.get("from") === "app";
+  const [runtimeEmbed, setRuntimeEmbed] = useState(false);
+  const isEmbed = queryEmbed || runtimeEmbed;
+  const suffix = isEmbed ? "?app=1&from=app" : "";
+  const effectiveShowBottomNav = showBottomNav && !isEmbed;
   const isDiscoverPage = pathname.startsWith("/apps/discover");
   const isHomePage = pathname === "/apps";
   const [cmdkOpen, setCmdkOpen] = useState(false);
@@ -44,13 +55,17 @@ export default function AppsShell({
   useEffect(() => {
     applyStoredMotionSettings();
     void pullPrefsFromCloud();
-    if (isEmbed) rememberAppEmbedEntry();
+    const detectedEmbed = queryEmbed || isAppEmbedRuntime();
+    if (detectedEmbed) {
+      setRuntimeEmbed(true);
+      rememberAppEmbedEntry();
+    }
     const onStorage = (e: StorageEvent) => {
       if (e.key === "heika-motion-v2") applyStoredMotionSettings();
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [isEmbed]);
+  }, [queryEmbed]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -94,16 +109,46 @@ export default function AppsShell({
     }
     const qs = new URLSearchParams();
     qs.set("q", clean);
-    if (isEmbed) qs.set("app", "1");
+    if (isEmbed) {
+      qs.set("app", "1");
+      qs.set("from", "app");
+    }
     router.push(`/apps/discover?${qs.toString()}`);
   };
 
+  const isDetailMode = Boolean(detailBack);
+
   return (
-    <div className={`heika-apps-shell${showBottomNav ? "" : " no-bottom-nav"}`}>
+    <div className={`heika-apps-shell${effectiveShowBottomNav ? "" : " no-bottom-nav"}${isDetailMode ? " is-detail-mode" : ""}`}>
       <header className="apc-header">
         <div className="apc-header-row">
           <div className="apc-header-left">
-            <PlatformBrandDropdown current="heika_apps" directSwitch />
+            {detailBack && (
+              <button
+                type="button"
+                className="apc-icon-btn apc-detail-back-btn"
+                onClick={detailBack.onBack}
+                aria-label={detailBack.label || "返回"}
+                title={detailBack.label || "返回"}
+              >
+                <IpArrowLeft size={18} />
+              </button>
+            )}
+            <div className={`apc-brand-slot${isDetailMode ? " is-yielded" : ""}`} aria-hidden={isDetailMode || undefined}>
+              <PlatformBrandDropdown current="heika_apps" directSwitch />
+            </div>
+            {detailTitle && (
+              <div className={`apc-header-detail-title${detailTitle.visible ? " is-visible" : ""}`}>
+                <AppImage
+                  src={detailTitle.iconUrl}
+                  alt=""
+                  squircle
+                  fallbackSize={12}
+                  style={{ width: 24, height: 24, borderRadius: 6, objectFit: "cover", flexShrink: 0 }}
+                />
+                <strong>{detailTitle.name}</strong>
+              </div>
+            )}
             <nav className="apps-desktop-nav" aria-label="应用中心导航">
               {navItems.map((item) => {
                 const active = item.exact
@@ -153,23 +198,29 @@ export default function AppsShell({
               <IpPlus size={15} />
               <span>发布</span>
             </Link>
-            <button
-              type="button"
-              className="apc-icon-btn apc-mobile-only"
-              onClick={() => setCollectionsOpen(true)}
-              aria-label="装机清单与收藏夹"
-            >
-              <IpBookmark size={17} />
-            </button>
-            <button
-              type="button"
-              className="apc-icon-btn apc-desktop-only"
-              onClick={() => setCollectionsOpen(true)}
-              aria-label="装机清单与收藏夹"
-              title="装机清单与收藏夹"
-            >
-              <IpBookmark size={17} />
-            </button>
+            {detailMoreMenu ? (
+              detailMoreMenu
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="apc-icon-btn apc-mobile-only"
+                  onClick={() => setCollectionsOpen(true)}
+                  aria-label="装机清单与收藏夹"
+                >
+                  <IpBookmark size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="apc-icon-btn apc-desktop-only"
+                  onClick={() => setCollectionsOpen(true)}
+                  aria-label="装机清单与收藏夹"
+                  title="装机清单与收藏夹"
+                >
+                  <IpBookmark size={17} />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -213,7 +264,7 @@ export default function AppsShell({
         </div>
       )}
 
-      {showBottomNav && (
+      {effectiveShowBottomNav && (
         <nav className="apc-bottom-nav" aria-label="底部导航">
           <span
             className="apc-nav-lens"

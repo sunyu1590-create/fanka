@@ -6,7 +6,11 @@ import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.heikaSharedAppIcon
 import com.heika.nativeapp.ui.heikaSharedAppText
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.zIndex
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -92,32 +96,29 @@ fun AppsAcquisitionsScreen(
     val favList = state.data?.favorites.orEmpty()
     val hostedCount = acqList.count { it.channelType == "heika_hosted" }
 
+    val acqListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val statusBarTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val acqScrolled by remember(acqListState) {
+        androidx.compose.runtime.derivedStateOf {
+            acqListState.firstVisibleItemIndex > 0 || acqListState.firstVisibleItemScrollOffset > 28
+        }
+    }
+
     Box(
         modifier = Modifier
-            .fillMaxSize().statusBarsPadding()
+            .fillMaxSize()
             .background(p.bg),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-        // 顶部固定液态玻璃壳（不随内容滚动）
-        AppsShellHeader(
-            hazeState = hazeState,
-            showSearchButton = true,
-            onSearch = onOpenDiscover,
-            onPublish = onOpenPublish,
-            onOpenCollections = { viewModel.openCollections() },
-            onBackToMain = onBackToMain,
-            onOpenMall = onOpenMall,
-        )
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .hazeSource(hazeState),
         ) {
             LazyColumn(
+                state = acqListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = 8.dp,
+                    top = statusBarTop + 60.dp,
                     bottom = rememberAppsBottomContentPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -261,30 +262,6 @@ fun AppsAcquisitionsScreen(
                                 if (expanded) {
                                     if (report.subtitle.isNotBlank()) {
                                         Text(report.subtitle, color = p.ink2, fontSize = 12.sp)
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = p.surface2,
-                                            border = BorderStroke(0.6.dp, p.lineStrong),
-                                            modifier = Modifier.clickable {
-                                                val summary = "【${report.monthLabel} 黑卡应用生态足迹】本月获取 ${report.monthlyAcquisitions} 款应用，撰写 ${report.monthlyReviews} 篇结构化评测，已解锁 +${report.earnedPotentialCoins} 黑卡币奖励。"
-                                                clipboard.setText(AnnotatedString(summary))
-                                                HeikaNoticeBus.show("已复制生态足迹卡片")
-                                            },
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                Icon(HeikaIcons.Copy, contentDescription = null, tint = p.ink2, modifier = Modifier.size(12.dp))
-                                                Text("复制卡片", color = p.ink, fontSize = 11.sp)
-                                            }
-                                        }
                                     }
                                     HorizontalDivider(color = p.line, thickness = 0.5.dp)
                                     Row(modifier = Modifier.fillMaxWidth()) {
@@ -641,7 +618,23 @@ fun AppsAcquisitionsScreen(
             }
         }
 
-        }
+        com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop(
+            hazeState = hazeState,
+            visible = acqScrolled,
+            baseColor = p.bg,
+            height = statusBarTop + 76.dp,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1f),
+        )
+        AppsShellHeader(
+            hazeState = hazeState,
+            showSearchButton = true,
+            onSearch = onOpenDiscover,
+            onPublish = onOpenPublish,
+            onOpenCollections = { viewModel.openCollections() },
+            onBackToMain = onBackToMain,
+            onOpenMall = onOpenMall,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().zIndex(2f),
+        )
 
         if (state.collectionsOpen) {
             AppsCollectionsDialog(

@@ -807,7 +807,7 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
                     AboutAction(icon = HeikaIcons.Download, title = "下载黑卡 App", subtitle = "打开网页下载页，获取安卓安装包", onClick = { updateViewModel.openDownloadPage() })
                 }
             }
-            item { ReleaseSection(version.second, historyExpanded) { historyExpanded = !historyExpanded } }
+            item { ReleaseSection(version.first, version.second, historyExpanded) { historyExpanded = !historyExpanded } }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.group)).background(MaterialTheme.colorScheme.surface)) {
                     AboutAction(HeikaIcons.Comment, "意见反馈", "告诉我们问题或建议", onFeedback)
@@ -862,11 +862,11 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
     }
 }
 
-@Composable private fun ReleaseSection(currentBuild: Long, historyExpanded: Boolean, onToggleHistory: () -> Unit) {
+@Composable private fun ReleaseSection(currentVersionName: String, currentBuild: Long, historyExpanded: Boolean, onToggleHistory: () -> Unit) {
     val current = nativeReleases.firstOrNull { it.build == currentBuild }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.group)).background(MaterialTheme.colorScheme.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("版本更新", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        if (current == null) Text("当前版本 ${BuildConfig.VERSION_NAME} · 构建 $currentBuild", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        if (current == null) Text("当前版本 ${currentVersionName.ifBlank { BuildConfig.VERSION_NAME }} · 构建 $currentBuild", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         else ReleaseRow(current, true)
         TextButton(onClick = onToggleHistory) { Text(if (historyExpanded) "收起历史更新" else "查看历史更新") }
         AnimatedVisibility(historyExpanded, enter = fadeIn(tween(220)) + expandVertically(tween(220)), exit = fadeOut(tween(180)) + shrinkVertically(tween(180))) {

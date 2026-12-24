@@ -6,22 +6,71 @@ import { normalizeCampaignConfig } from "@/lib/apps-monthly-campaign";
 import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
 import { getAppPlatformSettings } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
+import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
 
 export const dynamic = "force-dynamic";
+
+async function notifyAppOwnerInbox(
+  admin: ReturnType<typeof adminClient>,
+  appId: string,
+  actorId: string,
+  opts: { title: string; body: string; actionLabel?: string; actionUrl?: string },
+) {
+  try {
+    const { data: appRow } = await admin.from("apps").select("slug,owner_user_id").eq("id", appId).maybeSingle();
+    if (!appRow?.owner_user_id) return;
+    await dispatchUserInboxNotice(admin, {
+      userId: String(appRow.owner_user_id),
+      actorId,
+      title: opts.title,
+      body: opts.body,
+      actionLabel: opts.actionLabel ?? "查看应用",
+      actionUrl: opts.actionUrl ?? (appRow.slug ? `/apps/${appRow.slug}` : "/apps/developer"),
+    });
+  } catch (err) {
+    console.warn("[admin/apps] inbox notice skipped", err instanceof Error ? err.message : err);
+  }
+}
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
     await requirePermission(req, "content.read");
     const admin = adminClient();
+    const fetchAllApps = async () => {
+      const pageSize = 500;
+      const rows: Array<{
+        id: string;
+        slug: string;
+        status: string;
+        featured: boolean;
+        pricing_type: string;
+        acquisition_count: number;
+        created_at: string;
+        public_revision_id: string | null;
+      }> = [];
+      for (let from = 0; from < 3000; from += pageSize) {
+        const { data, error } = await admin
+          .from("apps")
+          .select("id,slug,status,featured,pricing_type,acquisition_count,created_at,public_revision_id")
+          .order("updated_at", { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (error) return { data: rows, error };
+        const batch = (data || []) as typeof rows;
+        rows.push(...batch);
+        if (batch.length < pageSize) break;
+      }
+      return { data: rows, error: null };
+    };
+
     const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews, verifyReqRow, monthlyCampaignRes] = await Promise.all([
-      admin.from("app_revisions").select("*,apps!app_revisions_app_id_fkey(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(50),
-      admin.from("apps").select("id,slug,status,featured,pricing_type,acquisition_count,created_at,public_revision_id").order("updated_at", { ascending: false }).limit(60),
+      admin.from("app_revisions").select("*,apps!app_revisions_app_id_fkey(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(100),
+      fetchAllApps(),
       admin.from("app_home_sections").select("*").order("sort_order"),
       getAppPlatformSettings(),
       admin.from("app_reports").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(40),
       admin.from("app_audit_events").select("*").order("created_at", { ascending: false }).limit(40),
       admin.from("app_files").select("id,app_id,file_name,size_bytes,sha256,scan_status,scan_summary,created_at").in("scan_status", ["pending", "quarantined"]).eq("recalled", false).order("created_at", { ascending: false }).limit(40),
-      admin.from("developers").select("id,slug,display_name,verified,status,created_at").order("created_at", { ascending: false }).limit(60),
+      admin.from("developers").select("id,slug,display_name,verified,status,created_at").order("created_at", { ascending: false }).limit(200),
       admin.from("app_reviews").select("id,app_id,rating,body,status,created_at,profiles(nickname)").order("created_at", { ascending: false }).limit(30),
       admin.from("app_platform_settings").select("value").eq("key", "dev_verify_requests").maybeSingle(),
       admin.from("app_platform_settings").select("value").eq("key", "apps_monthly_campaign").maybeSingle(),
@@ -87,14 +136,19 @@ export async function GET(req: NextRequest) {
     }
 
     const allAppIds = (allApps.data || []).map((a) => String(a.id)).filter(Boolean);
-    const { data: catalogRevs } = allAppIds.length
-      ? await admin.from("app_revisions").select("app_id,name,icon_url").in("app_id", allAppIds).order("revision_number", { ascending: false })
-      : { data: [] };
     const catalogMetaMap = new Map<string, { name: string; icon_url: string | null }>();
-    for (const rv of catalogRevs || []) {
-      const aid = String(rv.app_id || "");
-      if (aid && !catalogMetaMap.has(aid)) {
-        catalogMetaMap.set(aid, { name: String(rv.name || ""), icon_url: rv.icon_url ? String(rv.icon_url) : null });
+    for (let i = 0; i < allAppIds.length; i += 150) {
+      const chunk = allAppIds.slice(i, i + 150);
+      const { data: catalogRevs } = await admin
+        .from("app_revisions")
+        .select("app_id,name,icon_url")
+        .in("app_id", chunk)
+        .order("revision_number", { ascending: false });
+      for (const rv of catalogRevs || []) {
+        const aid = String(rv.app_id || "");
+        if (aid && !catalogMetaMap.has(aid)) {
+          catalogMetaMap.set(aid, { name: String(rv.name || ""), icon_url: rv.icon_url ? String(rv.icon_url) : null });
+        }
       }
     }
 
@@ -179,6 +233,16 @@ export async function PATCH(req: NextRequest) {
             customNote: Number(revInfo.revision_number || 1) > 1 ? `修订 #${revInfo.revision_number} 已上架` : null,
           });
         }
+        if (appInfo?.owner_user_id) {
+          await dispatchUserInboxNotice(admin, {
+            userId: String(appInfo.owner_user_id),
+            actorId: user.id,
+            title: `应用审核通过：《${String(revInfo.name || appInfo.slug).slice(0, 40)}》已上架`,
+            body: `你提交的应用《${String(revInfo.name || appInfo.slug)}》（修订 #${revInfo.revision_number || 1}）已通过审核并正式上架 HEIKA APPS 应用中心。${note ? `\n\n审核备注：${note}` : ""}`,
+            actionLabel: "查看应用",
+            actionUrl: appInfo.slug ? `/apps/${appInfo.slug}` : "/apps/developer",
+          });
+        }
         const sourcePostId = (appInfo as { source_post_id?: string | null } | null)?.source_post_id;
         if (appInfo?.owner_user_id && sourcePostId) {
           try {
@@ -218,6 +282,10 @@ export async function PATCH(req: NextRequest) {
         const { data: revInfo } = await admin.from("app_revisions").select("app_id,name,revision_number").eq("id", revisionId).maybeSingle();
         if (revInfo?.app_id) {
           await admin.from("apps").update({ deleted_at: null, status: "published", updated_at: new Date().toISOString() }).eq("id", revInfo.app_id);
+          await notifyAppOwnerInbox(admin, String(revInfo.app_id), user.id, {
+            title: `应用审核通过：《${String(revInfo.name || "你的应用").slice(0, 40)}》已上架`,
+            body: `你提交的应用《${String(revInfo.name || "你的应用")}》（修订 #${revInfo.revision_number || 1}）已通过审核并正式上架 HEIKA APPS 应用中心。${note ? `\n\n审核备注：${note}` : ""}`,
+          });
         }
         approvedIds.push(revisionId);
       }
@@ -259,6 +327,12 @@ export async function PATCH(req: NextRequest) {
         action: "revision_rejected",
         reason,
       });
+      await notifyAppOwnerInbox(admin, String(rev.app_id), user.id, {
+        title: `应用审核未通过（修订 #${rev.revision_number || 1}）`,
+        body: `你提交的应用审核未通过，请根据以下说明修改后重新提交。\n\n驳回原因：${reason}`,
+        actionLabel: "去修改",
+        actionUrl: "/apps/developer",
+      });
       return { rejected: true, revisionId };
     }
 
@@ -273,6 +347,12 @@ export async function PATCH(req: NextRequest) {
         target_id: appId,
         action: "emergency_takedown",
         reason,
+      });
+      await notifyAppOwnerInbox(admin, appId, user.id, {
+        title: "应用下架处置通知",
+        body: `你在应用中心发布的应用已被管理员下架处理。\n\n下架原因：${reason}\n\n如有异议，可在「设置 · 帮助与反馈」中提交申诉。`,
+        actionLabel: "去申诉",
+        actionUrl: "/?settings=feedback",
       });
       return { suspended: true, appId };
     }
@@ -397,6 +477,10 @@ export async function PATCH(req: NextRequest) {
         action: "app_restored",
         reason,
       });
+      await notifyAppOwnerInbox(admin, appId, user.id, {
+        title: "应用已恢复上架",
+        body: `你在应用中心发布的应用已复核通过并恢复上架。\n\n恢复说明：${reason}`,
+      });
       return { appId, status: nextStatus };
     }
 
@@ -476,6 +560,12 @@ export async function PATCH(req: NextRequest) {
         action: "revision_changes_requested",
         reason,
       });
+      await notifyAppOwnerInbox(admin, String(rev.app_id), user.id, {
+        title: "应用审核需补充修改",
+        body: `审核员对你的应用提交了修改建议，请按建议调整后重新提交。\n\n修改建议：${reason}`,
+        actionLabel: "去修改",
+        actionUrl: "/apps/developer",
+      });
       return { changesRequested: true, revisionId };
     }
 
@@ -549,6 +639,12 @@ export async function PATCH(req: NextRequest) {
         action: "emergency_recall",
         reason,
       });
+      await notifyAppOwnerInbox(admin, appId, user.id, {
+        title: `应用安全召回通知：《${appName.slice(0, 40)}》`,
+        body: `你的应用《${appName}》因安全风险已被管理员触发紧急召回并暂停分发。\n\n召回原因：${reason}`,
+        actionLabel: "开发者后台",
+        actionUrl: "/apps/developer",
+      });
       invalidateCachePrefix("unified_search:");
       return { recalled: true, appId, appName };
     }
@@ -585,6 +681,14 @@ export async function PATCH(req: NextRequest) {
         reason: note,
       });
       await notifyTransferEvent(admin, tr.to_user_id, user.id, tr.app_id, `权属认领申请未通过核验：${note}`);
+      await dispatchUserInboxNotice(admin, {
+        userId: String(tr.to_user_id),
+        actorId: user.id,
+        title: "应用权属认领结果通知",
+        body: `你提交的应用权属认领/转让申请未通过管理员核验。\n\n核验说明：${note}`,
+        actionLabel: "开发者后台",
+        actionUrl: "/apps/developer",
+      });
       return { rejected: true, transferId };
     }
 
@@ -628,6 +732,16 @@ export async function PATCH(req: NextRequest) {
           developerId,
           decision === "approve" ? "你的开发者官方认证申请已通过" : `开发者官方认证申请未通过：${note}`,
         );
+        await dispatchUserInboxNotice(admin, {
+          userId: targetUserId,
+          actorId: user.id,
+          title: decision === "approve" ? "开发者官方认证已通过" : "开发者官方认证未通过",
+          body: decision === "approve"
+            ? `恭喜！你的开发者官方认证已通过审核，认证标识已自动展示在开发者主页与应用详情页。`
+            : `你的开发者官方认证申请未通过审核。\n\n审核说明：${note}`,
+          actionLabel: "开发者后台",
+          actionUrl: "/apps/developer",
+        });
       }
       return { developerId, status: decision === "approve" ? "approved" : "rejected" };
     }
