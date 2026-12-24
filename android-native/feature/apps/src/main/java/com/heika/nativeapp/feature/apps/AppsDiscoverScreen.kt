@@ -546,145 +546,7 @@ fun AppsDiscoverScreen(
                     }
                 }
 
-                // 表层单行横向高频快筛条
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    item {
-                        val active = "android" in state.platforms
-                        val cnt = state.facets.platform["android"]
-                        QuickFilterChip(
-                            label = if (cnt != null) "适配 Android $cnt" else "适配 Android",
-                            active = active,
-                            onClick = { viewModel.togglePlatform("android") },
-                        )
-                    }
-                    item {
-                        QuickFilterChip(
-                            label = if (state.facets.openSource > 0) "开源 ${state.facets.openSource}" else "开源",
-                            active = state.openSource,
-                            onClick = { viewModel.toggleOpenSource() },
-                        )
-                    }
-                    item {
-                        val active = "web_app" in state.channels
-                        val cnt = state.facets.channel["web_app"]
-                        QuickFilterChip(
-                            label = if (cnt != null) "即开即用 $cnt" else "即开即用",
-                            active = active,
-                            onClick = { viewModel.toggleChannel("web_app") },
-                        )
-                    }
-                    item {
-                        val active = state.pricing == "free"
-                        val cnt = state.facets.pricing["free"]
-                        QuickFilterChip(
-                            label = if (cnt != null) "免费 $cnt" else "免费",
-                            active = active,
-                            onClick = { viewModel.toggleFreeOnly() },
-                        )
-                    }
-                    item {
-                        QuickFilterChip(
-                            label = activeCategoryName?.let { "分类：$it" } ?: "全部分类 ▾",
-                            active = state.category != "all",
-                            onClick = { viewModel.setFilterSheetOpen(true) },
-                        )
-                    }
-                    items(state.savedPresets, key = { it.id }) { preset ->
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = p.surface,
-                            border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.35f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    "★ ${preset.label}",
-                                    color = p.gold,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.clickable { viewModel.applyPreset(preset) },
-                                )
-                                Icon(
-                                    HeikaIcons.Close,
-                                    contentDescription = "删除预设",
-                                    tint = p.ink3,
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clickable { viewModel.deletePreset(preset.id) },
-                                )
-                            }
-                        }
-                    }
-                    if (state.activeFilterCount > 0) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = p.gold.copy(alpha = 0.1f),
-                                border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.4f)),
-                                modifier = Modifier.clickable { viewModel.saveCurrentPreset() },
-                            ) {
-                                Text(
-                                    "+ 存为常用",
-                                    color = p.gold,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 已选筛选条件外露条（可单删或一键清空）
-                if (state.activeFilterCount > 0) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (state.category != "all") {
-                            item {
-                                ActiveConditionChip(activeCategoryName ?: state.category) { viewModel.selectCategory("all") }
-                            }
-                        }
-                        if (state.pricing != "all") {
-                            val prLabel = when (state.pricing) {
-                                "free" -> "免费"
-                                "freemium" -> "免费+增值"
-                                else -> "付费"
-                            }
-                            item {
-                                ActiveConditionChip(prLabel) { viewModel.selectPricing("all") }
-                            }
-                        }
-                        if (state.openSource) {
-                            item { ActiveConditionChip("仅看开源") { viewModel.toggleOpenSource() } }
-                        }
-                        items(state.platforms.toList(), key = { "plat:$it" }) { plat ->
-                            val lbl = ANDROID_PLATFORM_OPTIONS.firstOrNull { it.first == plat }?.second ?: plat
-                            ActiveConditionChip(lbl) { viewModel.togglePlatform(plat) }
-                        }
-                        items(state.channels.toList(), key = { "ch:$it" }) { ch ->
-                            val lbl = ANDROID_CHANNEL_OPTIONS.firstOrNull { it.first == ch }?.second ?: ch
-                            ActiveConditionChip(lbl) { viewModel.toggleChannel(ch) }
-                        }
-                        item {
-                            Text(
-                                "清空筛选",
-                                color = p.ink3,
-                                fontSize = 11.5.sp,
-                                modifier = Modifier
-                                    .clickable { viewModel.clearFiltersOnly() }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-
-                // 排序 Tab + 计数 + 视图切换
+                // 排序 Tab + 计数 + 视图切换（与顶部品牌栏、搜索筛选一起保留固定；底下的分类与快筛芯片随信息流划走）
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -760,6 +622,157 @@ fun AppsDiscoverScreen(
                 }
             }
 
+            // 分类与快筛芯片条（列表视图放进 LazyColumn 顶部随信息流划走；蜂窝视图保留在画布上方）
+            val quickFilterStrips: @Composable () -> Unit = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 4.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item {
+                            val active = "android" in state.platforms
+                            val cnt = state.facets.platform["android"]
+                            QuickFilterChip(
+                                label = if (cnt != null) "适配 Android $cnt" else "适配 Android",
+                                active = active,
+                                onClick = { viewModel.togglePlatform("android") },
+                            )
+                        }
+                        item {
+                            QuickFilterChip(
+                                label = if (state.facets.openSource > 0) "开源 ${state.facets.openSource}" else "开源",
+                                active = state.openSource,
+                                onClick = { viewModel.toggleOpenSource() },
+                            )
+                        }
+                        item {
+                            val active = "web_app" in state.channels
+                            val cnt = state.facets.channel["web_app"]
+                            QuickFilterChip(
+                                label = if (cnt != null) "即开即用 $cnt" else "即开即用",
+                                active = active,
+                                onClick = { viewModel.toggleChannel("web_app") },
+                            )
+                        }
+                        item {
+                            val active = state.pricing == "free"
+                            val cnt = state.facets.pricing["free"]
+                            QuickFilterChip(
+                                label = if (cnt != null) "免费 $cnt" else "免费",
+                                active = active,
+                                onClick = { viewModel.toggleFreeOnly() },
+                            )
+                        }
+                        item {
+                            QuickFilterChip(
+                                label = activeCategoryName?.let { "分类：$it" } ?: "全部分类 ▾",
+                                active = state.category != "all",
+                                onClick = { viewModel.setFilterSheetOpen(true) },
+                            )
+                        }
+                        items(state.savedPresets, key = { it.id }) { preset ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = p.surface,
+                                border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.35f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        "★ ${preset.label}",
+                                        color = p.gold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.clickable { viewModel.applyPreset(preset) },
+                                    )
+                                    Icon(
+                                        HeikaIcons.Close,
+                                        contentDescription = "删除预设",
+                                        tint = p.ink3,
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clickable { viewModel.deletePreset(preset.id) },
+                                    )
+                                }
+                            }
+                        }
+                        if (state.activeFilterCount > 0) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = p.gold.copy(alpha = 0.1f),
+                                    border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.4f)),
+                                    modifier = Modifier.clickable { viewModel.saveCurrentPreset() },
+                                ) {
+                                    Text(
+                                        "+ 存为常用",
+                                        color = p.gold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.activeFilterCount > 0) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (state.category != "all") {
+                                item {
+                                    ActiveConditionChip(activeCategoryName ?: state.category) { viewModel.selectCategory("all") }
+                                }
+                            }
+                            if (state.pricing != "all") {
+                                val prLabel = when (state.pricing) {
+                                    "free" -> "免费"
+                                    "freemium" -> "免费+增值"
+                                    else -> "付费"
+                                }
+                                item {
+                                    ActiveConditionChip(prLabel) { viewModel.selectPricing("all") }
+                                }
+                            }
+                            if (state.openSource) {
+                                item { ActiveConditionChip("仅看开源") { viewModel.toggleOpenSource() } }
+                            }
+                            items(state.platforms.toList(), key = { "plat:$it" }) { plat ->
+                                val lbl = ANDROID_PLATFORM_OPTIONS.firstOrNull { it.first == plat }?.second ?: plat
+                                ActiveConditionChip(lbl) { viewModel.togglePlatform(plat) }
+                            }
+                            items(state.channels.toList(), key = { "ch:$it" }) { ch ->
+                                val lbl = ANDROID_CHANNEL_OPTIONS.firstOrNull { it.first == ch }?.second ?: ch
+                                ActiveConditionChip(lbl) { viewModel.toggleChannel(ch) }
+                            }
+                            item {
+                                Text(
+                                    "清空筛选",
+                                    color = p.ink3,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier
+                                        .clickable { viewModel.clearFiltersOnly() }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.viewMode == "card" && !state.loading && state.error == null && state.items.isNotEmpty()) {
+                quickFilterStrips()
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -805,11 +818,14 @@ fun AppsDiscoverScreen(
                         state = discoverListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            top = 2.dp,
+                            top = 0.dp,
                             bottom = rememberAppsBottomContentPadding(),
                         ),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
+                        item(key = "discover-quick-filters") {
+                            quickFilterStrips()
+                        }
                         when {
                             state.loading -> items(6) {
                                 Row(

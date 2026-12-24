@@ -353,18 +353,16 @@
   padding: 0 16px 20px;
 }
 .apc-cat-row {
-  position: sticky;
-  top: 52px;
-  z-index: 30;
+  position: relative;
+  top: auto;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 44px;
   margin: 0 -16px 4px;
   padding: 0 12px 0 16px;
-  background: var(--apps-nav-bg);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+  background: transparent;
 }
 .apc-cat-track {
   flex: 1;
@@ -2271,7 +2269,8 @@
     border-bottom: 0.5px solid var(--apps-line);
   }
   .heika-apps-shell .apc-cat-row {
-    top: 60px;
+    position: relative;
+    top: auto;
     margin: 0 0 8px;
     padding: 4px 8px;
     border-radius: 12px;
@@ -3057,6 +3056,12 @@
   .apc-discover-sticky {
     top: 60px;
   }
+}
+.apc-discover-scroll-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 2px 0 4px;
 }
 .apc-search-row,
 .apc-quick-strip,

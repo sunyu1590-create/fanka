@@ -254,6 +254,7 @@ fun Modifier.heikaSharedAppIcon(
                 boundsSpec
             },
             clipInOverlayDuringTransition = clip,
+            zIndexInOverlay = 1.2f,
         )
     }
 }

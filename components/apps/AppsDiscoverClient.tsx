@@ -792,7 +792,74 @@ export default function AppsDiscoverClient() {
             </div>
           )}
 
-          {/* 表层单行横向高频快筛条 */}
+          <div className="apc-sort-row">
+            <div className="apc-sort-tabs" role="tablist" aria-label="排序方式">
+              {sortOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={sort === opt.value}
+                  className={`apc-sort-tab${sort === opt.value ? " active" : ""}`}
+                  onClick={() => {
+                    setSort(opt.value);
+                    setPage(1);
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="apc-sort-meta">
+              <span>共 {total} 款</span>
+              <div className="apc-view-toggle" role="group" aria-label="视图切换">
+                <button
+                  type="button"
+                  className={viewMode === "list" ? "active" : ""}
+                  onClick={() => {
+                    setViewMode("list");
+                    try {
+                      localStorage.setItem("heika-apps-discover-view-v1", "list");
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                  aria-pressed={viewMode === "list"}
+                  aria-label="列表视图"
+                >
+                  <IpList size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={viewMode === "card" ? "active" : ""}
+                  onClick={() => {
+                    setViewMode("card");
+                    try {
+                      localStorage.setItem("heika-apps-discover-view-v1", "card");
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                  aria-pressed={viewMode === "card"}
+                  aria-label="蜂窝流体视图"
+                >
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <circle cx="8" cy="8" r="2.1" />
+                    <circle cx="8" cy="3" r="1.5" opacity="0.88" />
+                    <circle cx="12.3" cy="5.5" r="1.5" opacity="0.88" />
+                    <circle cx="12.3" cy="10.5" r="1.5" opacity="0.88" />
+                    <circle cx="8" cy="13" r="1.5" opacity="0.88" />
+                    <circle cx="3.7" cy="10.5" r="1.5" opacity="0.88" />
+                    <circle cx="3.7" cy="5.5" r="1.5" opacity="0.88" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 分类与高频快筛条：放在吸顶区下方，随信息流自然上滑划走 */}
+        <div className="apc-discover-scroll-filters">
           <div className="apc-quick-strip" role="region" aria-label="快捷筛选">
             {localPlatform && (
               <button
@@ -875,71 +942,6 @@ export default function AppsDiscoverClient() {
               </button>
             </div>
           )}
-
-          <div className="apc-sort-row">
-            <div className="apc-sort-tabs" role="tablist" aria-label="排序方式">
-              {sortOptions.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={sort === opt.value}
-                  className={`apc-sort-tab${sort === opt.value ? " active" : ""}`}
-                  onClick={() => {
-                    setSort(opt.value);
-                    setPage(1);
-                  }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <div className="apc-sort-meta">
-              <span>共 {total} 款</span>
-              <div className="apc-view-toggle" role="group" aria-label="视图切换">
-                <button
-                  type="button"
-                  className={viewMode === "list" ? "active" : ""}
-                  onClick={() => {
-                    setViewMode("list");
-                    try {
-                      localStorage.setItem("heika-apps-discover-view-v1", "list");
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                  aria-pressed={viewMode === "list"}
-                  aria-label="列表视图"
-                >
-                  <IpList size={15} />
-                </button>
-                <button
-                  type="button"
-                  className={viewMode === "card" ? "active" : ""}
-                  onClick={() => {
-                    setViewMode("card");
-                    try {
-                      localStorage.setItem("heika-apps-discover-view-v1", "card");
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                  aria-pressed={viewMode === "card"}
-                  aria-label="蜂窝流体视图"
-                >
-                  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <circle cx="8" cy="8" r="2.1" />
-                    <circle cx="8" cy="3" r="1.5" opacity="0.88" />
-                    <circle cx="12.3" cy="5.5" r="1.5" opacity="0.88" />
-                    <circle cx="12.3" cy="10.5" r="1.5" opacity="0.88" />
-                    <circle cx="8" cy="13" r="1.5" opacity="0.88" />
-                    <circle cx="3.7" cy="10.5" r="1.5" opacity="0.88" />
-                    <circle cx="3.7" cy="5.5" r="1.5" opacity="0.88" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
 
         {discoverNotice && (

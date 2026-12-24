@@ -172,59 +172,6 @@ fun AppsHomeScreen(
             onOpenMall = onOpenMall,
         )
 
-        // 固定分类 Tab + 筛选入口：只固定在原位置，不随列表滚动
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val tabs = remember(state.categories) { listOf("all" to "推荐") + state.categories.map { it.slug to it.name } }
-            LazyRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                items(tabs, key = { it.first }) { (slug, label) ->
-                    val active = state.activeCategory == slug
-                    Column(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .clickable { viewModel.selectCategory(slug) },
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (active) p.ink else p.ink2,
-                            fontSize = 14.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(5.dp))
-                        Box(
-                            Modifier
-                                .width(16.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(if (active) p.gold else Color.Transparent),
-                        )
-                    }
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(p.surface)
-                    .clickable { onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = p.ink, modifier = Modifier.size(17.dp))
-            }
-        }
-
         // 未登录访客每日限额提醒条
         val guestQuota = state.guestQuota
         var guestBannerDismissed by remember { mutableStateOf(false) }
@@ -262,7 +209,7 @@ fun AppsHomeScreen(
             }
         }
 
-        // 仅下方内容区域随滑动滚动
+        // 仅下方内容区域随滑动滚动（分类 Tab 随信息流一起上滑划走，顶部品牌栏保留固定）
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -277,11 +224,65 @@ fun AppsHomeScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = 6.dp,
+                    top = 0.dp,
                     bottom = rememberAppsBottomContentPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // 分类 Tab + 筛选入口：放在信息流顶部，向上滑动时随信息流划走
+                item(key = "home-category-bar") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val tabs = remember(state.categories) { listOf("all" to "推荐") + state.categories.map { it.slug to it.name } }
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            items(tabs, key = { it.first }) { (slug, label) ->
+                                val active = state.activeCategory == slug
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .clickable { viewModel.selectCategory(slug) },
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) p.ink else p.ink2,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                    Spacer(Modifier.height(5.dp))
+                                    Box(
+                                        Modifier
+                                            .width(16.dp)
+                                            .height(2.dp)
+                                            .clip(RoundedCornerShape(1.dp))
+                                            .background(if (active) p.gold else Color.Transparent),
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(p.surface)
+                                .clickable { onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = p.ink, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                }
                 // 加载 / 错误 / 维护状态
                 when {
                     !state.enabled -> item {

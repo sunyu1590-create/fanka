@@ -461,9 +461,7 @@ fun HeikaNativeApp(
                         val prev = lastRoute.orEmpty()
                         val isAppsTabPair = isAppsTabRoute(prev) && isAppsTabRoute(nextRoute)
                         val isMainTabPair = prev in mainTabRoutes && nextRoute in mainTabRoutes
-                        val isSharedPair = latestSharedEnabled &&
-                            (isSharedForwardTransition(prev, nextRoute) || isSharedPopTransition(prev, nextRoute))
-                        depthBlurActive = prev.isNotBlank() && prev != nextRoute && !isAppsTabPair && !isMainTabPair && !isSharedPair
+                        depthBlurActive = prev.isNotBlank() && prev != nextRoute && !isAppsTabPair && !isMainTabPair
                         lastRoute = nextRoute
                     }
                     nav.addOnDestinationChangedListener(listener)
@@ -490,11 +488,8 @@ fun HeikaNativeApp(
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
-                        } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
-                            // 目标页背景先落位，剩下的连续感交给共享元素；快速淡入避免和飞行抢注意力。
-                            fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (useDepthPush) {
-                            // 全局定稿参数：508ms · 阻尼 0.93 · 退让 4% · 压暗 16% · 透明提前 15% · 圆角跟随
+                            // 全量统一 iOS 深度推进（与 Shared Element 连贯动效分层并存：骨架右推 + 图标/标题在 overlay 飞跃）
                             slideInHorizontally(tween(depthDurationMs, easing = depthEasing)) { it } +
                                 fadeIn(tween((depthDurationMs * (1f - com.heika.nativeapp.ui.HeikaFinalPushTokens.FADE_LEAD)).toInt(), easing = depthEasing))
                         } else {
@@ -508,11 +503,8 @@ fun HeikaNativeApp(
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
-                        } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
-                            // 源页只做柔和淡出且时长覆盖弹簧飞行，避免提前消失或位移和飞行的元素打架。
-                            fadeOut(tween(navSpatialMs, easing = HeikaMotion.spatialEasing))
                         } else if (useDepthPush) {
-                            // 原界面视差左退 + 景深微缩 + 轻微压暗（受动效工作台 Beta 实时参数控制）
+                            // 原界面视差左退 + 景深微缩 + 轻微压暗（与共享元素并存）
                             slideOutHorizontally(tween(depthDurationMs, easing = depthEasing)) { -(it * 0.24f).toInt() } +
                                 scaleOut(tween(depthDurationMs, easing = depthEasing), targetScale = depthRetreatScale) +
                                 fadeOut(tween(depthDurationMs, easing = depthEasing), targetAlpha = depthRetreatAlpha)
@@ -526,8 +518,6 @@ fun HeikaNativeApp(
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
-                            fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
-                        } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         } else if (useDepthPush) {
                             // 返回时原界面从左侧视差回位 + 景深放大还原
@@ -544,8 +534,6 @@ fun HeikaNativeApp(
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
-                            fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                        } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (useDepthPush) {
                             // 返回时顶层页面向右滑出
