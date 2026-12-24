@@ -2,6 +2,7 @@ package com.heika.nativeapp.feature.apps
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,8 +14,11 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.PlatformTextStyle
@@ -24,7 +28,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.launch
@@ -1425,6 +1432,64 @@ private fun buildHexSpiralCoords(count: Int): List<Pair<Int, Int>> {
     return result
 }
 
+/**
+ * 基于 blakesanie/React-Bubble-UI 三区同心圆角矩形距离场 + 边缘向心压缩算法：
+ * Center（满尺寸呼吸间距）→ Fringe（线性平滑缩放）→ Outer（向心回折收拢），正圆气泡绝不互相压盖。
+ */
+private data class BubbleTransform(
+    val x: Float,
+    val y: Float,
+    val scale: Float,
+    val alpha: Float,
+)
+
+private fun solveReactBubbleTransform(
+    rawX: Float,
+    rawY: Float,
+    centerX: Float,
+    centerY: Float,
+    xRadius: Float,
+    yRadius: Float,
+    cornerRadius: Float,
+    fringeWidth: Float,
+    minScale: Float = 0.42f,
+): BubbleTransform {
+    val dx = rawX - centerX
+    val dy = rawY - centerY
+    val ax = abs(dx)
+    val ay = abs(dy)
+    val innerX = (xRadius - cornerRadius).coerceAtLeast(0f)
+    val innerY = (yRadius - cornerRadius).coerceAtLeast(0f)
+
+    // 有符号距离场：<=0 在中心满尺寸区，(0, fringeWidth) 在过渡缩放带，>=fringeWidth 在外缘收拢区
+    val distToEdge = if (ax > innerX && ay > innerY) {
+        hypot(ax - innerX, ay - innerY) - cornerRadius
+    } else {
+        max(ax - xRadius, ay - yRadius)
+    }
+
+    val t = (distToEdge / fringeWidth).coerceIn(0f, 1f)
+    val smooth = t * t * (3f - 2f * t)
+    val scale = 1f - (1f - minScale) * smooth
+    val alpha = (1f - 0.52f * smooth).coerceIn(0.45f, 1f)
+
+    // 边缘向心压缩回折（Boundary Compaction），让外圈缩小气泡向中心收拢呈现球面弧度
+    val radialDist = hypot(dx, dy)
+    val pull = if (radialDist > 1f && scale < 0.999f) {
+        val compact = (1f - scale) * 0.30f * min(radialDist, fringeWidth * 1.35f)
+        compact / radialDist
+    } else {
+        0f
+    }
+
+    return BubbleTransform(
+        x = rawX - dx * pull,
+        y = rawY - dy * pull,
+        scale = scale,
+        alpha = alpha,
+    )
+}
+
 @Composable
 private fun HoneycombAppsView(
     items: List<HeikaAppItem>,
@@ -1444,17 +1509,16 @@ private fun HoneycombAppsView(
     val scope = rememberCoroutineScope()
 
     val coords = remember(items.size) { buildHexSpiralCoords(items.size) }
-    val hexSpacingPx = with(density) { 74.dp.toPx() }
-    val baseIconDp = 58.dp
+    // 正圆气泡 62.dp + 14.dp 呼吸安全间距 = 76.dp 轴距，任何位置都不互相压盖
+    val baseIconDp = 62.dp
     val baseIconPx = with(density) { baseIconDp.toPx() }
+    val hexSpacingPx = with(density) { 76.dp.toPx() }
     val sqrt3 = remember { sqrt(3f) }
 
     val panX = remember { Animatable(0f) }
     val panY = remember { Animatable(0f) }
-    var zoom by remember { mutableFloatStateOf(1f) }
     var lastFocusedId by remember { mutableStateOf<String?>(null) }
 
-    // 算出所有图标的基准世界坐标 (wx, wy)
     val worldPositions = remember(coords, hexSpacingPx) {
         coords.map { (q, r) ->
             val wx = hexSpacingPx * (q + r * 0.5f)
@@ -1463,17 +1527,16 @@ private fun HoneycombAppsView(
         }
     }
     val maxWorldRadius = remember(worldPositions) {
-        (worldPositions.maxOfOrNull { (wx, wy) -> hypot(wx, wy) } ?: hexSpacingPx) + hexSpacingPx * 0.8f
+        (worldPositions.maxOfOrNull { (wx, wy) -> hypot(wx, wy) } ?: hexSpacingPx) + hexSpacingPx * 0.6f
     }
 
-    // 找出距离视口中心最近的聚焦应用
-    val focusedIndex = remember(items, worldPositions, panX.value, panY.value, zoom) {
+    val focusedIndex = remember(items, worldPositions, panX.value, panY.value) {
         if (items.isEmpty()) -1
         else {
             var bestIdx = 0
             var bestDist = Float.MAX_VALUE
-            val cx = -panX.value / zoom
-            val cy = -panY.value / zoom
+            val cx = -panX.value
+            val cy = -panY.value
             for (i in worldPositions.indices) {
                 val (wx, wy) = worldPositions[i]
                 val d = hypot(wx - cx, wy - cy)
@@ -1496,90 +1559,148 @@ private fun HoneycombAppsView(
     }
 
     // 拖拽接近外圈边缘时自动加载更多应用
-    LaunchedEffect(panX.value, panY.value, zoom, hasMore, loadingMore, maxWorldRadius) {
+    LaunchedEffect(panX.value, panY.value, hasMore, loadingMore, maxWorldRadius) {
         if (!hasMore || loadingMore) return@LaunchedEffect
-        val panDist = hypot(panX.value / zoom, panY.value / zoom)
-        if (panDist > maxWorldRadius * 0.55f) {
+        val panDist = hypot(panX.value, panY.value)
+        if (panDist > maxWorldRadius * 0.52f) {
             onLoadMore()
         }
     }
 
     BoxWithConstraints(
         modifier = modifier
+            .clipToBounds()
             .pointerInput(maxWorldRadius) {
-                detectTransformGestures { _, pan, gestureZoom, _ ->
-                    val nextZoom = (zoom * gestureZoom).coerceIn(0.65f, 1.45f)
-                    zoom = nextZoom
-                    val limit = maxWorldRadius * nextZoom
-                    val nx = (panX.value + pan.x).coerceIn(-limit, limit)
-                    val ny = (panY.value + pan.y).coerceIn(-limit, limit)
-                    scope.launch {
-                        panX.snapTo(nx)
-                        panY.snapTo(ny)
-                    }
-                }
+                val tracker = VelocityTracker()
+                detectDragGestures(
+                    onDragStart = {
+                        tracker.resetTracking()
+                        scope.launch {
+                            panX.stop()
+                            panY.stop()
+                        }
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        val nx = (panX.value + dragAmount.x).coerceIn(-maxWorldRadius, maxWorldRadius)
+                        val ny = (panY.value + dragAmount.y).coerceIn(-maxWorldRadius, maxWorldRadius)
+                        scope.launch {
+                            panX.snapTo(nx)
+                            panY.snapTo(ny)
+                        }
+                    },
+                    onDragEnd = {
+                        val vel = tracker.calculateVelocity()
+                        val decay = exponentialDecay<Float>(frictionMultiplier = 1.65f)
+                        scope.launch {
+                            panX.updateBounds(lowerBound = -maxWorldRadius, upperBound = maxWorldRadius)
+                            panX.animateDecay(vel.x, decay)
+                        }
+                        scope.launch {
+                            panY.updateBounds(lowerBound = -maxWorldRadius, upperBound = maxWorldRadius)
+                            panY.animateDecay(vel.y, decay)
+                        }
+                    },
+                )
             },
     ) {
         val viewportW = constraints.maxWidth.toFloat()
         val viewportH = constraints.maxHeight.toFloat()
-        // 视口焦点中心略微上移，给底部液态玻璃信息栏和导航栏留出呼吸感
+        val bottomReservedPx = with(density) { 156.dp.toPx() }
+        val activeH = (viewportH - bottomReservedPx).coerceAtLeast(viewportH * 0.5f)
         val centerX = viewportW / 2f
-        val centerY = (viewportH - with(density) { 148.dp.toPx() }).coerceAtLeast(viewportH * 0.36f) / 2f + with(density) { 12.dp.toPx() }
-        val maxVisibleRadius = hypot(viewportW * 0.55f, viewportH * 0.5f)
+        val centerY = activeH / 2f + with(density) { 8.dp.toPx() }
+
+        // React-Bubble-UI 三区半径参数
+        val xRadius = viewportW * 0.27f
+        val yRadius = activeH * 0.24f
+        val cornerRadius = min(xRadius, yRadius) * 0.72f
+        val fringeWidth = with(density) { 112.dp.toPx() }
 
         items.forEachIndexed { idx, app ->
             val (wx, wy) = worldPositions[idx]
-            val sx = centerX + wx * zoom + panX.value
-            val sy = centerY + wy * zoom + panY.value
-            // 仅渲染视口附近可见图标，保障 270+ 应用也能 60fps 流畅
-            if (sx < -baseIconPx * 1.4f || sx > viewportW + baseIconPx * 1.4f || sy < -baseIconPx * 1.4f || sy > viewportH + baseIconPx * 0.6f) {
+            val rawX = centerX + wx + panX.value
+            val rawY = centerY + wy + panY.value
+            // 快速剔除视口外节点
+            if (rawX < -baseIconPx * 1.6f || rawX > viewportW + baseIconPx * 1.6f || rawY < -baseIconPx * 1.6f || rawY > viewportH + baseIconPx) {
                 return@forEachIndexed
             }
-            val dist = hypot(sx - centerX, sy - centerY)
-            val norm = (dist / maxVisibleRadius).coerceIn(0f, 1f)
-            val radialScale = (1.28f - 0.70f * norm * norm).coerceIn(0.56f, 1.28f) * zoom.coerceIn(0.8f, 1.2f)
-            val itemAlpha = (1f - 0.45f * norm * norm).coerceIn(0.50f, 1f)
+            val tf = solveReactBubbleTransform(
+                rawX = rawX,
+                rawY = rawY,
+                centerX = centerX,
+                centerY = centerY,
+                xRadius = xRadius,
+                yRadius = yRadius,
+                cornerRadius = cornerRadius,
+                fringeWidth = fringeWidth,
+            )
             val isFocused = idx == focusedIndex
 
             Box(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            (sx - baseIconPx / 2f).roundToInt(),
-                            (sy - baseIconPx / 2f).roundToInt(),
+                            (tf.x - baseIconPx / 2f).roundToInt(),
+                            (tf.y - baseIconPx / 2f).roundToInt(),
                         )
                     }
                     .size(baseIconDp)
                     .graphicsLayer {
-                        scaleX = radialScale
-                        scaleY = radialScale
-                        alpha = itemAlpha
+                        scaleX = tf.scale
+                        scaleY = tf.scale
+                        alpha = tf.alpha
                     }
-                    .clip(RoundedCornerShape(15.dp))
-                    .then(
-                        if (isFocused) {
-                            Modifier.border(1.6.dp, p.gold.copy(alpha = 0.85f), RoundedCornerShape(15.dp))
-                        } else {
-                            Modifier
-                        },
+                    .clip(CircleShape)
+                    .background(p.surface2)
+                    .border(
+                        width = if (isFocused) 1.5.dp else 0.75.dp,
+                        color = if (isFocused) p.gold.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f),
+                        shape = CircleShape,
                     )
                     .clickable {
                         if (isFocused) {
                             onOpenAppDetail(app.slug)
                         } else {
                             scope.launch {
-                                launch { panX.animateTo(-wx * zoom, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.82f)) }
-                                launch { panY.animateTo(-wy * zoom, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.82f)) }
+                                launch { panX.animateTo(-wx, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.84f)) }
+                                launch { panY.animateTo(-wy, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.84f)) }
                             }
                         }
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                AppSquircleIcon(app.iconUrl, app.name, size = baseIconDp, cornerRadius = 15.dp)
+                AppSquircleIcon(app.iconUrl, app.name, size = baseIconDp, cornerRadius = baseIconDp / 2f)
             }
         }
 
-        // 右上角轻量提示：支持拖拽探索与一键回中
+        // 顶部柔和渐隐羽化遮罩，气泡滑入筛选栏下方时自然淡出
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(26.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(p.bg.copy(alpha = 0.92f), Color.Transparent),
+                    ),
+                ),
+        )
+        // 底部柔和渐隐羽化遮罩，减少底部焦点信息栏后方的视觉噪点
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(150.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, p.bg.copy(alpha = 0.82f), p.bg),
+                    ),
+                ),
+        )
+
+        // 右上角轻量控制：加载中 / 一键回中
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -1590,7 +1711,7 @@ private fun HoneycombAppsView(
             if (loadingMore) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = p.surface.copy(alpha = 0.85f),
+                    color = p.surface.copy(alpha = 0.90f),
                     border = BorderStroke(0.5.dp, p.line),
                 ) {
                     Text(
@@ -1601,13 +1722,12 @@ private fun HoneycombAppsView(
                     )
                 }
             }
-            if (hypot(panX.value, panY.value) > 24f || kotlin.math.abs(zoom - 1f) > 0.06f) {
+            if (hypot(panX.value, panY.value) > 24f) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = p.surface.copy(alpha = 0.88f),
-                    border = BorderStroke(0.5.dp, p.lineStrong),
+                    color = p.surface.copy(alpha = 0.92f),
+                    border = BorderStroke(0.5.dp, p.gold.copy(alpha = 0.4f)),
                     modifier = Modifier.clickable {
-                        zoom = 1f
                         scope.launch {
                             launch { panX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
                             launch { panY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
@@ -1625,7 +1745,7 @@ private fun HoneycombAppsView(
             }
         }
 
-        // 底部液态玻璃中心焦点信息栏（实时展示居中应用 + 直达详情 / 收藏 / 获取）
+        // 底部高可读性液态玻璃中心焦点信息栏（深色磨砂底隔绝透字）
         if (focusedApp != null) {
             val isAcquired = focusedApp.slug in acquiredSlugs
             val licText = focusedApp.license?.trim()?.takeIf { it.isNotEmpty() }?.take(12)
@@ -1638,6 +1758,7 @@ private fun HoneycombAppsView(
                     .padding(bottom = rememberAppsBottomContentPadding(extra = 76.dp))
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
+                    .background(p.surface.copy(alpha = 0.88f))
                     .clickable { onOpenAppDetail(focusedApp.slug) },
                 tier = LiquidGlassTier.Navigation,
                 shape = RoundedCornerShape(20.dp),
@@ -1691,7 +1812,7 @@ private fun HoneycombAppsView(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(p.surface.copy(alpha = 0.7f))
+                            .background(p.surface2)
                             .border(0.5.dp, p.line, CircleShape)
                             .clickable { onBookmark(focusedApp) },
                         contentAlignment = Alignment.Center,

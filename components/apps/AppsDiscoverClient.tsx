@@ -1403,6 +1403,46 @@ function buildWebHexSpiral(count: number): Array<[number, number]> {
   return res;
 }
 
+/**
+ * React-Bubble-UI (blakesanie/React-Bubble-UI) 3-Zone Concentric Rounded-Rect Signed Distance Field:
+ * Center (full size 1.0) -> Fringe (smoothstep scale down) -> Outer (minScale 0.42)
+ * + Boundary Compaction pulling outer bubbles radially inward for spherical watchOS curvature.
+ */
+function solveReactBubbleTransform(
+  dx: number,
+  dy: number,
+  halfW: number,
+  halfH: number,
+  zoom: number,
+): { offsetX: number; offsetY: number; scale: number; alpha: number } {
+  const cornerR = Math.min(halfW, halfH) * 0.42;
+  const rx = Math.max(24, halfW * 0.48 - cornerR);
+  const ry = Math.max(24, halfH * 0.42 - cornerR);
+  const qx = Math.abs(dx) - rx;
+  const qy = Math.abs(dy) - ry;
+  const signedDist =
+    Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - cornerR;
+
+  const fringeWidth = Math.max(96, Math.min(halfW, halfH) * 0.56);
+  const tRaw = Math.max(0, Math.min(1, signedDist / fringeWidth));
+  const smoothT = tRaw * tRaw * (3 - 2 * tRaw);
+
+  const minScale = 0.42;
+  const baseScale = 1.0 - (1.0 - minScale) * smoothT;
+  const scale = Math.max(0.38, Math.min(1.16, baseScale * Math.max(0.78, Math.min(1.16, zoom))));
+  const alpha = Math.max(0.32, Math.min(1, 1.0 - 0.62 * smoothT));
+
+  const dist = Math.hypot(dx, dy);
+  let offsetX = 0;
+  let offsetY = 0;
+  if (dist > 1 && smoothT > 0.001) {
+    const compaction = smoothT * smoothT * 18;
+    offsetX = -(dx / dist) * compaction;
+    offsetY = -(dy / dist) * compaction;
+  }
+  return { offsetX, offsetY, scale, alpha };
+}
+
 function WebHoneycombView({
   items,
   acquiredMap,
@@ -1428,14 +1468,45 @@ function WebHoneycombView({
   const [zoom, setZoom] = useState(1);
   const [dragging, setDragging] = useState(false);
 
-  const dragRef = useRef<{ active: boolean; moved: boolean; startX: number; startY: number; origX: number; origY: number }>({
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    lastX: number;
+    lastY: number;
+    lastTime: number;
+    vx: number;
+    vy: number;
+  }>({
     active: false,
     moved: false,
     startX: 0,
     startY: 0,
     origX: 0,
     origY: 0,
+    lastX: 0,
+    lastY: 0,
+    lastTime: 0,
+    vx: 0,
+    vy: 0,
   });
+  const inertiaRafRef = useRef<number | null>(null);
+  const panRef = useRef(pan);
+  panRef.current = pan;
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+
+  const stopInertia = useCallback(() => {
+    if (inertiaRafRef.current !== null) {
+      cancelAnimationFrame(inertiaRafRef.current);
+      inertiaRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopInertia(), [stopInertia]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -1456,7 +1527,10 @@ function WebHoneycombView({
     };
   }, []);
 
-  const hexSpacing = 74;
+  // 62px 圆形气泡 + 14px 安全呼吸间距 = 76px 六角中心距，彻底杜绝重叠
+  const bubbleSize = 62;
+  const bubbleHalf = bubbleSize / 2;
+  const hexSpacing = 76;
   const sqrt3 = Math.sqrt(3);
   const worldPositions = useMemo(() => {
     const coords = buildWebHexSpiral(items.length);
@@ -1485,8 +1559,9 @@ function WebHoneycombView({
   }, [pan.x, pan.y, zoom, hasMore, loadingMore, maxWorldRadius, onLoadMore]);
 
   const centerX = stageSize.w / 2;
-  const centerY = Math.max(stageSize.h * 0.37, (stageSize.h - 110) / 2);
-  const maxVisibleRadius = Math.hypot(stageSize.w * 0.56, stageSize.h * 0.5);
+  const centerY = Math.max(stageSize.h * 0.40, (stageSize.h - 108) / 2);
+  const halfW = Math.max(120, stageSize.w * 0.5);
+  const halfH = Math.max(140, (stageSize.h - 92) * 0.5);
 
   const focusedIndex = useMemo(() => {
     if (!items.length) return -1;
@@ -1515,34 +1590,54 @@ function WebHoneycombView({
         : null
     : null;
 
-  const clampPan = (nx: number, ny: number, z: number) => {
-    const limit = maxWorldRadius * z;
-    return {
-      x: Math.max(-limit, Math.min(limit, nx)),
-      y: Math.max(-limit, Math.min(limit, ny)),
-    };
-  };
+  const clampPan = useCallback(
+    (nx: number, ny: number, z: number) => {
+      const limit = maxWorldRadius * z;
+      return {
+        x: Math.max(-limit, Math.min(limit, nx)),
+        y: Math.max(-limit, Math.min(limit, ny)),
+      };
+    },
+    [maxWorldRadius],
+  );
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest(".apc-hc-focus-bar, .apc-hc-top-ctrl")) return;
+    stopInertia();
     e.currentTarget.setPointerCapture(e.pointerId);
+    const now = performance.now();
     dragRef.current = {
       active: true,
       moved: false,
       startX: e.clientX,
       startY: e.clientY,
-      origX: pan.x,
-      origY: pan.y,
+      origX: panRef.current.x,
+      origY: panRef.current.y,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTime: now,
+      vx: 0,
+      vy: 0,
     };
     setDragging(true);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
+    const now = performance.now();
+    const dt = Math.max(4, now - dragRef.current.lastTime);
+    const stepX = e.clientX - dragRef.current.lastX;
+    const stepY = e.clientY - dragRef.current.lastY;
+    dragRef.current.vx = dragRef.current.vx * 0.45 + (stepX / dt) * 16 * 0.55;
+    dragRef.current.vy = dragRef.current.vy * 0.45 + (stepY / dt) * 16 * 0.55;
+    dragRef.current.lastX = e.clientX;
+    dragRef.current.lastY = e.clientY;
+    dragRef.current.lastTime = now;
+
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
     if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
-    setPan(clampPan(dragRef.current.origX + dx, dragRef.current.origY + dy, zoom));
+    setPan(clampPan(dragRef.current.origX + dx, dragRef.current.origY + dy, zoomRef.current));
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1554,14 +1649,35 @@ function WebHoneycombView({
     } catch {
       /* ignore */
     }
+    let vx = dragRef.current.vx;
+    let vy = dragRef.current.vy;
+    if (dragRef.current.moved && Math.hypot(vx, vy) > 0.65) {
+      let curX = panRef.current.x;
+      let curY = panRef.current.y;
+      const tick = () => {
+        vx *= 0.91;
+        vy *= 0.91;
+        const next = clampPan(curX + vx, curY + vy, zoomRef.current);
+        curX = next.x;
+        curY = next.y;
+        setPan(next);
+        if (Math.hypot(vx, vy) > 0.35) {
+          inertiaRafRef.current = requestAnimationFrame(tick);
+        } else {
+          inertiaRafRef.current = null;
+        }
+      };
+      inertiaRafRef.current = requestAnimationFrame(tick);
+    }
   };
 
   const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (e.ctrlKey || Math.abs(e.deltaY) > 0) {
       e.preventDefault();
-      const factor = e.deltaY > 0 ? 0.92 : 1.08;
+      stopInertia();
+      const factor = e.deltaY > 0 ? 0.93 : 1.07;
       setZoom((z) => {
-        const nz = Math.max(0.65, Math.min(1.45, z * factor));
+        const nz = Math.max(0.75, Math.min(1.25, z * factor));
         setPan((p) => clampPan(p.x, p.y, nz));
         return nz;
       });
@@ -1587,6 +1703,7 @@ function WebHoneycombView({
             type="button"
             className="apc-hc-pill is-gold"
             onClick={() => {
+              stopInertia();
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
@@ -1599,15 +1716,20 @@ function WebHoneycombView({
       {items.map((app, idx) => {
         const pos = worldPositions[idx];
         if (!pos) return null;
-        const sx = centerX + pos.wx * zoom + pan.x;
-        const sy = centerY + pos.wy * zoom + pan.y;
-        if (sx < -84 || sx > stageSize.w + 84 || sy < -84 || sy > stageSize.h + 44) {
+        const rawX = centerX + pos.wx * zoom + pan.x;
+        const rawY = centerY + pos.wy * zoom + pan.y;
+        if (rawX < -90 || rawX > stageSize.w + 90 || rawY < -90 || rawY > stageSize.h + 50) {
           return null;
         }
-        const dist = Math.hypot(sx - centerX, sy - centerY);
-        const norm = Math.max(0, Math.min(1, dist / maxVisibleRadius));
-        const radialScale = Math.max(0.56, Math.min(1.28, 1.28 - 0.7 * norm * norm)) * Math.max(0.8, Math.min(1.2, zoom));
-        const itemAlpha = Math.max(0.5, Math.min(1, 1 - 0.45 * norm * norm));
+        const { offsetX, offsetY, scale, alpha } = solveReactBubbleTransform(
+          rawX - centerX,
+          rawY - centerY,
+          halfW,
+          halfH,
+          zoom,
+        );
+        const sx = rawX + offsetX;
+        const sy = rawY + offsetY;
         const isFocused = idx === focusedIndex;
 
         return (
@@ -1616,8 +1738,8 @@ function WebHoneycombView({
             href={`/apps/${encodeURIComponent(app.slug)}${suffix}`}
             className={`apc-hc-node${isFocused ? " is-focused" : ""}`}
             style={{
-              transform: `translate3d(${sx - 29}px, ${sy - 29}px, 0) scale(${radialScale.toFixed(3)})`,
-              opacity: Number(itemAlpha.toFixed(3)),
+              transform: `translate3d(${(sx - bubbleHalf).toFixed(2)}px, ${(sy - bubbleHalf).toFixed(2)}px, 0) scale(${scale.toFixed(3)})`,
+              opacity: Number(alpha.toFixed(3)),
             }}
             onClick={(e) => {
               if (dragRef.current.moved) {
@@ -1626,20 +1748,34 @@ function WebHoneycombView({
               }
               if (!isFocused) {
                 e.preventDefault();
+                stopInertia();
                 setPan(clampPan(-pos.wx * zoom, -pos.wy * zoom, zoom));
               }
             }}
             title={app.name}
           >
-            <AppImage src={app.iconUrl} alt={app.name} squircle fallbackSize={22} style={{ width: 58, height: 58, objectFit: "cover", borderRadius: 15 }} />
+            <AppImage
+              src={app.iconUrl}
+              alt={app.name}
+              fallbackSize={22}
+              style={{ width: bubbleSize, height: bubbleSize, objectFit: "cover", borderRadius: "50%" }}
+            />
           </Link>
         );
       })}
 
+      <div className="apc-hc-fade-top" aria-hidden="true" />
+      <div className="apc-hc-fade-bottom" aria-hidden="true" />
+
       {focusedApp && (
         <div className="apc-hc-focus-bar">
           <Link href={`/apps/${encodeURIComponent(focusedApp.slug)}${suffix}`} className="apc-hc-focus-main">
-            <AppImage src={focusedApp.iconUrl} alt={focusedApp.name} squircle fallbackSize={18} style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 10, flexShrink: 0 }} />
+            <AppImage
+              src={focusedApp.iconUrl}
+              alt={focusedApp.name}
+              fallbackSize={18}
+              style={{ width: 40, height: 40, objectFit: "cover", borderRadius: "50%", flexShrink: 0 }}
+            />
             <div className="apc-hc-focus-text">
               <strong>
                 <span>{focusedApp.name}</span>
